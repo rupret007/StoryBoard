@@ -153,6 +153,9 @@ test("Ask records social_status without calling ManagerService", async () => {
     approvalRequest: {
       findMany: async (query) => {
         assert.equal(query.where.artistId, "stalemate");
+        // Ask also looks up any cited approval to decide whether an inline email card can
+        // attach to the answer; a social-status citation is never an email approval.
+        if (query.where.actionType.in.includes("outbound_email_batch")) return [];
         assert.deepEqual(query.where.actionType.in, ["social_post_batch", "show_promotion_review"]);
         return [{ id: "approval-1", artistId: "stalemate", title: "Review the Manic clip", status: "pending", actionType: "social_post_batch", event: null }];
       },

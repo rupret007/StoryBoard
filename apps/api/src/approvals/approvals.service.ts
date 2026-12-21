@@ -1,10 +1,14 @@
+import { cardSource, projectApprovalCard } from "./approval-card.projector";
+import { surfaceReport } from "./approval-surface-sync";
+import { readGrant } from "../plan/entitlements";
+
 import { guarded, OutreachGuardrailService } from "../outreach-guardrails/outreach-guardrail.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { ForbiddenException } from "@nestjs/common";
 import { ApprovalExecutionService, type ExecutionOptions } from "./approval-execution.service";
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
-import type { ApprovalDecisionInput } from "@storyboard/shared";
+import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
 import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
@@ -1992,10 +1996,60 @@ export class ApprovalsService {
       metadata: { kind, outcome: "forbidden", surface: kind === "quick" ? "web_quick" : "web_approvals" } });
   }
 
+  // The card always advertises the live adapter mailbox, never the mailbox a follow-up
+  // was originally scheduled against or inferred for a quiet-venue nudge. A divergence
+  // (mailbox rotation, or a reply-mailbox that can no longer be verified) is surfaced
+  // as `mailboxChanged` instead of silently binding Approve to the wrong account, so
+  // card(), mutateCard(), and applyDecision all refuse the same way.
+  private async resolveCardMailbox(artistId: string, operatorId: string, row: ApprovalRequest,
+    source: ReturnType<typeof cardSource>) {
+    const frozen = frozenMailbox(row);
+    if (frozen) return { mailbox: frozen, mismatch: false };
+    const registry = await this.registryResolver.resolveForArtist(artistId, operatorId);
+    const mailbox = adapterMailbox(registry);
+    if (source.sourceMailbox && source.sourceMailbox !== mailbox) return { mailbox, mismatch: true };
+    if (isRecord(row.payload) && typeof row.payload.quietNudgeFor === "string" && registry.gmailReplyTracking) {
+      try {
+        await assertQuietNudgeMailbox(this.prisma.client, artistId, row.payload.quietNudgeFor,
+          registry.gmailReplyTracking, source.threadId ?? undefined);
+      } catch {
+        return { mailbox, mismatch: true };
+      }
+    }
+    return { mailbox, mismatch: false };
+  }
+
+  async card(artistId: string, id: string, operatorId: string) {
+    const role = await new RolePolicyService(this.prisma).getRole(operatorId, artistId);
+    const row = await this.get(artistId, id);
+    const source = cardSource(row, role === "owner");
+    const { mailbox, mismatch } = await this.resolveCardMailbox(artistId, operatorId, row, source);
+    const saved = await this.guardrails.evaluate(this.prisma.client, row);
+    return projectApprovalCard(row, source, mailbox, role !== "viewer", surfaceReport(row, saved), mismatch);
+  }
+
+  async mutateCard(artistId: string, id: string, actor: Actor, input: ApprovalCardMutation) {
+    const row = await this.get(artistId, id);
+    const source = cardSource(row, true);
+    // Manual single-message review is included on Free and Pro. Fail closed if the grant cannot be read.
+    await readGrant(this.prisma.client, artistId);
+    const { mailbox, mismatch } = await this.resolveCardMailbox(artistId, actor.id, row, source);
+    if (input.mailbox !== mailbox) throw new ConflictException(mailboxChanged);
+    if (mismatch && input.decision !== "reject" && input.decision !== "edit") throw new ConflictException(mailboxChanged);
+    if (input.decision === "approve_and_send" && !source.sendable)
+      throw new BadRequestException("This request creates a draft only.");
+    const result = input.decision === "edit"
+      ? await this.decisions.editCard(artistId, id, actor, input)
+      : await this.decisions.decide(artistId, id, actor, { ...input, surface: "web_chat" });
+    if (result.outcome !== "execution_unknown") accepted(result);
+    return this.card(artistId, id, actor.id);
+  }
+
   async guardrailReport(artistId: string, id: string) {
     const row = await this.get(artistId, id);
     if (!guarded(row.actionType)) throw new NotFoundException("No email to check");
-    return this.guardrails.evaluate(this.prisma.client, row);
+    const saved = await this.guardrails.evaluate(this.prisma.client, row);
+    return { ...saved, ...surfaceReport(row, saved) };
   }
 
   async approve(artistId: string, id: string, email: string, operatorId: string, options: Review & { send?: boolean; batchKey?: string }) {
@@ -2011,7 +2065,7 @@ export class ApprovalsService {
   }
 
   private async applyDecision(tx: Prisma.TransactionClient, approvalRow: ApprovalRequest, actor: Actor,
-    options: ApprovalDecisionInput & { send?: boolean; batchKey?: string }) {
+    options: ApprovalDecisionInput & { mailbox?: string; send?: boolean; batchKey?: string }) {
     const { id, artistId, revision, contentHash } = approvalRow;
     const { email: actorLabel, id: actorOperatorId } = actor;
     const reject = options.decision === "reject";
@@ -2041,8 +2095,15 @@ export class ApprovalsService {
     const outbound = { ...approvalRow, ...sendFields };
     // Check the exact content being approved, after payload validation so a broken campaign keeps its repair message.
     if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
-    const mailbox = !reject && gmailAction(outbound)
-      ? adapterMailbox(await this.registryResolver.resolveForArtist(artistId, actor.id)) : undefined;
+    const registry = !reject && gmailAction(outbound)
+      ? await this.registryResolver.resolveForArtist(artistId, actor.id) : undefined;
+    const mailbox = registry ? adapterMailbox(registry) : undefined;
+    if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
+      if (outbound.payload.quietNudgeFor !== outbound.opportunityId) throw new ConflictException(mailboxChanged);
+      await assertQuietNudgeMailbox(tx, artistId, outbound.payload.quietNudgeFor, registry.gmailReplyTracking,
+        cardSource(approvalRow, true).threadId ?? undefined);
+    }
+    if (!reject && options.mailbox && options.mailbox !== mailbox) throw new ConflictException(mailboxChanged);
     const approvedHash = approvalContentHash(outbound, mailbox);
     const changed = await tx.approvalRequest.updateMany({
       where: { id, artistId, revision, contentHash, executionClaimId: null, executionAttemptedAt: null,

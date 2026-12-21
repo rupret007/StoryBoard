@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
-import { GuardrailBand } from "@/components/approval-card/guardrail-badge";
+import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
@@ -53,6 +53,12 @@ export function ApprovalsClient({
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
+  const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const publish = useCallback((id: string, revision: number, blocked: boolean) => {
+    setChecks(old => ({ ...old, [artistId + ":" + id + ":" + revision]: blocked }));
+  }, [artistId]);
+  const blocked = (row: ApprovalLifecycleItem) => ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType)
+    && checks[artistId + ":" + row.id + ":" + row.revision] !== false;
   const sends = usePitchSends(apiFetch, () => router.refresh(), initialQueue);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -215,7 +221,7 @@ export function ApprovalsClient({
   const hasActiveWork = queue.counts.attentionTotal > 0;
 
   return (
-    <GuardrailBand.Provider value={artistId}>
+    <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
@@ -305,7 +311,7 @@ export function ApprovalsClient({
               Review each request. For pitches, send one at a time or select several to send together.
             </p>
           </div>
-          <SendSelection sends={sends} approvals={sendChoices} disabled={busy} />
+          <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
           {pending.map((approval) => (
             <ApprovalCard
               key={approval.id}
@@ -352,17 +358,17 @@ export function ApprovalsClient({
                     <>
                       {sendChoices.includes(approval) ? (
                         <>
-                          <button type="button" className="sb-btn-primary min-h-11" disabled={busy}
+                          <button type="button" className="sb-btn-primary min-h-11" disabled={busy || blocked(approval)}
                             onClick={() => void sends.send([approval])}>Approve and send</button>
                           <p className="text-xs leading-relaxed text-[var(--text-muted)]">{pitchSendChoice(approval)?.effect}</p>
-                          <SendCheckbox sends={sends} approval={approval} disabled={busy} />
+                          <SendCheckbox sends={sends} approval={approval} disabled={busy || blocked(approval)} />
                         </>
                       ) : null}
                       {approval.capabilities.canApprove && queue.capabilities.canExecute && oneStepFor(approval) ? (
                         <>
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={busy || blocked(approval)}
                             onClick={() => void approveAndDraft(approval)}
                             className="min-h-11 rounded-lg bg-emerald-500/25 px-4 py-2.5 text-sm font-semibold text-emerald-100 ring-1 ring-emerald-400/50 hover:bg-emerald-500/35 disabled:opacity-50"
                           >
@@ -374,7 +380,7 @@ export function ApprovalsClient({
                       {approval.capabilities.canApprove ? (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || blocked(approval)}
                           onClick={() => void approve(approval.id, approval.actionType === SHOW_PROMOTION_APPROVAL)}
                           className="min-h-11 rounded-lg bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-50"
                         >
@@ -427,7 +433,7 @@ export function ApprovalsClient({
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || blocked(approval)}
                     onClick={() => void (approval.actionType === "outbound_email_send_batch"
                       ? sends.send([approval], true)
                       : executeApproval(approval.id, false))}
@@ -491,7 +497,7 @@ export function ApprovalsClient({
         </section>
       ) : null}
     </div>
-    </GuardrailBand.Provider>
+    </GuardrailResult.Provider></GuardrailBand.Provider>
   );
 }
 
@@ -810,7 +816,7 @@ function ApprovalCard({
             <ApprovalMetadata approval={approval} />
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
-            <ApprovalEmailPreview payload={approval.payload} id={approval.id}
+            <ApprovalEmailPreview payload={approval.payload} id={approval.id} binding={approval}
               check={["pending", "proposed", "approved"].includes(approval.status) &&
                 ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType)}
               key={approval.updatedAt} />

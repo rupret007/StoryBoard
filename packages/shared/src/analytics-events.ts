@@ -84,6 +84,8 @@ const EVENT_SPECS = {
   band_joined: { band_id: id, role: oneOf("owner", "member", "viewer") },
   today_opened: { band_id: id },
   pitch_drafted: { band_id: id, campaign_id: id },
+  approval_card_started: { band_id: id, operation: oneOf("edit", "approve", "approve_and_send", "reject") },
+  approval_card_outcome: { band_id: id, operation: oneOf("edit", "approve", "approve_and_send", "reject"), outcome: oneOf("saved", "stale", "failed", "uncertain") },
   pitch_approved: { band_id: id, approval_id: id, send: bool },
   reply_classified: { band_id: id, category: oneOf(...LOGGED_REPLY_INTENTS), source: oneOf("rules", "model", "person") },
   hold_confirmed: { band_id: id, opportunity_id: id, source: oneOf("manual", "reply", "slate") },

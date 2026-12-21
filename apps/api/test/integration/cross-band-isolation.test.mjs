@@ -111,6 +111,7 @@ async function seedRecords(db, artistId, operatorId) {
     "/show-money/:eventId": { guaranteeMinor: 100, expectedUpdatedAt: event.updatedAt },
     "/songs/:id": { title }, "/tasks/:id": { title }, "/venue-relationships/:venueId": { tier: null },
     "/venues/:id": { name }, "/workflow/notifications/:id/read": {},
+    "/approvals/:id/card": { decision: "reject", expectedRevision: 1, contentHash: "a".repeat(64), mailbox: "mock", idempotencyKey: "cross-band-card-attempt" },
     "/approvals/:id/content": { expectedRevision: 1, idempotencyKey: "cross-band-edit-attempt", body: "Cross band edit attempt" }
   };
   return { ids, patches };

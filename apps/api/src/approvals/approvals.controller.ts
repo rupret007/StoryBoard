@@ -1,3 +1,7 @@
+import { HttpException } from "@nestjs/common";
+import { approvalCardMutation } from "@storyboard/shared";
+import { RedisFixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
+import { captureApiError } from "../observability/sentry";
 import {
   BadRequestException,
   Body,
@@ -184,6 +188,46 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     return this.present(operator.id, artistId, await this.approvals.get(artistId, id));
+  }
+
+  private readonly cardRate = new RedisFixedWindowRateLimiter("approval-card", { limit: 60, windowMs: 60000, maxKeys: 10000 });
+
+  onModuleDestroy() { this.cardRate.onModuleDestroy(); }
+
+  @Get(":id/card")
+  async card(@Param("id") id: string, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    return this.approvals.card(artistId, id, operator.id);
+  }
+
+  @Patch(":id/card")
+  async updateCard(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "card");
+    if (!await this.cardRate.allow(JSON.stringify([artistId, operator.id]))) throw new HttpException("Try again in a minute.", 429);
+    const parsed = approvalCardMutation.safeParse(body);
+    if (!parsed.success) throw new BadRequestException("Check the address, subject and message.");
+    const operation = parsed.data.decision;
+    const track = (outcome?: "saved" | "uncertain" | "stale" | "failed") => {
+      try {
+        if (outcome) this.analytics?.captureFor(operator, artistId, "approval_card_outcome", { operation, outcome });
+        else this.analytics?.captureFor(operator, artistId, "approval_card_started", { operation });
+      } catch { /* Optional analytics cannot change a decision. */ }
+    };
+    track();
+    try {
+      const card = await this.approvals.mutateCard(artistId, id, operator, parsed.data);
+      track(card.delivery === "uncertain" ? "uncertain" : card.delivery === "failed" ? "failed" : "saved");
+      return card;
+    } catch (error) {
+      const outcome = error instanceof ConflictException ? "stale" : "failed";
+      track(outcome);
+      captureApiError(new Error("Approval card " + outcome), { kind: "request", artistId, method: "PATCH", route: "approval-card/" + operation });
+      if (error instanceof HttpException) throw error;
+      throw new HttpException("Could not confirm the result. Refresh before continuing.", 503);
+    }
   }
 
   @Get(":id/guardrails")

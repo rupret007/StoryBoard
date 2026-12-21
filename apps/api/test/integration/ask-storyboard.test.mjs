@@ -180,6 +180,9 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   assert.equal((await ask("Prepare a follow-up for Long Wait Hall")).proposal, null);
   await client.bookingCampaign.update({ where: { id: campaign.id }, data: { deliveryMode: "draft_only" } });
   const saved = await followUps.prepare(artistId, { recipientIds: [old], draftOnly: true }, op.email, op.id, now);
+  const resumed = await ask("Prepare a follow-up for Long Wait Hall");
+  assert.equal(resumed.approvalId, saved.approvals[0].approval.id);
+  assert.equal(resumed.approvalCard.revision, saved.approvals[0].approval.revision);
   assert.equal(saved.approvals[0].approval.status, "pending");
   assert.equal(saved.approvals[0].approval.actionType, "outbound_email_batch");
   assert.equal(await client.bookingCampaignDelivery.count({ where: { approvalId: saved.approvals[0].approval.id, status: "sent" } }), 0);

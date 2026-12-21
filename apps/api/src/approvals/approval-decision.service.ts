@@ -1,3 +1,4 @@
+import { cardSource } from "./approval-card.projector";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { ApprovalContentEditInput, ApprovalDecisionInput, ApprovalDecisionResult, ApprovalSurface } from "@storyboard/shared";
@@ -11,8 +12,8 @@ import { matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha2
 
 export type Review = Pick<ApprovalDecisionInput, "expectedRevision" | "contentHash" | "idempotencyKey">;
 export type Actor = { id: string; email: string; telegramId?: bigint };
-type Decision = ApprovalDecisionInput & { send?: boolean; batchKey?: string };
-type Edit = ApprovalContentEditInput & { decision: "edit"; surface: ApprovalSurface };
+type Decision = ApprovalDecisionInput & { mailbox?: string; send?: boolean; batchKey?: string };
+type Edit = ApprovalContentEditInput & { to?: string; contentHash?: string; decision: "edit"; surface: ApprovalSurface };
 type Result = ApprovalDecisionResult & { approval?: ApprovalRequest };
 
 const surfaceNames: Record<ApprovalSurface, string> = {
@@ -74,6 +75,10 @@ async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, i
   const drafts = payload.drafts;
   const message = Array.isArray(drafts) ? drafts.length === 1 && drafts[0]?.message : payload;
   if (!message || typeof message.body !== "string") throw new BadRequestException("Choose a single message to edit.");
+  if (input.to !== undefined && input.to !== message.to) {
+    if (cardSource(row, true).recipientLocked) throw new BadRequestException("Recipient is locked to the source.");
+    message.to = input.to;
+  }
   message.body = input.body;
   if (input.subject !== undefined) message.subject = input.subject;
   if (!outboundEmailBatchPayloadSchema.safeParse(payload).success)
@@ -133,6 +138,10 @@ export class ApprovalDecisionService {
     return rows.map(row => ({ ...row, actorTelegramId: row.actorTelegramId?.toString() ?? null }));
   }
 
+  editCard(artistId: string, id: string, actor: Actor, input: ApprovalContentEditInput & Review & { to: string }) {
+    return this.commit(artistId, id, actor, { ...input, decision: "edit", surface: "web_chat" });
+  }
+
   edit(artistId: string, id: string, actor: Actor, input: ApprovalContentEditInput) {
     return this.commit(artistId, id, actor, { ...input, decision: "edit", surface: "web_approvals" });
   }
@@ -159,7 +168,7 @@ export class ApprovalDecisionService {
     const role = await new RolePolicyService(this.prisma).getRole(actor.id, artistId);
     const { decision: kind, expectedRevision, surface, idempotencyKey } = input;
     const requestFingerprint = sha256(JSON.stringify([artistId, id, kind, surface, expectedRevision,
-      input.decision === "edit" ? [input.subject, input.body] : input.contentHash,
+      input.decision === "edit" ? (input.to === undefined ? [input.subject, input.body] : [input.to, input.subject, input.body, input.contentHash]) : input.contentHash,
       actor.id, actor.telegramId?.toString(), "send" in input && !!input.send]));
     return this.prisma.client.$transaction(async (tx): Promise<Result> => {
       const [locked] = await tx.$queryRaw<ApprovalRequest[]>`SELECT * FROM "ApprovalRequest" WHERE id=${id} AND "artistId"=${artistId} FOR UPDATE`;
@@ -195,7 +204,7 @@ export class ApprovalDecisionService {
       let approval = row;
       let outcome: "applied" | "not_pending" | "stale_revision" | "content_mismatch" = "applied";
       let message = messages.applied;
-      const contentHash = input.decision === "edit" ? row.contentHash! : input.contentHash;
+      const contentHash = input.contentHash ?? row.contentHash!;
       if (row.revision !== expectedRevision) outcome = "stale_revision";
       else if (!matchesBinding(row) || row.contentHash !== contentHash) outcome = "content_mismatch";
       else if (surface === "automation" && row.actionType === "social_post_batch" && row.revision > 1) {

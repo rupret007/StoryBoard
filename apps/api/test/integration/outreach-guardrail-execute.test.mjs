@@ -121,3 +121,138 @@ test("owner requested band deletion removes that band guardrail reports and leav
   assert.equal(await client.outreachGuardrailReport.count({ where: { approvalId: mine } }), 0);
   assert.equal(await client.outreachGuardrailReport.count({ where: { approvalId: theirs } }), 1);
 });
+
+test("inline PATCH rechecks access, binding and live findings without logging the email", async () => {
+  const require = createRequire(import.meta.url);
+  const { ApprovalsController } = require("../../dist/approvals/approvals.controller.js");
+  const { RolePolicyService } = require("../../dist/auth/role-policy.service.js");
+  const { id: artistId } = await band("cards");
+  const venue = await client.venue.create({ data: { artistId, name: "The Pet Shop", city: "Oklahoma City" } });
+  const actor = await client.operator.create({ data: { email: "member-" + randomUUID() + "@example.test" } });
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
+  const service = new ApprovalsService({ client }, { log: async () => {} },
+    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, { enqueueApprovalNotify: async () => {} });
+  const controller = new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
+  const { id } = await client.approvalRequest.create({ data: { artistId, title: "Card", actionType: "outbound_email_batch", status: "pending",
+    payload: { intent: original.intent, drafts: [{ venueId: venue.id, message: { to: "old@example.test", subject: original.subject, body: original.body } }] } } });
+  const before = await controller.card(id, actor, {});
+  assert.equal(before.report.verdict, "block");
+  const edit = { decision: "edit", expectedRevision: before.revision, contentHash: before.contentHash, mailbox: before.mailbox,
+    idempotencyKey: randomUUID(), to: "sentinel@example.test", subject: fixed.subject, body: fixed.body + "\nBODY_SENTINEL" };
+  const next = await controller.updateCard(id, edit, actor, {});
+  assert.equal(next.revision, before.revision + 1);
+  assert.notEqual(next.contentHash, before.contentHash);
+  assert.equal(next.message.to, edit.to);
+  assert.notEqual(next.report.verdict, "block");
+  const stale = { expectedRevision: before.revision, contentHash: before.contentHash, mailbox: before.mailbox, decision: "approve", idempotencyKey: randomUUID() };
+  for (const input of [stale, { ...edit, idempotencyKey: randomUUID() }, { ...stale, expectedRevision: next.revision, idempotencyKey: randomUUID() }])
+    await assert.rejects(controller.updateCard(id, input, actor, {}), error => error.getStatus() === 409);
+  const current = { ...stale, expectedRevision: next.revision, contentHash: next.contentHash, idempotencyKey: randomUUID() };
+  await assert.rejects(controller.updateCard(id, { ...current, mailbox: "different" }, actor, {}), error => error.getStatus() === 409);
+  const approved = await controller.updateCard(id, current, actor, {});
+  assert.equal(approved.status, "approved");
+  const revised = await controller.updateCard(id, { ...edit, subject: "Opening in OKC", expectedRevision: approved.revision,
+    contentHash: approved.contentHash, idempotencyKey: randomUUID() }, actor, {});
+  assert.equal(revised.status, "pending");
+  assert.equal(revised.revision, approved.revision + 1);
+  const foreign = await band("foreign-card");
+  await assert.rejects(controller.card((await client.approvalRequest.create({ data: {
+    artistId: foreign.id, title: "Foreign", actionType: "outbound_email_batch", payload: {}, status: "pending"
+  } })).id, actor, {}), error => error.getStatus() === 404);
+  const logs = await client.auditEvent.findMany({ where: { artistId, aggregateId: id }, select: { metadata: true } });
+  assert.ok(logs.length);
+  assert.doesNotMatch(JSON.stringify(logs), /SENTINEL/i);
+  await client.artistMembership.updateMany({ where: { artistId }, data: { role: "viewer" } });
+  assert.equal((await controller.card(id, actor, {})).canEdit, false);
+  for (const input of [edit, stale, { ...stale, decision: "reject" }])
+    await assert.rejects(controller.updateCard(id, input, actor, {}), error => error.getStatus() === 403);
+});
+
+test("inline PATCH /card refuses approve while the guardrail verdict is blocked, and a viewer cannot read decision history", async () => {
+  const require = createRequire(import.meta.url);
+  const { ApprovalsController } = require("../../dist/approvals/approvals.controller.js");
+  const { RolePolicyService } = require("../../dist/auth/role-policy.service.js");
+  const { id: artistId } = await band("card-blocked");
+  const venue = await client.venue.create({ data: { artistId, name: "The Pet Shop", city: "Oklahoma City" } });
+  const to = "buyer@example.test";
+  await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Buyer", email: to, contactKind: "venue_staff" } });
+  for (const name of ["Belle Riots", "Veranda Bandits"])
+    await client.networkConnection.create({ data: { artistId, kind: "band", name, nameKey: name.toLowerCase() } });
+  const actor = await client.operator.create({ data: { email: "member-" + randomUUID() + "@example.test" } });
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
+  const service = new ApprovalsService({ client }, { log: async () => {} },
+    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, { enqueueApprovalNotify: async () => {} });
+  const controller = new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
+  const { id } = await client.approvalRequest.create({ data: {
+    artistId, title: "Card", actionType: "outbound_email_batch", status: "pending",
+    payload: { intent: original.intent, drafts: [{ venueId: venue.id, message: { to, subject: original.subject, body: original.body } }] }
+  } });
+  const card = await controller.card(id, actor, {});
+  assert.equal(card.report.verdict, "block");
+  await assert.rejects(controller.updateCard(id, { decision: "approve", expectedRevision: card.revision, contentHash: card.contentHash,
+    mailbox: card.mailbox, idempotencyKey: randomUUID() }, actor, {}),
+    error => error.getStatus() === 400 && error.getResponse().code === "guardrail_blocked");
+  const row = await client.approvalRequest.findUniqueOrThrow({ where: { id } });
+  assert.equal(row.status, "pending");
+
+  await client.artistMembership.updateMany({ where: { artistId, operatorId: actor.id }, data: { role: "viewer" } });
+  const viewerCard = await controller.card(id, actor, {});
+  assert.equal(viewerCard.canReadHistory, false);
+  await assert.rejects(controller.history(id, actor, {}), error => error.getStatus() === 403);
+});
+
+test("scheduled follow-up mailbox consistency: matching mailbox approves, mismatched mailbox refuses cleanly", async () => {
+  const require = createRequire(import.meta.url);
+  const { ApprovalsController } = require("../../dist/approvals/approvals.controller.js");
+  const { RolePolicyService } = require("../../dist/auth/role-policy.service.js");
+  const { id: artistId } = await band("follow-up-mailbox");
+  const venue = await client.venue.create({ data: { artistId, name: "The Pet Shop", city: "Oklahoma City" } });
+  const to = "buyer@example.test";
+  await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Buyer", email: to, contactKind: "venue_staff" } });
+  const actor = await client.operator.create({ data: { email: "member-" + randomUUID() + "@example.test" } });
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
+  const makeController = () => {
+    const service = new ApprovalsService({ client }, { log: async () => {} },
+      { resolveForArtist: async () => ({ gmail: { mode: "real" }, gmailMailboxId: "live-mailbox-hash" }) },
+      { enqueueApprovalNotify: async () => {} });
+    return new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
+  };
+  const followUpPayload = (scheduledMailboxId) => ({
+    intent: fixed.intent,
+    drafts: [{ venueId: venue.id, message: { to, subject: fixed.subject, body: fixed.body } }],
+    followUp: { campaignId: randomUUID(), step: 1, deliveryMode: "draft_only", scheduledMailboxId, recipients: [{ recipientId: randomUUID() }] }
+  });
+
+  // Matching mailbox: the follow-up was scheduled against the mailbox that is still live.
+  {
+    const controller = makeController();
+    const { id } = await client.approvalRequest.create({ data: {
+      artistId, title: "Follow-up", status: "pending", actionType: "outbound_email_batch", payload: followUpPayload("live-mailbox-hash")
+    } });
+    const card = await controller.card(id, actor, {});
+    assert.equal(card.mailboxChanged, false);
+    assert.equal(card.mailbox, "live-mailbox-hash");
+    const approved = await controller.updateCard(id, { decision: "approve", expectedRevision: card.revision,
+      contentHash: card.contentHash, mailbox: card.mailbox, idempotencyKey: randomUUID() }, actor, {});
+    assert.equal(approved.status, "approved");
+  }
+
+  // Mismatched mailbox: the follow-up was scheduled against a different mailbox. The
+  // card flags it, approve is refused cleanly (409), and reject still works.
+  {
+    const controller = makeController();
+    const { id } = await client.approvalRequest.create({ data: {
+      artistId, title: "Follow-up stale mailbox", status: "pending", actionType: "outbound_email_batch",
+      payload: followUpPayload("scheduled-mailbox-hash-old")
+    } });
+    const card = await controller.card(id, actor, {});
+    assert.equal(card.mailboxChanged, true);
+    assert.equal(card.mailbox, "live-mailbox-hash");
+    await assert.rejects(controller.updateCard(id, { decision: "approve", expectedRevision: card.revision,
+      contentHash: card.contentHash, mailbox: card.mailbox, idempotencyKey: randomUUID() }, actor, {}),
+      error => error.getStatus() === 409);
+    const rejected = await controller.updateCard(id, { decision: "reject", expectedRevision: card.revision,
+      contentHash: card.contentHash, mailbox: card.mailbox, idempotencyKey: randomUUID() }, actor, {});
+    assert.equal(rejected.status, "rejected");
+  }
+});
