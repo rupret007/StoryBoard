@@ -94,7 +94,13 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
   await expect(card.getByText("Another tab")).toBeVisible();
   await expect(card.getByText("Approve only")).toHaveCount(0);
   await expect(card.getByText("Save revision")).toBeDisabled();
-  await card.getByText("I've reviewed this").click();
+  const acknowledge = card.getByRole("button", { name: "I've reviewed this" });
+  expect((await acknowledge.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  if (width === 390) {
+    await acknowledge.scrollIntoViewIfNeeded();
+    await capture("conflict");
+  }
+  await acknowledge.click();
   await card.getByText("Save revision").click();
   await expect(card.getByText(/^Revision 3/)).toBeVisible();
   await expect(card.getByText("Guardrails pass")).toBeVisible();

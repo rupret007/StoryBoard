@@ -43,8 +43,9 @@ export function useApprovalDecision(artistId: string, approvalId: string) {
   }, [artistId, approvalId, path]);
 
   // Clears the "review before approving" hold left by a stale-revision reload.
-  // Opening the draft editor counts as reviewing the refreshed message.
+
   function acknowledgeRefresh() {
+    if (!card || lock.current) return;
     setNeedsRefresh(false);
     setNotice("");
   }
@@ -67,6 +68,12 @@ export function useApprovalDecision(artistId: string, approvalId: string) {
       if (operation === "refresh" || !card) {
         const next = await read();
         setCard(next);
+        if (needsRefresh || (card && next.revision !== card.revision)) {
+          setNeedsRefresh(true);
+          setNotice(`Updated to revision ${next.revision} - review before approving.` +
+            (draft ? " Your unsaved text is preserved below." : ""));
+          return;
+        }
         setNotice(draft ? "Latest revision loaded. Your unsaved text is below the saved message." : "Latest revision loaded.");
       } else {
         const next = verify(await api<ApprovalCard>(path + "/card", { method: "PATCH", json: {
@@ -89,6 +96,7 @@ export function useApprovalDecision(artistId: string, approvalId: string) {
         setNotice((stale ? `Updated to revision ${next.revision} — review before approving.` : "Could not confirm the change. Check the current status before trying again.") +
           (draft ? " Your unsaved text is preserved below." : ""));
       } catch {
+        setCard(undefined);
         setNotice("Could not verify the latest revision. Refresh before continuing.");
       }
     } finally {

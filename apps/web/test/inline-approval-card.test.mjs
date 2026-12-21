@@ -163,3 +163,20 @@ test("artistId changing on the same hook instance resets draft, history, notice 
   state = hooks.render();
   assert.equal(state.card.artistId, "b");
 });
+
+test("unverified refresh hides stale actions and requires review after recovery", async () => {
+  const ui = await mount(base, () => { throw new ApiHttpError(); });
+  ui.update(undefined);
+  await ui.state().run("approve");
+  assert.equal(ui.state().card, undefined);
+  assert.equal(ui.button("I've reviewed this"), undefined);
+  ui.update({ ...base, revision: 2 });
+  await ui.state().run("refresh");
+  await ui.state().run("refresh");
+  assert.equal(ui.state().needsRefresh, true);
+  assert.equal(ui.button("Edit draft").disabled, true);
+  assert.equal(ui.button("Approve only").disabled, true);
+  assert.equal(ui.tree().filter(el => el.props.role === "alert").length, 1);
+  ui.state().acknowledgeRefresh();
+  assert.equal(ui.button("Approve only").disabled, false);
+});

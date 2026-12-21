@@ -331,3 +331,5 @@ node --test apps/api/test/isolation-sweep.test.mjs apps/api/test/route-artist-sc
 STORYBOARD_TEST_DATABASE_URL=... DATABASE_URL=... node --test --test-concurrency=1 apps/api/test/integration/cross-band-isolation.test.mjs
 DATABASE_URL=... pnpm db:audit-relationships
 ```
+
+- Inline draft conflicts must announce one review warning with a 44px acknowledgement. Failed verification hides stale decisions, and refresh or edit cannot bypass the hold. Covered by inline-approval-card.test.mjs and duder-inline-approval.spec.ts.
