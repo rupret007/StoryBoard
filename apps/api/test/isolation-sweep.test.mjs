@@ -319,6 +319,7 @@ function accessFixture(route, role, target) {
   const roles = new RolePolicyService(prisma);
   const audit = unexpected("audit");
   const dependencies = {
+    ApprovalsService: { auditRefusal: async () => {} },
     ArtistsService: new ArtistsService(prisma),
     InvitesService: new InvitesService(prisma, audit, roles),
     MembershipsAdminService: new MembershipsAdminService(prisma, audit, roles),
@@ -1681,7 +1682,7 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
   const audit = new AuditService(prisma);
   const dependencies = {
     ManagerService: new ManagerService(prisma, audit),
-    ApprovalsService: new ApprovalsService(prisma, audit, unexpected("provider"), {
+    ApprovalsService: new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, {
       enqueueApprovalNotify: async (event) => notifications.push(event)
     })
   };

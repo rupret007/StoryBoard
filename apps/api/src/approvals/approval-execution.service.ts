@@ -24,9 +24,8 @@ export class ApprovalExecutionService {
   async execute(artistId: string, id: string, actor: Actor, input: Review & { dryRun?: boolean }) {
     requireReview(input);
     const role = await new RolePolicyService(this.prisma).getRole(actor.id, artistId);
-    const row = await this.load(artistId, id);
-    if (role === "viewer" || (row.actionType === "social_post_batch" && role !== "owner"))
-    {
+    let row = await this.load(artistId, id);
+    if (role === "viewer" || (row.actionType === "social_post_batch" && role !== "owner")) {
       await this.prisma.client.auditEvent.create({ data: { artistId, aggregateType: "ApprovalRequest", aggregateId: id,
         actorOperatorId: actor.id, actorLabel: actor.email, action: "approval.decided",
         metadata: { kind: "execute", outcome: "forbidden", revision: input.expectedRevision, surface: "web_approvals" } } });
@@ -38,6 +37,9 @@ export class ApprovalExecutionService {
     const conflict = () => new ConflictException({ code: "idempotency_conflict", message: messages.idempotency_conflict });
     const prior = await this.prisma.client.approvalDecision.findUnique({ where });
     if (prior && prior.requestFingerprint !== requestFingerprint) throw conflict();
+    // The first load can precede a racing commit. Replay its receipt without
+    // ever using refreshed preconditions for another claim.
+    if (prior) row = await this.load(artistId, id);
     const record = async (tx: Prisma.TransactionClient) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([artistId, idempotencyKey])}, 0))`;
       const other = await tx.approvalDecision.findUnique({ where });
@@ -71,7 +73,17 @@ export class ApprovalExecutionService {
     if (!frozen)
       throw new ConflictException({ code: "content_mismatch", message: messages.content_mismatch });
     if (row.executionClaimId) return null;
-    return this.run(frozen, actor.email, { actorOperatorId: actor.id, dryRun: !!input.dryRun, record });
+    const result = await this.run(frozen, actor.email, { actorOperatorId: actor.id, dryRun: !!input.dryRun, record });
+    if (result) return result;
+    const winner = await this.prisma.client.approvalDecision.findUnique({ where });
+    if (!winner) return null;
+    if (winner.requestFingerprint !== requestFingerprint) throw conflict();
+    const receipt = await this.load(artistId, id);
+    if (receipt.revision !== expectedRevision || receipt.contentHash !== contentHash || !matchesBinding(receipt))
+      throw new ConflictException(messages.stale_revision);
+    if (receipt.executionState === "unknown")
+      throw new ConflictException({ code: "execution_unknown", message: messages.execution_unknown });
+    return receipt;
   }
 
   claim(tx: Prisma.TransactionClient, row: ApprovalRequest, now: Date, conditions: Prisma.ApprovalRequestWhereInput) {

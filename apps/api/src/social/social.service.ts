@@ -1,3 +1,4 @@
+import { bindApproval } from "../approvals/approval-content-hash";
 import { ApprovalDecisionService } from "../approvals/approval-decision.service";
 import { sha256 } from "../approvals/approval-content-hash";
 import { BadRequestException, ConflictException, Injectable, Optional } from "@nestjs/common";
@@ -84,6 +85,7 @@ export class SocialService {
         (post.approval.status !== ApprovalStatus.pending && post.approval.status !== ApprovalStatus.proposed)) {
         return { decision: "require_approval" as const, reason: "already_reviewed" };
       }
+      if (post.approval.revision > 1) return { decision: "require_approval" as const, reason: "human_edit" };
       const enabled = post.targets.filter((target) => target.enabled);
       const decision = await automation.decide(artistId, "social_posts", {
         isUnclearIntent: !enabled.length || enabled.some((target) => !target.caption.trim())
@@ -421,11 +423,13 @@ export class SocialService {
         throw new BadRequestException("Review targets must belong to this drop and cannot repeat.");
       }
       if (post.approval.status !== ApprovalStatus.pending && post.approval.status !== ApprovalStatus.proposed) {
+        // Legacy rows upgraded by the migration have no hash until bound.
+        await bindApproval(tx, post.approval);
         const { id: approvalId, revision, contentHash } = post.approval;
         if (post.approval.status === ApprovalStatus.approved && !post.approval.executionAttemptedAt) {
           const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "ApprovalRequest"
             WHERE id=${approvalId} AND "artistId"=${artistId} AND revision=${revision}
-              AND "contentHash"=${contentHash} AND status='approved' FOR UPDATE`;
+              AND "contentHash" IS NOT DISTINCT FROM ${contentHash} AND status='approved' FOR UPDATE`;
           if (!locked.length) throw new ConflictException("This draft changed since you opened it.");
         }
         return { approvalId, execute: false, revision, contentHash };
@@ -444,6 +448,16 @@ export class SocialService {
       const payload = { ...await this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint };
       const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
         { id: actor.operatorId, email: actor.label }, "web_approvals", new Date());
+      if (!binding) {
+        // A competing identical click may already have approved this same review.
+        // Return its stored binding instead of a stale error; a changed draft still fails closed.
+        const current = await tx.approvalRequest.findFirst({ where: { id: post.approval.id, artistId } });
+        if (current && current.status !== ApprovalStatus.pending && current.status !== ApprovalStatus.proposed &&
+            (current.payload as { reviewFingerprint?: unknown } | null)?.reviewFingerprint === input.reviewFingerprint &&
+            current.contentHash) {
+          return { approvalId: current.id, execute: false, revision: current.revision, contentHash: current.contentHash };
+        }
+      }
       if (!binding) throw new ConflictException("This draft changed since you opened it.");
       const { revision, contentHash } = binding;
       for (const target of targets) {
@@ -465,6 +479,8 @@ export class SocialService {
     });
     if (!decision.execute) {
       const current = await this.execution.requirePost(artistId, input.postId);
+      if (current.approval?.revision !== decision.revision || current.approval?.contentHash !== decision.contentHash)
+        throw new ConflictException("This draft changed since you opened it.");
       if (input.targets?.some((edit) => {
         const row = current.targets.find((target) => target.id === edit.id);
         return !row || row.enabled !== edit.enabled || row.caption !== edit.caption ||
@@ -479,9 +495,8 @@ export class SocialService {
       }
     }
     try {
-      const binding = decision;
       await this.approvals.executeApproved(artistId, decision.approvalId, actor.label, {
-        expectedRevision: binding.revision!, contentHash: binding.contentHash!, idempotencyKey: sha256(decision.approvalId + binding.contentHash),
+        expectedRevision: decision.revision, contentHash: decision.contentHash!, idempotencyKey: sha256(decision.approvalId + decision.contentHash),
         actorOperatorId: actor.operatorId
       });
     } catch (error) {

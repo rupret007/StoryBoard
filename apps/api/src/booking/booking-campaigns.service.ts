@@ -41,6 +41,7 @@ const campaignInclude = {
       status: true,
       actionType: true,
       executionAttemptedAt: true,
+      executionState: true,
       campaignDeliveries: { select: { artistId: true, recipientId: true, status: true } },
       reconciliations: {
         select: { outcome: true, createdAt: true },

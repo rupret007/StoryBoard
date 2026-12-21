@@ -3046,7 +3046,8 @@ test("database integration: social owner approval is atomic, concurrent posting 
     () => afterReview(approvals).executeApproved(artist.id, post.approvalRequestId, member.email, { actorOperatorId: member.id }),
     () => execution.executeApproved(artist.id, post.approvalRequestId, memberActor)
   ]) await assert.rejects(attempt, (error) => error.getStatus() === 403);
-  await assert.rejects(() => execution.executeApproved(artist.id, post.approvalRequestId, ownerActor), /explicit claimed owner approval/);
+  await assert.rejects(async () => execution.executeApproved(artist.id, post.approvalRequestId, ownerActor,
+    await client.approvalRequest.findUniqueOrThrow({ where: { id: post.approvalRequestId } })), /explicit claimed owner approval/);
   assert.equal(adapterCalls, 0);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: post.approvalRequestId } })).status, "pending");
 

@@ -120,5 +120,15 @@ export async function apiFetch<T>(
     }
     throw new ApiHttpError(res.status, message);
   }
-  return res.json() as Promise<T>;
+  const result = await res.json() as T;
+  const key = headers.get("Idempotency-Key");
+  if (key && path.startsWith("/approvals/")) {
+    // Same store as reviewKey in ./approval-review. Looked up on globalThis so this
+    // module needs no relative import (Node loads api.ts directly in unit tests).
+    const store = (globalThis as { __bandduderApprovalReviewKeys?: Map<string, string> }).__bandduderApprovalReviewKeys;
+    store?.forEach((pending, binding) => {
+      if (key === pending) store.delete(binding);
+    });
+  }
+  return result;
 }

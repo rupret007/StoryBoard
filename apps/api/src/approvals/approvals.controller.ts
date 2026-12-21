@@ -28,7 +28,7 @@ import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { AnalyticsService } from "../observability/analytics.service";
 import { presentApprovalResponse } from "./approval-response";
 import { approvalDecisionSchema, approvalContentEditSchema } from "@storyboard/shared";
-import { messages } from "./approval-decision.service";
+import { accepted, messages } from "./approval-decision.service";
 import { APPROVAL_BATCH_MAX_ITEMS } from "./approval-batch";
 import { ApprovalsService } from "./approvals.service";
 import { approvalReconciliationInputSchema } from "./approval-reconciliation";
@@ -89,6 +89,15 @@ export class ApprovalsController {
     private readonly roles: RolePolicyService,
     @Optional() private readonly analytics?: AnalyticsService
   ) {}
+
+  private async authorize(operator: RequestOperator, artistId: string, id: string, kind: string) {
+    try {
+      await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    } catch (error) {
+      await this.approvals.auditRefusal(artistId, id, operator, kind);
+      throw error;
+    }
+  }
 
   private async artistId(
     operatorId: string,
@@ -226,7 +235,7 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    await this.authorize(operator, artistId, artistId, "batch");
     const parsed = batchApproveSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const result = await this.approvals.approveBatch(
@@ -239,10 +248,24 @@ export class ApprovalsController {
     return result;
   }
 
+  @Post("quick/:id/:action")
+  async quick(@Param("id") id: string, @Param("action") action: string, @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "quick");
+    const review = reviewed(req, body);
+    if (action !== "approve" && action !== "reject") throw new BadRequestException("Choose approve or reject.");
+    const result = await this.approvals.decisions.decide(artistId, id, operator, {
+      ...review, decision: action, surface: "web_quick", send: action === "approve" && (body as { send?: boolean })?.send === true
+    });
+    return this.present(operator.id, artistId, accepted(result));
+  }
+
   @Post(":id/decide")
   async decide(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "decide");
     const parsed = approvalDecisionSchema.safeParse({ ...(body as object), ...reviewed(req, body), surface: "web_approvals" });
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const result = await this.approvals.decisions.decide(artistId, id, operator, parsed.data);
@@ -253,6 +276,7 @@ export class ApprovalsController {
   async edit(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "edit");
     const key = req.headers?.["idempotency-key"];
     const parsed = approvalContentEditSchema.safeParse(key ? { ...(body as object), idempotencyKey: key } : body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
@@ -276,6 +300,7 @@ export class ApprovalsController {
     @Body() body?: { send?: boolean }
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.authorize(operator, artistId, id, "approve");
     const review = reviewed(req, body);
     const approved = await this.approvals.approve(
       artistId, id, operator.email, operator.id, { ...review, send: body?.send === true }
@@ -298,6 +323,7 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.authorize(operator, artistId, id, "reject");
     const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.reject(
       artistId,
@@ -317,6 +343,7 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.authorize(operator, artistId, id, "execute");
     const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.executeApproved(artistId, id, operator.email, {
       ...review, dryRun: body?.dryRun === true,

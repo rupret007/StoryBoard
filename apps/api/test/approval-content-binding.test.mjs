@@ -18,3 +18,32 @@ test("canonical content ignores display age and key order but binds every destin
   assert.equal(digest({ body: "Hi", to: "a", threadAgeDays: 1 }), digest({ to: "a", body: "Hi", threadAgeDays: 9 }));
   assert.notEqual(digest({ body: "Hi", to: "a" }), digest({ body: "Hi", to: "b" }));
 });
+
+test("losing canonical initialization serves the stored row, never a fictional binding", async () => {
+  const row = { id: "a", artistId: "band", actionType: "test", payload: {}, status: "approved", revision: 1, contentHash: null };
+  const winner = { ...row, contentHash: "w".repeat(64), approvedSnapshot: { actionType: "test", payload: {} } };
+  await hash.bindApproval({ approvalRequest: { updateMany: async () => ({ count: 0 }), findFirst: async () => winner } }, row);
+  assert.equal(row.contentHash, winner.contentHash);
+  assert.deepEqual(row.approvedSnapshot, winner.approvedSnapshot);
+  const orphan = { id: "b", artistId: "band", actionType: "test", payload: {}, status: "approved", revision: 1, contentHash: null };
+  await hash.bindApproval({ approvalRequest: { updateMany: async () => ({ count: 0 }), findFirst: async () => null } }, orphan);
+  assert.equal(orphan.contentHash, null);
+  assert.equal(orphan.approvedSnapshot, undefined);
+});
+
+test("a same-size media replacement cannot change the verified upload", async t => {
+  const { mkdtemp, writeFile, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { mediaDigest, verifiedMedia } = (await import("../dist/social/social-media.store.js")).default;
+  const dir = await mkdtemp(join(tmpdir(), "approval-media-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "file");
+  await writeFile(path, "first");
+  const binding = { byteSize: 5, sha256: await mediaDigest(path) };
+  const upload = await verifiedMedia(path, binding);
+  t.after(upload.dispose);
+  await writeFile(path, "other");
+  assert.equal(await readFile(upload.file, "utf8"), "first");
+  await assert.rejects(verifiedMedia(path, binding), /media changed/);
+});

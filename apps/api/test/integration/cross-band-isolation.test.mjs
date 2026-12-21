@@ -110,7 +110,8 @@ async function seedRecords(db, artistId, operatorId) {
     "/setlists/:id": { name, expectedUpdatedAt: setlist.updatedAt }, "/settlements/:id": { grossMinor: 100 },
     "/show-money/:eventId": { guaranteeMinor: 100, expectedUpdatedAt: event.updatedAt },
     "/songs/:id": { title }, "/tasks/:id": { title }, "/venue-relationships/:venueId": { tier: null },
-    "/venues/:id": { name }, "/workflow/notifications/:id/read": {}
+    "/venues/:id": { name }, "/workflow/notifications/:id/read": {},
+    "/approvals/:id/content": { expectedRevision: 1, idempotencyKey: "cross-band-edit-attempt", body: "Cross band edit attempt" }
   };
   return { ids, patches };
 }

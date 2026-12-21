@@ -4,7 +4,7 @@ import { ApprovalExecutionService, type ExecutionOptions } from "./approval-exec
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 import type { ApprovalDecisionInput } from "@storyboard/shared";
-import { assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
+import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
@@ -134,6 +134,8 @@ export type ApprovalCreateSpec = {
 type ApprovalTransactionClient = Pick<
   Prisma.TransactionClient,
   | "approvalRequest"
+  | "personalGoogleConnection"
+  | "integrationConnection"
   | "approvalReconciliation"
   | "auditEvent"
   | "bandEvent"
@@ -881,12 +883,13 @@ export class ApprovalsService {
     status: "executed" | "failed",
     payload: object,
     actorLabel: string,
-    actorOperatorId: string | null
+    actorOperatorId: string | null,
+    failureState: "unknown" | "failed" = "unknown"
   ) {
     return this.prisma.client.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId, artistId },
-        data: { status, payload, executionState: status === "executed" ? "confirmed" : "unknown" }
+        data: { status, payload, executionState: status === "executed" ? "confirmed" : failureState }
       });
       await this.reconcileApprovalRecommendation(
         tx,
@@ -1981,6 +1984,12 @@ export class ApprovalsService {
     return (await this.createMany(artistId, [data]))[0]!;
   }
 
+  auditRefusal(artistId: string, id: string, actor: Actor, kind: string) {
+    return this.audit.log({ artistId, aggregateType: kind === "batch" ? "Artist" : "ApprovalRequest",
+      aggregateId: id, action: "approval.decided", actorLabel: actor.email, actorOperatorId: actor.id,
+      metadata: { kind, outcome: "forbidden", surface: kind === "quick" ? "web_quick" : "web_approvals" } });
+  }
+
   async approve(artistId: string, id: string, email: string, operatorId: string, options: Review & { send?: boolean; batchKey?: string }) {
     requireReview(options);
     return accepted(await this.decisions.decide(artistId, id, { id: operatorId, email },
@@ -2255,6 +2264,7 @@ export class ApprovalsService {
             id,
             artistId,
             status: ApprovalStatus.approved, revision: approvalRow.revision, contentHash: approvalRow.contentHash, executionClaimId: null,
+            updatedAt: approvalRow.updatedAt,
             executionAttemptedAt: null
           },
           data: { payload: nextPayload as object }
@@ -2465,7 +2475,7 @@ export class ApprovalsService {
           return updated;
         }
         if (!outbound.campaign) throw new BadRequestException("Campaign send approval context not found");
-        const deliveryRows = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { approvalId: id }, select: { recipientId: true, status: true } });
+        const deliveryRows = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, approvalId: id }, select: { recipientId: true, status: true } });
         if (deliveryRows.length !== outbound.campaign.recipients.length) throw new BadRequestException("Campaign delivery context not found");
         const results: { recipientId: string; status: "sent" | "failed" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
         providerExecutionResult = {
@@ -2781,7 +2791,10 @@ export class ApprovalsService {
         ApprovalStatus.failed,
         nextPayload as object,
         actorLabel,
-        actorOperatorId
+        actorOperatorId,
+        (gmailAction(approvalRow) && isConfirmedGmailRejection(err)) ||
+          (err instanceof BadRequestException && !providerExecutionResult && approvalRow.actionType !== "social_post_batch")
+          ? "failed" : "unknown"
       );
       await this.audit.log({
         artistId,

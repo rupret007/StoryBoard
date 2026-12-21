@@ -107,7 +107,7 @@ test("a not found error from the single approval path is reported, not thrown", 
 
 function controllerFixture({ canMutate = true } = {}) {
   const calls = [];
-  const approvals = { approveBatch: async (...args) => { calls.push(args); return { batchKey: args[2], requested: args[1].length, approved: args[1].length, alreadyApproved: 0, failed: 0, complete: true, results: [] }; } };
+  const approvals = { auditRefusal: async () => {}, approveBatch: async (...args) => { calls.push(args); return { batchKey: args[2], requested: args[1].length, approved: args[1].length, alreadyApproved: 0, failed: 0, complete: true, results: [] }; } };
   const membership = { resolveArtistId: async (_op, _session, header) => header };
   const roles = { assertCanMutateWorkflow: async () => { if (!canMutate) throw new ForbiddenException("read only"); }, getRole: async () => "owner" };
   return { calls, controller: new ApprovalsController(approvals, membership, roles) };

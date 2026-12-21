@@ -58,8 +58,8 @@ test("each waiting item gets one-tap approve and set-aside; deciding records onl
   buttons(tree, "Not this one")[0].props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ path, init }) => [path, init.method, init.json ?? null]))), [
-    ["/approvals/a1/approve", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }],
-    ["/approvals/a2/reject", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }]
+    ["/approvals/quick/a1/approve", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }],
+    ["/approvals/quick/a2/reject", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }]
   ]);
   assert.equal(requests.some(({ path }) => path.includes("execute")), false, "nothing runs from here");
   assert.equal(refreshes.length, 2);
@@ -134,7 +134,7 @@ test("the phone queue tells a signed-out user to sign in before trying again", a
   assert.match(copy, /sign in again/i);
   assert.doesNotMatch(copy, /401|SESSION_EXPIRED/);
   assert.deepEqual(shared.bookingCopyLintViolations(copy), []);
-  assert.deepEqual(requests.map(({ path }) => path), ["/approvals/a1/approve"]);
+  assert.deepEqual(requests.map(({ path }) => path), ["/approvals/quick/a1/approve"]);
 });
 
 test("selected January pitches send in order after one deliberate tap and keep one result per row", async () => {
@@ -152,7 +152,7 @@ test("selected January pitches send in order after one deliberate tap and keep o
     });
   });
   const component = load(requests, [], async (path) => {
-    const draft = pendingDecision.find(({ id }) => path.split("/")[2] === id);
+    const draft = pendingDecision.find(({ id }) => path.split("/").at(-2) === id);
     if (!path.endsWith("/execute")) return draft;
     const sent = draft.id === "pitch-1";
     return { status: sent ? "executed" : "failed", payload: {
@@ -173,7 +173,7 @@ test("selected January pitches send in order after one deliberate tap and keep o
   assert.equal(checkbox("January pitch 3").props.checked, true);
   assert.deepEqual(requests, []);
   const selection = elements(component.render(props)).find(({ type }) => typeof type === "function" && type.name === "SendSelection");
-  assert.deepEqual([...selection.props.sends.selected], ["pitch-1", "pitch-3"]);
+  assert.deepEqual(Array.from(selection.props.sends.selected, row => row.id), ["pitch-1", "pitch-3"]);
   const send = selection.type(selection.props);
   assert.equal(send.type, "button");
   assert.equal(text(send), "Approve and send 2 selected");
@@ -181,8 +181,8 @@ test("selected January pitches send in order after one deliberate tap and keep o
   send.props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(requests.map(({ path }) => path), [
-    "/approvals/pitch-1/approve", "/approvals/pitch-1/execute",
-    "/approvals/pitch-3/approve", "/approvals/pitch-3/execute"
+    "/approvals/quick/pitch-1/approve", "/approvals/pitch-1/execute",
+    "/approvals/quick/pitch-3/approve", "/approvals/pitch-3/execute"
   ]);
   assert.ok(requests.every(({ artistId }) => artistId === "test-band"));
   const remaining = pendingDecision.filter(({ id }) => !["pitch-1", "pitch-3"].includes(id));
@@ -243,7 +243,7 @@ test("a reviewed phone send moves focus to its delivery result", async () => {
   assert.deepEqual(focused, []);
   buttons(initial, "Approve and send")[0].props.onClick();
   await new Promise(setImmediate);
-  assert.deepEqual(requests.map(r => r.path), ["/approvals/pitch/approve", "/approvals/pitch/execute"]);
+  assert.deepEqual(requests.map(r => r.path), ["/approvals/quick/pitch/approve", "/approvals/pitch/execute"]);
   assert.ok(requests.every(r => r.artistId === "example-band" && r.init.method === "POST" && r.init.headers["Idempotency-Key"]));
   assert.equal(requests[0].init.json.send, true);
   assert.equal(requests[1].init.json.contentHash, "b".repeat(64));

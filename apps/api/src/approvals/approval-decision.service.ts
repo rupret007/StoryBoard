@@ -123,6 +123,8 @@ export class ApprovalDecisionService {
   }
 
   async listDecisions(artistId: string, approvalId: string) {
+    const owned = await this.prisma.client.approvalRequest.findFirst({ where: { id: approvalId, artistId }, select: { id: true } });
+    if (!owned) throw new NotFoundException("Approval not found");
     const rows = await this.prisma.client.approvalDecision.findMany({
       where: { artistId, approvalId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, kind: true, surface: true, actorOperatorId: true, actorTelegramId: true,
@@ -178,6 +180,10 @@ export class ApprovalDecisionService {
           await audit("idempotency_conflict");
           return { outcome: "idempotency_conflict", message: messages.idempotency_conflict };
         }
+        if (prior.outcome === "applied" && !matchesBinding(locked)) {
+          await audit("content_mismatch");
+          return { outcome: "content_mismatch", message: messages.content_mismatch };
+        }
         await audit("duplicate");
         // A legacy approve replay must never authorize execution of a later edit.
         return { outcome: "duplicate", storedOutcome: prior.outcome,
@@ -192,7 +198,10 @@ export class ApprovalDecisionService {
       const contentHash = input.decision === "edit" ? row.contentHash! : input.contentHash;
       if (row.revision !== expectedRevision) outcome = "stale_revision";
       else if (!matchesBinding(row) || row.contentHash !== contentHash) outcome = "content_mismatch";
-      else if (row.executionClaimId || row.executionAttemptedAt ||
+      else if (surface === "automation" && row.actionType === "social_post_batch" && row.revision > 1) {
+        outcome = "not_pending";
+        message = "A person must approve this edited post.";
+      } else if (row.executionClaimId || row.executionAttemptedAt ||
         !(["pending", "proposed"].includes(row.status) || (kind === "edit" && row.status === "approved"))) {
         outcome = "not_pending";
         const last = await tx.approvalDecision.findFirst({ where: { artistId, approvalId: id, outcome: "applied" }, orderBy: { createdAt: "desc" } });

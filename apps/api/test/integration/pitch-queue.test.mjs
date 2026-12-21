@@ -162,6 +162,12 @@ test("January campaign drafts can be explicitly approved to send, and concurrent
   const approved = await afterReview(approvals, approvalOwner.id).approve(artistId, pending.id, "operator@example.test", null, { send: true });
   assert.equal(approved.actionType, "outbound_email_send_batch");
   assert.equal(approved.status, "approved");
+  assert.equal(approved.revision, 2);
+  const decision = await client.approvalDecision.findFirstOrThrow({ where: { artistId, approvalId: pending.id } });
+  assert.equal(decision.expectedRevision, 1);
+  assert.notEqual(decision.contentHash, approved.contentHash);
+  assert.equal(decision.resultHash, approved.contentHash);
+  assert.equal(approved.approvedSnapshot.actionType, approved.actionType);
   assert.deepEqual(approved.payload.drafts, pending.payload.drafts);
   assert.deepEqual(sent, []);
   const results = await Promise.allSettled([

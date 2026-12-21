@@ -52,3 +52,20 @@ test("viewers leave only an audit, and a conflicting key never changes the reque
   client.approvalDecision.findUnique = () => ({ requestFingerprint: "different" });
   assert.equal((await decide()).outcome, "idempotency_conflict");
 });
+
+test("web entry points determine audit surface and viewer refusals are audited", async () => {
+  const surfaces = [], refusals = [];
+  const routes = new controllers.ApprovalsController({
+    decisions: { decide: async (_band, _id, _actor, request) => {
+      surfaces.push(request.surface);
+      return { outcome: "applied", approval: row };
+    } },
+    auditRefusal: async (...args) => refusals.push(args)
+  }, { resolveArtistId: async () => "band" }, { ...roles });
+  await routes.decide(row.id, { ...input, decision: "approve", surface: "automation" }, actor, {});
+  await routes.quick(row.id, "approve", input, actor, {});
+  assert.deepEqual(surfaces, ["web_approvals", "web_quick"]);
+  routes.roles.assertCanMutateWorkflow = async () => { throw new Error("viewer"); };
+  await assert.rejects(routes.approve(row.id, actor, {}, "band", input), /viewer/);
+  assert.deepEqual(refusals, [["band", row.id, actor, "approve"]]);
+});

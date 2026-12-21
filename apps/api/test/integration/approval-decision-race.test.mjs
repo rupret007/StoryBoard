@@ -13,7 +13,7 @@ test("parallel decisions apply once, replay by fingerprint and cannot cross band
   assert.equal(replay.storedOutcome, results.slice(0, 2).find(r => r.outcome !== "duplicate").outcome);
   assert.equal((await decide({ decision: "reject" })).outcome, "idempotency_conflict");
   assert.equal((await service.decisions.listDecisions(artistId, id)).length, 6);
-  assert.deepEqual(await service.decisions.listDecisions(other, id), []);
+  await assert.rejects(service.decisions.listDecisions(other, id), e => e.getStatus() === 404);
   await assert.rejects(service.decisions.decide(other, id, actor, input), e => e.getStatus() === 404);
   const { id: decisionId, ...decision } = await client.approvalDecision.findFirstOrThrow({ where: { approvalId: id, outcome: "applied" } });
   assert.ok(decisionId);

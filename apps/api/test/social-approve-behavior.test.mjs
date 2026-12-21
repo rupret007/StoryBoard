@@ -138,7 +138,7 @@ function pendingApprovalGateFixture(postStatus) {
   const reviewFingerprint = socialReviewFingerprint(post, "mock");
   const unchangedTargets = [reviewTargetInput(target)];
   const approval = {
-    id: "approval-1", artistId: "artist-1", status: "pending",
+    id: "approval-1", artistId: "artist-1", status: "pending", revision: 1,
     actionType: "social_post_batch", sourceKey: "social_post:post-1",
     executionAttemptedAt: null,
     payload: { reviewFingerprint, caption: target.caption }

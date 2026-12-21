@@ -545,3 +545,47 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
     assert.match(words(alert), expected);
   }
 });
+
+test("a refreshed pitch loses its selection instead of inheriting consent", () => {
+  const { component } = load();
+  const first = render(component, queue([approval()]));
+  all(first).find(node => node.props.type === "checkbox").props.onChange();
+  assert.ok(button(render(component, queue([approval()])), "Approve and send 1 selected"));
+  const after = render(component, queue([approval({ revision: 2, contentHash: "b".repeat(64) })]));
+  assert.match(words(after), /1 selected pitch changed since you picked it. Review it again./);
+  assert.equal(button(after, "Approve and send 1 selected"), undefined);
+  assert.equal(all(after).find(node => node.props.type === "checkbox").props.checked, false);
+});
+
+test("retry keeps the promoted campaign binding and disappears after a later edit", async () => {
+  const promoted = approval({ revision: 2, contentHash: "b".repeat(64), status: "approved", executionAttemptedAt: null });
+  const { component, calls } = load({ respond: async path => {
+    if (path.endsWith("/execute")) throw new Error("Disconnected");
+    return promoted;
+  } });
+  button(render(component, queue([approval({ actionType: "outbound_email_batch", campaignId: "example-campaign" })])), "Approve and send").props.onClick();
+  await settle();
+  button(render(component, queue([])), "Retry approved send").props.onClick();
+  await settle();
+  const requests = calls.filter(([path]) => path.endsWith("/execute")).map(([, init]) => init);
+  assert.equal(requests.length, 2);
+  for (const init of requests) {
+    assert.equal(init.json.expectedRevision, 2);
+    assert.equal(init.json.contentHash, promoted.contentHash);
+    assert.equal(init.headers["Idempotency-Key"], requests[0].headers["Idempotency-Key"]);
+  }
+  assert.equal(button(render(component, queue([approval({ revision: 3 })])), "Retry approved send"), undefined);
+});
+
+test("lost response retries reuse a key scoped to the action, binding and batch", () => {
+  const { reviewedAction, reviewKey, finishReview } = loadWebModule("../src/lib/approval-review.ts");
+  const key = (row, kind) => reviewedAction(row, kind).headers["Idempotency-Key"];
+  const first = key(approval(), "approve");
+  assert.equal(key(approval(), "approve"), first);
+  assert.notEqual(key(approval(), "reject"), first);
+  assert.notEqual(key(approval({ revision: 2 }), "approve"), first);
+  assert.notEqual(key(approval({ contentHash: "c".repeat(64) }), "approve"), first);
+  assert.equal(reviewKey(["band", "batch", [approval()]]), reviewKey(["band", "batch", [approval()]]));
+  finishReview(first);
+  assert.notEqual(key(approval(), "approve"), first);
+});

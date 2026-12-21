@@ -1,6 +1,8 @@
 import type { ApprovalRequest } from "./types";
 
-const requests = new Map<string, string>();
+// Kept on globalThis so api.ts can retire a key after a known response without importing this file.
+const reviewKeyStore = globalThis as { __bandduderApprovalReviewKeys?: Map<string, string> };
+const requests = (reviewKeyStore.__bandduderApprovalReviewKeys ??= new Map<string, string>());
 
 export function reviewKey(binding: unknown) {
   const fingerprint = JSON.stringify(binding);
@@ -10,6 +12,13 @@ export function reviewKey(binding: unknown) {
     requests.set(fingerprint, key);
   }
   return key;
+}
+
+export function finishReview(key: string) {
+  // forEach, not for..of: the web unit harness downlevels Map iteration to a no-op.
+  requests.forEach((pending, binding) => {
+    if (key === pending) requests.delete(binding);
+  });
 }
 
 export function reviewedAction(row: Pick<ApprovalRequest, "id" | "revision" | "contentHash">,

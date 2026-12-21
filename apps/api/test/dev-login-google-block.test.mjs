@@ -331,6 +331,7 @@ test("Dev login cannot execute an approval that would use a band's real Google c
   const prisma = {
     client: new Proxy({
       artistMembership: { findUnique: async () => ({ role: "owner" }) },
+      approvalDecision: { findUnique: async () => null },
       approvalRequest: {
         findFirst: async () => boundFixture({ id: "approval-a", artistId: "real-band-id", status: "approved", actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: "talent@example.test", subject: "Re: Offer", body: "Thanks" } }] } })
       }

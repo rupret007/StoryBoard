@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+const { approvalContentHash } = createRequire(import.meta.url)("../../dist/approvals/approval-content-hash.js");
 import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
@@ -116,9 +118,14 @@ test("a declined Gmail write can be prepared again without sending the successfu
     where: { id: first.approval.id },
     data: { payload: { ...first.approval.payload, bookingAgentCompliance: true } }
   });
+  // This fixture write stands in for content prepared with compliance headers, so
+  // rebind it the way a fresh review would before the owner approves.
+  const edited = await client.approvalRequest.findUniqueOrThrow({ where: { id: first.approval.id } });
+  await client.approvalRequest.update({ where: { id: edited.id }, data: { contentHash: approvalContentHash(edited) } });
   await approve(first.approval.id);
   const partial = await execute(first.approval.id);
   assert.equal(partial.status, "failed");
+  assert.equal(partial.executionState, "failed");
   assert.deepEqual(partial.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "sent"]);
   const campaign = await inspect();
   assert.equal(campaign.approvalState.lifecycleStage, "send_rejected");
@@ -132,7 +139,7 @@ test("a declined Gmail write can be prepared again without sending the successfu
   assert.equal(replacement.approval.payload.bookingAgentCompliance, true);
   assert.equal(replacement.approval.status, "pending");
   assert.deepEqual([...attempts].sort(), [accepted, rejected]);
-  await assert.rejects(() => execute(first.approval.id), /confirm delivery/);
+  await assert.rejects(() => execute(first.approval.id), /previously failed/);
   await assert.rejects(() => execute(replacement.approval.id), /Only approved/);
   await approve(replacement.approval.id);
   assert.equal((await execute(replacement.approval.id)).status, "executed");
@@ -151,9 +158,10 @@ test("a dropped connection leaves the original pitch unconfirmed and blocks an u
   const first = await prepare();
   await approve(first.approval.id);
   const failed = await execute(first.approval.id);
+  assert.equal(failed.executionState, "unknown");
   assert.deepEqual(failed.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "unknown"]);
   const campaign = await inspect();
-  assert.equal(campaign.approvalState.lifecycleStage, "failed_needs_reconciliation");
+  assert.equal(campaign.approvalState.lifecycleStage, "execution_unknown");
   assert.equal(campaign.approvalState.canPrepareReplacement, false);
   assert.equal((await prepare()).approval.id, first.approval.id);
   for (let attempt = 0; attempt < 2; attempt++) {

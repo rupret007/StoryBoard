@@ -56,7 +56,7 @@ export async function mediaDigest(path: string) {
 
 // Adapters read files in chunks. Verify a private copy so replacing the source
 // between verification and any chunk cannot substitute unreviewed bytes.
-export async function verifiedMedia(path: string, binding: { sha256?: string; byteSize: number }) {
+export async function verifiedMedia(path: string, binding: { sha256?: string | undefined; byteSize: number }) {
   const dir = await mkdtemp(resolve(tmpdir(), "social-upload-"));
   const file = resolve(dir, "upload");
   const dispose = () => rm(dir, { recursive: true, force: true });

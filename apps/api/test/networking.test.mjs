@@ -1,4 +1,4 @@
-import { boundFixture, reviewed } from "./helpers/approval-review.mjs";
+import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -700,6 +700,7 @@ test("the execution claim rechecks the link and approval version before the adap
       } })
     }, { enqueueApprovalNotify: async () => {} });
     Object.assign(approval, boundFixture(approval));
+    Object.assign(client, decisionFixture(client.approvalRequest.findFirst));
     client.artistMembership = { findUnique: async () => ({ role: "owner" }) };
     const execute = () => reviewed(service, "owner").executeApproved(active, approval.id, "Owner");
     if (scenario === "valid") {

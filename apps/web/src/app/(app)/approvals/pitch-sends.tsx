@@ -140,7 +140,7 @@ function sameReview(a: Picked, b: Picked) {
   return a.id === b.id && a.revision === b.revision && a.contentHash === b.contentHash;
 }
 
-export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, queue: import("@/lib/types").ApprovalWorkQueue | null) {
+export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, queue: import("@/lib/types").ApprovalWorkQueue | null, quick = false) {
   const [selected, setSelected] = useState<Picked[]>([]);
   const [changed, setChanged] = useState(0);
   const [previous, setPrevious] = useState(queue);
@@ -148,7 +148,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
   const [results, setResults] = useState<SendResult[]>([]);
   const locked = useRef(false);
 
-  if (previous !== queue) {
+  if (previous !== queue && (selected.length || results.some(result => result.retry))) {
     setPrevious(queue);
     const current = queue?.pendingDecision ?? [];
     const remaining = selected.filter(pick => current.some(row => sameReview(row, pick)));
@@ -180,7 +180,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
         let result: SendResult | null = null;
         if (!alreadyApproved) {
           try {
-            reviewed = await fetchBand<ApprovalRequest>(`${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
+            reviewed = await fetchBand<ApprovalRequest>(quick ? `/approvals/quick/${encodeURIComponent(approval.id)}/approve` : `${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
             const refusal = sendRefusal(cause);
             result = {
