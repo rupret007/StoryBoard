@@ -71,10 +71,12 @@ export default async function TeamPage() {
     );
   }
 
-  const currentRole = me.memberships.find(
+  const currentMembership = me.memberships.find(
     (m) => m.artistId === activeArtistId
-  )?.role;
+  );
+  const currentRole = currentMembership?.role;
   const isOwner = currentRole === "owner";
+  const bandName = currentMembership?.artistName ?? "This band";
 
   let loadError = false;
   let members: MemberRow[] = [];
@@ -114,6 +116,7 @@ export default async function TeamPage() {
     <TeamClient
       key={activeArtistId}
       artistId={activeArtistId}
+      selectedBandName={bandName}
       isOwner={isOwner}
       loadError={loadError}
       initialMembers={members}

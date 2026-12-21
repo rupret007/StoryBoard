@@ -255,6 +255,7 @@ test("a repeat create with the same source key but different work is still refus
 function approvingService(row) {
   const state = { row: structuredClone(row), updates: 0 };
   const tx = {
+    artistMembership: { findUnique: async () => ({ role: "owner" }) },
     ...decisionFixture(async () => structuredClone(state.row)),
     approvalRequest: {
       findFirst: async () => structuredClone(state.row),

@@ -1,3 +1,4 @@
+import { canActOnApproval } from "@storyboard/shared";
 import { cardSource, projectApprovalCard } from "./approval-card.projector";
 import { surfaceReport } from "./approval-surface-sync";
 import { readGrant } from "../plan/entitlements";
@@ -2141,7 +2142,7 @@ export class ApprovalsService {
         const row = await this.prisma.client.approvalRequest.findFirst({ where: { id, artistId } });
         if (row && ["approved", "executed"].includes(row.status)) {
           const role = await new RolePolicyService(this.prisma).getRole(actorOperatorId, artistId);
-          if (role === "viewer" || (row.actionType === "social_post_batch" && role !== "owner"))
+          if (!canActOnApproval(role, row.actionType))
             throw new ForbiddenException();
           const item = byId.get(id)!;
           if (row.revision !== item.expectedRevision || row.contentHash !== item.contentHash || !matchesBinding(row))

@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
+import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 
 const RANK: Record<ArtistMembershipRole, number> = {
@@ -14,9 +15,10 @@ export class RolePolicyService {
 
   async getRole(
     operatorId: string,
-    artistId: string
+    artistId: string,
+    db: Pick<Prisma.TransactionClient, "artistMembership"> = this.prisma.client
   ): Promise<ArtistMembershipRole> {
-    const m = await this.prisma.client.artistMembership.findUnique({
+    const m = await db.artistMembership.findUnique({
       where: { operatorId_artistId: { operatorId, artistId } }
     });
     if (!m) {

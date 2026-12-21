@@ -1,3 +1,4 @@
+import { canActOnApproval } from "@storyboard/shared";
 import { cardSource } from "./approval-card.projector";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
@@ -165,7 +166,6 @@ export class ApprovalDecisionService {
   }
 
   private async commit(artistId: string, id: string, actor: Actor, input: Decision | Edit): Promise<Result> {
-    const role = await new RolePolicyService(this.prisma).getRole(actor.id, artistId);
     const { decision: kind, expectedRevision, surface, idempotencyKey } = input;
     const requestFingerprint = sha256(JSON.stringify([artistId, id, kind, surface, expectedRevision,
       input.decision === "edit" ? (input.to === undefined ? [input.subject, input.body] : [input.to, input.subject, input.body, input.contentHash]) : input.contentHash,
@@ -177,7 +177,8 @@ export class ApprovalDecisionService {
         artistId, aggregateId: id, aggregateType: "ApprovalRequest", actorLabel: actor.email, actorOperatorId: actor.id,
         action: "approval.decided", metadata: { surface, kind, revision: expectedRevision, outcome, executionState }
       } });
-      if (role === "viewer" || (locked.actionType === "social_post_batch" && role !== "owner")) {
+      const role = await new RolePolicyService(this.prisma).getRole(actor.id, artistId, tx);
+      if (!canActOnApproval(role, locked.actionType)) {
         await audit("forbidden");
         return { outcome: "forbidden", message: messages.forbidden };
       }

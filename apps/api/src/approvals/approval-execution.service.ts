@@ -1,3 +1,4 @@
+import { canActOnApproval } from "@storyboard/shared";
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { ApprovalRequest, Prisma } from "../generated/prisma/client";
@@ -25,7 +26,7 @@ export class ApprovalExecutionService {
     requireReview(input);
     const role = await new RolePolicyService(this.prisma).getRole(actor.id, artistId);
     let row = await this.load(artistId, id);
-    if (role === "viewer" || (row.actionType === "social_post_batch" && role !== "owner")) {
+    if (!canActOnApproval(role, row.actionType)) {
       await this.prisma.client.auditEvent.create({ data: { artistId, aggregateType: "ApprovalRequest", aggregateId: id,
         actorOperatorId: actor.id, actorLabel: actor.email, action: "approval.decided",
         metadata: { kind: "execute", outcome: "forbidden", revision: input.expectedRevision, surface: "web_approvals" } } });
@@ -73,6 +74,10 @@ export class ApprovalExecutionService {
     if (!frozen)
       throw new ConflictException({ code: "content_mismatch", message: messages.content_mismatch });
     if (row.executionClaimId) return null;
+    const liveRole = await new RolePolicyService(this.prisma).getRole(actor.id, artistId);
+    if (!canActOnApproval(liveRole, row.actionType)) {
+      throw new ForbiddenException(messages.forbidden);
+    }
     const result = await this.run(frozen, actor.email, { actorOperatorId: actor.id, dryRun: !!input.dryRun, record });
     if (result) return result;
     const winner = await this.prisma.client.approvalDecision.findUnique({ where });
