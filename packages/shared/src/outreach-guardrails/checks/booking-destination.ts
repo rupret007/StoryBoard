@@ -2,7 +2,7 @@ import { mentions, namesCity, startsWithCity } from "../city-aliases";
 import { finding } from "../copy";
 import type { Check } from "../types";
 
-export const opener = /\b(?:opening (?:slots?|spots?|act|for|at)|openers?|(?:we|us) (?:to )?open (?:for|at|on|a|an)|support slot|jump on (?:a|the) bill)\b/i;
+export const opener = /\b(?:opening (?:slots?|spots?|act|for)|openers?|(?:we|us) (?:to )?open (?:for|at|on|a|an)|support slot|jump on (?:a|the) bill)\b/i;
 export const lineup = /\b(?:hold a date|bring bands|put together (?:a|the) (?:bill|lineup)|build (?:a|the) (?:bill|lineup)|our own show)\b/i;
 const performance = /\b(?:shar(?:e|ing) (?:an? |the )?(?:[\w'-]+ ){0,3}(?:bill|show|stage)|play(?:ing)? (?:a show|a gig|together|in|at)|book(?:ing)? (?:a|an|some) (?:show|gig|date)s?|spot for us|show swap|looking for (?:a |an |some )?(?:shows?|gigs?|dates?))\b/i;
 const visit = /\b(?:we(?:['’]re| are|['’]d like to| want to| hope to| would love to)?|i(?:['’]m| am| would like to)?)\s+(?:(?:looking|hoping|planning) to )?(?:(?:come|coming|heading|travel(?:l?ing)?) (?:up |down |out )?to|(?:play|playing|perform|performing)(?: a show| a gig)? in|(?:book|looking for) (?:a show|shows|a gig|gigs) in)\s+/gi;
@@ -21,7 +21,7 @@ export const bookingDestination: Check = ({ body, subject, intent }, ctx) => {
   const kind = ctx.recipientKind ?? intent?.recipientKind;
   if (kind && !["venue", "promoter", "local_band"].includes(kind)) return [];
   const text = (subject ?? "") + "\n" + body;
-  const open = opener.test(text);
+  const open = opener.test(text) || /\bopening at\b/i.test(body);
   const build = lineup.test(text);
   if (!open && !build && !performance.test(text)) return [];
   const city = ctx.targetCity || intent?.target.city;
