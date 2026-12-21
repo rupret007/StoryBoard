@@ -37,6 +37,7 @@ const money = new ShowMoneyService(prisma, audit);
 const created = { artists: [], operators: [] };
 after(async () => {
   await client.settlement.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.operator.deleteMany({ where: { id: { in: created.operators } } });
   await client.$disconnect();

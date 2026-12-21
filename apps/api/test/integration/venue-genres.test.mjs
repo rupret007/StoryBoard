@@ -25,6 +25,7 @@ const venues = new venuesMod.VenuesService(prisma, new auditMod.AuditService(pri
 const controller = new controllerMod.VenuesController(venues, null, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.operator.deleteMany({ where: { id: { in: created.operators } } });
   await client.$disconnect();

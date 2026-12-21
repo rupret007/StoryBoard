@@ -36,6 +36,7 @@ const day = new Date("2027-03-13T12:00:00Z");
 
 after(async () => {
   await client.bookingCampaign.deleteMany({ where: { artistId: { in: testBands } } });
+  await client.auditEvent.deleteMany({ where: { artistId: { in: testBands } } });
   await client.artist.deleteMany({ where: { id: { in: testBands } } });
   await client.operator.deleteMany({ where: { id: { in: testOperators } } });
   await client.$disconnect();

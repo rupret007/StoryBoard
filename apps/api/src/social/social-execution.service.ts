@@ -1,3 +1,4 @@
+import { ownsPostRelations } from "./social-post-ownership";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -86,10 +87,11 @@ export class SocialExecutionService implements SocialPublisherPort {
         targets: { include: { account: true } },
         mediaAsset: true,
         approval: true,
-        sendLogs: { orderBy: { attemptedAt: "desc" }, take: 40 }
+        event: { select: { artistId: true } },
+        sendLogs: { where: { artistId }, orderBy: { attemptedAt: "desc" }, take: 40 }
       }
     });
-    if (!post || post.targets.some((target) => target.account && target.account.artistId !== artistId)) {
+    if (!post || !ownsPostRelations(artistId, post)) {
       throw new NotFoundException("Social post not found");
     }
     return post;

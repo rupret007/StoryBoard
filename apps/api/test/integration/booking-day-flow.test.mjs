@@ -103,6 +103,7 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
     try {
       await app?.close();
       await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
     } finally {

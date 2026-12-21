@@ -37,6 +37,7 @@ const controller = new BookingRepliesController(service, new MembershipService(p
 after(async () => {
   try {
     await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
+    await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
     await client.artist.deleteMany({ where: { id: { in: artists } } });
     await client.operator.deleteMany({ where: { id: { in: operators } } });
   } finally {

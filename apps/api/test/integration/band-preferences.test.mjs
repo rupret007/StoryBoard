@@ -25,6 +25,7 @@ test("owner changes are isolated, audited, bounded and visible to members and As
   const [a, b] = ids;
   const operators = [];
   t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: { in: ids } } });
     await client.artist.deleteMany({ where: { id: { in: ids } } });
     await client.operator.deleteMany({ where: { id: { in: operators } } });
     await client.$disconnect();

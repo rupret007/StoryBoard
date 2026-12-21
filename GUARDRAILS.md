@@ -299,3 +299,35 @@ Covered by the inline approval card component tests, Pet Shop integration tests 
 - **Draft receipt honesty.** `delivery()` only reports `drafted` for an executed Gmail-draft batch when `executionResult.drafts` is non-empty and every entry carries a `draftId` or `id`. An executed row with no confirmed receipt reads `uncertain`, never a false `drafted`. Covered by `approval-card.test.mjs`.
 - **Ask never attaches an unopenable card.** Before setting `approvalId`/`approvalCards` on an Ask answer, the cited approval's payload must parse with the same `outboundEmailBatchPayloadSchema` gate `cardSource` uses, with exactly one draft. Ask's citation lookup is a second, differently-scoped `approvalRequest.findMany` call from any band-specific lookup already running for that intent; test doubles must not assume only one shape of call. Covered by `approval-card.test.mjs` and `ask-social-status.test.mjs`.
 - **Hook band-switch reset.** `useApprovalDecision` resets `card`, `draft`, `history`, `notice`, and `needsRefresh` synchronously when `artistId`/`approvalId` change, before the new card's fetch resolves — not only across a parent remount. A stale-revision reload (409) keeps `needsRefresh` true with an "Updated to revision N — review before approving" banner until the user explicitly acknowledges or starts an edit; unsaved draft text survives either way. A card update after a decision that reads `delivery: "uncertain"` announces "Delivery uncertain. Check Gmail before retrying.", never "Decision recorded." The mailbox line never prints a raw mailbox id; `mock`/`env`/a hashed id render as "Simulated mailbox"/"Configured mailbox"/"Connected Gmail". Covered by `inline-approval-card.test.mjs`.
+## Tenant isolation inventory and sweep
+
+A new model, route, worker job, or cross-band relationship is easy to add without a matching isolation test. PR 60 made the inventory itself a permanent, fail-closed CI invariant instead of relying on a reviewer to notice a gap.
+
+**The invariant.** `apps/api/test/tenant-inventory.test.mjs` fails CI if:
+- Any Prisma model is unclassified — every model in `prisma/schema.prisma` must be direct artist-scoped (its own `artistId` column, detected automatically from `schemaModels()`), indirect artist-scoped (listed in `INDIRECT_MODELS` with an explicit parent-relation chain), or a justified global exception (listed in `GLOBAL_EXCEPTIONS` with a reason). A stale entry — one that no longer matches its claimed classification — fails the same way as a missing one.
+- Any controller route is uncovered or unclassified — every route in `apps/api/test/artist-routes.mjs` must resolve `MembershipService.resolveArtistId` or carry an exact-match, non-empty justification in `apps/api/test/route-exemption-reasons.mjs` (shared with `isolation-sweep.test.mjs`, never duplicated).
+- Any indirect child model's declared parent does not actually resolve to a direct artist-scoped model.
+- Any BullMQ worker job name dispatched by `workflow-job-processor.service.ts` (derived from its own `case` labels in `apps/api/test/worker-job-inventory.mjs`, not a hand-copied list) is missing from `JOB_SCOPE` or has a stale entry there.
+
+- Worker dispatch accepts literal cases only. Unknown queue branches, booking constants and Worker sites fail discovery in `apps/api/test/tenant-inventory.test.mjs`.
+- Both ends of a relation must resolve to the same band. `apps/api/test/integration/cross-band-isolation.test.mjs` seeds foreign live setlist items and social send targets.
+- Social workspace and detail reads exclude foreign media, approvals, events, accounts and logs. See `apps/api/test/social-workspace-read.test.mjs`.
+- Audit samples are capped at 50 rows. `apps/api/test/tenant-inventory.test.mjs` rejects wildcard, unaliased and disguised payload projections and unexpected result fields.
+- Dual-member requests for foreign and missing records must return identical 404 responses and leave both bands and the queue unchanged. See `apps/api/test/integration/cross-band-isolation.test.mjs` and `apps/api/test/e2e-provider-isolation.test.mjs` for HTTP provider interception.
+- Guardrail denials create no report. The owning band must receive a report for the same approval in `apps/api/test/integration/cross-band-isolation.test.mjs`. `apps/api/test/tenant-inventory.test.mjs` pins both PR 23 models and the route.
+- Compiled Nest routes, including explicit HEAD handlers, must match AST discovery in `apps/api/test/isolation-sweep.test.mjs`. `apps/api/test/tenant-inventory.test.mjs` exercises inheritance, aliases and stacked decorators.
+- An absent optional parent must never suppress sibling comparisons. `apps/api/test/tenant-inventory.test.mjs` verifies the declared ownership chain uses required foreign keys.
+- Fixture cleanup deletes audit events by artist ID before removing bands. `apps/api/test/integration/cross-band-isolation.test.mjs` verifies that no fixture events survive.
+- Every integration test that deletes fixture bands, including raw SQL deletes from the Artist table, must delete those bands' audit events first, because `AuditEvent.artistId` has no foreign key. `apps/api/test/tenant-inventory.test.mjs` (integration teardowns delete fixture audit events before deleting bands) fails CI on any integration file that deletes bands without cleaning audit events, so `pnpm db:audit-relationships` stays at 0 issues right after `pnpm test:integration`.
+- `NetworkConnectionVenue` already has the `network_connection_venue_same_band` trigger. Its generated relationship audit provides defense in depth, with coverage in `apps/api/test/tenant-inventory.test.mjs`.
+
+**Worker inputs that are not directly band-scoped stay justified and hardened.** `venue.enrich` carries only `venueId`, not `artistId`. `workflow-job-processor.service.ts`'s `venueEnrich()` now resolves that venue's owning `Venue.artistId` and stamps it onto the audit event before writing, matching every other job handler's pattern; `tenant-inventory.test.mjs` dispatches a job and checks the recorded owner.
+
+**Exact test and audit commands:**
+```bash
+pnpm db:generate
+node --test apps/api/test/tenant-inventory.test.mjs
+node --test apps/api/test/isolation-sweep.test.mjs apps/api/test/route-artist-scope.test.mjs apps/api/test/e2e-provider-isolation.test.mjs
+STORYBOARD_TEST_DATABASE_URL=... DATABASE_URL=... node --test --test-concurrency=1 apps/api/test/integration/cross-band-isolation.test.mjs
+DATABASE_URL=... pnpm db:audit-relationships
+```

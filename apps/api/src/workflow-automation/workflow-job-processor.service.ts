@@ -191,10 +191,9 @@ export class WorkflowJobProcessorService {
         return this.tokenHealth(artistId);
       case "band.deletion.execute":
         return this.bandDeletionExecute(artistId, scheduledAt);
-      default:
-        this.log.warn(`unknown job: ${job.name}`);
-        return { ok: false, unknown: job.name };
     }
+    this.log.warn(`unknown job: ${job.name}`);
+    return { ok: false, unknown: job.name };
   }
 
   /** Read-only provider check for one band's stored credentials. Tokens are never logged. */
@@ -232,7 +231,11 @@ export class WorkflowJobProcessorService {
 
   private async venueEnrich(job: Job) {
     const venueId = job.data?.venueId as string | undefined;
+    const venue = venueId
+      ? await this.prisma.client.venue.findUnique({ where: { id: venueId }, select: { artistId: true } })
+      : null;
     await this.audit.log({
+      artistId: venue?.artistId ?? null,
       aggregateType: "Venue",
       aggregateId: venueId ?? "unknown",
       action: "job.venue_enrich.completed",
