@@ -2017,7 +2017,6 @@ export class ApprovalsService {
     const reject = options.decision === "reject";
     const execute = options.decision === "approve_and_send";
     let sendFields: { actionType?: string; payload?: object } = {};
-    if (!reject && guarded(approvalRow.actionType)) await this.guardrails.enforce(tx, approvalRow);
     if (!reject) {
       // A broken campaign must stay reviewable so its follow-up dates can be repaired.
       if (isCampaignOutboundActionType(approvalRow.actionType) &&
@@ -2040,6 +2039,8 @@ export class ApprovalsService {
       }
     }
     const outbound = { ...approvalRow, ...sendFields };
+    // Check the exact content being approved, after payload validation so a broken campaign keeps its repair message.
+    if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const mailbox = !reject && gmailAction(outbound)
       ? adapterMailbox(await this.registryResolver.resolveForArtist(artistId, actor.id)) : undefined;
     const approvedHash = approvalContentHash(outbound, mailbox);

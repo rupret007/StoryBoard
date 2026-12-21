@@ -1,3 +1,4 @@
+import { isolatedGuardrails } from "./guardrail-store.mjs";
 import { boundFixture, decisionFixture, review } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
