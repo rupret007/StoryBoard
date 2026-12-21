@@ -220,6 +220,10 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
     return post.id;
   };
 
+  await client.socialPost.create({ data: {
+    artistId: stalemate, voiceKey: "unknown", status: "approved", note: "PRIVATE_SCHEDULE_NOTE",
+    metricoolPostId: "PRIVATE_SCHEDULE_REF", targets: { create: { platform: "facebook", status: "pending", caption: "PRIVATE_COPY" } }
+  } });
   const manic = await receipt(stalemate, "Manic", "instagram", "posted", "sent", "real", published, { deliveryState: "published" });
   await receipt(stalemate, "Simulated clip", "facebook", "posted", "simulated", "mock", at, {});
   await receipt(stalemate, "Private upload clip", "youtube", "posted", "sent", "real", at, { deliveryState: "published" });
@@ -309,7 +313,7 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   const emptyId = await band("Example Empty");
   const emptyMember = await operator(emptyId, "member");
   const empty = await ask(emptyMember, emptyId, "How's our social?");
-  assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
+  assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, promotion-kit task, or saved reference is recorded/);
   assert.match(empty.answer, /No Metricool blog is saved for this band/);
   assert.equal(empty.mode, "deterministic");
 
@@ -322,6 +326,9 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   assert.equal(panel.externalWrites, false);
   assert.equal(panel.readOnly, true);
   assert.equal(panel.artistId, stalemate);
+  assert.equal(panel.savedReferences.count, 1);
+  assert.match(status.answer, /1 saved reference/);
+  assert.doesNotMatch(JSON.stringify([status, panel, opposite]), /PRIVATE_SCHEDULE|PRIVATE_COPY/);
   assert.equal(panel.daysDark, 52);
   assert.equal(panel.lastConfirmedPost.postId, manic);
   assert.equal(panel.lastConfirmedPost.platform, "Instagram");

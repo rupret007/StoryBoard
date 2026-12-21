@@ -14,7 +14,8 @@ import {
   socialTargetReceiptStatus,
   projectSocialReceiptOutcome,
   utcCalendarDateInputValue,
-  type SocialStatusPanel
+  type SocialStatusPanel,
+  type SocialStatusSavedReferenceItem
 } from "@storyboard/shared";
 
 const DAY_MS = 86_400_000;
@@ -29,7 +30,8 @@ const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
   tiktok: "TikTok"
 };
-const EMPTY_NOTE = "No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded for this band.";
+const EMPTY_NOTE = "No confirmed public post, pending social approval, stuck receipt, promotion-kit task, or saved reference is recorded for this band.";
+const TRUNCATION_NOTE = "Showing the 100 most recently updated posts for this band. Older posts are not included here.";
 
 export type SocialStatusEvidence = {
   id: string;
@@ -43,6 +45,8 @@ export type SocialStatusPost = {
   id: string;
   artistId?: string | null;
   note?: string | null;
+  /** Legacy post-level Metricool reference. Never shown as a date, caption, or platform claim. */
+  metricoolPostId?: string | null;
   targets?: SocialStatusTarget[] | null;
   sendLogs?: SocialStatusLog[] | null;
 };
@@ -53,6 +57,8 @@ export type SocialStatusTarget = {
   status?: string | null;
   externalPostId?: string | null;
   enabled?: boolean | null;
+  /** The saved brand/account this target is bound to, if any. */
+  accountId?: string | null;
 };
 
 export type SocialStatusLog = {
@@ -167,6 +173,42 @@ function section(title: string, lines: string[]) {
   return [title, ...shown.map((line) => `• ${line}`), ...more].join("\n");
 }
 
+// Local references are scoped to this band. The external ID alone proves
+// neither current ownership nor publication. Group across all visible posts.
+function scheduleReferences(artistId: string, posts: SocialStatusPost[]): SocialStatusSavedReferenceItem[] {
+  const references = new Map<string, Map<string, Set<string>>>();
+  for (const post of posts) {
+    if (!sameBand(artistId, post.artistId)) continue;
+    const targets = rowsOf(post.targets);
+    const enabled = targets.filter(target => target.enabled === true);
+    if (targets.length && !enabled.length) continue;
+    const id = post.metricoolPostId?.trim();
+    if (id && !references.has(id)) references.set(id, new Map());
+    for (const target of enabled) {
+      if (target.status !== "scheduled_in_metricool") continue;
+      const key = target.externalPostId?.trim() || id;
+      if (!key) continue;
+      const platforms = references.get(key) ?? new Map<string, Set<string>>();
+      const platform = platformLabel(target.platform);
+      const accounts = platforms.get(platform) ?? new Set<string>();
+      accounts.add(target.accountId?.trim() ?? "");
+      platforms.set(platform, accounts);
+      references.set(key, platforms);
+    }
+  }
+  return Array.from(references.values(), (platforms, index) => {
+    const ambiguous = Array.from(platforms.values()).some(accounts => accounts.size > 1);
+    const names = Array.from(platforms.keys()).sort().join(", ");
+    const summary = ambiguous ? "Conflicting account records. Check which account owns the post."
+      : names ? names + " listed locally. Check the calendar." : "Platform unverified. Check the original post.";
+    return {
+      id: "schedule-" + (index + 1), summary,
+      reason: ambiguous ? "ambiguous_ownership" : names ? "recorded_target" : "legacy_reference",
+      href: SOCIAL_HREF
+    };
+  });
+}
+
 /**
  * Read-only social status for one band.
  * Promotion-kit due days are the UTC calendar day stored by the kit (the venue's local day),
@@ -181,6 +223,8 @@ export function presentSocialStatus(input: {
   tasks?: SocialStatusTask[] | null;
   snapshots?: SocialStatusSnapshot[] | null;
   metricool?: { blogId: string } | null;
+  /** True when the 100-row post read may be missing older posts. */
+  postsTruncated?: boolean;
 }): SocialStatusRead {
   const artistId = input.artistId;
   const now = input.now;
@@ -190,7 +234,12 @@ export function presentSocialStatus(input: {
   const stuckItems: SocialStatusPanel["stuckReceipts"]["items"] = [];
   const notPublic: string[] = [];
   const seenReceipt = new Set<string>();
-  let scheduledInMetricool = 0;
+  const savedReferenceItems = scheduleReferences(artistId, rowsOf(input.posts));
+  const savedReferences = savedReferenceItems.map(item => item.summary);
+  const scheduleNote = socialScheduleNote(input.metricool, savedReferences.length);
+  if (savedReferences.length) evidenceRows.push(evidence("schedule", "Calendar review", SOCIAL_HREF, scheduleNote, {
+    type: "social_saved_reference", count: savedReferences.length, verified: false
+  }));
 
   for (const post of rowsOf(input.posts)) {
     if (!sameBand(artistId, post.artistId)) continue;
@@ -205,7 +254,6 @@ export function presentSocialStatus(input: {
         externalPostId: latest.externalPostId ?? target.externalPostId ?? null,
         requestSummary: latest.requestSummary
       }) : null;
-      if ((target.status ?? "") === "scheduled_in_metricool") scheduledInMetricool += 1;
       const status = socialTargetReceiptStatus({
         status: target.status ?? "",
         externalPostId: target.externalPostId ?? null
@@ -218,7 +266,7 @@ export function presentSocialStatus(input: {
         }
         continue;
       }
-      if (!latest && !target.status) continue;
+      if (status === "scheduled_in_metricool" || (!latest && !target.status)) continue;
       const key = latest?.id ?? target.id;
       if (seenReceipt.has(key)) continue;
       seenReceipt.add(key);
@@ -331,7 +379,7 @@ export function presentSocialStatus(input: {
     }));
   }
 
-  const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length);
+  const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length || savedReferences.length);
   const panel: SocialStatusPanel = {
     version: SOCIAL_STATUS_PANEL_VERSION,
     artistId,
@@ -350,20 +398,24 @@ export function presentSocialStatus(input: {
     pendingApprovals: { count: approvalItems.length, href: "/approvals", items: approvalItems },
     stuckReceipts: { count: stuckItems.length, href: SOCIAL_HREF, items: stuckItems },
     promotionKit: { count: kitItems.length, items: kitItems },
+    savedReferences: { count: savedReferenceItems.length, href: SOCIAL_HREF, items: savedReferenceItems.slice(0, SHOWN) },
     empty: !hasDetail,
-    emptyDetail: EMPTY_NOTE,
-    scheduleNote: socialScheduleNote(input.metricool, scheduledInMetricool)
+    emptyDetail: input.postsTruncated ? "No social activity found in the records shown." : EMPTY_NOTE,
+    scheduleNote,
+    truncated: Boolean(input.postsTruncated)
   };
   const parts = [
     input.publishRequest ? "Nothing was posted." : "",
-    hasDetail ? "" : EMPTY_NOTE,
+    hasDetail ? "" : panel.emptyDetail,
     confirmedLine || (hasDetail ? "No confirmed public post is recorded for this band." : ""),
     section("Pending social approvals", approvals),
     section("Stuck receipts", stuck),
     section("Not counted as posted", notPublic),
     section("Promotion kit due in the next 14 days", kit),
+    section("Saved references awaiting verification", savedReferences),
     importLine ?? "",
-    socialScheduleNote(input.metricool, scheduledInMetricool),
+    scheduleNote,
+    input.postsTruncated ? TRUNCATION_NOTE : "",
     "Open /social"
   ].filter((part) => part !== "");
 

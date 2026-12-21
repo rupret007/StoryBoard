@@ -642,3 +642,8 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Manual follow-ups could use an earlier address even after a CRM change. Check both draft and send modes before execution while preserving opt-out precedence and the scheduled original thread check. The cadence suite verifies no provider calls, no claim and no sequence advance.
 - A scheduled draft must still identify a changed original pitch recipient. Keep that explanation covered by the scheduled replacement case alongside manual address changes.
 - A contact edit could commit between the address check and the claim. Lock scoped recipient links in order and their contact rows through commit. A separate database connection verifies both locks, foreign-band access and release after commit.
+
+### Social calendar evidence
+- Pending targets can have a saved Metricool reference. Show it for verification without publishing the owner's note, external IDs, caption or any claim of live calendar access. Check Ask, Manager and the 390px Analytics view.
+- Ignore blank identifiers and disabled schedule targets. Group matching references across posts, flag conflicting accounts and keep each historical success or failure independent. Never count another band's records.
+- Read one extra post to detect truncation. Only the first 100 contribute to the answer. Mark partial results even when no schedule references are visible.

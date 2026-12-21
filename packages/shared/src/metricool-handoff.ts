@@ -83,14 +83,11 @@ const ANALYTICS_KEYS = new Set([
   "subscribers", "saves", "clicks", "note"
 ]);
 
-export function socialScheduleNote(metricool: { blogId: string } | null | undefined, scheduledCount = 0): string {
-  const saved = metricool?.blogId
-    ? `Metricool blog ${metricool.blogId} is saved in BandDuder.`
-    : "No Metricool blog is saved for this band.";
-  const scheduled = scheduledCount > 0
-    ? ` ${scheduledCount} ${scheduledCount === 1 ? "drop is" : "drops are"} recorded as scheduled in Metricool. That is not a public post.`
-    : " Metricool schedules appear here only after an owner records a Metricool post id.";
-  return `${saved}${scheduled} Native platform schedules are not fetched.`;
+export function socialScheduleNote(metricool: { blogId: string } | null | undefined, referenceCount = 0): string {
+  const brand = metricool?.blogId ? "Metricool brand saved." : "No Metricool blog is saved for this band.";
+  const refs = referenceCount ? referenceCount + " saved reference" + (referenceCount === 1 ? "" : "s") +
+    ". Check the date, platform and caption in Metricool." : "Check Metricool for upcoming posts.";
+  return brand + " Live calendar unverified. " + refs;
 }
 
 export function readMetricoolBandRecord(metadata: unknown): MetricoolBandRecord | null {

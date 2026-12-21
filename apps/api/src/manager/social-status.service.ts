@@ -8,7 +8,11 @@ export type SocialStatusRecords = {
   approvals: SocialStatusApproval[];
   tasks: SocialStatusTask[];
   snapshots: SocialStatusSnapshot[];
+  /** True when the 100-row post read may be missing older posts. */
+  postsTruncated: boolean;
 };
+
+const POSTS_TAKE = 100;
 
 /**
  * The social_status query. Ask Duder and the Manager card both use this read.
@@ -19,8 +23,8 @@ export async function loadSocialStatusRecords(db: PrismaService["client"], artis
     db.socialPost.findMany({
       where: { artistId },
       select: {
-        id: true, artistId: true, note: true,
-        targets: { select: { id: true, platform: true, status: true, externalPostId: true, enabled: true } },
+        id: true, artistId: true, note: true, metricoolPostId: true,
+        targets: { select: { id: true, platform: true, status: true, externalPostId: true, enabled: true, accountId: true } },
         sendLogs: {
           where: { artistId },
           orderBy: [{ attemptedAt: "desc" }, { id: "asc" }],
@@ -31,7 +35,7 @@ export async function loadSocialStatusRecords(db: PrismaService["client"], artis
         }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      take: 100
+      take: POSTS_TAKE + 1
     }),
     db.approvalRequest.findMany({
       where: {
@@ -63,7 +67,8 @@ export async function loadSocialStatusRecords(db: PrismaService["client"], artis
     })
   ]);
   return {
-    posts,
+    posts: posts.slice(0, POSTS_TAKE),
+    postsTruncated: posts.length > POSTS_TAKE,
     approvals: approvals.map((row) => ({
       id: row.id, artistId: row.artistId, title: row.title, status: row.status, actionType: row.actionType,
       eventArtistId: row.event?.artistId ?? null

@@ -161,3 +161,19 @@ test("viewers can read social status and a non-member does not", async () => {
   );
   assert.equal(calls.some((row) => row[0] === "service" && row[1] === "band-b"), false);
 });
+
+test("only an extra record signals a partial social read and never enters the answer", async () => {
+  const empty = { findMany: async () => [] };
+  for (const size of [100, 101]) {
+    const client = { approvalRequest: empty, task: empty, socialAnalyticsSnapshot: empty, socialPost: {
+      findMany: async ({ take, select }) => {
+        assert.equal(take, 101);
+        assert.equal(select.metricoolPostId, true);
+        return Array.from({ length: size }, (_, i) => ({ artistId: "a", id: String(i), metricoolPostId: i === 100 ? "excluded" : null }));
+      }
+    } };
+    const panel = await new SocialStatusService({ client }).read("a");
+    assert.equal(panel.truncated, size > 100);
+    assert.equal(panel.savedReferences.count, 0);
+  }
+});

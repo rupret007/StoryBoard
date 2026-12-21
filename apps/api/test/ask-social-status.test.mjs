@@ -107,7 +107,7 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
   assert.doesNotMatch(JSON.stringify(read.panel), /Rad Dad|YouTube|TikTok|Simulated/);
 
   const empty = presentSocialStatus({ artistId: "stalemate", now });
-  assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
+  assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, promotion-kit task, or saved reference is recorded/);
   assert.match(empty.answer, /No Metricool blog is saved for this band/);
   assert.equal(empty.evidence[0]?.href, "/social");
   assert.equal(empty.panel.empty, true);
@@ -116,6 +116,8 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
   assert.equal(empty.panel.pendingApprovals.count, 0);
   assert.equal(empty.panel.stuckReceipts.count, 0);
   assert.equal(empty.panel.promotionKit.count, 0);
+  assert.equal(empty.panel.savedReferences.count, 0);
+  assert.equal(empty.panel.truncated, false);
   assert.equal(empty.panel.externalWrites, false);
 
   const refused = presentSocialStatus({ artistId: "stalemate", now, publishRequest: true });
@@ -204,4 +206,40 @@ test("Ask records social_status without calling ManagerService", async () => {
   assert.match(refused.answer, /Nothing was posted\./);
   assert.equal(audits[1].metadata.intent, "social_status");
   assert.equal(audits[1].metadata.mode, "deterministic");
+});
+
+test("a saved calendar reference with pending targets needs verification without leaking owner notes", () => {
+  const base = { artistId: "a", now: new Date(), metricool: { blogId: "99999881" } };
+  const target = { id: "t", enabled: true, platform: "facebook", status: "pending" };
+  const post = { id: "p", artistId: "a", metricoolPostId: "SECRET_REF", note: "PRIVATE_NOTE", targets: [target] };
+  const read = (...posts) => presentSocialStatus({ ...base, posts });
+  const legacy = read(post);
+  assert.equal(legacy.panel.empty, false);
+  assert.equal(legacy.panel.savedReferences.count, 1);
+  assert.equal(legacy.panel.lastConfirmedPost, null);
+  assert.match(legacy.panel.scheduleNote, /1 saved reference/);
+  assert.match(legacy.answer, /date, platform and caption/);
+  assert.doesNotMatch(JSON.stringify(legacy), /PRIVATE_NOTE|SECRET_REF|99999881/);
+  assert.equal(read({ ...post, artistId: "b" }).panel.savedReferences.count, 0);
+  assert.equal(read({ ...post, metricoolPostId: "   " }).panel.savedReferences.count, 0);
+  assert.equal(read({ ...post, targets: [] }).panel.savedReferences.count, 1);
+  const scheduled = { ...target, accountId: "account", status: "scheduled_in_metricool", externalPostId: post.metricoolPostId };
+  const one = { ...post, targets: [scheduled] };
+  const two = { ...post, id: "p2", targets: [{ ...scheduled, id: "t2" }] };
+  const duplicate = read(one, two);
+  assert.equal(duplicate.panel.savedReferences.count, 1);
+  assert.doesNotMatch(JSON.stringify(duplicate), /PRIVATE_NOTE|SECRET_REF|99999881|recorded as scheduled/);
+  const conflict = read(one, { ...two, targets: [{ ...scheduled, id: "t2", accountId: "other" }] });
+  assert.equal(conflict.panel.savedReferences.items[0].reason, "ambiguous_ownership");
+  assert.match(conflict.answer, /account/i);
+  assert.equal(read({ ...one, targets: [{ ...scheduled, enabled: false }] }).panel.savedReferences.count, 0);
+});
+
+test("scheduling deduplication never discards distinct outcome records or disabled history", () => {
+  const now = new Date();
+  const t = { id: "a", enabled: true, platform: "instagram", status: "posted", externalPostId: "pub" };
+  const log = { id: "log", artistId: "a", targetId: "b", platform: "instagram", outcome: "sent", adapterMode: "real",
+    externalPostId: "pub", attemptedAt: now, requestSummary: { deliveryState: "published" } };
+  const panel = targets => presentSocialStatus({ artistId: "a", now, posts: [{ artistId: "a", id: "p", targets, sendLogs: [log] }] }).panel;
+  for (const enabled of [true, false]) assert.equal(panel([t, { ...t, id: "b", enabled }]).lastConfirmedPost?.postId, "p");
 });

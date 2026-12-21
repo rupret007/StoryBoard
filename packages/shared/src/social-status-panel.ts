@@ -40,6 +40,19 @@ export type SocialStatusPromotionKitItem = {
   timing: "today" | "upcoming";
 };
 
+/**
+ * A saved post-level reference that is not yet confirmed as a public post.
+ * `legacy_reference` is a saved Metricool post id with no active target receipt.
+ * `ambiguous_ownership` is a platform where two different saved accounts claim the
+ * same external post id, so coverage is not established either way.
+ */
+export type SocialStatusSavedReferenceItem = {
+  id: string;
+  summary: string;
+  reason: "legacy_reference" | "recorded_target" | "ambiguous_ownership";
+  href: "/social";
+};
+
 export type SocialStatusPanel = {
   version: typeof SOCIAL_STATUS_PANEL_VERSION;
   artistId: string;
@@ -62,8 +75,16 @@ export type SocialStatusPanel = {
     count: number;
     items: SocialStatusPromotionKitItem[];
   };
-  /** True when this band has no confirmed post, approval, stuck receipt, or kit task in the window. */
+  /** Saved scheduling references awaiting verification. Never counted as a public post or platform coverage. */
+  savedReferences: {
+    count: number;
+    href: "/social";
+    items: SocialStatusSavedReferenceItem[];
+  };
+  /** True when this band has no confirmed post, approval, stuck receipt, kit task, or saved reference in the window. */
   empty: boolean;
   emptyDetail: string;
   scheduleNote: string;
+  /** True when the 100-row post read may be missing older posts; coverage above is partial, not complete. */
+  truncated: boolean;
 };
