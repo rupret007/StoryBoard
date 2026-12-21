@@ -78,3 +78,12 @@ test("follow-up subjects, casual introductions and discussing costs do not creat
     body: "We're looking to play in Oklahoma City. Could we hold a date and build the bill at River Room? We're open to discussing room costs." };
   assert.ok(!codes(hold, venue).includes("ask_kind_ambiguous"));
 });
+
+test("short notice pitches specify a destination and ask for an existing show without promising a date", () => {
+  const rendered = shared.renderBookingPitch({ subjectTemplate: shared.SHORT_NOTICE_SUBJECT, bodyTemplate: shared.SHORT_NOTICE_BODY },
+    { market: "OKC", prospectName: "River Room", artistName: "Paper Lights", contactName: "Booker", openDates: "We can play Friday." });
+  assert.match(rendered.body, /looking to play in OKC/);
+  assert.match(rendered.body, /open a show you already have booked at River Room/);
+  assert.doesNotMatch(rendered.body, /lock it in/);
+  assert.equal(evaluate({ ...rendered, intent: null }, venue).verdict, "pass");
+});
