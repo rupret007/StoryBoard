@@ -608,3 +608,15 @@ The synthetic Home outage preload may record aggregate calls and force a band un
 - The Prospects partial-load harness missed the nested FestivalSearch UI imports. Render the real child with its own UI and navigation stubs. The test now verifies radius and the deployment consent gate for both managers and viewers.
 - Festival discovery initially capped provider requests but omitted local per-member limits. Ask and Prospects must share the same operator and artist budget before reading records. A denied query cannot load records or emit product telemetry.
 - Search reporting accepts only start and finite outcomes. No user query, city, result, radius, error text or coordinates may reach analytics. A failed transport cannot change the result. The festival-discovery and analytics-events suites enforce the boundary.
+
+## Booking reply hard bounces
+
+### A hard bounce suppresses only the persisted sent destination
+
+After a promoter address is corrected, a Gmail hard bounce on the original campaign thread must block the address that was actually sent, including follow-up batches. The live contact, DSN body, and postmaster are not evidence. Match the authenticated artist, sent delivery with a receipt, carried-out approval, campaign, unique recipient slot, thread, and payload address. Duplicate slots, several destinations on one thread, and missing, foreign, stale, or malformed evidence leave every address unblocked and write `booking_reply.bounce_held` without PII. Soft bounces and ordinary opt-outs stay unchanged. The booking stage stays where it is, and nothing is sent.
+
+**Guardrail:** `apps/api/test/booking-replies.test.mjs` covers the corrected-contact regression with AI on and off, follow-up and multi-recipient batches, duplicate slots, corrupted or cross-artist payloads, and unproven destinations.
+- Gmail drafts are editable and do not prove delivery. Require a sent receipt with a provider message ID. Hold draft-only records, unknown campaign ownership and mixed mailbox evidence. Verify the second slot in one real batch shape in the booking replies suite.
+- Reject mismatched provider thread results before recording any replies or reporting a successful mailbox check. The mismatched Gmail thread fixture prevents blocking an unrelated recipient.
+- AI-enabled inboxes must show ambiguous bounce holds on arrival. An explicit analysis cannot replace that hold with a model draft or advance the booking. Pin both steps in the AI-enabled booking replies test.
+- Reanalyzing a resolved hard bounce advanced outreach to conversation. Use deterministic delivery-failure handling before any model or stage update. The resolved-bounce regression pins the unchanged stage and empty draft.

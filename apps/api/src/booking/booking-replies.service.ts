@@ -35,12 +35,14 @@ import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { campaignOpenDates } from "./open-dates";
+import { provenHardBounceDestination } from "./bounce-destination";
 import { blockReplyAddress } from "./reply-address-block";
 import { scheduleRepitch } from "./repitch";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
+const BOUNCE_REVIEW = "The bounce destination could not be proven. Review this reply yourself. Nothing was blocked or sent.";
 const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "out_of_office"]);
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
@@ -305,6 +307,11 @@ export class BookingRepliesService {
             : null;
       try {
         const messages = await adapters.gmail.getTrackedThread(delivery.providerThreadId!);
+        // Do not interpret a partial or mismatched provider response as silence.
+        if (messages.some(item => item.threadId !== delivery.providerThreadId)) {
+          failed += 1;
+          continue;
+        }
         // Process current messages before history so an old decline cannot
         // close a booking after the venue returned with a new offer.
         const inbound = messages
@@ -370,11 +377,40 @@ export class BookingRepliesService {
                 { bookingReplyId: reply.id, replyKind: read.kind }, trackedOffer);
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
-            const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
-            if (blocked?.trim()) {
+            // Hard bounces use the persisted sent or verified destination, never the live contact.
+            if (read.bounce === "hard") {
+              const threadDeliveries = await tx.bookingCampaignDelivery.findMany({
+                where: { artistId, providerThreadId: message.threadId },
+                select: {
+                  id: true, artistId: true, recipientId: true, status: true, providerThreadId: true, providerMessageId: true, sentAt: true,
+                  approval: { select: { artistId: true, actionType: true, status: true, payload: true } },
+                  recipient: { select: { id: true, campaignId: true, campaign: { select: { artistId: true } } } }
+                }
+              });
+              const proven = threadDeliveries.some(row => row.id === delivery.id) &&
+                threadDeliveries.every(row => canTrackGmailReply(row.approval.payload, adapters.gmailReplyTracking))
+                ? provenHardBounceDestination(artistId, message.threadId, threadDeliveries)
+                : { reason: "stale" as const, address: undefined };
+              if (proven.address) {
+                await blockReplyAddress(tx, artistId, {
+                  email: proven.address, bookingReplyId: reply.id, source: BookingOptOutSource.bounce,
+                  actorLabel, actorOperatorId
+                });
+              } else {
+                await tx.auditEvent.create({
+                  data: {
+                    artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.bounce_held",
+                    actorLabel, actorOperatorId, metadata: { reason: proven.reason, source: "bounce" }
+                  }
+                });
+                await tx.bookingReply.update({
+                  where: { id: reply.id, artistId },
+                  data: { recommendedNextAction: BOUNCE_REVIEW }
+                });
+              }
+            } else if (read.kind === "opt_out" && message.fromEmail.trim()) {
               await blockReplyAddress(tx, artistId, {
-                email: blocked, bookingReplyId: reply.id,
-                source: read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce,
+                email: message.fromEmail, bookingReplyId: reply.id, source: BookingOptOutSource.reply,
                 actorLabel, actorOperatorId
               });
             }
@@ -446,6 +482,17 @@ export class BookingRepliesService {
     if (!message?.bodyText) throw new BadRequestException("The tracked Gmail reply body is unavailable");
     const context = await loadBandVoiceContext(this.prisma.client, artistId);
     const { read, data } = rulesReplyAnalysis(message, await this.replyFacts(artistId), context);
+    // Delivery failures are never venue conversations. A model cannot
+    // establish the destination or safely propose a reply to the mail daemon.
+    if (read.bounce === "hard") {
+      const held = reply.recommendedNextAction === BOUNCE_REVIEW;
+      const row = await this.prisma.client.bookingReply.update({
+        where: { id, artistId },
+        data: { ...data, recommendedNextAction: held ? BOUNCE_REVIEW : read.recommendedNextAction, suggestedReplySubject: null, suggestedReplyBody: null }
+      });
+      await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { mode: "rules", held } });
+      return row;
+    }
     // Preserve amounts that require a person to verify the terms.
     let analysis: z.infer<typeof analysisSchema> | null = null;
     if (this.modelReads(settings) && !read.feeForReview) {
