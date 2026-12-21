@@ -1,3 +1,4 @@
+import type { ApprovalCardReference } from "./approval-card";
 import { z } from "zod";
 
 export const askStoryBoardSchema = z.object({
@@ -11,6 +12,9 @@ export type AskStoryBoardProposal =
   | { kind: "quiet_venue_follow_up"; opportunityId: string; label: string };
 
 export type AskStoryBoardAnswer = {
+  approvalId?: string;
+  approvalCard?: ApprovalCardReference;
+  approvalCards?: ApprovalCardReference[];
   bandName: string;
   answer: string;
   citations: AskStoryBoardCitation[];

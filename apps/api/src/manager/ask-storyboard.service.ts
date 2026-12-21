@@ -3,7 +3,8 @@ import { bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
-  asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
+  asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, outboundEmailBatchPayloadSchema,
+  readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -276,10 +277,33 @@ export class AskStoryBoardService {
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
+    const cited = result.citations.filter(item => item.href.startsWith("/approvals#approval-"));
+    if (cited.length) {
+      const rows = await this.prisma.client.approvalRequest.findMany({
+        where: { artistId, id: { in: cited.map(item => item.id) }, status: { in: [...PENDING_APPROVALS] },
+          actionType: { in: ["outbound_email_batch", "outbound_email_send_batch"] } },
+        select: { id: true, revision: true, payload: true }
+      });
+      const single = cited.flatMap(citation => {
+        const row = rows.find(item => item.id === citation.id);
+        if (!row) return [];
+        // Match the GET /card parse path so Ask never attaches a card the card API refuses to open.
+        const parsed = outboundEmailBatchPayloadSchema.safeParse(row.payload);
+        return parsed.success && parsed.data.drafts.length === 1 ? [{ approvalId: row.id, revision: row.revision }] : [];
+      });
+      if (single.length === 1) {
+        result.approvalCard = single[0]!;
+        result.approvalId = single[0]!.approvalId;
+      } else if (single.length) result.approvalCards = single;
+    }
+    const omitText = result.approvalId || result.approvalCards || intent.kind === "follow_up" || intent.kind === "contact";
     await this.audit.log({
       artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
       actorLabel: operator.email, actorOperatorId: operator.id,
-      metadata: { question, ...(intent.kind === "band_preferences" ? {} : { answer: result.answer }), mode: result.mode, intent: intent.kind, citations: result.citations.map((row) => row.id), proposal: result.proposal?.kind ?? null }
+      metadata: {
+        ...(omitText ? {} : { question, ...(intent.kind === "band_preferences" ? {} : { answer: result.answer }) }),
+        mode: result.mode, intent: intent.kind, citations: result.citations.map((row) => row.id), proposal: result.proposal?.kind ?? null
+      }
     });
     return result;
   }
@@ -296,7 +320,7 @@ export class AskStoryBoardService {
       select: {
         id: true, title: true, stage: true, targetDate: true, holdExpiresOn: true,
         venue: { select: { artistId: true, name: true, city: true } },
-        approvals: { where: { artistId, status: { in: [...PENDING_APPROVALS] } }, orderBy: [...RECENT], take: 1, select: { id: true, title: true, status: true } },
+        approvals: { where: { artistId, status: { in: [...PENDING_APPROVALS] } }, orderBy: [...RECENT], take: 1, select: { id: true, title: true, status: true, actionType: true } },
         bookingReplies: { where: { artistId, processingStatus: { not: "archived" } }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: 1, select: { id: true, intent: true, receivedAt: true, subject: true } }
       },
       orderBy: [...RECENT], take: LIST_LIMIT + 1
@@ -766,10 +790,19 @@ export class AskStoryBoardService {
     const same = (value: string) => value.trim().toLowerCase() === search.toLowerCase();
     const [quiet, campaign, include] = await Promise.all([
       this.quietVenues.list(artistId, now),
-      this.followUps.list(artistId, now, operatorId),
+      this.followUps.list(artistId, now, operatorId, true),
       this.opportunities(artistId, search)
     ]);
     const own = new Map(include.filter((row) => same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));
+    const pending = [
+      ...[...own.values()].flatMap(row => row.approvals.filter(a => a.actionType.startsWith("outbound_email_"))),
+      ...campaign.flatMap(row => row.preview?.approvalId && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId)))
+        ? [{ id: row.preview.approvalId, title: row.prospectName, status: "pending" }] : [])
+    ];
+    if (pending.length) return listed("Existing email for review", [
+      ...this.bookingEvidence(artistId, [...own.values()], recordDate(now)!),
+      ...pending.map(row => this.approvalEvidence(row))
+    ]);
     const proposals: { proposal: AskStoryBoardProposal; record: AskEvidence }[] = [];
     for (const row of quiet.quiet) {
       const booking = own.get(row.opportunityId);

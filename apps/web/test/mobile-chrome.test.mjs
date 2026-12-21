@@ -482,6 +482,7 @@ test("approval preview defers and archives locally, and Undo restores the draft"
   let component;
   let toastOptions = null;
   const react = {
+    useCallback: callback => callback,
     useState: (initial) => component.useState(initial),
     useEffect: (effect) => { component.effects.push(effect); }
   };

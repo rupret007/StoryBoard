@@ -6,10 +6,10 @@ import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, U
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { scopedApiFetch } from "@/lib/api";
-import type { ApprovalWorkQueue } from "@/lib/types";
-import { GuardrailBadge, GuardrailBand } from "@/components/approval-card/guardrail-badge";
+import type { ApprovalLifecycleItem, ApprovalWorkQueue } from "@/lib/types";
+import { GuardrailBadge, GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
@@ -34,6 +34,12 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, "approved" | "rejected">>({});
   const [error, setError] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const publish = useCallback((id: string, revision: number, isBlocked: boolean) => {
+    setChecks((old) => ({ ...old, [`${artistId}:${id}:${revision}`]: isBlocked }));
+  }, [artistId]);
+  const blocked = (row: ApprovalLifecycleItem) => ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType)
+    && checks[`${artistId}:${row.id}:${row.revision}`] !== false;
 
   const disabled = busy !== null || sends.sending;
   const sendResults = (
@@ -79,6 +85,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
       {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
+        <GuardrailResult.Provider value={publish}>
         {pending.map((approval) => {
           const item = quickApprovalView(approval);
           const voiceFlags = Array.from(new Set(item.voiceFlags.map(voiceFlagCopy)));
@@ -109,15 +116,15 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {canSendThis ? (
                       <div className="col-span-2 space-y-2">
-                        <button type="button" className="sb-btn-primary min-h-12 w-full" disabled={disabled}
+                        <button type="button" className="sb-btn-primary min-h-12 w-full" disabled={disabled || blocked(approval)}
                           onClick={() => void sends.send([approval])}>Approve and send</button>
                         <p className="text-xs text-[var(--text-secondary)]">{sendChoice?.effect}</p>
-                        <SendCheckbox sends={sends} approval={approval} disabled={disabled} />
+                        <SendCheckbox sends={sends} approval={approval} disabled={disabled || blocked(approval)} />
                       </div>
                     ) : null}
                     {canDecide ? (
                       <>
-                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "approve")}>
+                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled || blocked(approval)} onClick={() => void decide(item.id, "approve")}>
                           {busy === item.id ? "Saving…" : canSendThis ? "Approve only" : "Approve"}
                         </button>
                         <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "reject")}>
@@ -132,6 +139,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
             </li>
           );
         })}
+        </GuardrailResult.Provider>
       </ol>
       {error ? <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       <p className="text-sm"><Link href="/approvals" className="underline">Open Approvals</Link></p>

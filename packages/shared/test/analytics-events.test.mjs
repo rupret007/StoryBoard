@@ -18,6 +18,7 @@ const BAND = "cm4qz8k2b0000abcd1234efgh";
 const OTHER = "0190f2a4-7c1e-7d2b-9a3f-abcdefabcdef";
 
 const FUNNEL = [
+  "approval_card_started", "approval_card_outcome",
   "sign_in_succeeded", "band_created", "band_joined", "today_opened", "pitch_drafted", "pitch_approved", "reply_classified",
   "hold_confirmed", "booking_confirmed", "show_settled", "money_page_viewed", "invoice_draft_viewed", "manager_suggestion_feedback"
 ];

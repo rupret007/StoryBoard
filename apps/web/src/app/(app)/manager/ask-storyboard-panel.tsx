@@ -1,6 +1,7 @@
 "use client";
 
 import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
+import { InlineApprovalCard } from "@/components/approval-card/inline-approval-card";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
@@ -24,9 +25,11 @@ export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId
     setResult(null);
     setApprovalId(null);
     try {
-      setResult(await api<AskStoryBoardAnswer>("/manager/ask", {
+      const answer = await api<AskStoryBoardAnswer>("/manager/ask", {
         method: "POST", json: { question: text }, signal: AbortSignal.timeout(20_000)
-      }));
+      });
+      setResult(answer);
+      setApprovalId(answer.approvalCard?.approvalId ?? answer.approvalId ?? null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The question could not be answered.");
     } finally {
@@ -91,8 +94,11 @@ export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId
               </ol>
             </div>
           ) : null}
+          {result.approvalCards?.map(ref => (
+            <InlineApprovalCard key={artistId + ":" + ref.approvalId} artistId={artistId} approvalId={ref.approvalId} />
+          ))}
           {approvalId ? (
-            <a className="sb-btn-secondary min-h-11" href={`/approvals#approval-${encodeURIComponent(approvalId)}`}>Review pending draft</a>
+            <InlineApprovalCard key={artistId + ":" + approvalId} artistId={artistId} approvalId={approvalId} />
           ) : result.proposal ? (
             <button className="sb-btn-secondary min-h-11" type="button" disabled={Boolean(busy)} onClick={() => { if (result.proposal) void prepare(result.proposal); }}>
               {busy === "draft" ? "Preparing…" : result.proposal.label}
