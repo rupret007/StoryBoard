@@ -21,6 +21,7 @@ const FUNNEL = [
   "approval_card_started", "approval_card_outcome",
   "sign_in_succeeded", "band_created", "band_joined", "role_change_outcome", "today_opened", "pitch_drafted", "pitch_approved", "reply_classified",
   "hold_confirmed", "booking_confirmed", "show_settled", "money_page_viewed", "invoice_draft_viewed", "manager_suggestion_feedback",
+  "festival_search_started", "festival_search_outcome",
   "routine_compile_started", "routine_compile_outcome", "routine_trial_started", "routine_trial_outcome"
 ];
 

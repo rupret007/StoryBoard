@@ -34,7 +34,7 @@ function fixture(plan="pro",search=async()=>{throw Error("429")}) {
   };
   const service=new FestivalDiscoveryService({client},{resolveForArtist:async id=>{
     assert.equal(id,"a");calls++;return {ticketmaster:{mode:"real",searchFestivals:search}};
-  }});
+  }},{allow:async()=>true},{captureFor:()=>{}});
   return {service,client,calls:()=>calls};
 }
 test("consent, membership and plan precede provider access",async t=>{
@@ -42,7 +42,7 @@ test("consent, membership and plan precede provider access",async t=>{
   const f=fixture("free");
   const controller=new FestivalDiscoveryController(f.service,{resolveArtistId:async()=>{throw Error("denied")}});
   await assert.rejects(controller.search({radius:200,consent:true},{id:"op"},{},"b"),/denied/);
-  const r=await f.service.search("a",{radius:200,consent:true});
+  const r=await f.service.search("a",{id:"op"},{radius:200,consent:true});
   assert.equal(r.partial,true);
   assert.equal(f.calls(),0);
   assert.equal(r.nearby.length,1);
@@ -59,7 +59,7 @@ test("outage preserves saved data and Ask uses no adapter, model or writes",asyn
   assert.match(answer.answer,/Hall/);
   assert.match(answer.citations[0].href,/festivalRadius=200/);
   assert.equal(f.calls(),0);
-  const result=await f.service.search("a",{radius:200,consent:true});
+  const result=await f.service.search("a",{id:"op"},{radius:200,consent:true});
   assert.equal(result.partial,true);
   assert.equal(result.nearby.length,1);
   assert.equal(f.calls(),1);
@@ -92,7 +92,7 @@ test("a missing center never consumes quota or manufactures a distance",async t=
   withSyntheticLicense(t);
   const f=fixture();
   f.client.venue.findMany=async()=>[];
-  const r=await f.service.search("a",{radius:200,consent:true});
+  const r=await f.service.search("a",{id:"op"},{radius:200,consent:true});
   assert.equal(r.nearby.length,0);
   assert.equal(r.unknown[0].miles,null);
   assert.equal(f.calls(),0);
@@ -149,7 +149,7 @@ test("generic ticket events, cross-band venues and prior performances never esta
   const venue={artistId:"b",lat:32,lng:-97,city:"River"};
   const row={artistId:"a",city:"River",venue,sourceSystem:"ticketmaster",sourceMetadata:{originalsOnly:true,performed:true}};
   f.client.bookingProspect.findMany=async()=>[{...row,name:"A concert"},{...row,name:"River Festival"}];
-  const r=await f.service.search("a",{radius:200,consent:false});
+  const r=await f.service.search("a",{id:"op"},{radius:200,consent:false});
   assert.equal(r.nearby.length,0);
   assert.equal(r.unknown.length,1);
   assert.match(r.unknown[0].fit,/unknown/);
@@ -162,7 +162,7 @@ test("home and festival venues resolve city and state aliases while rejecting di
   f.client.artistBookingProfile.findUnique=async()=>({homeCity:"Fort Worth",homeRegion:"TX",homeCountry:"US"});
   f.client.venue.findMany=async()=>[venue,{...venue,region:"TX",id:"other"}];
   f.client.bookingProspect.findMany=async()=>[{...venue,name:"River Fest",city:"Fort Worth",region:"TX",venue}];
-  const search=()=>f.service.search("a",{radius:200,consent:false});
+  const search=()=>f.service.search("a",{id:"op"},{radius:200,consent:false});
   assert.equal((await search()).nearby.length,1);
   f.client.venue.findMany=async()=>[{...venue,region:"OK"}];
   assert.equal((await search()).nearby.length,0);
@@ -175,7 +175,7 @@ test("a one-sided region for a linked venue leaves the distance unknown",async()
     f.client.bookingProspect.findMany=async()=>[{
       ...venue,name:"River Fest",region,venue:{...venue,region:linkedRegion}
     }];
-    const result=await f.service.search("a",{radius:200,consent:false});
+    const result=await f.service.search("a",{id:"op"},{radius:200,consent:false});
     assert.equal(result.nearby.length,0);
     assert.equal(result.unknown[0].miles,null);
   }
@@ -186,7 +186,7 @@ test("Pro and consent cannot unlock a provider without explicit deployment autho
   const original=process.env[key];
   t.after(()=>{ if(original===undefined) delete process.env[key]; else process.env[key]=original; });
   const f=fixture("pro",async()=>[{name:"Lake Fest", city:"DFW", source:"Ticketmaster", point:null, checked:null, url:null}]);
-  const request=()=>f.service.search("a",{radius:200,consent:true});
+  const request=()=>f.service.search("a",{id:"op"},{radius:200,consent:true});
   for (const flag of [undefined,"false","1","TRUE"]) {
     if(flag===undefined) delete process.env[key]; else process.env[key]=flag;
     assert.equal((await request()).unknown.length,0);
@@ -199,4 +199,43 @@ test("Pro and consent cannot unlock a provider without explicit deployment autho
   assert.equal(local.unknown.length,0);
   assert.equal(local.nearby.length,1);
   assert.equal(f.calls(),1);
+});
+
+test("festival requests share a per-artist and operator budget without exposing query data",async()=>{
+  const f=fixture();
+  const captured=[];
+  const keys=[];
+  const rates={allow:async key=>{keys.push(key);return keys.length<2;}};
+  const analytics={captureFor:(actor,artist,name,properties)=>{
+    captured.push([actor.id,artist,name,properties]);
+    throw Error("outcome transport offline");
+  }};
+  const service=new FestivalDiscoveryService({client:f.client},{},rates,analytics);
+  const operator={id:"op",email:"sensitive@example.test"};
+  const controller=new FestivalDiscoveryController(service,{resolveArtistId:async()=>"a"},{assertCanMutateWorkflow:async()=>{}});
+  const input={radius:200,consent:false};
+  assert.equal((await controller.search(input,operator,{})).nearby.length,1);
+  const ask=new AskStoryBoardService({client:f.client},{},{},{},{},undefined,service);
+  await assert.rejects(ask.ask("a",operator,"Find festivals within 200 miles of DFW"),e=>e.getStatus()===429);
+  assert.deepEqual(keys,["a:op","a:op"]);
+  assert.deepEqual(captured,[
+    ["op","a","festival_search_started",{}],
+    ["op","a","festival_search_outcome",{outcome:"nearby"}]
+  ]);
+  assert.equal(f.calls(),0);
+});
+
+test("lookup failure and empty results report only finite outcomes",async()=>{
+  const f=fixture();
+  const events=[];
+  const service=new FestivalDiscoveryService({client:f.client},{},{allow:async()=>true},
+    {captureFor:(_actor,_artist,name,props)=>events.push([name,props])});
+  const controller=new FestivalDiscoveryController(service,{resolveArtistId:async()=>"a"},{assertCanMutateWorkflow:async()=>{}});
+  const run=()=>controller.search({radius:200,consent:false},{id:"op"},{});
+  f.client.bookingProspect.findMany=async()=>[];
+  assert.equal((await run()).nearby.length,0);
+  f.client.bookingProspect.findMany=async()=>{throw Error("private sentinel")};
+  await assert.rejects(run(),/private sentinel/);
+  assert.deepEqual(events,[["festival_search_started",{}],["festival_search_outcome",{outcome:"empty"}],
+    ["festival_search_started",{}],["festival_search_outcome",{outcome:"failed"}]]);
 });

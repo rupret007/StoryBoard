@@ -1,4 +1,7 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { RedisFixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
+import { AnalyticsService, type AnalyticsActor } from "../observability/analytics.service";
+import { captureApiError } from "../observability/sentry";
+import { BadRequestException, HttpException, Injectable } from "@nestjs/common";
 import { festivalPlaceKey, festivalRegionKey, festivalLink, festivalPoint, festivalResults, type FestivalPoint, type FestivalSource, type FestivalSearchResult } from "@storyboard/shared";
 import { z } from "zod";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
@@ -15,9 +18,46 @@ const fields = z.object({
 type Search = {radius:number; consent:boolean; confirmedVenueId?:string | undefined};
 const same = (a:string|null,b:string|null) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
+export class FestivalSearchLimit extends RedisFixedWindowRateLimiter {
+  constructor() {
+    super("festival-research", {limit:20,windowMs:60_000,maxKeys:10_000});
+  }
+}
+
 @Injectable()
 export class FestivalDiscoveryService {
-  constructor(private readonly prisma: PrismaService, private readonly registry: AdapterRegistryResolver) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly registry: AdapterRegistryResolver,
+    private readonly rates: FestivalSearchLimit,
+    private readonly analytics: AnalyticsService
+  ) {}
+
+  async search(artistId:string, actor:AnalyticsActor, input:Search) {
+    if (!await this.rates.allow(artistId + ":" + actor.id)) {
+      throw new HttpException("Please wait a minute before searching again.",429);
+    }
+    const record = (outcome?:"nearby"|"unknown"|"empty"|"failed") => {
+      try {
+        if (outcome) this.analytics.captureFor({id:actor.id,devBypass:actor.devBypass},artistId,"festival_search_outcome",{outcome});
+        else this.analytics.captureFor({id:actor.id,devBypass:actor.devBypass},artistId,"festival_search_started",{});
+      } catch {
+        // Product analytics cannot change search results or access.
+      }
+    };
+    record();
+    try {
+      const result = await this.lookup(artistId,input);
+      record(result.nearby.length ? "nearby" : result.unknown.length ? "unknown" : "empty");
+      return result;
+    } catch (error) {
+      record("failed");
+      if (!(error instanceof HttpException) || error.getStatus() >= 500) {
+        captureApiError(new Error("Festival research unavailable"),{kind:"request",method:"POST",route:"festival-discovery",artistId});
+      }
+      throw error;
+    }
+  }
 
   // One page per band per minute per process, including failed requests.
   private readonly pages = new Map<string,{key:string; until:number; rows?:FestivalSource[]}>();
@@ -44,7 +84,7 @@ export class FestivalDiscoveryService {
     return rows;
   }
 
-  async search(artistId:string,{radius,consent,confirmedVenueId}:Search):Promise<FestivalSearchResult> {
+  private async lookup(artistId:string,{radius,consent,confirmedVenueId}:Search):Promise<FestivalSearchResult> {
     const db = this.prisma.client;
     const where = {artistId};
     const [booking,operating,places,prospects] = await Promise.all([

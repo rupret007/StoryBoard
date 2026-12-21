@@ -1,5 +1,5 @@
 import { FestivalDiscoveryController } from "./festival-discovery.controller";
-import { FestivalDiscoveryService } from "./festival-discovery.service";
+import { FestivalDiscoveryService, FestivalSearchLimit } from "./festival-discovery.service";
 import { OutreachIntelligenceController } from "./outreach-intelligence.controller";
 import { OutreachIntelligenceService } from "./outreach-intelligence.service";
 import { Module } from "@nestjs/common";
@@ -80,7 +80,7 @@ import { InboxReaderService } from "./inbox-reader.service";
     InboxReaderController
   ],
   providers: [
-    FestivalDiscoveryService,
+    FestivalDiscoveryService, FestivalSearchLimit,
     QuietVenuesService,
     LoggedRepliesService,
     ShortNoticeService,

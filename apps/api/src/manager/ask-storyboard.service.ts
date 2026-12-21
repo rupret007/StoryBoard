@@ -234,7 +234,7 @@ export class AskStoryBoardService {
     if (intent.kind === "festivals") {
       const {radius,market} = intent;
       if (!this.festivals || radius < 1 || radius > 500) throw new BadRequestException("Choose a radius from 1 to 500 miles.");
-      const result = await this.festivals.search(artistId,{radius,consent:false});
+      const result = await this.festivals.search(artistId,operator,{radius,consent:false});
       return {
         bandName:artist.name, mode:"deterministic", proposal:null, answer:presentFestivalRead(result,market),
         citations:[{id:"festivals",label:"Review saved festivals in Prospects",

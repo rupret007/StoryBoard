@@ -26,6 +26,6 @@ export class FestivalDiscoveryController {
     await this.roles.assertCanMutateWorkflow(operator.id,artistId);
     const parsed = input.safeParse(body);
     if (!parsed.success) throw new BadRequestException("Choose a radius from 1 to 500 miles.");
-    return this.festivals.search(artistId,parsed.data);
+    return this.festivals.search(artistId,operator,parsed.data);
   }
 }
