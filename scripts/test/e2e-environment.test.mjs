@@ -132,6 +132,7 @@ function readBrowserConfig(inherited = {}) {
     console.log(JSON.stringify(config.webServer.map(server => ({
       providers: Object.fromEntries(${JSON.stringify(providerKeys)}.map(key => [key, server.env[key]])),
       databaseUrl: server.env.DATABASE_URL,
+      command: server.command,
       nodeEnv: server.env.NODE_ENV,
       reuseExistingServer: server.reuseExistingServer
     }))));
@@ -149,7 +150,16 @@ test("direct Playwright startup overrides inherited providers and uses the expli
   assert.equal(servers.length, 2);
   assert.deepEqual(servers.map(server => server.nodeEnv), ["development", "production"]);
   for (const server of servers) {
-    assertMockEnvironment(server.providers);
+    if (server.nodeEnv === "development") {
+      assert.match(server.command, /--require \.\/test\/fixtures\/no-llm-egress\.cjs dist\/main\.js$/);
+      // The API gets a new disposable SecretBox key, never an inherited one.
+      const key = server.providers.INTEGRATION_SECRETS_ENCRYPTION_KEY;
+      assert.ok(/^[A-Za-z0-9+/]{43}=$/.test(key));
+      assert.ok(key !== liveEnvironment.INTEGRATION_SECRETS_ENCRYPTION_KEY);
+      assertMockEnvironment({ ...server.providers, INTEGRATION_SECRETS_ENCRYPTION_KEY: "" });
+    } else {
+      assertMockEnvironment(server.providers);
+    }
     assert.equal(server.databaseUrl, testDatabaseUrl);
     assert.equal(server.reuseExistingServer, false);
   }

@@ -584,6 +584,11 @@ model CalendarFeedToken {
 }
 
 model Artist {
+  llmCredentials BandLlmCredential[]
+  llmPolicy BandLlmPolicy?
+  llmRoutes BandLlmRoute[]
+  llmCooldowns BandLlmCooldown[]
+  llmReceipts BandLlmReceipt[]
   billCommitments BillCommitment[]
   guardrailReports OutreachGuardrailReport[]
   voicePreferences BandVoicePreferences?
@@ -3312,4 +3317,58 @@ model OutreachGuardrailReport {
 
   @@unique([approvalId, revision, policyVersion, evidenceHash], map: "guardrail_snapshot_key")
   @@index([artistId, verdict, createdAt])
+}
+
+model BandLlmCredential {
+  id               String    @id @default(cuid())
+  artistId         String
+  provider         String
+  model            String
+  encryptedPayload String
+  suffix           String    @db.VarChar(4)
+  checkedAt        DateTime?
+  checkStatus      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  artist           Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@unique([artistId, provider])
+}
+
+model BandLlmPolicy {
+  artistId String  @id
+  enabled  Boolean @default(false)
+  artist   Artist  @relation(fields: [artistId], references: [id], onDelete: Cascade)
+}
+
+model BandLlmRoute {
+  artistId String
+  task     String
+  provider String
+  model    String
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([artistId, task])
+}
+
+model BandLlmCooldown {
+  artistId String
+  provider String
+  until    DateTime
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([artistId, provider])
+}
+
+model BandLlmReceipt {
+  id        String   @id @default(cuid())
+  artistId  String
+  provider  String
+  model     String
+  operation String
+  outcome   String
+  createdAt DateTime @default(now())
+  artist    Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, createdAt])
 }

@@ -2,8 +2,8 @@
  * Re-encrypts stored integration secrets under one key id.
  *
  * Covers IntegrationConnection.encryptedSecrets.blob,
- * PersonalGoogleConnection.encryptedSecrets.blob and
- * SocialPageSelection.encryptedPayload. Each batch runs in one transaction
+ * PersonalGoogleConnection.encryptedSecrets.blob,
+ * BandLlmCredential.encryptedPayload and SocialPageSelection.encryptedPayload. Each batch runs in one transaction
  * with its rows locked. A row that does not decrypt rolls its whole batch back
  * and stops an applied run. A dry run decrypts and re-seals every row inside a
  * transaction that is always rolled back.
@@ -15,7 +15,7 @@ import { isDeepStrictEqual } from "node:util";
 
 export const ROTATE_INTEGRATION_SECRETS_USAGE = `Usage: node scripts/rotate-integration-secrets.mjs [options]
 
-Re-encrypts IntegrationConnection, PersonalGoogleConnection and
+Re-encrypts BandLlmCredential, IntegrationConnection, PersonalGoogleConnection and
 SocialPageSelection secrets with the first INTEGRATION_SECRETS_KEYS entry.
 Dry run by default.
 
@@ -96,6 +96,15 @@ export const SECRET_MODELS = [
     listSql: (scoped) => `SELECT "id" FROM "SocialPageSelection"${scoped ? ` WHERE "artistId" = ANY($1::text[])` : ""} ORDER BY "id"`,
     lockSql: `SELECT "id", "encryptedPayload" AS value FROM "SocialPageSelection" WHERE "id" = ANY($1::text[]) ORDER BY "id" FOR UPDATE`,
     updateSql: `UPDATE "SocialPageSelection" SET "encryptedPayload" = $2 WHERE "id" = $1`
+  },
+  {
+    model: "BandLlmCredential",
+    keys: ["id"],
+    column: "encryptedPayload",
+    wrapped: false,
+    listSql: (scoped) => `SELECT "id" FROM "BandLlmCredential"${scoped ? ` WHERE "artistId" = ANY($1::text[])` : ""} ORDER BY "id"`,
+    lockSql: `SELECT "id", "artistId", "provider", "encryptedPayload" AS value FROM "BandLlmCredential" WHERE "id" = ANY($1::text[]) ORDER BY "id" FOR UPDATE`,
+    updateSql: `UPDATE "BandLlmCredential" SET "encryptedPayload" = $2 WHERE "id" = $1`
   }
 ];
 
@@ -162,12 +171,14 @@ export async function rotateIntegrationSecrets(client, options) {
           }
           let plain;
           try {
+            plain = box.decryptJson(blob);
+            if (spec.model === "BandLlmCredential" && (plain?.artistId !== row.artistId || plain.provider !== row.provider)) {
+              throw new Error("Credential binding mismatch");
+            }
             if (!SecretBox.needsRewrite(blob, targetKid)) {
-              box.decryptJson(blob);
               pending.alreadyCurrent += 1;
               continue;
             }
-            plain = box.decryptJson(blob);
           } catch (error) {
             failures.push({ model: spec.model, row: rowLabel(spec, row), reason: reasonOf(error) });
             continue;

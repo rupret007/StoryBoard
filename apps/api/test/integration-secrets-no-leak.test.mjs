@@ -15,6 +15,7 @@ const { scrubSentryBreadcrumb, scrubSentryEvent } = require("@storyboard/shared"
 const legacyKey = randomBytes(32).toString("base64");
 const newKey = randomBytes(32).toString("base64");
 const tokens = {
+  llm: "sk-ant-synthetic-credential-sentinel-1234567890",
   metaUser: `EAAG${"u".repeat(12)}UserTokenPlain${"9".repeat(20)}`,
   metaPage: `EAAG${"p".repeat(12)}PageTokenPlain${"8".repeat(20)}`,
   googleRefresh: `1//0g${"r".repeat(30)}RefreshPlain`,
@@ -23,6 +24,7 @@ const tokens = {
 };
 const box = new SecretBox(legacyKey, `k2:${newKey}`);
 const blobs = {
+  llm: box.encryptJson({ artistId: "band-a", provider: "anthropic", apiKey: tokens.llm }),
   meta: box.encryptJson({ v: 1, accessToken: tokens.metaUser, pageAccessToken: tokens.metaPage, pageId: "page-1" }),
   google: box.encryptJson({ v: 1, refreshToken: tokens.googleRefresh, accessToken: tokens.googleAccess }),
   tiktok: box.encryptJson({ v: 1, accessToken: tokens.tiktok, openId: "open-1" }),
@@ -163,11 +165,12 @@ test("Sentry breadcrumbs and events carry no token, encrypted blob or key", asyn
     return { statusCode: 200 };
   });
   assert.equal(sentry.startApiObservability({ SENTRY_DSN: "https://publickey@o11.ingest.sentry.io/22", NODE_ENV: "production" }, transport), true);
+  addBreadcrumb({ category: "console", message: `check ${tokens.llm} ${blobs.llm}`, data: { apiKey: tokens.llm, encryptedPayload: blobs.llm } });
   addBreadcrumb({ category: "fetch", message: `POST https://graph.facebook.com/v23.0/page-1/photos?access_token=${tokens.metaPage}`, data: { url: `https://open.tiktokapis.com/v2/oauth/revoke/?token=${tokens.tiktok}` } });
   addBreadcrumb({ category: "console", message: `saved ${blobs.meta}`, data: { encryptedSecrets: { blob: blobs.google }, blob: blobs.tiktok, refreshToken: tokens.googleRefresh, note: `Bearer ${tokens.googleAccess}` } });
   addBreadcrumb({ category: "console", message: `INTEGRATION_SECRETS_KEYS=k2:${newKey},k1:${legacyKey}`, data: { INTEGRATION_SECRETS_ENCRYPTION_KEY: legacyKey } });
   addBreadcrumb({ category: "db", message: `rotate ${blobs.legacyOnly} with ${tokens.metaUser}`, data: { encryptedPayload: blobs.meta } });
-  sentry.captureApiError(new Error(`token refused: ${tokens.metaUser} ${tokens.tiktok} blob ${blobs.google}`), { kind: "job", jobName: "integrations.token-health" });
+  sentry.captureApiError(new Error(`token refused: ${tokens.llm} ${blobs.llm} ${tokens.metaUser} ${tokens.tiktok} blob ${blobs.google}`), { kind: "job", jobName: "integrations.token-health" });
   assert.equal(await sentry.flushApiObservability(), true);
   assert.ok(getClient());
   assert.ok(sent.length > 0, "an event was sent");

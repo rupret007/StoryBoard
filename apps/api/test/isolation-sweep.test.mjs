@@ -351,7 +351,7 @@ test("every artist-scoped mutation with a band write policy rejects a viewer", a
 
 test("members cannot change owner-only escalation, Telegram, credential or booking-agent controls", async () => {
   for (const key of [
-    "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
+    "POST /llm-credentials", "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
     "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings",
     "GET /booking-agent/sending-health", "DELETE /integrations/connections/:provider",
     "POST /integrations/connections/health", "POST /social/connections/check",
@@ -365,7 +365,7 @@ test("members cannot change owner-only escalation, Telegram, credential or booki
 });
 
 test("a shared dev login cannot check or disconnect stored credentials", async () => {
-  for (const key of ["DELETE /integrations/connections/:provider", "POST /integrations/connections/health", "POST /social/connections/check"]) {
+  for (const key of ["POST /llm-credentials", "DELETE /integrations/connections/:provider", "POST /integrations/connections/health", "POST /social/connections/check"]) {
     const input = accessFixture(key, "owner", BAND_A);
     input.operator = { ...actor, devBypass: true };
     await assert.rejects(async () => invoke(key, input), status(403));

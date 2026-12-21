@@ -1,3 +1,4 @@
+import { ProviderCard } from "./provider-card";
 import { BandVoiceMemoryCard } from "./band-voice-memory-card";
 import { PlanUsageCard } from "@/components/plan-usage-card";
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
@@ -72,6 +73,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         description="Manage your band’s plan, automation and notifications."
       />
       <PlanUsageCard key={`billing-${activeArtistId}`} artistId={activeArtistId} isOwner={isOwner} result={(await searchParams).billing} />
+      <ProviderCard key={`provider-${activeArtistId}`} artistId={activeArtistId} isOwner={isOwner} />
       <BandVoiceMemoryCard key={`voice-${activeArtistId}`} artistId={activeArtistId} isOwner={isOwner} />
       <ControlledAutomationCard key={activeArtistId} artistId={activeArtistId} initial={automation} />
       <section aria-label="Band status" data-testid="workspace-status-strips" className="space-y-3">

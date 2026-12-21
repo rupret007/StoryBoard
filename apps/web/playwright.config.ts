@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { buildE2eEnvironment } from "../../scripts/e2e-environment.mjs";
 import { requireTestDatabaseUrl } from "../../scripts/test-database.mjs";
@@ -36,19 +37,23 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: "pnpm --filter @storyboard/api exec node --require ./test/fixtures/register-e2e-venue-pack.cjs --require ./test/fixtures/home-automation-outage.cjs dist/main.js",
+      command: "pnpm --filter @storyboard/api exec node --require ./test/fixtures/register-e2e-venue-pack.cjs --require ./test/fixtures/home-automation-outage.cjs --require ./test/fixtures/no-llm-egress.cjs dist/main.js",
       cwd: root,
       url: `${apiUrl}/health`,
-      env: buildE2eEnvironment({
-        ...testEnvironment,
-        NODE_ENV: "development",
-        AUTH_DEV_BYPASS: "true",
-        API_PORT: apiPort,
-        WEB_URL: webUrl,
-        // Keep the dev session host-only. A developer .env commonly scopes it
-        // to localhost, which browsers correctly refuse on the 127.0.0.1 E2E origin.
-        COOKIE_DOMAIN: ""
-      }),
+      env: {
+        ...buildE2eEnvironment({
+          ...testEnvironment,
+          NODE_ENV: "development",
+          AUTH_DEV_BYPASS: "true",
+          API_PORT: apiPort,
+          WEB_URL: webUrl,
+          // Keep the dev session host-only. A developer .env commonly scopes it
+          // to localhost, which browsers correctly refuse on the 127.0.0.1 E2E origin.
+          COOKIE_DOMAIN: ""
+        }),
+        // Never inherit encryption material from the developer environment.
+        INTEGRATION_SECRETS_ENCRYPTION_KEY: randomBytes(32).toString("base64")
+      },
       reuseExistingServer: false
     },
     {

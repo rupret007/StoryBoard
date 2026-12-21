@@ -85,6 +85,10 @@ export const ARTIST_EXPORT_TABLES = [
   "GrokBotEscalation",
   "BandReplyVoice",
   "BandVoicePreferences",
+  "BandLlmPolicy",
+  "BandLlmRoute",
+  "BandLlmCooldown",
+  "BandLlmReceipt",
   "BandMemoryRule",
   "BillCommitment",
   "OutreachGuardrailReport",
@@ -97,6 +101,7 @@ export const ARTIST_EXPORT_TABLES = [
 export const ARTIST_EXPORT_REDACTED_FIELDS = new Set([
   "encryptedSecrets",
   "tokenHash",
+  "suffix",
   "encryptedPayload"
 ]);
 

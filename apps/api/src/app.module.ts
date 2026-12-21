@@ -1,3 +1,4 @@
+import { CredentialsController } from "./llm/credentials.controller";
 import { BandPreferencesModule } from "./band-preferences/band-preferences.module";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
@@ -88,7 +89,7 @@ import { AdminModule } from "./admin/admin.module";
     WaitlistModule,
     AdminModule
   ],
-  controllers: [AppController, UsageController],
+  controllers: [CredentialsController, AppController, UsageController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]
 })
 export class AppModule {}

@@ -137,7 +137,7 @@ test("rotation arguments default to a dry run and parse rollback, target, scope 
   assert.throws(() => parseRotateIntegrationSecretsArgs(["--rollback", "--target-kid", "k1"]), /cannot be combined/);
   assert.throws(() => parseRotateIntegrationSecretsArgs(["--target-kid"]), /needs a key id/);
   assert.throws(() => parseRotateIntegrationSecretsArgs(["--wat"]), /Unknown option/);
-  assert.deepEqual(SECRET_MODELS.map((row) => row.model), ["IntegrationConnection", "PersonalGoogleConnection", "SocialPageSelection"]);
+  assert.deepEqual(SECRET_MODELS.map((row) => row.model), ["IntegrationConnection", "PersonalGoogleConnection", "SocialPageSelection", "BandLlmCredential"]);
 });
 
 test("token health is a retryable per-band scan in the scheduled fan-out", () => {
