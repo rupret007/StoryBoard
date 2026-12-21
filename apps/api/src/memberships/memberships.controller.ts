@@ -22,8 +22,11 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
 import { AnalyticsService } from "../observability/analytics.service";
+import { captureApiError } from "../observability/sentry";
 import { InvitesService } from "./invites.service";
 import { MembershipsAdminService } from "./memberships-admin.service";
+
+const MEMBERSHIP_ROLES = new Set(["owner", "member", "viewer"]);
 
 function requiredArtistId(body: { artistId?: unknown } | null | undefined) {
   if (typeof body?.artistId !== "string" || !body.artistId.trim()) {
@@ -46,14 +49,20 @@ export class MembershipsController {
   @Get()
   async listMembers(
     @CurrentOperator() operator: RequestOperator,
-    @Query("artistId") artistId: string | undefined
+    @Query("artistId") artistId: string | undefined,
+    @Query("limit") limitRaw?: string,
+    @Query("cursor") cursor?: string
   ) {
     const id = artistId?.trim();
     if (!id) {
       throw new BadRequestException("artistId query required");
     }
     await this.membership.resolveArtistId(operator.id, null, id);
-    return this.admin.listMembers(id, operator.id);
+    if ((limitRaw !== undefined && (typeof limitRaw !== "string" || !/^(?:[1-9]|[1-4][0-9]|50)$/.test(limitRaw))) ||
+        (cursor !== undefined && (!limitRaw || typeof cursor !== "string" || !cursor.trim()))) {
+      throw new BadRequestException("Invalid membership list pagination");
+    }
+    return this.admin.listMembers(id, operator.id, limitRaw ? { limit: Number(limitRaw), ...(cursor ? { cursor: cursor.trim() } : {}) } : undefined);
   }
 
   @Post("invites")
@@ -177,6 +186,7 @@ export class MembershipsController {
       artistId?: string;
       operatorId?: string;
       role?: ArtistMembershipRole;
+      expectedRole?: ArtistMembershipRole;
     },
     @CurrentOperator() operator: RequestOperator
   ) {
@@ -186,15 +196,44 @@ export class MembershipsController {
     if (!artistId || !targetOperatorId || !role) {
       throw new BadRequestException("artistId, operatorId, and role required");
     }
+    if (!MEMBERSHIP_ROLES.has(role) || (body.expectedRole !== undefined && !MEMBERSHIP_ROLES.has(body.expectedRole))) {
+      throw new BadRequestException("Unknown membership role");
+    }
     await this.membership.resolveArtistId(operator.id, null, artistId);
-    await this.admin.updateRole({
-      artistId,
-      targetOperatorId,
-      role,
-      actorOperatorId: operator.id,
-      actorLabel: operator.email
-    });
-    return { ok: true as const };
+    try {
+      const changed = await this.admin.updateRole({
+        artistId,
+        targetOperatorId,
+        role,
+        ...(body.expectedRole ? { expectedRole: body.expectedRole } : {}),
+        actorOperatorId: operator.id,
+        actorLabel: operator.email
+      });
+      this.analytics?.captureFor(operator, artistId, "role_change_outcome", {
+        previous_role: changed.previousRole,
+        next_role: changed.nextRole,
+        outcome: "applied"
+      });
+      return { ok: true as const };
+    } catch (error) {
+      const status = typeof error === "object" && error && "getStatus" in error && typeof error.getStatus === "function"
+        ? error.getStatus()
+        : 500;
+      const outcome = status === 402 ? "gated" : status === 409 ? "conflict" : "denied";
+      this.analytics?.captureFor(operator, artistId, "role_change_outcome", {
+        next_role: role,
+        outcome
+      });
+      if (status === 403 || status === 402) {
+        captureApiError(new Error("Role change denied"), {
+          kind: "request",
+          artistId,
+          method: "PATCH",
+          route: "memberships/role-change"
+        });
+      }
+      throw error;
+    }
   }
 
   @Delete()

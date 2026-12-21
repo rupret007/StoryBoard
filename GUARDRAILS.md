@@ -346,3 +346,33 @@ DATABASE_URL=... pnpm db:audit-relationships
 - **Read isolation.** A foreign-header denial alone cannot detect an unscoped query. `integration/provider-keys.test.mjs` saves two distinct suffixes, checks member reads and enforces private, no-store responses.
 - **Phone failures.** `provider-keys.spec.ts` checks unavailable storage, failed loading, cleared input after invalid Save, cooldown feedback, replacement and removal at 390px. Never carry a previous access result onto a replacement.
 - **Probe and rotation boundaries.** The provider HTTP fixture stubs both providers and checks unsigned requests, viewer denial, disabled storage, independent cooldowns and replacement during Test. A stale result must write neither status nor receipt. Rotation tests reject same-band provider swaps and check CLI counts without key text. `scripts/test/e2e-environment.test.mjs` requires the browser API to preload the no-egress fixture.
+
+## PR 48 · Role clarity
+
+### Team shows stored roles as Admin, Manager and Bandmate with the live approval, send and settings policy
+
+Tapping a member role used to change it immediately from a select, and the labels did not say who can approve, send, or only view. Team now maps Admin to owner, Manager to member and Bandmate to viewer, and the capability copy is derived from the same Nest role ranks: viewers read, members approve and send after a person approves, and only owners change settings. A role change waits for an in-page confirmation whose heading is focused.
+
+**Guardrail:** `apps/web/test/team-roles.test.mjs` taps a member role, reads the selected band and person, requires confirmation before `PATCH /memberships`, and paginates a long member list. Owner-only Team access stays in place.
+
+### Role changes resolve both memberships in-band and keep the last owner
+
+A membership lookup that ignored `artistId`, or a last-owner count outside a serializable transaction, could promote across bands or let two owners demote each other until nobody owned the band. Updates now load the actor and target on the requested band, re-check owner rank inside the transaction, and refuse a write that would leave zero owners. Gated promotions still call the existing `requireFeature(..., "multi_member_roles")` helper.
+
+**Guardrail:** `apps/api/test/integration/role-change-race.test.mjs` rejects member promotions, cross-band targets and Free-plan promotions, records Pro promotion audit metadata without emails, and runs parallel last-owner demotions that must leave one owner.
+
+### A revoked member cannot reuse an open approval
+
+Approval decisions used to read the actor role before the transaction. After a demotion or removal, an already opened card could still look actionable until the next full reload. Decisions and sends now re-read the current membership, and Team confirmation is required before the write.
+
+**Guardrail:** `apps/api/test/integration/role-change-race.test.mjs` opens a member card, demotes that member, retries the old approval, and then removes the membership. The stale approval stays pending and later retries return 403.
+
+- A phone role change must name the band and account, focus confirmation and leave access unchanged on Cancel. The real 390px browser journey in apps/web/e2e/team-roles.spec.ts checks zero writes before confirmation and one afterwards.
+- Team pagination omits absent cursor properties under strict types. Only a cursor in the selected band and an integer limit from 1 to 50 can page the list. Covered by role-change-race.test.mjs and typecheck.
+- The viewer isolation sweep accepts only a scoped role_change_outcome denial with the requested role and no contact data. PATCH /memberships must still reject the write with 403.
+- Managers can send approved email but only Admins can publish approved social posts. Team copy, single and batch decisions, and execution share canActOnApproval. team-approval-policy.test.mjs pins the matrix and team-roles.test.mjs checks the rendered exception.
+- Confirming an old Team panel cannot overwrite a newer assignment. Include expectedRole, check the current membership inside the transaction and return 409 on mismatch. Covered in role-change-race.test.mjs and team-roles.test.mjs.
+- Approval tests must exercise membership inside the decision transaction. The valid pending and proposed pitch cases in approval-follow-up-due.test.mjs include the transactional membership lookup.
+- team-roles.spec.ts exercises keyboard confirmation, a stale 409 and access denial after revocation on a phone. Both must alert and leave the newer assignment intact.
+- A revoked Admin saw "Owner only" in the phone confirmation. team-roles.spec.ts requires the same Admin label as the role picker on a real 403 and distinct recovery text on a stale 409.
+- Use TEAM_ROLE_PRODUCT_NAMES.owner in the Manager approval, send and access denial descriptions. team-approval-policy.test.mjs checks both policy strings against the role label.

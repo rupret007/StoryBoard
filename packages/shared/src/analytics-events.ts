@@ -82,6 +82,12 @@ const EVENT_SPECS = {
   sign_in_succeeded: { method: oneOf("google", "dev") },
   band_created: { band_id: id, first: bool },
   band_joined: { band_id: id, role: oneOf("owner", "member", "viewer") },
+  role_change_outcome: {
+    band_id: id,
+    previous_role: oneOf("owner", "member", "viewer"),
+    next_role: oneOf("owner", "member", "viewer"),
+    outcome: oneOf("applied", "denied", "gated", "conflict")
+  },
   today_opened: { band_id: id },
   pitch_drafted: { band_id: id, campaign_id: id },
   approval_card_started: { band_id: id, operation: oneOf("edit", "approve", "approve_and_send", "reject") },

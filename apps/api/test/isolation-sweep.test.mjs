@@ -277,6 +277,15 @@ function accessFixture(route, role, target) {
     MembershipsAdminService: new MembershipsAdminService(prisma, audit, roles),
     OnboardingService: new OnboardingService(prisma, audit)
   };
+  if (route === "PATCH /memberships" && target === BAND_A && role === "viewer") {
+    dependencies.AnalyticsService = {
+      captureFor(_actor, band, event, properties) {
+        assert.equal(band, BAND_A);
+        assert.equal(event, "role_change_outcome");
+        assert.deepEqual(properties, { next_role: "viewer", outcome: "denied" });
+      }
+    };
+  }
   if (route === "GET /integrations/google/authorize") {
     dependencies.ConfigService = new ConfigService({
       GOOGLE_CLIENT_ID: "example-client", GOOGLE_CLIENT_SECRET: "example-placeholder",

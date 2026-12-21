@@ -1,6 +1,13 @@
 "use client";
 
-import { TEAM_INVITE_HEADING, TEAM_ROLE_HINTS } from "@storyboard/shared";
+import {
+  TEAM_INVITE_HEADING,
+  TEAM_MEMBERS_PAGE_SIZE,
+  TEAM_ROLE_CONFIRM_HEADING,
+  TEAM_ROLE_HINTS,
+  TEAM_ROLE_POLICY,
+  TEAM_ROLE_PRODUCT_NAMES
+} from "@storyboard/shared";
 import { EmptyState } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -47,8 +54,17 @@ function deliveryLabel(inv: InviteRow, timeZone: string): string {
 
 const ROLES = ["owner", "member", "viewer"] as const;
 
+function productRole(role: string) {
+  return TEAM_ROLE_PRODUCT_NAMES[role as keyof typeof TEAM_ROLE_PRODUCT_NAMES] ?? role;
+}
+
+function rolePolicy(role: string) {
+  return TEAM_ROLE_POLICY[role as keyof typeof TEAM_ROLE_POLICY] ?? TEAM_ROLE_POLICY.viewer;
+}
+
 export function TeamClient({
   artistId,
+  selectedBandName = "This band",
   isOwner,
   initialMembers,
   initialInvites,
@@ -57,6 +73,7 @@ export function TeamClient({
   timeZone = BAND_SHOW_TIME_ZONE
 }: {
   artistId: string;
+  selectedBandName?: string;
   isOwner: boolean;
   initialMembers: MemberRow[];
   initialInvites: InviteRow[];
@@ -76,6 +93,9 @@ export function TeamClient({
   const [reissued, setReissued] = useState<{ id: string; url: string; email: string; expires: string } | null>(null);
   const [reissueCopied, setReissueCopied] = useState(false);
   const [createdBand, setCreatedBand] = useState<string | null>(null);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [pendingChange, setPendingChange] = useState<{ operatorId: string; email: string; from: string; to: string } | null>(null);
+  const [memberPage, setMemberPage] = useState(0);
 
   async function refresh() {
     router.refresh();
@@ -181,12 +201,18 @@ export function TeamClient({
     try {
       await apiFetch("/memberships", {
         method: "PATCH",
-        json: { artistId, operatorId, role },
+        json: { artistId, operatorId, role, expectedRole: pendingChange?.from },
         artistId
       });
+      setPendingChange(null);
+      setInspectedId(null);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Change could not be confirmed. Refresh and check before retrying.");
+      if (err instanceof Error && "status" in err && err.status === 403) {
+        setError(`Only an ${TEAM_ROLE_PRODUCT_NAMES.owner} can change roles. Refresh to check your access.`);
+      } else {
+        setError(err instanceof Error ? err.message : "Change could not be confirmed. Refresh and check before retrying.");
+      }
     } finally {
       setBusy(false);
     }
@@ -223,7 +249,7 @@ export function TeamClient({
         </p>
       </div>
 
-      {error ? (
+      {error && !pendingChange ? (
         <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
           {error}
         </p>
@@ -274,7 +300,7 @@ export function TeamClient({
             >
               {ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {TEAM_ROLE_HINTS[r].label}
+                  {productRole(r)}
                 </option>
               ))}
             </select>
@@ -290,8 +316,8 @@ export function TeamClient({
         <ul className="mt-4 space-y-1 text-xs text-[var(--text-muted)]">
           {ROLES.map((role) => (
             <li key={role}>
-              <span className="font-semibold text-[var(--text-secondary)]">{TEAM_ROLE_HINTS[role].label}.</span>{" "}
-              {TEAM_ROLE_HINTS[role].hint}
+              <span className="font-semibold text-[var(--text-secondary)]">{productRole(role)}.</span>{" "}
+              {TEAM_ROLE_HINTS[role].hint} {rolePolicy(role).approve} {rolePolicy(role).send} {rolePolicy(role).settings}
             </li>
           ))}
         </ul>
@@ -317,7 +343,7 @@ export function TeamClient({
                     {inv.email}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
-                    {inv.role} · expires{" "}
+                    {productRole(inv.role)} · expires{" "}
                     {formatBandLocalDate(inv.expiresAt, bandZone)}
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
@@ -376,77 +402,167 @@ export function TeamClient({
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Members
         </h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          {selectedBandName}. Tap a role to see who can send, approve, or only view.
+        </p>
         {initialMembers.length === 0 && !loadError ? (
           <p className="mt-3 text-sm text-[var(--text-muted)]">
             No members yet.
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface-1)]">
-            <table className="w-full min-w-[480px] text-left text-sm">
-              <thead className="border-b border-[var(--border)] text-xs uppercase tracking-wider text-[var(--text-muted)]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Operator</th>
-                  <th className="px-4 py-3 font-semibold">Role</th>
-                  <th className="px-4 py-3 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {initialMembers.map((m) => (
-                  <tr key={m.id} className="text-[var(--text-secondary)]">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-[var(--text-primary)]">
-                        {m.operator.email}
-                      </p>
-                      {m.operator.name ? (
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {m.operator.name}
+          <ul className="mt-3 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-1)]">
+            {initialMembers
+              .slice(memberPage * TEAM_MEMBERS_PAGE_SIZE, memberPage * TEAM_MEMBERS_PAGE_SIZE + TEAM_MEMBERS_PAGE_SIZE)
+              .map((m) => {
+                const policy = rolePolicy(m.role);
+                const open = inspectedId === m.id;
+                return (
+                  <li key={m.id} className="space-y-3 px-4 py-3 text-sm text-[var(--text-secondary)]">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium text-[var(--text-primary)]">
+                          {m.operator.email}
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      {m.operatorId === currentOperatorId ? (
-                        <span className="capitalize">{m.role}</span>
-                      ) : (
-                        <select
-                          aria-label={`Role for ${m.operator.email}`}
-                          value={m.role}
-                          disabled={busy}
-                          onChange={(e) =>
-                            void changeRole(m.operatorId, e.target.value)
-                          }
-                          className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-1 text-xs capitalize text-[var(--text-primary)]"
-                        >
-                          {ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {m.operatorId !== currentOperatorId ? (
+                        {m.operator.name ? (
+                          <p className="text-xs text-[var(--text-muted)]">
+                            {m.operator.name}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          aria-label={`Role for ${m.operator.email}`}
+                          aria-expanded={open}
                           disabled={busy}
-                          aria-label={`Remove ${m.operator.email}`}
-                          onClick={() => void removeMember(m.operatorId)}
-                          className="min-h-11 px-2 text-xs font-medium text-amber-200 hover:underline disabled:opacity-50"
+                          onClick={() => { setPendingChange(null); setError(null); setInspectedId(m.id); }}
+                          className="sb-btn-secondary min-h-11 px-3 text-sm"
                         >
-                          Remove
+                          {productRole(m.role)}
                         </button>
-                      ) : (
-                        <span className="text-xs text-[var(--text-muted)]">
-                          You
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {m.operatorId !== currentOperatorId ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Remove ${m.operator.email}`}
+                            onClick={() => void removeMember(m.operatorId)}
+                            className="min-h-11 px-2 text-xs font-medium text-amber-200 hover:underline disabled:opacity-50"
+                          >
+                            Remove
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[var(--text-muted)]">
+                            You
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {open ? (
+                      <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                        <p className="font-medium text-[var(--text-primary)]">
+                          {selectedBandName} · {m.operator.name ?? m.operator.email}
+                        </p>
+                        <p>{policy.summary}</p>
+                        <p>{policy.view}</p>
+                        <p>{policy.approve}</p>
+                        <p>{policy.send}</p>
+                        <p>{policy.settings}</p>
+                        {m.operatorId !== currentOperatorId ? (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {ROLES.filter((role) => role !== m.role).map((role) => (
+                              <button
+                                key={role}
+                                type="button"
+                                disabled={busy}
+                                aria-label={`Change ${m.operator.email} to ${productRole(role)}`}
+                                onClick={() => setPendingChange({
+                                  operatorId: m.operatorId,
+                                  email: m.operator.email,
+                                  from: m.role,
+                                  to: role
+                                })}
+                                className="sb-btn-secondary min-h-11"
+                              >
+                                Change to {productRole(role)}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+          </ul>
         )}
+        {initialMembers.length > TEAM_MEMBERS_PAGE_SIZE ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-label="Previous members"
+              disabled={memberPage === 0}
+              onClick={() => setMemberPage((page) => Math.max(0, page - 1))}
+              className="sb-btn-secondary min-h-11"
+            >
+              Previous members
+            </button>
+            <button
+              type="button"
+              aria-label="Next members"
+              disabled={(memberPage + 1) * TEAM_MEMBERS_PAGE_SIZE >= initialMembers.length}
+              onClick={() => setMemberPage((page) => page + 1)}
+              className="sb-btn-secondary min-h-11"
+            >
+              Next members
+            </button>
+          </div>
+        ) : null}
+        {pendingChange ? (
+          <div
+            role="dialog"
+            aria-modal="false"
+            aria-labelledby="team-role-confirm-heading"
+            className="mt-4 space-y-3 wrap-anywhere rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4"
+          >
+            <h2
+              id="team-role-confirm-heading"
+              tabIndex={-1}
+              ref={(node) => { node?.focus(); }}
+              className="text-lg font-semibold text-[var(--text-primary)]"
+            >
+              {TEAM_ROLE_CONFIRM_HEADING}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              <strong className="block text-[var(--text-primary)]">{selectedBandName}</strong>
+              <span className="block">{pendingChange.email}</span>
+            </p>
+            <p className="text-sm text-[var(--text-secondary)]">
+              <strong className="block text-[var(--text-primary)]">Change {productRole(pendingChange.from)} to {productRole(pendingChange.to)}?</strong>
+              {" "}{rolePolicy(pendingChange.to).approve} {rolePolicy(pendingChange.to).send} {rolePolicy(pendingChange.to).settings}
+            </p>
+            {error && <p role="alert" className="text-sm text-amber-200">{error}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Confirm role change"
+                onClick={() => void changeRole(pendingChange.operatorId, pendingChange.to)}
+                className="sb-btn-primary min-h-11"
+              >
+                Confirm role change
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Cancel role change"
+                onClick={() => { setPendingChange(null); setError(null); }}
+                className="sb-btn-secondary min-h-11"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
       <section className="rounded-2xl border border-[var(--border)] p-6">
         <h2 className="text-sm font-semibold">Start another band</h2>

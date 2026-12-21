@@ -33,6 +33,60 @@ export const TEAM_ROLE_HINTS = {
 
 export type TeamInviteRole = keyof typeof TEAM_ROLE_HINTS;
 
+/** Product names mapped onto the stored owner / member / viewer roles. */
+export const TEAM_ROLE_PRODUCT_NAMES = {
+  owner: "Admin",
+  member: "Manager",
+  viewer: "Bandmate"
+} as const;
+
+const approvalScope = { owner: "all", member: "non-social", viewer: "none" } as const;
+
+export function canActOnApproval(role: TeamInviteRole, actionType: string): boolean {
+  const scope = approvalScope[role];
+  return scope === "all" || (scope === "non-social" && actionType !== "social_post_batch");
+}
+
+function sendPolicy(role: TeamInviteRole): string {
+  if (!canActOnApproval(role, "outbound_email_batch")) return "Cannot send.";
+  return canActOnApproval(role, "social_post_batch")
+    ? "Can send approved email and publish approved social posts."
+    : `Can send approved email. Only an ${TEAM_ROLE_PRODUCT_NAMES.owner} can publish social posts.`;
+}
+
+export const TEAM_ROLE_POLICY = {
+  owner: {
+    product: TEAM_ROLE_PRODUCT_NAMES.owner,
+    stored: "owner",
+    summary: "Manages access and band settings.",
+    approve: "Can approve requests, including social posts.",
+    send: sendPolicy("owner"),
+    settings: "Can change band settings.",
+    view: "Can view band records."
+  },
+  member: {
+    product: TEAM_ROLE_PRODUCT_NAMES.member,
+    stored: "member",
+    summary: "Manages shows, tasks and booking.",
+    approve: `Can approve booking and workflow requests. Social posts still need an ${TEAM_ROLE_PRODUCT_NAMES.owner}.`,
+    send: sendPolicy("member"),
+    settings: "Cannot change band settings.",
+    view: "Can view band records."
+  },
+  viewer: {
+    product: TEAM_ROLE_PRODUCT_NAMES.viewer,
+    stored: "viewer",
+    summary: "Checks the schedule and band records.",
+    approve: "Cannot approve requests.",
+    send: sendPolicy("viewer"),
+    settings: "Cannot change band settings.",
+    view: "Can only view band records."
+  }
+} as const;
+
+export const TEAM_ROLE_CONFIRM_HEADING = "Confirm role change";
+export const TEAM_MEMBERS_PAGE_SIZE = 8;
+
 /**
  * Accept a raw invite token or a pasted onboarding URL that carries `invite`.
  * Unknown shapes stay as trimmed text so the API can still reject them.
