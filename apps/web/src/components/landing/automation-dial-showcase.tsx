@@ -9,7 +9,7 @@ type Level = "draft" | "approve" | "auto";
 const levels: { id: Level; label: string; summary: string }[] = [
   { id: "draft", label: "Draft only", summary: "Review drafts at your own pace. No automatic delivery." },
   { id: "approve", label: "Approve first", summary: "Review each item before taking action. Approval alone does not confirm delivery." },
-  { id: "auto", label: "Auto within rules", summary: "Only eligible pilot posts can publish automatically. Booking email and social comment replies stay simulated." }
+  { id: "auto", label: "Auto within rules", summary: "Only eligible social posts can use this setting for live publishing. Booking email and social comment replies stay simulated." }
 ];
 
 type Example = {
@@ -38,8 +38,8 @@ const examples: Example[] = [
     scenario: "Friday’s show poster is ready for your connected social pages.",
     outcomes: {
       draft: { status: "Draft saved", body: "Duder writes a caption for each platform in your band’s voice and saves them as drafts." },
-      approve: { status: "Waiting for your tap", body: "Review the caption. Live publishing requires pilot access and a connected account. Check the receipt after approval." },
-      auto: { status: "Eligible for publishing", body: "The pilot can publish eligible posts with a connected account and live publishing enabled. Check the receipt for the result." }
+      approve: { status: "Waiting for your tap", body: "Review the caption. Check that your connected account supports live publishing. Check the receipt after approval." },
+      auto: { status: "Eligible for publishing", body: "This post fits the daily limit and falls outside quiet hours. Check the receipt for the result." }
     },
     hold: "Pause all blocks new automatic posts in one tap."
   },
@@ -58,7 +58,7 @@ const examples: Example[] = [
 
 const guardrails = [
   "Confidence scoring against your minimum",
-  "Daily caps and quiet hours on every channel",
+  "Daily caps and quiet hours for automatic actions",
   "Opt-out checks for outreach",
   "Money, contract, and dispute holds",
   "Activity log for automation decisions",
@@ -76,7 +76,7 @@ export function AutomationDialShowcase() {
         Try your automation settings
       </h2>
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
-        This is an example. Nothing here sends or publishes. Booking email and social comment replies are simulated. Live social posting requires a connected pilot account.
+        This is an example. Nothing here sends or publishes. Booking email and social comment replies are simulated. Social posts need a connected account with live publishing enabled for your band.
       </p>
 
       <div className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 shadow-[var(--shadow-md)] sm:p-6">

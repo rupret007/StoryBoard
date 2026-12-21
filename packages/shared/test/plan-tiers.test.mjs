@@ -52,7 +52,8 @@ test("Pro highlights and comparisons disclose simulated replies and conditional 
   for (const lines of [PLAN_TIERS.PRO.highlights, PLAN_COMPARISON_ROWS.flat()]) {
     const text = lines.join(" ");
     assert.match(text, /simulated booking email and social comment replies/i);
-    assert.match(text, /pilot/i);
+    assert.doesNotMatch(text, /pilot/i);
+    assert.match(text, /eligible social posts with live publishing enabled/i);
     assert.doesNotMatch(text, /Auto within rules for booking email replies/);
   }
 });

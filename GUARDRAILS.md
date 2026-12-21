@@ -645,4 +645,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 
 ### Public automation and plan claims
 - A simulated reply never reaches a venue or fan. Keep that limitation visible before signup, beside the interactive example and in the plan comparison. Verify all three settings and the public pricing section at 390px.
-- Approval and scheduling cannot prove publication. Name the connection and pilot requirements, direct people to receipts and exercise the example without a send, signup or purchase.
+- Approval and scheduling cannot prove publication. Name the connection and live publishing requirements, direct people to receipts and exercise the example without a send, signup or purchase.
+- Do not advertise an extra pilot roster check. Describe the actual connected account and live mode requirements on landing and pricing surfaces.
+- An example post held under Auto within rules needs a reason. Show the daily limit and the required human review together.

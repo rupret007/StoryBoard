@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 
 const dialPreview = [
   { channel: "Booking email replies", level: "Approve first", note: "3 practice replies for review" },
-  { channel: "Social posts", level: "Auto within rules", note: "2 posts ready for review" },
+  { channel: "Social posts", level: "Auto within rules", note: "Daily limit reached. Review needed." },
   { channel: "Social replies", level: "Approve first", note: "4 sample replies drafted" }
 ];
 
@@ -44,7 +44,7 @@ export default function LandingPage() {
             {HERO_DESCRIPTION}
           </p>
           <p className="mt-4 max-w-xl text-sm font-medium text-[var(--text-primary)]">
-            New bands start with Approve first. Booking email and social comment replies are simulated. Live social publishing requires a connected account in the pilot.
+            New bands start with Approve first. Booking email and social comment replies are simulated. Social posts need a connected account with live publishing enabled for your band.
           </p>
           <div className="max-w-md">
             <WaitlistInlineForm />

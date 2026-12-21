@@ -60,8 +60,7 @@ test("public pages do not mention 'all in one' or 'all-in-one'", () => {
   }
 });
 
-// No platform is live for outside bands yet (publishing is owner-approved and
-// pilot-only, and Gmail restricted scopes still need Google verification).
+// Connection and live mode checks do not prove general availability.
 // Name a platform here only after it is live; see docs/google-oauth-verification-checklist.md.
 const LIVE_PUBLIC_PLATFORMS = [];
 
@@ -90,9 +89,18 @@ test("public automation examples distinguish simulations and approval from publi
   const dial = read("automation-dial-showcase");
   for (const copy of [landing, dial, read("pricing-section"), read("faq")]) {
     assert.match(copy, /booking email and social comment replies (?:are|stay) simulated/i);
-    assert.match(copy, /pilot/i);
+    assert.doesNotMatch(copy, /pilot/i);
+    assert.match(copy, /connected account/i);
+    assert.match(copy, /live publishing (?:enabled|is enabled)/i);
     assert.doesNotMatch(copy, /one tap from you sends|tap approve, and it posts|posted inside your rules|dial any channel up|routine work goes out/i);
   }
+  assert.doesNotMatch(read("feature-stories"), /pilot/i);
   assert.match(dial, /nothing here sends or publishes/i);
   assert.match(dial, /check the receipt/i);
+});
+
+test("Auto preview explains a hold instead of implying all posts await review", () => {
+  const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
+  assert.match(landing, /channel: "Social posts", level: "Auto within rules", note: "Daily limit reached/i);
+  assert.doesNotMatch(landing, /posts ready for review/i);
 });

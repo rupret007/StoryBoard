@@ -29,7 +29,7 @@ const stories: Story[] = [
   {
     icon: <Share2 className="h-6 w-6 text-[var(--accent)]" />,
     title: "Draft and plan social posts",
-    body: "Prepare captions for each channel. Preview comment replies without publishing them. Eligible pilot accounts can enable live posting with daily caps and quiet hours."
+    body: "Prepare captions for each channel. Preview comment replies without publishing them. Set daily caps and quiet hours for eligible posts on connected accounts."
   }
 ];
 
