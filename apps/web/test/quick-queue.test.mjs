@@ -9,7 +9,8 @@ function load(requests, refreshes, respond = async () => ({}), { effects = [], d
   const react = {
     useState: (initial) => component.useState(initial),
     useRef: (value) => component.useState({ current: value })[0],
-    useEffect: (effect) => effects.push(effect)
+    useEffect: (effect) => effects.push(effect),
+    useCallback: (callback) => callback
   };
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {

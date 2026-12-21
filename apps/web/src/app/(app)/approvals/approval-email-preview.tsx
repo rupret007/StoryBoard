@@ -15,14 +15,14 @@ export function ApprovalPitchFit({ fit }: { fit: NonNullable<ApprovalLifecycleIt
 }
 
 /** The email an approval will create or send, written out so it can be read without opening the raw request. */
-export function ApprovalEmailPreview({ payload, id, check }: { payload: unknown; id: string; check?: boolean }) {
+export function ApprovalEmailPreview({ payload, id, check, binding }: { payload: unknown; id: string; check?: boolean; binding?: Pick<ApprovalLifecycleItem, "revision" | "contentHash" | "status"> }) {
   const emails = approvalEmailPreviews(payload);
   if (emails.length === 0) return null;
   const [first, ...rest] = emails;
   const moneyReview = payload && typeof payload === "object" && "moneyTermsReview" in payload && payload.moneyTermsReview === true;
   return (
     <div className="mt-4 space-y-3" data-testid="approval-email-preview">
-      {check && <GuardrailBadge id={id} />}
+      {check && <GuardrailBadge id={id} binding={emails.length === 1 ? binding : undefined} />}
       {moneyReview ? <p className="text-sm font-medium text-amber-100">Review pay and contract terms before approving this draft.</p> : null}
       <EmailBlock email={first!} heading={emails.length > 1 ? `Message 1 of ${emails.length}` : "The message"} id={`${id}-0`} />
       {rest.length > 0 ? (

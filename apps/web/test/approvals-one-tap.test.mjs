@@ -16,6 +16,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   let component;
   const icon = () => null;
   const react = {
+    useCallback: callback => callback,
     useState: (initial) => component.useState(initial),
     useRef: (value) => component.useState({ current: value })[0]
   };
@@ -549,6 +550,11 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
 
 test("a refreshed pitch loses its selection instead of inheriting consent", () => {
   const { component } = load();
+  const waiting = render(component, queue([approval()]));
+  const publish = all(waiting).find(node => typeof node.props.value === "function").props.value;
+  publish("a1", 1, true);
+  assert.equal(button(render(component, queue([approval()])), "Approve only").props.disabled, true);
+  publish("a1", 1, false);
   const first = render(component, queue([approval()]));
   all(first).find(node => node.props.type === "checkbox").props.onChange();
   assert.ok(button(render(component, queue([approval()])), "Approve and send 1 selected"));

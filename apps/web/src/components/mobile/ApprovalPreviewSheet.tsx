@@ -2,7 +2,8 @@
 
 import { quickApprovalView } from "@storyboard/shared";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { GuardrailBadge, GuardrailBand, GuardrailResult } from "../approval-card/guardrail-badge";
+import { useCallback, useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { OPEN_APPROVAL_PREVIEW_EVENT } from "./command-palette-items";
@@ -18,7 +19,8 @@ const actionCopy: Record<LocalAction, string> = {
 };
 
 type FollowUpReview = {
-  message: { to: string; subject: string; body: string };
+  revision: number;
+  message: { approvalId: string | null; to: string; subject: string; body: string };
   sendOnExecution: boolean;
   busy: boolean;
   error: string | null;
@@ -30,6 +32,8 @@ export function ApprovalPreviewSheet({ artistId, followUp }: {
   artistId: string | null;
   followUp?: FollowUpReview;
 }) {
+  const [check, setCheck] = useState<{ artistId: string | null; id: string; revision: number; blocked: boolean }>();
+  const publish = useCallback((id: string, revision: number, blocked: boolean) => setCheck({ artistId, id, revision, blocked }), [artistId]);
   const [open, setOpen] = useState(false);
   const [queue, setQueue] = useState<ApprovalWorkQueue | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -104,8 +108,11 @@ export function ApprovalPreviewSheet({ artistId, followUp }: {
           <p className="text-[var(--text-secondary)]">{followUp.sendOnExecution
             ? "Sending requires a separate action in Approvals."
             : "Creating the Gmail draft is a separate step in Approvals."}</p>
+          {message.approvalId && <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
+            <GuardrailBadge id={message.approvalId} />
+          </GuardrailResult.Provider></GuardrailBand.Provider>}
           {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
-          <button type="button" className="sb-btn-primary w-full" disabled={busy || !artistId} onClick={onConfirm}>
+          <button type="button" className="sb-btn-primary w-full" disabled={busy || !artistId || check?.artistId !== artistId || check.id !== message.approvalId || check.revision !== followUp.revision || check.blocked} onClick={onConfirm}>
             {busy ? "Approving…" : "Confirm approval"}
           </button>
         </div>

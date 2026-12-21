@@ -113,7 +113,7 @@ export function FollowUpQueue({ artistId, canManage, rows }: {
       </ul>
       {review && canManage && (
         <ApprovalPreviewSheet artistId={artistId} followUp={{
-          message: review.message, sendOnExecution: review.sendOnExecution, busy: busy !== null, error,
+          revision: review.approval.revision, message: review.message, sendOnExecution: review.sendOnExecution, busy: busy !== null, error,
           onConfirm: () => void confirm(), onClose: () => { setReview(null); setError(null); }
         }} />
       )}

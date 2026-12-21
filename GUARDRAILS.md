@@ -286,6 +286,19 @@ Approval content is revision- and hash-bound; execution runs only from the claim
 - Reports store the approval revision they evaluated.
 - Covered by `apps/api/test/integration/outreach-guardrail-execute.test.mjs`, which reviews each decision with the PR 22 revision and hash binding.
 
+## PR 24 · Inline email approvals
+
+Ask Duder and Approvals must show checks for the same band, approval and revision. Keep reply threads, source recipients and mailboxes bound. Use the atomic decision service for edits and decisions. A conflict preserves local text and requires review of the refreshed revision and hash. Block both approval actions on blocking findings. Only a confirmed real send with a provider receipt may read “Sent”. Clear local drafts on band change and keep message and contact data out of telemetry.
+
+Covered by the inline approval card component tests, Pet Shop integration tests and `duder-inline-approval.spec.ts`.
+
+### Cold review catches (Cursor Grok 4.7, PR 24)
+
+- **Mailbox binding parity.** `GET /card`, `PATCH /card`, and the decision transaction must agree on one mailbox value. `card()`/`mutateCard()` resolve a single `resolveCardMailbox` (frozen snapshot mailbox, else the live adapter mailbox) and flag `mailboxChanged` when a follow-up's `scheduledMailboxId` or a quiet-venue nudge's verified reply mailbox no longer matches live. A scheduled follow-up or quiet nudge must never render an approvable card that then 409s on approve; reject stays available either way. Covered by the scheduled-follow-up-mailbox test and the Pet Shop card test in `outreach-guardrail-execute.test.mjs`.
+- **Blocked UI gating is universal, not per-surface.** Every surface that can approve or carry out a guarded email (desktop Approvals' Carry out, Quick Review's Approve, the inline card, the mobile sheet) must disable on a blocked guardrail verdict or a mailbox change, the same way Approve only/Approve and send already did. The server still refuses underneath; this is a UI-contract guardrail, not the last line of defense. Covered by `inline-approval-card.test.mjs` and `quick-queue.test.mjs`.
+- **Draft receipt honesty.** `delivery()` only reports `drafted` for an executed Gmail-draft batch when `executionResult.drafts` is non-empty and every entry carries a `draftId` or `id`. An executed row with no confirmed receipt reads `uncertain`, never a false `drafted`. Covered by `approval-card.test.mjs`.
+- **Ask never attaches an unopenable card.** Before setting `approvalId`/`approvalCards` on an Ask answer, the cited approval's payload must parse with the same `outboundEmailBatchPayloadSchema` gate `cardSource` uses, with exactly one draft. Ask's citation lookup is a second, differently-scoped `approvalRequest.findMany` call from any band-specific lookup already running for that intent; test doubles must not assume only one shape of call. Covered by `approval-card.test.mjs` and `ask-social-status.test.mjs`.
+- **Hook band-switch reset.** `useApprovalDecision` resets `card`, `draft`, `history`, `notice`, and `needsRefresh` synchronously when `artistId`/`approvalId` change, before the new card's fetch resolves — not only across a parent remount. A stale-revision reload (409) keeps `needsRefresh` true with an "Updated to revision N — review before approving" banner until the user explicitly acknowledges or starts an edit; unsaved draft text survives either way. A card update after a decision that reads `delivery: "uncertain"` announces "Delivery uncertain. Check Gmail before retrying.", never "Decision recorded." The mailbox line never prints a raw mailbox id; `mock`/`env`/a hashed id render as "Simulated mailbox"/"Configured mailbox"/"Connected Gmail". Covered by `inline-approval-card.test.mjs`.
 ## Tenant isolation inventory and sweep
 
 A new model, route, worker job, or cross-band relationship is easy to add without a matching isolation test. PR 60 made the inventory itself a permanent, fail-closed CI invariant instead of relying on a reviewer to notice a gap.
@@ -318,3 +331,5 @@ node --test apps/api/test/isolation-sweep.test.mjs apps/api/test/route-artist-sc
 STORYBOARD_TEST_DATABASE_URL=... DATABASE_URL=... node --test --test-concurrency=1 apps/api/test/integration/cross-band-isolation.test.mjs
 DATABASE_URL=... pnpm db:audit-relationships
 ```
+
+- Inline draft conflicts must announce one review warning with a 44px acknowledgement. Failed verification hides stale decisions, and refresh or edit cannot bypass the hold. Covered by inline-approval-card.test.mjs and duder-inline-approval.spec.ts.
