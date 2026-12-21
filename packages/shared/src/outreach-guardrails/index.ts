@@ -1,3 +1,4 @@
+import { bookingDestination } from "./checks/booking-destination";
 import { OUTREACH_GUARDRAILS_POLICY_VERSION, type GuardrailContext, type GuardrailReport, type OutreachDraft } from "./types";
 import { pitchClarity } from "./checks/pitch-clarity";
 import { travelDirection } from "./checks/travel-direction";
@@ -12,7 +13,7 @@ export * from "./types";
 export { unavailable as guardrailUnavailable } from "./copy";
 export { classifySentenceDirection } from "./checks/travel-direction";
 
-const checks = [pitchClarity, travelDirection, askType, entityClaims, recipientKind, formatting, replyRecipients];
+const checks = [bookingDestination, pitchClarity, travelDirection, askType, entityClaims, recipientKind, formatting, replyRecipients];
 
 export function evaluateOutreachGuardrails(draft: OutreachDraft, ctx: GuardrailContext): Omit<GuardrailReport, "critique"> {
   const base = { policyVersion: OUTREACH_GUARDRAILS_POLICY_VERSION, contentHash: ctx.contentHash } as const;

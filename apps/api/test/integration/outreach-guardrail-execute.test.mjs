@@ -257,3 +257,37 @@ test("scheduled follow-up mailbox consistency: matching mailbox approves, mismat
     assert.equal(rejected.status, "rejected");
   }
 });
+
+test("an opening request without intent must identify the destination before approval and again at execution", async () => {
+  const { id: artistId } = await band("destination");
+  const member = await client.operator.create({ data: { email: "member-" + randomUUID() + "@example.test" } });
+  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "owner" } });
+  const venue = await client.venue.create({ data: { artistId, name: "River Room", city: "Oklahoma City" } });
+  const to = "room@example.test";
+  await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Buyer", email: to, contactKind: "venue_staff" } });
+  let adapters = 0;
+  const service = new ApprovalsService({ client }, { log: async () => {} }, {
+    resolveForArtist: async () => { adapters++; throw new Error("Unexpected adapter access"); }
+  }, { enqueueApprovalNotify: async () => {} });
+  const review = reviewed(service, "member-operator");
+  for (const actionType of ["outbound_email_batch", "outbound_email_send_batch"]) {
+    const row = await client.approvalRequest.create({ data: {
+      artistId, title: "March opening", actionType, status: "pending",
+      payload: { drafts: [{ venueId: venue.id, message: {
+        to, subject: "OKC opening slot in March",
+        body: "Hi River Room, we are a Texas trio looking for an opening slot in March. We know several OKC bands."
+      } }] }
+    } });
+    const blocked = error => error.getResponse?.().code === "guardrail_blocked" &&
+      error.getResponse().findings.some(f => f.code === "travel_direction_missing" && !f.overridable);
+    await assert.rejects(review.approve(artistId, row.id, member.email, member.id), blocked);
+    const approved = { ...row, status: "approved" };
+    const where = { id: row.id };
+    await client.approvalRequest.update({ where, data: {
+      status: "approved", approvedSnapshot: freezeApproval(approved), contentHash: approvalContentHash(approved)
+    } });
+    await assert.rejects(review.executeApproved(artistId, row.id, member.email, { actorOperatorId: member.id }), blocked);
+    assert.equal((await client.approvalRequest.findUniqueOrThrow({ where })).executionAttemptedAt, null);
+    assert.equal(adapters, 0);
+  }
+});

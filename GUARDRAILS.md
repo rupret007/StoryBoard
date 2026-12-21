@@ -620,3 +620,11 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Reject mismatched provider thread results before recording any replies or reporting a successful mailbox check. The mismatched Gmail thread fixture prevents blocking an unrelated recipient.
 - AI-enabled inboxes must show ambiguous bounce holds on arrival. An explicit analysis cannot replace that hold with a model draft or advance the booking. Pin both steps in the AI-enabled booking replies test.
 - Reanalyzing a resolved hard bounce advanced outreach to conversation. Use deterministic delivery-failure handling before any model or stage update. The resolved-bounce regression pins the unchanged stage and empty draft.
+
+## Destination and purpose of booking pitches
+
+- Naming local acts, mentioning a city in the subject, or offering a return show can leave the actual destination unclear. The booking planner names the destination before the ask and holds drafts without a target city. Venue and promoter pitches ask about an existing show. Local act requests put any future swap in a separate paragraph.
+- A campaign draft can lack structured intent. Check recognizable booking requests against the saved destination even without intent, and require the destination directly after a travel or performance phrase. A thread ID alone does not prove this is a reply. The shared destination test covers a city named only in passing, wrong-way travel, different recipients, unrelated mail and corrected drafts.
+- An approval can predate the check. The outreach execution integration test uses synthetic mail to prove both draft and send batches refuse unclear opening requests before approval and again before any adapter is called.
+- Phone copy must keep the promotional link on its own line. Generated drafts are checked through the same evaluator as edited drafts, including curly apostrophes and existing-show wording.
+- A saved OKC destination accepts Oklahoma City as well as the abbreviation. A shared market abbreviation cannot pick the first matching city. The destination tests also reject a support slot mixed with building a lineup in a draft without intent.
