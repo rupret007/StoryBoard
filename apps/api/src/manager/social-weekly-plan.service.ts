@@ -1,6 +1,19 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { frozenSource, matchesBinding } from "../approvals/approval-content-hash";
+import { socialMediaStorageKey } from "../social/social-media.store";
+import { z } from "zod";
+import { ConfigService } from "@nestjs/config";
 import { requireFeature } from "../plan/entitlements";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
+  METRICOOL_NETWORKS,
+  SOCIAL_CAPTION_LIMITS,
+  SHOW_PROMOTION_APPROVAL,
+  buildShowPromotion,
+  parseEnabledSocialPlatforms,
+  showPromotionDetailsSchema,
+  assertSocialMediaLimits,
   assertSocialDraftWeek,
   bandAddDays,
   bandTimeZone,
@@ -38,6 +51,33 @@ import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
+const campaignFields = {
+  eventId: z.string().min(1).max(100),
+  assetId: z.string().min(1).max(100).optional(),
+  goal: z.enum(["attendance", "share", "tickets"])
+};
+const campaignRequest = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("options") }),
+  z.strictObject({ action: z.literal("preview"), ...campaignFields }),
+  z.strictObject({ action: z.literal("save"), ...campaignFields, accountId: z.string().min(1).max(100),
+    binding: z.string().length(64), caption: z.string().trim().min(1).max(5000) })
+]);
+const variantHistory = z.array(z.object({ caption: z.string(), tags: z.array(z.string()), evidence: z.string() }));
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const draftVersion = { updatedAt: true, targets: { select: { id: true, updatedAt: true } } } as const;
+function draftBinding(actor: string, evidence: string, id: string, history: z.infer<typeof variantHistory>,
+  post?: Prisma.SocialPostGetPayload<{ select: typeof draftVersion }>) {
+  const target = post?.targets[0];
+  return digest([actor, evidence, id, history, post?.updatedAt, target?.id, target?.updatedAt]);
+}
+const campaignConflict = () => new ConflictException("Show, destination or draft changed. Preview again.");
+
+function campaignDate(date: Date, zone: string | null) {
+  const timeZone = bandTimeZone(zone);
+  const label = new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "medium", timeStyle: "short" }).format(date);
+  return label + " · " + timeZone + (zone === timeZone ? "" : " (zone unverified)");
+}
+
 type PlanDb = PrismaService["client"] | Prisma.TransactionClient;
 
 const SHOW_SELECT = {
@@ -51,6 +91,78 @@ const SHOW_SELECT = {
   locationName: true
 } as const;
 
+const venueSelect = (artistId: string) => ({ venueId: true, locationName: true, address: true,
+  venue: { where: { artistId }, select: { name: true, addressLine: true } } } as const);
+type VenueEvidence = Prisma.BandEventGetPayload<{ select: ReturnType<typeof venueSelect> }>;
+
+function distinctVenues(a: VenueEvidence, b: VenueEvidence | null) {
+  if (!b || (a.venueId && a.venueId === b.venueId)) return false;
+  const normalize = (value?: string | null) => {
+    const text = value?.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    return text && !/^(tbd|tba|unknown|to be announced|to be determined)$/.test(text) ? text : null;
+  };
+  const evidence = (row: VenueEvidence) => {
+    const venue = row.venue;
+    return { name: normalize(row.locationName) || normalize(venue?.name),
+      address: normalize(row.address) || normalize(venue?.addressLine) };
+  };
+  const left = evidence(a);
+  const right = evidence(b);
+  if (left.address && left.address === right.address) return false;
+  if (left.name && left.name === right.name) return false;
+  if (left.address && right.address) return true;
+  return Boolean(left.name && right.name);
+}
+
+function validCampaignCaption(text: string, limit: number, on: string, today: string, url?: string) {
+  const linkPattern = /(?:https?:\/\/|www\.)\S+/gi;
+  const links = text.match(linkPattern) ?? [];
+  if (text.length > limit || links.some(link => link !== url)) return false;
+  const words = text.replace(linkPattern, "");
+  return !/\b(last night|yesterday|thanks for coming|thank you for coming|what a night|last weekend)\b/i.test(words) &&
+    (!/\b(today|tonight)\b/i.test(words) || on === today) &&
+    (!/\btomorrow\b/i.test(words) || on === bandAddDays(today, 1));
+}
+
+// Match the promotion workspace's facts and kit revisions before trusting its CTA.
+async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id: string) {
+  const event = await db.bandEvent.findFirst({
+    where: { id, artistId, type: "gig", status: "confirmed" },
+    select: {
+      ...SHOW_SELECT, endsAt: true, doorsAt: true, address: true,
+      venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
+      artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
+      approvals: {
+        where: { artistId, actionType: SHOW_PROMOTION_APPROVAL },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1
+      }
+    }
+  });
+  const approval = event?.approvals[0];
+  if (!event || event.artistId !== artistId || event.id !== id || approval?.status !== "approved") return null;
+  if (approval.artistId !== artistId || approval.eventId !== id || approval.actionType !== SHOW_PROMOTION_APPROVAL ||
+      !Number.isInteger(approval.revision) || approval.revision < 1 || !approval.approvedAt || !approval.approvedBy) return null;
+  const payload = z.object({
+    kit: z.looseObject({}), factsRevision: z.string(), kitRevision: z.string(), details: showPromotionDetailsSchema
+  }).safeParse(approval.payload);
+  if (!payload.success || !payload.data.details.ticketUrl) return null;
+  const { details, factsRevision, kitRevision } = payload.data;
+  const facts = { ...event, bandName: event.artist.name,
+    voice: resolveWeeklyPlanVoice(event.artist.socialVoiceProfile?.voiceKey, event.artist.name) };
+  try {
+    // Legacy bindings may lack a snapshot. The guide never backfills approval evidence.
+    const frozen = frozenSource(approval);
+    if (!frozen || !matchesBinding(approval) || !isDeepStrictEqual(frozen.payload, approval.payload)) return null;
+    const kit = buildShowPromotion(facts, details);
+    if (digest(buildShowPromotion(facts)) !== factsRevision ||
+        digest(kit) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(kit)))) return null;
+    return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
+  } catch {
+    // Promotion requires a complete venue and valid recorded timezone.
+    return null;
+  }
+}
+
 /**
  * Local weekly drafts, one-pass week approval, and pasted analytics snapshots.
  * Approval writes local ApprovalRequest rows only. Nothing here calls a network or sends a post.
@@ -59,8 +171,164 @@ const SHOW_SELECT = {
 export class SocialWeeklyPlanService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    @Optional() private readonly config?: ConfigService
   ) {}
+
+  async campaign(artistId: string, raw: unknown, actor: { operatorId: string; label: string }) {
+    const parsed = campaignRequest.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException("Check the show, goal and draft.");
+    const input = parsed.data;
+    try {
+      return await this.prisma.client.$transaction(async tx => {
+        const member = await tx.artistMembership.findUnique({
+          where: { operatorId_artistId: { operatorId: actor.operatorId, artistId } }
+        });
+        if (member?.role !== "owner" && member?.role !== "member") throw new ForbiddenException();
+        await requireFeature(tx, artistId, "weekly_social_plan");
+        const now = new Date();
+        const enabled = parseEnabledSocialPlatforms(this.config?.get<string>("SOCIAL_ENABLED_PLATFORMS"));
+        const networks = METRICOOL_NETWORKS.filter(network => enabled.includes(network));
+        const accounts = (await tx.socialAccount.findMany({
+          where: { artistId, status: "active", platform: { in: networks } },
+          orderBy: { platform: "asc" },
+          select: { id: true, artistId: true, status: true, platform: true, accountLabel: true,
+            externalAccountId: true, voiceKey: true, updatedAt: true, adapterMode: true }
+        })).filter(a => a.artistId === artistId && a.status === "active" && a.externalAccountId.trim() &&
+          a.accountLabel.trim() && networks.some(network => network === a.platform));
+        const shows = (await tx.bandEvent.findMany({
+          where: { artistId, type: "gig", status: "confirmed", startsAt: { gt: now },
+            ...(input.action === "options" ? {} : { id: input.eventId }) },
+          select: { ...SHOW_SELECT, ...venueSelect(artistId), doorsAt: true, updatedAt: true },
+          orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: 60
+        })).filter(s => s.artistId === artistId && s.type === "gig" && s.status === "confirmed" && s.startsAt && s.startsAt > now);
+        const assets = (await tx.socialMediaAsset.findMany({
+          where: { artistId, uploadStatus: "ready", storageKey: { not: null } }, orderBy: { createdAt: "desc" }, take: 40,
+          select: { id: true, artistId: true, filename: true, kind: true, storageKey: true, updatedAt: true,
+            uploadStatus: true, mimeType: true, byteSize: true, receivedBytes: true }
+        })).filter(a => {
+          if (a.artistId !== artistId || a.uploadStatus !== "ready" || a.receivedBytes !== a.byteSize ||
+              a.storageKey !== socialMediaStorageKey(artistId, a.id)) return false;
+          try {
+            return assertSocialMediaLimits(a).kind === a.kind;
+          } catch {
+            return false;
+          }
+        });
+        if (input.action === "options") return { artistId, accountCount: accounts.length,
+          shows: shows.map(s => ({ id: s.id, title: s.title, date: campaignDate(s.startsAt!, s.timezone) })),
+          assets: assets.map(a => ({ id: a.id, filename: a.filename })) };
+
+        const show = shows.find(s => s.id === input.eventId);
+        const asset = assets.find(a => a.id === input.assetId);
+        if (!show?.startsAt || (input.assetId && !asset) || !accounts.length) throw campaignConflict();
+        const audit = { artistId, actorLabel: actor.label, actorOperatorId: actor.operatorId,
+          aggregateType: "BandEvent", aggregateId: show.id };
+        if (input.action === "preview") {
+          const count = await tx.auditEvent.count({ where: { artistId, actorOperatorId: actor.operatorId,
+            action: "social_campaign.preview", createdAt: { gte: new Date(now.getTime() - 60000) } } });
+          if (count >= 12) throw new HttpException("Wait a minute before previewing again.", 429);
+        }
+        const artist = await tx.artist.findUnique({ where: { id: artistId }, select: { id: true, socialMetadata: true } });
+        if (artist?.id !== artistId) throw campaignConflict();
+        const blogId = readMetricoolBandRecord(artist.socialMetadata)?.blogId ?? null;
+        const posts = await tx.socialPost.findMany({
+          where: { artistId, status: { not: "cancelled" }, OR: [
+            { eventId: show.id },
+            { event: { artistId, type: "gig", startsAt: show.startsAt } }
+          ] },
+          include: { event: { select: venueSelect(artistId) }, targets: true, _count: { select: { sendLogs: true } } }
+        });
+        const date = campaignDate(show.startsAt, show.timezone);
+        const week = socialWeekForInstant(show.startsAt, bandTimeZone(show.timezone));
+        const ticket = await campaignTicket(tx, artistId, show.id);
+        const cta = input.goal === "tickets" ? (ticket?.type ?? "Ticket link unverified")
+          : input.goal === "share" ? "Send this to a friend!" : "Save the date and join us!";
+        const closing = input.goal === "tickets" ? (ticket ? `\n${cta} · ${ticket.url}` : "") : "\n" + cta;
+        const today = socialWeekForInstant(now, show.timezone).bandDay;
+        const items = accounts.map(account => {
+          const platform = account.platform;
+          const id = "guide_" + digest([artistId, show.id, platform]);
+          const post = posts.find(p => p.id === id);
+          const target = post?.targets[0];
+          const evidence = digest([artistId, member.id, member.role, account, blogId, show, asset, ticket, input.goal]);
+          const history = variantHistory.safeParse(target?.captionVariants ?? []);
+          const previous = history.success ? history.data : [];
+          const locked = Boolean(post && (post.artistId !== artistId || post.eventId !== show.id || post._count.sendLogs ||
+            post.createdByOperatorId !== actor.operatorId ||
+            post.status !== "draft" || post.approvalRequestId || post.metricoolPostId || post.targets.length !== 1 ||
+            !target || target.accountId !== account.id || target.platform !== platform || target.enabled ||
+            !target.isDraftOnly || target.externalPostId || target.externalPostUrl || target.status !== "draft" ||
+            !history.success || !previous.length || target.caption !== previous.at(-1)?.caption ||
+            target.selectedVariantIndex !== previous.length - 1));
+          const duplicate = posts.some(p => p.id !== id && p.targets.some(t => t.platform === platform) &&
+            (p.eventId === show.id || !distinctVenues(show, p.event)));
+          const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
+          const lead = platform === "instagram" ? "On stage" : platform === "youtube" ? "Catch us live" : "Join us live";
+          const proposed = `${lead} · ${show.locationName || show.title}\n${date}${closing}`;
+          const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
+          const generated = valid(proposed) ? proposed : `${lead} · ${date}`;
+          const latest = previous.at(-1);
+          const preview = {
+            accountId: account.id, account: account.accountLabel, platform, mode: account.adapterMode,
+            blogId, date, weekStart: week.weekStart, eventId: show.id, title: show.title, cta,
+            doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
+            ticketUrl: ticket?.url ?? null, mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
+            asset: asset?.filename ?? null, limit, blocked: locked || duplicate,
+            caption: !locked && latest?.evidence === evidence && valid(latest.caption) ? latest.caption : generated,
+            currentRevision: latest?.evidence === evidence,
+            history: locked ? [] : previous.map(v => v.caption),
+            binding: draftBinding(actor.operatorId, evidence, id, previous, post)
+          };
+          return { preview, account, target, previous, id, evidence };
+        });
+        if (input.action === "preview") {
+          await this.audit.log({ ...audit, action: "social_campaign.preview", metadata: { platforms: items.length } }, tx);
+          return { artistId, previews: items.map(item => item.preview) };
+        }
+        const item = items.find(i => i.account.id === input.accountId);
+        if (!item || item.preview.blocked || input.binding !== item.preview.binding || show.startsAt.getTime() <= Date.now()) {
+          throw campaignConflict();
+        }
+        const { account, target, previous, id, evidence, preview } = item;
+        const caption = input.caption;
+        if (!validCampaignCaption(caption, preview.limit, week.bandDay, today, ticket?.url)) {
+          throw new BadRequestException("Check the length and use upcoming show language.");
+        }
+        if (previous.at(-1)?.caption === caption && previous.at(-1)?.evidence === evidence) throw campaignConflict();
+        const variants = [...previous, { caption, tags: [], evidence }];
+        const data = { caption, captionVariants: variants, selectedVariantIndex: variants.length - 1 };
+        const note = "Show campaign · " + { share: "Shares", tickets: "Tickets", attendance: "Attendance" }[input.goal];
+        let saved;
+        if (target) {
+          const changed = await tx.socialPostTarget.updateMany({
+            where: { id: target.id, postId: id, accountId: account.id, updatedAt: target.updatedAt,
+              enabled: false, isDraftOnly: true, selectedVariantIndex: previous.length - 1 }, data
+          });
+          if (changed.count !== 1) throw campaignConflict();
+          saved = await tx.socialPost.update({ select: draftVersion, where: { id, artistId, createdByOperatorId: actor.operatorId },
+            data: { note, mediaAssetId: asset?.id ?? null } });
+        } else {
+          saved = await tx.socialPost.create({ select: draftVersion, data: {
+            id, artistId, eventId: show.id, note, createdByOperatorId: actor.operatorId, voiceKey: account.voiceKey,
+            status: "draft", mediaAssetId: asset?.id ?? null, targets: { create: {
+              ...data, platform: account.platform, accountId: account.id, enabled: false, isDraftOnly: true, tags: []
+            } }
+          } });
+        }
+        await this.audit.log({ ...audit, action: "social_campaign.draft_saved",
+          metadata: { platform: account.platform, revision: variants.length, publishes: false, externalWrites: false } }, tx);
+        return { artistId, preview: {
+          ...preview, caption, currentRevision: true, binding: draftBinding(actor.operatorId, evidence, id, variants, saved), history: variants.map(v => v.caption)
+        } };
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P2025"].includes(error.code)) {
+        throw campaignConflict();
+      }
+      throw error;
+    }
+  }
 
   async listPlans(artistId: string, now = new Date()): Promise<SocialWeeklyPlanList> {
     return this.listPlansOn(this.prisma.client, artistId, now);

@@ -130,12 +130,21 @@ export class SocialController {
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
     @Res({ passthrough: false }) reply: FastifyReply,
-    @Headers("x-artist-id") artistHeader?: string
+    @Headers("x-artist-id") artistHeader?: string,
+    @Query("artistId") tabArtistId?: unknown
   ) {
-    const artistId = await this.artistId(operator, req, artistHeader);
+    // Native media elements cannot set the band header. Resolve the rendered
+    // tab explicitly, then enforce the same membership and file ownership.
+    if (tabArtistId !== undefined && (typeof tabArtistId !== "string" ||
+      !tabArtistId.trim() || tabArtistId !== tabArtistId.trim() ||
+      (artistHeader !== undefined && artistHeader !== tabArtistId))) {
+      throw new BadRequestException("Check the selected band.");
+    }
+    const artistId = await this.artistId(operator, req, tabArtistId ?? artistHeader);
     await this.roles.assertCanRead(operator.id, artistId);
     const file = await this.media.openForArtist(artistId, id);
     return reply
+      .header("Cache-Control", "private, no-store")
       .header("Content-Type", file.mimeType)
       .header("X-Content-Type-Options", "nosniff")
       .header("Content-Security-Policy", "sandbox")

@@ -1,0 +1,249 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { SocialWeeklyPlanService } = require("../dist/manager/social-weekly-plan.service.js");
+
+function fixture() {
+  const actor = { operatorId: "op", label: "Member" };
+  const show = { id: "gig", artistId: "band", status: "confirmed", type: "gig", title: "Hall",
+    startsAt: new Date("2099-05-10T20:00:00Z"), timezone: "America/Chicago" };
+  const account = { id: "fb", artistId: "band", status: "active", platform: "facebook",
+    accountLabel: "Hall Band", externalAccountId: "mock-fb", adapterMode: "mock", voiceKey: "unknown" };
+  const db = {
+    $transaction: fn => fn(db),
+    artistMembership: { findUnique: async () => ({ role: "member" }) },
+    artistPlan: { findUnique: async () => ({ plan: "pro" }) },
+    bandEvent: { findFirst: async () => null, findMany: async () => [show] },
+    artist: { findUnique: async () => ({ id: "band", socialMetadata: null }) },
+    socialAccount: { findMany: async () => [account] },
+    socialMediaAsset: { findMany: async () => [] },
+    socialPost: { findMany: async () => [] },
+    auditEvent: { count: async () => 0 }
+  };
+  const audit = [];
+  const service = new SocialWeeklyPlanService({ client: db }, { log: async row => audit.push(row) });
+  const call = body => service.campaign("band", body, actor);
+  const preview = { action: "preview", eventId: "gig", goal: "attendance" };
+  return { db, actor, show, account, call, preview, audit };
+}
+
+test("campaign generation requires paid planning and current membership and is throttled", async () => {
+  for (const [model, method, result, status] of [
+    ["artistPlan", "findUnique", { plan: "free" }, 402],
+    ["artistMembership", "findUnique", { role: "viewer" }, 403],
+    ["auditEvent", "count", 100, 429]
+  ]) {
+    const { db, call, preview } = fixture();
+    db[model][method] = async () => result;
+    await assert.rejects(call(preview), { status });
+  }
+});
+
+test("campaign save binds actor, occurrence and current account before any write", async () => {
+  const { call, preview, account, actor, show, audit } = fixture();
+  const { previews: [item] } = await call(preview);
+  const save = { ...preview, action: "save", accountId: "fb", binding: item.binding, caption: "Come along!" };
+  await assert.rejects(call({ ...save, accountId: "sibling" }), { status: 409 });
+  await assert.rejects(call({ ...save, caption: "Thanks for coming last night!" }), { status: 400 });
+  actor.operatorId = "other";
+  await assert.rejects(call(save), { status: 409 });
+  actor.operatorId = "op";
+  account.artistId = "sibling";
+  await assert.rejects(call(save), { status: 409 });
+  account.artistId = "band";
+  show.startsAt = new Date("2099-05-11T20:00:00Z");
+  await assert.rejects(call(save), { status: 409 });
+  show.startsAt = new Date(0);
+  await assert.rejects(call(preview), { status: 409 });
+  assert.doesNotMatch(JSON.stringify(audit), /Come along/);
+});
+
+test("local revisions are disabled, auditable and cannot be replayed or linked to an unknown CTA", async () => {
+  const { db, call, preview, audit } = fixture();
+  const posts = [];
+  db.socialPost.findMany = async () => posts;
+  db.socialPost.create = async ({ data }) => {
+    const target = { id: "target", status: "draft", ...data.targets.create };
+    posts.push({ ...data, targets: [target], _count: { sendLogs: 0 } });
+    return posts[0];
+  };
+  db.socialPost.update = async () => posts[0];
+  db.socialPostTarget = { updateMany: async ({ data }) => {
+    Object.assign(posts[0].targets[0], data);
+    return { count: 1 };
+  } };
+  const { previews: [first] } = await call(preview);
+  const save = { ...preview, action: "save", accountId: "fb", binding: first.binding, caption: "See you there!" };
+  for (const caption of ["Come tomorrow", "Come tonight", "Tickets https://unknown.example", "x".repeat(first.limit + 1)]) {
+    await assert.rejects(call({ ...save, caption }), { status: 400 });
+  }
+  const { preview: saved } = await call(save);
+  assert.equal(posts[0].approvalRequestId, undefined);
+  assert.equal(posts[0].targets[0].enabled, false);
+  assert.equal(posts[0].targets[0].isDraftOnly, true);
+  await assert.rejects(call(save), { status: 409 });
+  await assert.rejects(call({ ...save, binding: saved.binding }), { status: 409 });
+  const next = await call({ ...save, binding: saved.binding, caption: "Bring the crew!" });
+  assert.deepEqual(next.preview.history, ["See you there!", "Bring the crew!"]);
+  assert.equal(posts.length, 1);
+  assert.doesNotMatch(JSON.stringify(audit), /See you there|Bring the crew/);
+  const target = posts[0].targets[0];
+  for (const change of [{ id: "replaced" }, { accountId: "foreign" }, { enabled: true },
+    { updatedAt: new Date() }, { caption: "Edited elsewhere" }]) {
+    posts[0].targets[0] = { ...target, ...change };
+    await assert.rejects(call({ ...save, binding: next.preview.binding }), { status: 409 });
+  }
+  posts[0].targets[0] = target;
+  posts[0].approvalRequestId = "already-submitted";
+  await assert.rejects(call({ ...save, binding: next.preview.binding }), { status: 409 });
+});
+
+test("unverified assets and disabled platforms cannot become destinations", async () => {
+  const { db, call, preview, account } = fixture();
+  db.socialMediaAsset.findMany = async () => [{ id: "asset", artistId: "other", uploadStatus: "ready" }];
+  await assert.rejects(call({ ...preview, assetId: "asset" }), { status: 409 });
+  account.platform = "unknown";
+  assert.equal((await call({ action: "options" })).accountCount, 0);
+  await assert.rejects(call(preview), { status: 409 });
+});
+
+test("a ticket CTA needs an approved promotion for this occurrence and current facts", async () => {
+  const { db, call, show, preview } = fixture();
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  const approval = await preparePromotion(db, show, details);
+  const request = { ...preview, goal: "tickets" };
+  const { previews: [item] } = await call(request);
+  assert.equal(item.ticketUrl, details.ticketUrl);
+  assert.ok(item.caption.includes(details.ticketUrl));
+  for (const change of [{ contentHash: "0".repeat(64) }, { approvedSnapshot: null }, { approvedSnapshot: {} },
+    { approvedSnapshot: { ...approval.approvedSnapshot, payload: {} } }, { revision: 0 }]) {
+    const original = { ...approval };
+    Object.assign(approval, change);
+    assert.equal((await call(request)).previews[0].ticketUrl, null);
+    await assert.rejects(call({ ...request, action: "save", accountId: item.accountId,
+      binding: item.binding, caption: item.caption }), { status: 409 });
+    Object.assign(approval, original);
+  }
+  approval.revision++;
+  await assert.rejects(call({ ...request, action: "save", accountId: item.accountId,
+    binding: item.binding, caption: item.caption }), { status: 409 });
+  approval.status = "pending";
+  assert.equal((await call(request)).previews[0].ticketUrl, null);
+  await assert.rejects(call({ ...request, action: "save", accountId: item.accountId,
+    binding: item.binding, caption: item.caption }), { status: 409 });
+  approval.status = "approved";
+  show.locationName = "New venue";
+  assert.equal((await call(request)).previews[0].ticketUrl, null);
+});
+
+test("a matching occurrence with a post on this platform blocks a second draft", async () => {
+  const { db, call, preview } = fixture();
+  db.socialPost.findMany = async () => [{ id: "existing", targets: [{ platform: "facebook" }] }];
+  const { previews: [item] } = await call(preview);
+  assert.equal(item.blocked, true);
+  await assert.rejects(call({ ...preview, action: "save", accountId: item.accountId,
+    binding: item.binding, caption: "See you there!" }), { status: 409 });
+});
+
+async function preparePromotion(db, show, details) {
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
+  show.locationName = "Example Club";
+  const approvals = [];
+  db.bandEvent.findFirst = async () => ({ ...show, artist: { name: "Example Band" }, approvals, tasks: [] });
+  db.approvalRequest = { updateManyAndReturn: async () => [] };
+  db.task = { create: async () => {} };
+  const promotions = new ShowPromotionService({ client: db }, {
+    createMany: async (artistId, [input]) => {
+      approvals.push({ ...JSON.parse(JSON.stringify(input)), artistId, id: "promo", revision: 1, status: "pending" });
+      return approvals;
+    }
+  }, { log: async () => {} });
+  const { revision } = await promotions.get("band", show.id);
+  await promotions.prepare("band", show.id, { expectedRevision: revision, details }, { id: "op" });
+  const [row] = approvals;
+  return Object.assign(row, { status: "approved", approvedAt: new Date(), approvedBy: "Member",
+    contentHash: approvalContentHash(row), approvedSnapshot: freezeApproval(row) });
+}
+
+test("verified long links stay whole in evidence and each generated caption saves", async () => {
+  for (const platform of ["instagram", "facebook"]) {
+    const { db, show, account, call, preview } = fixture();
+    account.platform = platform;
+    const ticketUrl = "https://tickets.example/".padEnd(500, "x");
+    await preparePromotion(db, show, { ticketType: "Tickets", ticketUrl });
+    const request = { ...preview, goal: "tickets" };
+    const { previews: [item] } = await call(request);
+    assert.equal(item.ticketUrl, ticketUrl);
+    assert.ok(item.caption.length <= item.limit);
+    if (platform === "instagram") assert.doesNotMatch(item.caption, /https/);
+    else assert.ok(item.caption.includes(ticketUrl));
+    let written;
+    db.socialPost.create = async ({ data }) => { written = data.targets.create; return { targets: [written] }; };
+    await call({ ...request, action: "save", accountId: item.accountId, binding: item.binding, caption: item.caption });
+    assert.equal(written.caption, item.caption);
+  }
+});
+
+test("paid interval, membership and destination are checked again at save", async () => {
+  const { db, call, preview, account } = fixture();
+  const { previews: [item] } = await call(preview);
+  const save = { ...preview, action: "save", accountId: item.accountId, binding: item.binding, caption: item.caption };
+  account.accountLabel = "Changed";
+  await assert.rejects(call(save), { status: 409 });
+  account.accountLabel = item.account;
+  for (const grant of [{ plan: "free" }, { plan: "pro", stripeSubscriptionId: "synthetic", currentPeriodEnd: new Date(0) }]) {
+    db.artistPlan.findUnique = async () => grant;
+    for (const request of [{ action: "options" }, preview, save]) await assert.rejects(call(request), { status: 402 });
+  }
+  db.artistPlan.findUnique = async () => ({ plan: "pro" });
+  for (const seat of [null, { role: "viewer" }, { role: "member", id: "replacement" }]) {
+    db.artistMembership.findUnique = async () => seat;
+    await assert.rejects(call(save), { status: seat?.role === "member" ? 409 : 403 });
+  }
+});
+
+test("only complete local media with valid limits remains eligible at save", async () => {
+  const { db, call, preview } = fixture();
+  const asset = { id: "poster", artistId: "band", uploadStatus: "ready", storageKey: "band/poster",
+    byteSize: 12, receivedBytes: 12, filename: "poster.png", mimeType: "image/png", kind: "photo" };
+  db.socialMediaAsset.findMany = async () => [asset];
+  const request = { ...preview, assetId: asset.id };
+  const { previews: [item] } = await call(request);
+  assert.equal(item.mediaId, asset.id);
+  for (const change of [{ receivedBytes: 11 }, { storageKey: null }, { storageKey: "other/poster" }, { byteSize: 0, receivedBytes: 0 }]) {
+    db.socialMediaAsset.findMany = async () => [{ ...asset, ...change }];
+    assert.deepEqual((await call({ action: "options" })).assets, []);
+    await assert.rejects(call({ ...request, action: "save", accountId: item.accountId,
+      binding: item.binding, caption: item.caption }), { status: 409 });
+  }
+});
+
+test("same-time records need distinct venue evidence to allow another campaign", async () => {
+  const { db, call, show, preview } = fixture();
+  show.locationName = "Club One";
+  show.venueId = "one";
+  for (const [event, blocked] of [[{}, true], [{ locationName: "TBA" }, true], [{ locationName: " CLUB  ONE ", venueId: "copy" }, true],
+    [{ venueId: "one", locationName: "Renamed" }, true], [{ venueId: "two", locationName: "Club Two" }, false]]) {
+    db.socialPost.findMany = async () => [{ id: "post", eventId: "other", event, targets: [{ platform: "facebook" }] }];
+    assert.equal((await call(preview)).previews[0].blocked, blocked);
+  }
+});
+
+test("a show starting during the save transaction invalidates the preview", async () => {
+  const { db, call, show, preview } = fixture();
+  const { previews: [item] } = await call(preview);
+  const original = Date.now;
+  db.socialPost.findMany = async () => {
+    Date.now = () => show.startsAt.getTime();
+    return [];
+  };
+  try {
+    await assert.rejects(call({ ...preview, action: "save", accountId: item.accountId,
+      binding: item.binding, caption: item.caption }), { status: 409 });
+  } finally {
+    Date.now = original;
+  }
+});

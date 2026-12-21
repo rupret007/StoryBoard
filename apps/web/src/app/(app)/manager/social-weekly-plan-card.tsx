@@ -3,6 +3,7 @@
 import { socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
+import { CampaignGuide } from "../social/campaign-guide";
 import { scopedApiFetch } from "@/lib/api";
 
 const ITEM_CAP = 6;
@@ -259,25 +260,32 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
   }
 
   return (
-    <SocialWeeklyPlanView
-      plans={plans}
-      snapshots={snapshots}
-      plansError={plansError}
-      snapshotsError={snapshotsError}
-      canManage={canManage}
-      saving={saving}
-      saveError={saveError}
-      onDraft={() => { void draft(); }}
-      approving={approving}
-      approveError={approveError}
-      onApprove={() => { void approve(); }}
-      recording={recording}
-      recordError={recordError}
-      snapshotDraft={snapshotDraft}
-      onSnapshotDraft={setSnapshotDraft}
-      onRecordSnapshot={() => { void recordSnapshot(); }}
-      part={part}
-    />
+    <>
+      {part === "plan" && canManage ? (
+        <SurfaceCard className="mb-4 min-w-0">
+          <CampaignGuide key={artistId} artistId={artistId} />
+        </SurfaceCard>
+      ) : null}
+      <SocialWeeklyPlanView
+        plans={plans}
+        snapshots={snapshots}
+        plansError={plansError}
+        snapshotsError={snapshotsError}
+        canManage={canManage}
+        saving={saving}
+        saveError={saveError}
+        onDraft={() => { void draft(); }}
+        approving={approving}
+        approveError={approveError}
+        onApprove={() => { void approve(); }}
+        recording={recording}
+        recordError={recordError}
+        snapshotDraft={snapshotDraft}
+        onSnapshotDraft={setSnapshotDraft}
+        onRecordSnapshot={() => { void recordSnapshot(); }}
+        part={part}
+      />
+    </>
   );
 }
 
