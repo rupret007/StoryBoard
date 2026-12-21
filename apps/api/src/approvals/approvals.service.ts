@@ -72,7 +72,7 @@ import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertQuietNudgeMailbox } from "../booking/gmail-reply-tracking";
-import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
+import { assertFollowUpStillAllowed, lockBookingRecipients } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { expireChangedNetworkIdentity, SIGNER_CHANGED } from "../networking/network-identity";
@@ -2200,20 +2200,21 @@ export class ApprovalsService {
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
       throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
     }
-    await this.assertCurrentCampaignSend(tx, artistId, approval, campaign, payload.data.drafts);
+    await this.assertCurrentCampaignRecipient(tx, artistId, approval, campaign, payload.data.drafts);
     return {
       actionType: "outbound_email_send_batch",
       payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
     };
   }
 
-  private async assertCurrentCampaignSend(
+  private async assertCurrentCampaignRecipient(
     tx: Prisma.TransactionClient,
     artistId: string,
     approval: ApprovalRequest,
     campaign: NonNullable<OutboundEmailBatchPayload["campaign"]>,
     drafts: { message: { to: string } }[]
   ) {
+    await lockBookingRecipients(tx, artistId, campaign.recipients.map(r => r.recipientId));
     const deliveries = await tx.bookingCampaignDelivery.findMany({
       where: {
         artistId, approvalId: approval.id, status: "pending",
@@ -2440,8 +2441,8 @@ export class ApprovalsService {
       });
       if (changed.count === 1) {
         await options.record(tx);
-        if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
-          await this.assertCurrentCampaignSend(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
+        if (followUpContext?.campaign) {
+          await this.assertCurrentCampaignRecipient(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
         }
         await tx.auditEvent.create({
           data: {

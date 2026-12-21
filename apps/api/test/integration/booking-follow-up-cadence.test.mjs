@@ -732,3 +732,13 @@ test("a reported send blocks an already prepared follow-up before execution", as
   await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /Nothing was sent/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+test("manual follow-ups refuse a changed contact before drafting or sending", async () => {
+  for (const mode of ["draft_only", "send_on_execution"]) {
+    const ctx = await setup(mode);
+    const venue = await pitchedVenue(ctx, "Example Hall", { email: "first@example.test" });
+    const id = await preparedAndApproved(ctx, venue);
+    await client.contact.update({ where: { id: venue.contact.id }, data: { email: "second@example.test" } });
+    await assertRefusedUnclaimed(ctx, id, [venue], /recipient has changed/);
+  }
+});

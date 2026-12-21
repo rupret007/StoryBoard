@@ -635,3 +635,10 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Short-notice campaigns must name the destination and ask about an existing show without promising a booking. Test rendered text against the same rules used at approval and execution.
 - Phone approval fixtures must distinguish an unclear first request from formatting-only warnings. Seed a disposable saved city and compare the passing, warning and missing-travel variants. The manual networking review also uses an explicit destination.
 - Mixed bulk approvals require a valid saved venue on a real opening request. The isolation sweep uses a band-scoped room and an explicit city while retaining foreign, forbidden, duplicate and audit assertions.
+
+## Changed booking recipients
+
+- An approved draft-only campaign can retain a stale address after a contact edit. Recheck all reviewed addresses against the selected band's current campaign recipients inside the claim transaction. The pitch retry suite changes one address in a two-room batch and requires zero mock draft calls and no claim.
+- Manual follow-ups could use an earlier address even after a CRM change. Check both draft and send modes before execution while preserving opt-out precedence and the scheduled original thread check. The cadence suite verifies no provider calls, no claim and no sequence advance.
+- A scheduled draft must still identify a changed original pitch recipient. Keep that explanation covered by the scheduled replacement case alongside manual address changes.
+- A contact edit could commit between the address check and the claim. Lock scoped recipient links in order and their contact rows through commit. A separate database connection verifies both locks, foreign-band access and release after commit.

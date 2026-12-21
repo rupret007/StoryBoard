@@ -33,7 +33,7 @@ after(async () => {
   }
 });
 
-async function fixture(sendMessage, emails, gmailReplyTracking) {
+async function fixture(sendMessage, emails, gmailReplyTracking, deliveryMode = "send_on_execution") {
   const artist = await client.artist.create({ data: { slug: `pitch-retry-${randomUUID()}`, name: "Example Band" } });
   const artistId = artist.id;
   artists.push(artistId);
@@ -44,12 +44,12 @@ async function fixture(sendMessage, emails, gmailReplyTracking) {
   await profiles.put(artistId, {
     homeCity: "Oklahoma City", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Is there an open January date?"
   });
-  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage }, ...(gmailReplyTracking ? { gmailReplyTracking } : {}) }) },
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage, draftMessage: sendMessage }, ...(gmailReplyTracking ? { gmailReplyTracking } : {}) }) },
     { enqueueApprovalNotify: async () => {} });
   const campaigns = new BookingCampaignsService(prisma, audit, profiles, approvals);
   const contacts = new ContactsService(prisma, audit);
   const campaign = await campaigns.create(artistId, {
-    name: "January inquiries", subjectTemplate: "January availability", bodyTemplate: "{{bookingPitch}}", deliveryMode: "send_on_execution"
+    name: "January inquiries", subjectTemplate: "January availability", bodyTemplate: "{{bookingPitch}}", deliveryMode
   });
   for (const [index, email] of emails.entries()) {
     const name = `Example Room ${index + 1}`;
@@ -218,4 +218,44 @@ test("campaign sends retain the actual Gmail tracking provenance", async () => {
     const result = await execute(approval.id);
     assert.deepEqual(result.payload.executionResult.gmailReplyTracking, tracking);
   }
+});
+
+test("draft-only campaign refuses the entire batch after a recipient address changes", async () => {
+  const attempts = [];
+  const { prepare, inspect, approve, execute, updateContact } = await fixture(async ({ to }) => {
+    attempts.push(to);
+    return { draftId: "draft-" + attempts.length, preview: "" };
+  }, ["stable@example.test", "old@example.test"], undefined, "draft_only");
+  const { approval } = await prepare();
+  assert.equal(approval.actionType, "outbound_email_batch");
+  await approve(approval.id);
+  const recipient = (await inspect()).recipients.find(({ contact }) => contact.email === "old@example.test");
+  await updateContact(recipient.contactId, "replacement@example.test");
+  await assert.rejects(execute(approval.id), /recipient has changed/);
+  assert.deepEqual(attempts, []);
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(saved.executionAttemptedAt, null);
+  assert.equal(saved.status, "approved");
+});
+
+test("the claim holds both recipient and contact until commit without locking other bands", async () => {
+  const { lockBookingRecipients } = await load("booking/follow-up-guard");
+  const setup = async email => {
+    const { artistId, inspect } = await fixture(async () => assert.fail("No provider access"), [email]);
+    const [recipient] = (await inspect()).recipients;
+    return { artistId, recipient };
+  };
+  const own = await setup("first@example.test");
+  const other = await setup("second@example.test");
+  const contactLock = id => client.$queryRaw`SELECT id FROM "Contact" WHERE id = ${id} FOR UPDATE NOWAIT`;
+  const recipientLock = id => client.$queryRaw`SELECT id FROM "BookingCampaignRecipient" WHERE id = ${id} FOR UPDATE NOWAIT`;
+  await client.$transaction(async tx => {
+    await lockBookingRecipients(tx, own.artistId, [own.recipient.id, other.recipient.id]);
+    await assert.rejects(async () => contactLock(own.recipient.contactId), /55P03|could not obtain lock/i);
+    await assert.rejects(async () => recipientLock(own.recipient.id), /55P03|could not obtain lock/i);
+    assert.equal((await contactLock(other.recipient.contactId)).length, 1);
+    assert.equal((await recipientLock(other.recipient.id)).length, 1);
+  });
+  assert.equal((await contactLock(own.recipient.contactId)).length, 1);
+  assert.equal((await recipientLock(own.recipient.id)).length, 1);
 });
