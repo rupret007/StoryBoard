@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -147,8 +148,8 @@ test("an answer is prepared as one Gmail-draft approval in the thread and nothin
     (error) => error?.getStatus?.() === 404, "another band cannot answer this band's reply"
   );
 
-  await ctx.approvals.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
-  const executed = await ctx.approvals.executeApproved(artistId, approval.id, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  const executed = await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.operator.email, { actorOperatorId: ctx.operator.id });
   assert.equal(executed.status, "executed");
   const outbound = ctx.mailbox.messagesFor("example-hall@example.com");
   assert.deepEqual(outbound.map((item) => [item.kind, item.threadId]), [["draft", reply.providerThreadId]], "a draft in the venue's thread, not a send");

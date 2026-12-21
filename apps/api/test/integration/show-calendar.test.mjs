@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -80,10 +81,10 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId } }), 1);
   assert.deepEqual(providerCalls, []);
   assert.deepEqual(notifications, []);
-  await assert.rejects(approvals.executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id }));
+  await assert.rejects(afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id }));
   assert.deepEqual(providerCalls, []);
-  await approvals.approve(artistId, request.id, owner.email, owner.id);
-  const executed = await approvals.executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id });
+  await afterReview(approvals).approve(artistId, request.id, owner.email, owner.id);
+  const executed = await afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id });
   assert.equal(executed.status, "executed");
   assert.deepEqual(providerCalls, [hold]);
   assert.match((await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).calendarEventId, /^mock-cal-/);

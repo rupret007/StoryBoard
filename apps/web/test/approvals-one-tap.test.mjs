@@ -65,7 +65,7 @@ const button = (tree, label) => buttons(tree).find((node) => words(node) === lab
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const approval = (patch = {}) => ({
-  id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
+  revision: 1, contentHash: "a".repeat(64), id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
   createdAt: "2026-12-05T17:00:00.000Z", payload: {
     drafts: [{ message: { to: "booker@example.test", subject: "Booking", body: "Hello" } }],
     campaign: { campaignId: "example-campaign", recipients: [{ recipientId: "recipient-a1" }] }
@@ -102,7 +102,9 @@ test("an email pitch has one tap that approves and then runs, as two separate re
   assert.match(words(tree), /Sends 1 email to booker@example\.test as soon as you tap\./);
   button(tree, "Approve and send").props.onClick();
   await settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
+  assert.ok(calls.every(([,init]) => init.method === "POST" && init.headers["Idempotency-Key"]));
+  assert.equal(calls[0][1].json.contentHash, "a".repeat(64));
   assert.equal(refreshes.length, 1);
   assert.match(words(render(component, queue([]))), /Pitch to Example Hall.*Test send recorded/);
 });
@@ -168,7 +170,7 @@ test("if execution fails before claiming the send, reread before offering a manu
     if (path.endsWith("/execute")) return {
       status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
     };
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   const tree = render(component, queue([approval()]));
   button(tree, "Approve and send").props.onClick();
@@ -192,7 +194,7 @@ for (const [refusal, reason] of [
   test(`an unclaimed pitch blocked before sending explains the refusal: ${refusal}`, async () => {
     const { component, calls } = load({ respond: async (path) => {
       if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
-      return { status: "approved", executionAttemptedAt: null };
+      return { ...approval(), status: "approved", executionAttemptedAt: null };
     } });
     button(render(component, queue([approval()])), "Approve and send").props.onClick();
     await settle();
@@ -220,7 +222,7 @@ for (const [refusal, reason] of [
   test(`an unclaimed send refused with HTTP 400 gives safe next steps (${refusal})`, async () => {
     const { component, calls } = load({ respond: async (path) => {
       if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
-      return { status: "approved", executionAttemptedAt: null };
+      return { ...approval(), status: "approved", executionAttemptedAt: null };
     } });
     button(render(component, queue([approval()])), "Approve and send").props.onClick();
     await settle();
@@ -241,7 +243,7 @@ test("the missing Gmail connection refusal still offers a retry after reading th
     if (path.endsWith("/execute")) {
       throw Object.assign(new Error("Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."), { status: 400 });
     }
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -297,7 +299,7 @@ test("a saved pitch refused at approve names the missing follow-up date instead 
 test("an approved pitch refused at execute shows the specific reason once, with a repair step", async () => {
   const { component, calls } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw incompletePitch();
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -481,7 +483,7 @@ const unverifiedMailbox = () => Object.assign(new Error(
 test("an unverified band mailbox explains reconnecting after an approved send", async () => {
   const { component, calls } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw unverifiedMailbox();
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -506,7 +508,7 @@ test("an unverified band mailbox explains reconnecting after a draft refusal", a
 test("a selected personal mailbox needing reconnect gets personal recovery guidance", async () => {
   const { component } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw Object.assign(new Error("Your selected Gmail needs reconnecting. No email was sent."), { status: 503 });
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -542,4 +544,48 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
     const alert = all(render(component, q)).find((node) => node.props.role === "alert");
     assert.match(words(alert), expected);
   }
+});
+
+test("a refreshed pitch loses its selection instead of inheriting consent", () => {
+  const { component } = load();
+  const first = render(component, queue([approval()]));
+  all(first).find(node => node.props.type === "checkbox").props.onChange();
+  assert.ok(button(render(component, queue([approval()])), "Approve and send 1 selected"));
+  const after = render(component, queue([approval({ revision: 2, contentHash: "b".repeat(64) })]));
+  assert.match(words(after), /1 selected pitch changed since you picked it. Review it again./);
+  assert.equal(button(after, "Approve and send 1 selected"), undefined);
+  assert.equal(all(after).find(node => node.props.type === "checkbox").props.checked, false);
+});
+
+test("retry keeps the promoted campaign binding and disappears after a later edit", async () => {
+  const promoted = approval({ revision: 2, contentHash: "b".repeat(64), status: "approved", executionAttemptedAt: null });
+  const { component, calls } = load({ respond: async path => {
+    if (path.endsWith("/execute")) throw new Error("Disconnected");
+    return promoted;
+  } });
+  button(render(component, queue([approval({ actionType: "outbound_email_batch", campaignId: "example-campaign" })])), "Approve and send").props.onClick();
+  await settle();
+  button(render(component, queue([])), "Retry approved send").props.onClick();
+  await settle();
+  const requests = calls.filter(([path]) => path.endsWith("/execute")).map(([, init]) => init);
+  assert.equal(requests.length, 2);
+  for (const init of requests) {
+    assert.equal(init.json.expectedRevision, 2);
+    assert.equal(init.json.contentHash, promoted.contentHash);
+    assert.equal(init.headers["Idempotency-Key"], requests[0].headers["Idempotency-Key"]);
+  }
+  assert.equal(button(render(component, queue([approval({ revision: 3 })])), "Retry approved send"), undefined);
+});
+
+test("lost response retries reuse a key scoped to the action, binding and batch", () => {
+  const { reviewedAction, reviewKey, finishReview } = loadWebModule("../src/lib/approval-review.ts");
+  const key = (row, kind) => reviewedAction(row, kind).headers["Idempotency-Key"];
+  const first = key(approval(), "approve");
+  assert.equal(key(approval(), "approve"), first);
+  assert.notEqual(key(approval(), "reject"), first);
+  assert.notEqual(key(approval({ revision: 2 }), "approve"), first);
+  assert.notEqual(key(approval({ contentHash: "c".repeat(64) }), "approve"), first);
+  assert.equal(reviewKey(["band", "batch", [approval()]]), reviewKey(["band", "batch", [approval()]]));
+  finishReview(first);
+  assert.notEqual(key(approval(), "approve"), first);
 });

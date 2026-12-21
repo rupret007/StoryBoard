@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -219,7 +220,7 @@ test("quiet nudges stop when the original reply mailbox changes", async () => {
   await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), /original reply mailbox cannot be verified/);
   await client.integrationConnection.update({ where: { id: connection.id }, data: { accountLabel: original } });
   const prepared = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
-  await ctx.approvals.approve(artistId, prepared.approval.id, ctx.owner.email, ctx.owner.id);
+  await afterReview(ctx.approvals).approve(artistId, prepared.approval.id, ctx.owner.email, ctx.owner.id);
   await client.bookingReply.create({ data: {
     artistId, recipientId: reply.recipientId, opportunityId: opportunity.id,
     providerMessageId: `logged-${randomUUID()}`, providerThreadId: `logged:${randomUUID()}`,
@@ -228,7 +229,7 @@ test("quiet nudges stop when the original reply mailbox changes", async () => {
   ctx.registry.resolveForArtist = async () => ({
     ...mockMod.mockAdapters, gmail: ctx.mailbox, gmailReplyTracking: { kind: "band", mailboxId: mailboxId(other) }
   });
-  await assert.rejects(ctx.approvals.executeApproved(artistId, prepared.approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, prepared.approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
     /original reply mailbox cannot be verified/);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } })).executionAttemptedAt, null);
 });

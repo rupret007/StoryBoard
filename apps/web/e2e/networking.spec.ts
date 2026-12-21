@@ -1,3 +1,4 @@
+import { reviewApproval } from "./approval-review";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -241,8 +242,9 @@ for (const width of [390, 1280]) {
       subject: longSubject, expectedIdentityKey: connection.draftFacts.identityKey,
       body: "Hey Sam, I'm with Manual QA Band 390. Would you be interested in playing a show together in town this spring?\n\nManual QA Band 390"
     } : {});
-    await post("/approvals/" + approval.id + "/approve", {});
-    await post("/approvals/" + approval.id + "/execute", {});
+    const draft = await (await page.request.get(api + "/approvals/" + approval.id, { headers })).json();
+    await post("/approvals/" + approval.id + "/approve", reviewApproval(draft));
+    await post("/approvals/" + approval.id + "/execute", reviewApproval(draft));
     await page.goto("/network?view=all");
     const trigger = page.getByRole("button", { name: "Mark sent", exact: true });
     await expect(trigger).toBeVisible();

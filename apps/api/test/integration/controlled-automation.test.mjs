@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { Test } = require("@nestjs/testing");
 const { FastifyAdapter } = require("@nestjs/platform-fastify");
 const { ConfigService } = require("@nestjs/config");
-const { BadRequestException } = require("@nestjs/common");
+const { ApprovalsService } = require("../../dist/approvals/approvals.service.js");
 const { createPrismaClient } = require("../../dist/lib/prisma.js");
 const { PrismaService } = require("../../dist/prisma/prisma.service.js");
 const { AuditService } = require("../../dist/audit/audit.service.js");
@@ -204,20 +204,16 @@ test("social posts: auto-publish runs once through the approval executor, inside
   const execution = new SocialExecutionService(prisma, audit, config, null);
   const executed = [];
   const executionErrors = [];
-  // Mirrors ApprovalsService.executeApproved: one durable claim, then the social executor.
-  const approvals = { async executeApproved(artistId, id, label, options) {
-    const claimed = await client.approvalRequest.updateMany({
-      where: { id, artistId, status: "approved", executionAttemptedAt: null }, data: { executionAttemptedAt: new Date() }
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({}) },
+    { enqueueApprovalNotify: async () => {} }, {
+      async executeApproved(...args) {
+        executed.push(args[1]);
+        return execution.executeApproved(...args).catch(error => {
+          executionErrors.push(error.message);
+          throw error;
+        });
+      }
     });
-    if (claimed.count !== 1) throw new BadRequestException("Approval execution has already been attempted");
-    executed.push(id);
-    const result = await execution.executeApproved(artistId, id, { label, operatorId: options.actorOperatorId }).catch((error) => {
-      executionErrors.push(error.message);
-      throw error;
-    });
-    await client.approvalRequest.update({ where: { id }, data: { status: result.approvalStatus } });
-    return result;
-  } };
   const social = new SocialService(prisma, approvals, audit, execution, {}, automation);
   for (const { artistId } of [a, b]) {
     await client.socialAccount.create({ data: { artistId, platform: "facebook", accountLabel: "Example Page", externalAccountId: `page-${artistId}`, voiceKey: "unknown", scopes: [] } });

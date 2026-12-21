@@ -1,3 +1,4 @@
+import { boundFixture, reviewed } from "./helpers/approval-review.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Controller, ForbiddenException, Get, UnauthorizedException, UseGuards } from "@nestjs/common";
@@ -329,14 +330,16 @@ test("Dev login cannot execute an approval that would use a band's real Google c
   const writes = [];
   const prisma = {
     client: new Proxy({
+      artistMembership: { findUnique: async () => ({ role: "owner" }) },
+      approvalDecision: { findUnique: async () => null },
       approvalRequest: {
-        findFirst: async () => ({ id: "approval-a", artistId: "real-band-id", status: "approved", actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: "talent@example.test", subject: "Re: Offer", body: "Thanks" } }] } })
+        findFirst: async () => boundFixture({ id: "approval-a", artistId: "real-band-id", status: "approved", actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: "talent@example.test", subject: "Re: Offer", body: "Thanks" } }] } })
       }
     }, { get: (target, key) => target[key] ?? (() => { writes.push(String(key)); throw new Error(`unexpected prisma ${String(key)}`); }) })
   };
   const approvals = new ApprovalsService(prisma, { log: forbidden("audit") }, resolver, { enqueue: forbidden("queue") });
   await runWithRequestAuthContext(async () => {
-    await assert.rejects(approvals.executeApproved("real-band-id", "approval-a", "dev@localhost", { actorOperatorId: "dev-operator" }), DevLoginGoogleBlockedException);
+    await assert.rejects(reviewed(approvals).executeApproved("real-band-id", "approval-a", "dev@localhost", { actorOperatorId: "dev-operator" }), DevLoginGoogleBlockedException);
   }, { devBypass: true });
   assert.deepEqual(writes, [], "the approval was not claimed, so it stays executable for a real owner");
 });

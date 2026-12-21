@@ -250,7 +250,8 @@ export type SocialPublisherPort = {
   executeApproved(
     artistId: string,
     approvalId: string,
-    actor: { label: string; operatorId?: string | null }
+    actor: { label: string; operatorId?: string | null },
+    claimed: import("../generated/prisma/client").ApprovalRequest
   ): Promise<{
     executionResult: Record<string, unknown>;
     approvalStatus: "executed" | "failed";

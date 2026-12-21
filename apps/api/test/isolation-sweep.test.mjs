@@ -1,3 +1,4 @@
+import { boundFixture, decisionFixture, review } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
@@ -257,6 +258,7 @@ function database(models = {}, role = "member") {
     { operatorId: other.id, artistId: BAND_B, role: "owner" }
   ];
   const client = {
+    ...decisionFixture(models.approvalRequest?.findFirst),
     ...models,
     artistMembership: {
       ...readRows(memberships),
@@ -317,6 +319,7 @@ function accessFixture(route, role, target) {
   const roles = new RolePolicyService(prisma);
   const audit = unexpected("audit");
   const dependencies = {
+    ApprovalsService: { auditRefusal: async () => {} },
     ArtistsService: new ArtistsService(prisma),
     InvitesService: new InvitesService(prisma, audit, roles),
     MembershipsAdminService: new MembershipsAdminService(prisma, audit, roles),
@@ -857,9 +860,9 @@ test("record services return owned rows and reject foreign record IDs and writes
           () => service.removePrerequisite(BAND_A, id, "task-b-prerequisite")
         ],
         approvalRequest: [
-          () => service.approve(BAND_A, id, label, actor.id),
-          () => service.reject(BAND_A, id, label, undefined, actor.id),
-          () => service.executeApproved(BAND_A, id, label, { dryRun: true, actorOperatorId: actor.id }),
+          () => service.approve(BAND_A, id, label, actor.id, review(boundFixture(own))),
+          () => service.reject(BAND_A, id, label, undefined, actor.id, review(boundFixture(own))),
+          () => service.executeApproved(BAND_A, id, label, { ...review(boundFixture(own)), dryRun: true, actorOperatorId: actor.id }),
           () => service.reconciliations(BAND_A, id, true),
           () => service.recordReconciliation(BAND_A, id, { outcome: "still_unknown" }, label, actor.id)
         ],
@@ -1285,7 +1288,7 @@ test("viewers can read time off and linked members can manage their own and the 
       assert.equal((await remove()).id, member.id);
     }
   }
-  assert.equal(audits.length, 6);
+  assert.equal(audits.filter(e => e.action !== "approval.decided").length, 6);
   assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
 });
 
@@ -1657,7 +1660,7 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
       status: "pending", createdAt: now, payload: { proposedInCommand: true } }),
     ...bandRows("social", { actionType: "social_post_batch",
       status: "pending", createdAt: now, payload: {} })
-  ].map((row) => ({ ...row, title: `${row.artistId} ${row.id}` }));
+  ].map((row) => boundFixture({ ...row, executionAttemptedAt: null, title: `${row.artistId} ${row.id}` }));
   const approvals = readRows(rows);
   const audits = [];
   const notifications = [];
@@ -1679,7 +1682,7 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
   const audit = new AuditService(prisma);
   const dependencies = {
     ManagerService: new ManagerService(prisma, audit),
-    ApprovalsService: new ApprovalsService(prisma, audit, unexpected("provider"), {
+    ApprovalsService: new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, {
       enqueueApprovalNotify: async (event) => notifications.push(event)
     })
   };
@@ -1688,13 +1691,13 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
   assert.deepEqual(plan.focusTasks.map((task) => task.taskId), ["task-1"]);
   assert.deepEqual(plan.memoryToReview.map((fact) => fact.id), ["fact-1"]);
   assert.doesNotMatch(JSON.stringify(plan), /test-band-b|pitch-2|social-2|task-2|fact-2/);
-  const body = { approvalIds: ["pitch-2", "social-1", "pitch-1", "pitch-1"], batchKey: "review-001" };
+  const body = { items: ["pitch-2", "social-1", "pitch-1", "pitch-1"].map(id => ({ id, expectedRevision: 1, contentHash: rows.find(r => r.id === id).contentHash })), batchKey: "review-001-example" };
   const approve = () => invoke("POST /approvals/batch-approve", { prisma, dependencies, body });
   assert.deepEqual((await approve()).results.map((item) => item.outcome), ["not_found", "forbidden", "approved"]);
   assert.equal((await approve()).alreadyApproved, 1);
   assert.deepEqual(rows.map((row) => row.status), ["approved", "pending", "pending", "pending"]);
   assert.deepEqual(notifications, [{ artistId: BAND_A, approvalId: "pitch-1", event: "approved" }]);
   assert.equal(audits.filter((entry) => entry.action === "approval.approved").length, 1);
-  assert.equal(audits.length, 6);
-  assert.ok(audits.every((entry) => entry.artistId === BAND_A && entry.actorOperatorId === actor.id && entry.metadata.batchKey === body.batchKey));
+  assert.equal(audits.filter(e => e.action !== "approval.decided").length, 6);
+  assert.ok(audits.every((entry) => entry.artistId === BAND_A && entry.actorOperatorId === actor.id && (entry.action === "approval.decided" || entry.metadata.batchKey === body.batchKey)));
 });

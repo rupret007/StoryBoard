@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 
 export const APPROVAL_BATCH_MAX_ITEMS = 25;
 
@@ -80,7 +80,10 @@ export async function approveApprovalBatch(rawIds: readonly string[], batchKey: 
     } catch (error) {
       if (error instanceof ForbiddenException) await record(approvalId, "forbidden", row, "You do not have permission to approve this item.");
       else if (error instanceof NotFoundException) await record(approvalId, "not_found", row, "Approval not found for this band.");
-      else if (error instanceof BadRequestException && error.message === "Approval is not pending") {
+      else if (error instanceof ConflictException && error.message.startsWith("This draft changed")) {
+        await record(approvalId, "failed", row, error.message);
+      } else if ((error instanceof BadRequestException && error.message === "Approval is not pending") ||
+          (error instanceof ConflictException && error.message.startsWith("Already approved"))) {
         // A second request may have won the conditional update after our read.
         const current = await deps.load(approvalId).catch(() => null);
         if (current && ALREADY_APPROVED.has(current.status)) await record(approvalId, "already_approved", current);

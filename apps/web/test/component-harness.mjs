@@ -54,6 +54,7 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
   const exports = {};
   runInNewContext(outputText, {
     exports,
+    crypto: globalThis.crypto,
     require: (name) => {
       const provided = imports[name];
       if (provided) return provided;

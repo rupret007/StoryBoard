@@ -24,7 +24,7 @@ export function presentApprovalResponse(value: unknown, owner = false): unknown 
   if (Array.isArray(value)) return value.map((item) => presentApprovalResponse(item, owner));
   if (!value || typeof value !== "object" || value instanceof Date) return value;
   const source = record(value);
-  const result = Object.fromEntries(Object.entries(source).map(([key, entry]) => [key, presentApprovalResponse(entry, owner)]));
+  const result = Object.fromEntries(Object.entries(source).filter(([key]) => key !== "approvedSnapshot" && key !== "executionClaimId").map(([key, entry]) => [key, presentApprovalResponse(entry, owner)]));
   if (record(source.payload).bookingAgentCompliance === true) {
     result.payload = presentCompliancePayload(source.payload, owner);
   }

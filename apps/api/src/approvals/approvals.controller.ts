@@ -2,10 +2,12 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ConflictException,
   Get,
   Headers,
   Optional,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -25,15 +27,31 @@ import {
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { AnalyticsService } from "../observability/analytics.service";
 import { presentApprovalResponse } from "./approval-response";
-import { randomUUID } from "node:crypto";
+import { approvalDecisionSchema, approvalContentEditSchema } from "@storyboard/shared";
+import { accepted, messages } from "./approval-decision.service";
 import { APPROVAL_BATCH_MAX_ITEMS } from "./approval-batch";
 import { ApprovalsService } from "./approvals.service";
 import { approvalReconciliationInputSchema } from "./approval-reconciliation";
 
+const reviewSchema = approvalDecisionSchema.pick({ expectedRevision: true, contentHash: true, idempotencyKey: true });
 const batchApproveSchema = z.object({
-  approvalIds: z.array(z.string().trim().min(1).max(64)).min(1).max(APPROVAL_BATCH_MAX_ITEMS),
-  batchKey: z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/).optional()
+  items: z.array(reviewSchema.omit({ idempotencyKey: true }).extend({ id: z.string().min(1).max(64) })).min(1).max(APPROVAL_BATCH_MAX_ITEMS),
+  batchKey: approvalDecisionSchema.shape.idempotencyKey
 }).strict();
+
+function reviewed(req: FastifyRequest, body: unknown) {
+  const data = (body ?? {}) as Record<string, unknown>;
+  const headers = req.headers ?? {};
+  const input = {
+    expectedRevision: data.expectedRevision ?? Number(headers["x-expected-revision"] ?? headers["expected-revision"]),
+    contentHash: data.contentHash ?? headers["x-content-hash"] ?? headers["content-hash"] ?? headers["if-match"]?.replaceAll('"', ''),
+    idempotencyKey: headers["idempotency-key"] ?? data.idempotencyKey
+  };
+  const parsed = reviewSchema.safeParse(input);
+  if (!parsed.success) throw new ConflictException({ code: "revision_required", message: messages.revision_required });
+  return parsed.data;
+}
+
 const approvalStatusSchema = z.nativeEnum(ApprovalStatus);
 const listPaginationSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -71,6 +89,15 @@ export class ApprovalsController {
     private readonly roles: RolePolicyService,
     @Optional() private readonly analytics?: AnalyticsService
   ) {}
+
+  private async authorize(operator: RequestOperator, artistId: string, id: string, kind: string) {
+    try {
+      await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    } catch (error) {
+      await this.approvals.auditRefusal(artistId, id, operator, kind);
+      throw error;
+    }
+  }
 
   private async artistId(
     operatorId: string,
@@ -208,17 +235,60 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    await this.authorize(operator, artistId, artistId, "batch");
     const parsed = batchApproveSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const result = await this.approvals.approveBatch(
       artistId,
-      parsed.data.approvalIds,
-      parsed.data.batchKey ?? randomUUID(),
+      parsed.data.items,
+      parsed.data.batchKey,
       operator.email,
       operator.id
     );
     return result;
+  }
+
+  @Post("quick/:id/:action")
+  async quick(@Param("id") id: string, @Param("action") action: string, @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "quick");
+    const review = reviewed(req, body);
+    if (action !== "approve" && action !== "reject") throw new BadRequestException("Choose approve or reject.");
+    const result = await this.approvals.decisions.decide(artistId, id, operator, {
+      ...review, decision: action, surface: "web_quick", send: action === "approve" && (body as { send?: boolean })?.send === true
+    });
+    return this.present(operator.id, artistId, accepted(result));
+  }
+
+  @Post(":id/decide")
+  async decide(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "decide");
+    const parsed = approvalDecisionSchema.safeParse({ ...(body as object), ...reviewed(req, body), surface: "web_approvals" });
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const result = await this.approvals.decisions.decide(artistId, id, operator, parsed.data);
+    return this.present(operator.id, artistId, result);
+  }
+
+  @Patch(":id/content")
+  async edit(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.authorize(operator, artistId, id, "edit");
+    const key = req.headers?.["idempotency-key"];
+    const parsed = approvalContentEditSchema.safeParse(key ? { ...(body as object), idempotencyKey: key } : body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.present(operator.id, artistId, await this.approvals.decisions.edit(artistId, id, operator, parsed.data));
+  }
+
+  @Get(":id/decisions")
+  async history(@Param("id") id: string, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.approvals.decisions.listDecisions(artistId, id);
   }
 
   @Post(":id/approve")
@@ -230,9 +300,10 @@ export class ApprovalsController {
     @Body() body?: { send?: boolean }
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    await this.authorize(operator, artistId, id, "approve");
+    const review = reviewed(req, body);
     const approved = await this.approvals.approve(
-      artistId, id, operator.email, operator.id, { send: body?.send === true }
+      artistId, id, operator.email, operator.id, { ...review, send: body?.send === true }
     );
     // A campaign pitch, not a reply draft or other email.
     if ((approved.payload as { campaign?: unknown } | null)?.campaign) {
@@ -252,13 +323,14 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    await this.authorize(operator, artistId, id, "reject");
+    const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.reject(
       artistId,
       id,
       operator.email,
-      body.reason,
-      operator.id
+      body?.reason,
+      operator.id, review
     ));
   }
 
@@ -271,9 +343,10 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    await this.authorize(operator, artistId, id, "execute");
+    const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.executeApproved(artistId, id, operator.email, {
-      dryRun: body?.dryRun === true,
+      ...review, dryRun: body?.dryRun === true,
       actorOperatorId: operator.id
     }));
   }

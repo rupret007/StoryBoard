@@ -1,5 +1,7 @@
 "use client";
 
+import { reviewedAction } from "@/lib/approval-review";
+
 import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
@@ -20,7 +22,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
-  const sends = usePitchSends(apiFetch, () => router.refresh());
+  const sends = usePitchSends(apiFetch, () => router.refresh(), queue, true);
   const latestResult = sends.results.at(-1);
   useEffect(() => {
     if (latestResult && !sends.sending) {
@@ -56,7 +58,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
     setBusy(id);
     setError(null);
     try {
-      await apiFetch(`/approvals/${encodeURIComponent(id)}/${decision}`, { method: "POST", ...(decision === "reject" ? { json: {} } : {}) });
+      await apiFetch(`/approvals/quick/${encodeURIComponent(id)}/${decision}`, reviewedAction(pending.find(row => row.id === id)!, decision));
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {

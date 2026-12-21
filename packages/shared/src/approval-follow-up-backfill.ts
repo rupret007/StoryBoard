@@ -239,7 +239,9 @@ export async function backfillApprovalFollowUpDueAt(
       }
       const { campaignId } = (plan.payload as { campaign: { campaignId: string } }).campaign;
       await client.query(
-        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "updatedAt" = timezone('UTC', now())
+        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "revision" = "revision" + 1,
+          "contentHash" = NULL, "approvedSnapshot" = NULL, "approvedBy" = NULL, "approvedAt" = NULL,
+          "status" = 'pending', "executionState" = 'none', "updatedAt" = timezone('UTC', now())
           WHERE "id" = $1 AND ${statusSql}`,
         [current.id, JSON.stringify(plan.payload)]
       );

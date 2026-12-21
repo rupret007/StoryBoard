@@ -803,3 +803,9 @@ test("a work-queue page filled with older reconciled rows still lists a newer pe
   assert.deepEqual(result.pendingDecision.map((item) => item.id), ["new-pitch"]);
   assert.equal(result.counts.reconciled, 2);
 });
+
+test("an uncertain failed send retains its execution_unknown lifecycle", () => {
+  const row = classifiable("failed", "outbound_email_send_batch", true);
+  assert.equal(lifecycle.approvalLifecycleStage({ ...row, executionState: "unknown" }, now), "execution_unknown");
+  assert.equal(lifecycle.approvalLifecycleStage({ ...row, executionState: "failed" }, now), "failed_needs_reconciliation");
+});

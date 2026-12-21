@@ -1,3 +1,4 @@
+import { reviewApproval } from "./approval-review";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
 import canonicalVenue from "../../../packages/shared/test/fixtures/e2e-venue-pack.json";
@@ -1544,11 +1545,11 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
 
   const approvalTitle = `Add ${eventTitle} to Google Calendar`;
   const queue = await artistApi<{
-    pendingDecision: Array<{ id: string; title: string }>;
+    pendingDecision: Array<{ id: string; title: string; revision: number; contentHash: string }>;
   }>(page, artistId, "/approvals/work-queue");
   const calendarApproval = queue.pendingDecision.find((approval) => approval.title === approvalTitle);
   expect(calendarApproval, "Preparing event logistics must create a Calendar approval").toBeTruthy();
-  await artistApi(page, artistId, `/approvals/${calendarApproval!.id}/approve`, "POST", {});
+  await artistApi(page, artistId, `/approvals/${calendarApproval!.id}/approve`, "POST", reviewApproval(calendarApproval!));
 
   // Change an authoritative provider-write input after approval. The approved
   // fingerprint is now stale, so execution must fail before the mock/real
@@ -1561,7 +1562,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
     artistId,
     `/approvals/${calendarApproval!.id}/execute`,
     "POST",
-    {}
+    reviewApproval(calendarApproval!)
   );
   expect(failed.status).toBe("failed");
   expect(failed.executionAttemptedAt).toBeTruthy();
@@ -2274,9 +2275,9 @@ test("a member can report and remove a manually sent campaign draft", async ({ p
     defaultFollowUpDays: 7, deliveryMode: "draft_only"
   });
   await artistApi(page, artistId, `/booking-campaigns/${campaign.id}/recipients`, "POST", { prospectId: prospect.id });
-  const prepared = await artistApi<{ approval: { id: string } }>(page, artistId, `/booking-campaigns/${campaign.id}/prepare-approval`, "POST", {});
-  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/approve`, "POST", {});
-  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/execute`, "POST", {});
+  const prepared = await artistApi<{ approval: { id: string; revision: number; contentHash: string } }>(page, artistId, `/booking-campaigns/${campaign.id}/prepare-approval`, "POST", {});
+  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/approve`, "POST", reviewApproval(prepared.approval));
+  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/execute`, "POST", reviewApproval(prepared.approval));
   await page.goto("/booking-campaigns");
   const card = page.getByRole("article", { name: campaignName });
   await card.getByRole("button", { name: /Record manual send for/ }).click();

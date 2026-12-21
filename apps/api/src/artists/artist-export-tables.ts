@@ -40,6 +40,7 @@ export const ARTIST_EXPORT_TABLES = [
   "ArtistBookingReplySettings",
   "BookingReply",
   "ApprovalRequest",
+  "ApprovalDecision",
   "ApprovalReconciliation",
   "AuditEvent",
   "CommandRun",

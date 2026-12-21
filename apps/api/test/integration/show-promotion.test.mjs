@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -23,6 +24,7 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
     await client.$disconnect();
   });
   const artistId = artist.id;
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "owner" } });
   const event = await client.bandEvent.create({
     data: {
       artistId, type: "gig", status: "confirmed", title: "Example Music Night",
@@ -66,9 +68,9 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   assert.equal(updated.tasks.find(({ key }) => key === "remind").dueOn, "2030-06-11");
   assert.equal(updated.tasks.find(({ key }) => key === "day-of").dueOn, "2030-06-22");
 
-  await approvals.approve(artistId, updated.approval.id, actor.email, actor.id);
+  await afterReview(approvals, actor.id).approve(artistId, updated.approval.id, actor.email, actor.id);
   assert.equal((await promotion.get(artistId, event.id)).approval.status, "approved");
-  await assert.rejects(approvals.executeApproved(artistId, updated.approval.id, actor.email), /Execution not enabled/);
+  await assert.rejects(afterReview(approvals, actor.id).executeApproved(artistId, updated.approval.id, actor.email), /Execution not enabled/);
   assert.deepEqual(notifications, []);
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "promotion.draft_prepared" } }), 2);
   await client.bandEvent.update({ where: { id: event.id }, data: { status: "cancelled" } });

@@ -74,7 +74,8 @@ for (const [postStatus, approvalStatus] of [
       socialPostTarget: {
         updateMany: write("target write", target), update: write("target write", target)
       },
-      approvalRequest: {
+      approvalDecision: { create: async ({ data }) => data },
+    approvalRequest: {
         findUniqueOrThrow: async () => approval,
         update: write("approval write", approval), updateMany: write("approval write", approval)
       },
@@ -137,7 +138,7 @@ function pendingApprovalGateFixture(postStatus) {
   const reviewFingerprint = socialReviewFingerprint(post, "mock");
   const unchangedTargets = [reviewTargetInput(target)];
   const approval = {
-    id: "approval-1", artistId: "artist-1", status: "pending",
+    id: "approval-1", artistId: "artist-1", status: "pending", revision: 1,
     actionType: "social_post_batch", sourceKey: "social_post:post-1",
     executionAttemptedAt: null,
     payload: { reviewFingerprint, caption: target.caption }
@@ -160,6 +161,7 @@ function pendingApprovalGateFixture(postStatus) {
     socialPostTarget: {
       updateMany: write("target write", target), update: write("target write", target)
     },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: {
       findUniqueOrThrow: async () => approval,
       update: write("approval write", approval),
@@ -271,6 +273,7 @@ function executionFixture(existingReceipt, disconnect = false) {
       }))
     }
   };
+  approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
   const post = { id: "post-1", artistId: "artist-1", status: "approved",
     approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null };
   const sends = [], writes = [], logs = [];
@@ -278,6 +281,7 @@ function executionFixture(existingReceipt, disconnect = false) {
     value?.in ? value.in.includes(row[key]) : row[key] === value);
   const client = {
     artistMembership: { findUnique: async () => ({ role: "owner" }) },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: { findFirst: async () => approval },
     auditEvent: { findFirst: async () => ({}), create: async () => ({}) },
     artist: { findUniqueOrThrow: async () => ({ name: "Stalemate" }) },
@@ -336,7 +340,7 @@ function executionFixture(existingReceipt, disconnect = false) {
   return { service, post, targets, sends, writes, logs };
 }
 
-const execute = (service) => service.executeApproved("artist-1", "approval-1", { label: "Owner", operatorId: "operator-1" });
+const execute = async (service) => service.executeApproved("artist-1", "approval-1", { label: "Owner", operatorId: "operator-1" }, await service.prisma.client.approvalRequest.findFirst());
 
 test("execution preserves an existing platform receipt and refuses every further send", async () => {
   const { service, post, targets, sends, writes, logs } = executionFixture(true);

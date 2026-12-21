@@ -1,3 +1,4 @@
+import { decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,6 +23,8 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
       targetId: "target", platform: "facebook", enabled: true, caption: target.caption, tags: [],
       includeFacebookEvent: false, accountExternalId: "page", accountLabel: "Stalemate", accountVoiceKey: "stalemate"
     }] } };
+  approval.revision = 1; approval.executionClaimId = null;
+  approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
   const post = { id: "post", artistId: "artist", approvalRequestId: "approval", approval,
     status: "approved", voiceKey: "stalemate", mediaAsset: null, targets: [target], sendLogs: [],
     createdAt: new Date(), note: "note" };
@@ -33,6 +36,7 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
   const client = {
     artistMembership: { findUnique: async () => ({ role }) },
     artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate", socialAdapterMode: "real" }) },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: {
       findFirst: async ({ where }) => matches(approval, where) ? structuredClone(approval) : null,
       updateMany: async ({ where, data }) => {
@@ -84,13 +88,13 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
   } } });
   let executions = 0;
   const service = new SocialService({ client }, { executeApproved: async () => {
-    executions += 1; approval.executionAttemptedAt = new Date(); return execution.executeApproved("artist", "approval", { label: "owner", operatorId: "operator" });
+    executions += 1; approval.executionAttemptedAt = new Date(); return execution.executeApproved("artist", "approval", { label: "owner", operatorId: "operator" }, approval);
   } }, {}, execution, {});
   return { execution, service, client, approval, post, target, calls, writes, audits, executions: () => executions };
 }
 
 const actor = { label: "owner", operatorId: "operator" };
-const execute = (h) => h.execution.executeApproved("artist", "approval", actor);
+const execute = (h) => h.execution.executeApproved("artist", "approval", actor, h.approval);
 const review = (h, extra = {}) => ({ postId: "post", reviewFingerprint: h.execution.presentPost(h.post).reviewFingerprint, ...extra });
 
 for (const role of ["member", "viewer"]) {
@@ -179,9 +183,10 @@ test("new approval writes reviewed content and owner audit before any execution"
 test("generic Approval Center service cannot authorize social work as a member", async () => {
   const h = harness({ role: "member" });
   const approvals = new ApprovalsService({ client: h.client }, {}, {}, {});
+  Object.assign(h.client, decisionFixture(h.client.approvalRequest.findFirst));
   approvals.get = async () => h.approval;
-  await assert.rejects(approvals.approve("artist", "approval", "member", "operator"), /owner/);
-  await assert.rejects(approvals.executeApproved("artist", "approval", "member", { actorOperatorId: "operator" }), /owner/);
+  await assert.rejects(reviewed(approvals).approve("artist", "approval", "member", "operator"), /permission/);
+  await assert.rejects(reviewed(approvals).executeApproved("artist", "approval", "member", { actorOperatorId: "operator" }), /permission/);
   assert.equal(h.writes.length, 0); assert.equal(h.calls.length, 0);
 });
 
@@ -324,3 +329,54 @@ for (const approvalStatus of ["rejected", "expired"]) {
     assert.equal(h.execution.presentPost(h.post).targets[0].status, "posted");
   });
 }
+
+test("unchanged owner review cannot pick up a later approved social revision", async () => {
+  const h = harness();
+  Object.assign(h.approval, { executionAttemptedAt: null, contentHash: "a".repeat(64) });
+  h.client.$queryRaw = async () => [{ id: h.approval.id }];
+  h.client.$transaction = async callback => {
+    const result = await callback(h.client);
+    Object.assign(h.approval, { revision: 3, contentHash: "b".repeat(64) });
+    return result;
+  };
+  h.service.approvals.get = async () => h.approval;
+  h.service.approvals.executeApproved = async (_artist, _id, _label, review) => {
+    assert.equal(review.expectedRevision, 1);
+    assert.equal(review.contentHash, "a".repeat(64));
+    throw new Error("This draft changed since you opened it.");
+  };
+  await assert.rejects(h.service.approveAndPost("artist", review(h), actor), /draft changed/);
+  assert.equal(h.calls.length, 0);
+});
+
+test("automation cannot authorize the pending revision after a human edit", async () => {
+  const { ApprovalDecisionService } = require("../dist/approvals/approval-decision.service.js");
+  const h = harness();
+  Object.assign(h.approval, { revision: 2, status: "pending", approvedSnapshot: null, executionAttemptedAt: null });
+  const result = await ApprovalDecisionService.approveSocial(h.client, h.approval, h.approval.payload,
+    { id: actor.operatorId, email: "rule" }, "automation", new Date());
+  assert.equal(result, null);
+  assert.deepEqual(h.writes, []);
+});
+
+test("publisher consumes the claimed snapshot without reloading mutable approval fields", async () => {
+  const h = harness();
+  const claimed = structuredClone(h.approval);
+  h.client.approvalRequest.findFirst = () => assert.fail("reloaded approval");
+  h.approval.approvedSnapshot.payload.targets[0].caption = "replacement";
+  await h.execution.executeApproved("artist", "approval", actor, claimed);
+  assert.equal(h.calls[0].caption, "Approved words");
+});
+
+test("overlong social titles are rejected before linked targets are updated", async () => {
+  const h = harness();
+  const { approvalContentHash } = require("../dist/approvals/approval-content-hash.js");
+  h.approval.executionAttemptedAt = null;
+  h.approval.contentHash = approvalContentHash(h.approval);
+  Object.assign(h.client, decisionFixture(h.client.approvalRequest.findFirst));
+  const approvals = new ApprovalsService({ client: h.client });
+  await assert.rejects(approvals.decisions.edit("artist", "approval", { id: "operator", email: "owner" },
+    { expectedRevision: 1, subject: "x".repeat(101), body: "New caption", idempotencyKey: "social-edit-long-title" }),
+    /caption and title/);
+  assert.deepEqual(h.writes, []);
+});

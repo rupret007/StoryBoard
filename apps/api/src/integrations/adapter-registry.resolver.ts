@@ -88,7 +88,7 @@ export class AdapterRegistryResolver {
         data: { status: GOOGLE_RECONNECT_REQUIRED_STATUS }
       });
     };
-    return { ...registry, gmailReplyTracking: { kind: "manual" }, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
+    return { ...registry, gmailMailboxId: googleMailboxId(row.accountLabel), gmailReplyTracking: { kind: "manual" }, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
   }
 
   private personalRefreshToken(

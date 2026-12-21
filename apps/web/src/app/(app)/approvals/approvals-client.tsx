@@ -1,5 +1,7 @@
 "use client";
 
+import { reviewedAction } from "@/lib/approval-review";
+
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import {
   CircleAlert,
@@ -50,7 +52,7 @@ export function ApprovalsClient({
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
-  const sends = usePitchSends(apiFetch, () => router.refresh());
+  const sends = usePitchSends(apiFetch, () => router.refresh(), initialQueue);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -81,9 +83,13 @@ export function ApprovalsClient({
     }
   }
 
+  function reviewed(id: string) {
+    return [...initialQueue!.pendingDecision, ...initialQueue!.readyToExecute].find(row => row.id === id)!;
+  }
+
   async function approve(id: string, exportOnly = false) {
     await runAction(id, exportOnly ? "Promotion approved for export. Open the kit to copy the drafts." : "Approval saved.", () =>
-      apiFetch(`/approvals/${id}/approve`, { method: "POST" })
+      apiFetch(`/approvals/${id}/approve`, reviewedAction(reviewed(id), "approve"))
     );
   }
 
@@ -91,15 +97,16 @@ export function ApprovalsClient({
     setBusyId(approval.id);
     setActionError(null);
     setNotice(null);
+    let approved: ApprovalRequest;
     try {
-      await apiFetch(`/approvals/${approval.id}/approve`, { method: "POST" });
+      approved = await apiFetch<ApprovalRequest>(`/approvals/${approval.id}/approve`, reviewedAction(approval, "approve"));
     } catch (error) {
       setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
       setBusyId(null);
       return;
     }
     try {
-      const result = await apiFetch<ApprovalRequest>(`/approvals/${approval.id}/execute`, { method: "POST", json: {} });
+      const result = await apiFetch<ApprovalRequest>(`/approvals/${approval.id}/execute`, reviewedAction(approved, "execute"));
       if (result.status !== "executed") {
         setActionError("Approval saved. Check the result in Approvals and check Gmail before trying again.");
         return;
@@ -121,10 +128,7 @@ export function ApprovalsClient({
 
   async function reject(id: string) {
     const succeeded = await runAction(id, "Set aside.", () =>
-      apiFetch(`/approvals/${id}/reject`, {
-        method: "POST",
-        json: { reason: reason.trim() || undefined }
-      })
+      apiFetch(`/approvals/${id}/reject`, reviewedAction(reviewed(id), "reject", { reason: reason.trim() || undefined }))
     );
     if (succeeded) {
       setRejectId(null);
@@ -139,10 +143,7 @@ export function ApprovalsClient({
         ? "Preview saved. Review it before running this approval."
         : "Result saved. Review it in Approvals.",
       () =>
-        apiFetch(`/approvals/${id}/execute`, {
-          method: "POST",
-          json: dryRun ? { dryRun: true } : {}
-        }),
+        apiFetch(`/approvals/${id}/execute`, reviewedAction(reviewed(id), "execute", { dryRun })),
       dryRun
         ? "BandDuder couldn’t show the preview. Refresh Approvals, then try the preview again."
         : "BandDuder couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."

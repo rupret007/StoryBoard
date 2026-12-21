@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -101,8 +102,8 @@ async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status
 }
 
 async function approveAndExecute(ctx, approvalId) {
-  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
-  return ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  await afterReview(ctx.approvals).approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  return afterReview(ctx.approvals).executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
 }
 
 test("the campaign worker prepares day-7 and day-14 Gmail drafts within the band's window and cap", async (t) => {
@@ -150,7 +151,7 @@ test("the campaign worker prepares day-7 and day-14 Gmail drafts within the band
   assert.match(firstMessage.body, /upcoming night/);
   assert.equal((await run([pitch, secondPitch])).prepared, 0, "the daily cap includes the first prepared draft");
   await assert.rejects(
-    ctx.approvals.approve(artistId, scheduled.approval.id, ctx.operator.email, ctx.operator.id, { send: true }),
+    afterReview(ctx.approvals).approve(artistId, scheduled.approval.id, ctx.operator.email, ctx.operator.id, { send: true }),
     /only a pending campaign pitch/i
   );
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
@@ -168,13 +169,13 @@ test("the campaign worker prepares day-7 and day-14 Gmail drafts within the band
 
   // A reply received after preparation still stops the approved draft at execution.
   const secondId = second.approvals[0].approval.id;
-  await ctx.approvals.approve(artistId, secondId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(artistId, secondId, ctx.operator.email, ctx.operator.id);
   await client.bookingReply.create({ data: {
     artistId, recipientId: waiting.recipient.id, fromEmail: waiting.contact.email,
     providerMessageId: "example-late-reply", providerThreadId: firstMessage.threadId, receivedAt: morningAfter
   } });
   t.mock.timers.enable({ apis: ["Date"], now: morningAfter });
-  await assert.rejects(ctx.approvals.executeApproved(artistId, secondId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /a venue replied/);
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, secondId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /a venue replied/);
   t.mock.timers.reset();
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
   assert.equal((await run([pitch], morningAfter)).prepared, 0);
@@ -301,10 +302,10 @@ test("a reply that arrives after preparing stops the follow-up before anything i
   const venue = await pitchedVenue(ctx, "Example Theater");
   const prepared = await ctx.followUps.prepare(ctx.artist.id, {}, ctx.operator.email, ctx.operator.id);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
   await ctx.campaigns.patchRecipient(ctx.artist.id, ctx.campaign.id, venue.recipient.id, { status: "replied" }, ctx.operator.email, ctx.operator.id);
   await assert.rejects(
-    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    () => afterReview(ctx.approvals).executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /no longer allowed \(a venue replied\)\. Nothing was sent\./
   );
   assert.equal(ctx.gmail.sent.length, 0);
@@ -328,7 +329,7 @@ test("rescheduling or clearing an approved follow-up pauses execution until it i
   await assertRefusedUnclaimed(ctx, approvalId, [venue], /not due/);
 
   await setDueDate(venue.recipient.followUpDueAt.toISOString());
-  const executed = await ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  const executed = await afterReview(ctx.approvals).executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
   assert.equal(executed.status, "executed");
   assert.equal(ctx.gmail.sent.length, 1);
 });
@@ -436,14 +437,14 @@ test("a tracked Gmail decline closes a held opportunity and its expiry task exac
 async function preparedAndApproved(ctx, venue) {
   const prepared = await ctx.followUps.prepare(ctx.artist.id, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
   return approvalId;
 }
 
 /** The approval was refused before any provider call and is still waiting, unclaimed. */
 async function assertRefusedUnclaimed(ctx, approvalId, venues, pattern) {
   await assert.rejects(
-    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    () => afterReview(ctx.approvals).executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     (error) => error?.getStatus?.() === 400 && pattern.test(error.message)
   );
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0], "no provider call was made");
@@ -501,7 +502,7 @@ test("declined, booked and an earlier follow-up that came first also stop execut
   const approvalId = await preparedAndApproved(ctx, venue);
   await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { followUpCount: 1 } });
   await assert.rejects(
-    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    () => afterReview(ctx.approvals).executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /another follow-up came first/
   );
   assert.equal(ctx.gmail.sent.length, 0);
@@ -515,7 +516,7 @@ test("one stopped venue holds back the whole batch, so nobody in it is contacted
   const prepared = await ctx.followUps.prepare(ctx.artist.id, {}, ctx.operator.email, ctx.operator.id);
   assert.equal(prepared.approvals.length, 1);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
   await client.bookingOpportunity.update({ where: { id: second.opportunity.id }, data: { stage: "offer" } });
   await assertRefusedUnclaimed(ctx, approvalId, [first, second], /the booking moved past outreach/);
 });
@@ -526,7 +527,7 @@ test("an unknown provider result is not due again: it is held for a person and n
   const venue = await pitchedVenue(ctx, "Example Hall");
   const approvalId = await preparedAndApproved(ctx, venue);
   ctx.gmail.failure.send = "Gmail did not answer";
-  const result = await ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  const result = await afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
   assert.equal(result.status, "failed");
   const delivery = await client.bookingCampaignDelivery.findUniqueOrThrow({ where: { approvalId_recipientId: { approvalId, recipientId: venue.recipient.id } } });
   assert.equal(delivery.status, "unknown");
@@ -600,11 +601,11 @@ test("replacing the contact blocks a previously reviewed scheduled draft before 
   const { approval } = approvals[0];
   assert.equal(approval.payload.drafts[0].message.to, venue.contact.email);
   const actor = ctx.operator;
-  await ctx.approvals.approve(artistId, approval.id, actor.email, actor.id);
+  await afterReview(ctx.approvals).approve(artistId, approval.id, actor.email, actor.id);
   const replacement = await client.contact.create({ data: { artistId, fullName: "Example Replacement Booker", email: "replacement@example.test" } });
   await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { contactId: replacement.id } });
 
-  await assert.rejects(ctx.approvals.executeApproved(artistId, approval.id, actor.email, { actorOperatorId: actor.id }), /original pitch recipient/i);
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, actor.email, { actorOperatorId: actor.id }), /original pitch recipient/i);
   const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
   assert.equal(row.status, "approved");
   assert.equal(row.executionAttemptedAt, null);
@@ -617,7 +618,7 @@ test("a personal-mailbox pitch is never checked in the band inbox or followed up
   const venue = await pitchedVenue(ctx, "Example Personal Room");
   const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
   const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id, status: "sent" } });
   const pitch = await client.approvalRequest.findUniqueOrThrow({ where: { id: delivery.approvalId } });
   await client.approvalRequest.update({ where: { id: pitch.id }, data: {
@@ -625,7 +626,7 @@ test("a personal-mailbox pitch is never checked in the band inbox or followed up
   } });
   const row = (await ctx.followUps.list(artistId)).find((item) => item.recipientId === venue.recipient.id);
   assert.deepEqual([row.due, row.reason], [false, "reply_tracking_unavailable"]);
-  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /sender does not match.*Nothing was sent/);
   assert.equal(ctx.gmail.sent.length, 0);
   assert.equal(ctx.gmail.drafted.length, 0);
@@ -645,7 +646,7 @@ test("changing the band Google connection blocks a previously prepared follow-up
   const venue = await pitchedVenue(ctx, "Example Reconnected Room");
   const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
   const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id, status: "sent" } });
   const pitch = await client.approvalRequest.findUniqueOrThrow({ where: { id: delivery.approvalId } });
   await client.approvalRequest.update({ where: { id: pitch.id }, data: {
@@ -654,7 +655,7 @@ test("changing the band Google connection blocks a previously prepared follow-up
   ctx.registry.resolveForArtist = async () => ({
     gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
   });
-  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /sender does not match.*Nothing was sent/);
   assert.equal(ctx.gmail.sent.length, 0);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } })).executionAttemptedAt, null);
@@ -719,7 +720,7 @@ test("a reported send blocks an already prepared follow-up before execution", as
   const venue = await pitchedVenue(ctx, "Example Pending Room");
   const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
   const approvalId = prepared.approvals[0].approval.id;
-  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
   // Simulate an inconsistent historical row. The normal report endpoint
   // refuses pending deliveries, but execution must still recheck the report.
   await client.bookingCampaignRecipient.update({
@@ -727,6 +728,6 @@ test("a reported send blocks an already prepared follow-up before execution", as
   });
   const row = (await ctx.followUps.list(artistId)).find((item) => item.recipientId === venue.recipient.id);
   assert.deepEqual([row.due, row.reason], [false, "manual_send_reported"]);
-  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /Nothing was sent/);
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /Nothing was sent/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });

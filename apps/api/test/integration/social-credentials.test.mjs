@@ -228,9 +228,13 @@ test("isolation probe: a post published for band A never shows up under band B's
     executionAttemptedAt: now, sourceKey: `social_post:${post.id}`,
     payload: {
       postId: post.id, adapterMode: "real", voiceKey: "unknown", mediaUrl: media.publicUrl, mediaKind: "photo",
+      mediaBinding: { id: media.id, version: media.updatedAt.getTime(), byteSize: media.byteSize, mediaType: media.mimeType, storageKey: media.storageKey },
       targets: [{ targetId: target.id, platform: "facebook", enabled: true, caption: target.caption, tags: [], includeFacebookEvent: false,
         accountExternalId: accountA.externalAccountId, accountLabel: accountA.accountLabel, accountVoiceKey: "unknown" }]
     }
+  } });
+  const claimed = await client.approvalRequest.update({ where: { id: approval.id }, data: {
+    approvedSnapshot: { actionType: approval.actionType, payload: approval.payload }
   } });
   await client.socialPost.update({ where: { id: post.id }, data: { approvalRequestId: approval.id } });
   const graphCalls = [];
@@ -244,9 +248,9 @@ test("isolation probe: a post published for band A never shows up under band B's
   const execution = new SocialExecutionService(prisma, auditService, config, box);
   try {
     // Band B cannot reach band A's approval at all.
-    await assert.rejects(execution.executeApproved(bandB.id, approval.id, { label: owner.email, operatorId: owner.id }), /Approval not found/);
+    await assert.rejects(execution.executeApproved(bandB.id, approval.id, { label: owner.email, operatorId: owner.id }, claimed), /Approval not found/);
     // A claimed approval without the owner's recorded decision is insufficient.
-    await assert.rejects(execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }), /no verified owner decision/);
+    await assert.rejects(execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }, claimed), /no verified owner decision/);
     await client.auditEvent.create({ data: {
       artistId: bandA.id, aggregateType: "ApprovalRequest", aggregateId: approval.id, action: "approval.approved",
       actorOperatorId: owner.id, metadata: { ownerApproved: true }
@@ -254,10 +258,10 @@ test("isolation probe: a post published for band A never shows up under band B's
     // Even a valid approval cannot be redirected to another band's account.
     await client.socialPostTarget.update({ where: { id: target.id }, data: { accountId: accountB.id } });
     await assert.rejects(execution.getPost(bandA.id, post.id), /Social post not found/);
-    await assert.rejects(execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }), /Social post not found/);
+    await assert.rejects(execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }, claimed), /Social post not found/);
     await client.socialPostTarget.update({ where: { id: target.id }, data: { accountId: accountA.id } });
     assert.equal(graphCalls.length, 0);
-    const result = await execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id });
+    const result = await execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }, claimed);
     assert.equal(result.executionResult.socialMode, "real");
     assert.equal(result.executionResult.results[0].posted, true, JSON.stringify(result.executionResult));
   } finally {

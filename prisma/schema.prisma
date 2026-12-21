@@ -582,6 +582,8 @@ model CalendarFeedToken {
 model Artist {
   voicePreferences BandVoicePreferences?
   memoryRules BandMemoryRule[]
+
+  approvalDecisions           ApprovalDecision[]
   aiUsageDaily                ArtistAiUsageDaily[]
   usageEvents                 UsageEvent[]
   plan                        ArtistPlan?
@@ -1680,7 +1682,86 @@ model BookingReply {
   @@index([recipientId, receivedAt])
 }
 
+enum ApprovalSurface {
+  web_chat
+  web_approvals
+  web_quick
+  telegram
+  routine
+  automation
+}
+
+enum ApprovalDecisionKind {
+  execute
+  approve
+  approve_and_send
+  reject
+  edit
+}
+
+enum ApprovalDecisionOutcome {
+  applied
+  duplicate          // same idempotency key, stored outcome returned
+  stale_revision     // card revision != current revision
+  content_mismatch   // contentHash != server recomputed hash
+  guardrail_blocked  // a non-overridden block finding
+  not_pending        // another surface already decided
+  forbidden          // role or identity check failed
+  execution_unknown  // provider outcome unknown, reconcile only
+  revision_required  // mutating call (incl. legacy route) without reviewed revision/hash
+  idempotency_conflict // same key, different request fingerprint
+}
+
+/// Durable execution intent committed with the decision.
+enum ApprovalExecutionState {
+  failed
+  none
+  pending     // intent committed, no provider call yet
+  attempted   // claim taken, provider call may be in flight
+  confirmed   // verified provider receipt
+  unknown     // outcome unknowable, reconcile only, never auto-retry
+}
+
+model ApprovalDecision {
+  id                String                  @id @default(cuid())
+  artistId          String
+  approvalId        String
+  idempotencyKey    String                  @db.VarChar(100)
+  /// sha256(artistId, approvalId, kind, surface, expectedRevision, contentHash, actor). Same key + different fingerprint = idempotency_conflict.
+  requestFingerprint String                 @db.Char(64)
+  surface           ApprovalSurface
+  resultRevision    Int?
+  resultHash        String? @db.Char(64)
+  kind              ApprovalDecisionKind
+  actorOperatorId   String?
+  /// Telegram user id when surface = telegram. Never a chat title or username.
+  actorTelegramId   BigInt?
+  expectedRevision  Int
+  contentHash       String                  @db.Char(64)
+  outcome           ApprovalDecisionOutcome
+  overrideCodes     String[]                @default([])
+  overrideReason    String?                 @db.VarChar(300)
+  guardrailReportId String?
+  createdAt         DateTime                @default(now())
+  artist            Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  approval          ApprovalRequest         @relation(fields: [approvalId, artistId], references: [id, artistId], onDelete: Cascade, map: "ApprovalDecision_approvalId_fkey")
+
+  @@unique([artistId, idempotencyKey])
+  @@index([approvalId, createdAt])
+}
+
 model ApprovalRequest {
+  /// Incremented on every content edit. Approval binds to one revision.
+  revision    Int     @default(1)
+  /// sha256 of the canonical IMMUTABLE OUTBOUND ENVELOPE (see approvalContentCanonical). Backfilled for legacy rows.
+  contentHash String? @db.Char(64)
+  /// Frozen envelope that execution reads. Written at approval, never mutated after.
+  approvedSnapshot Json?
+  /// Set atomically by the conditional execution claim. Null = not yet claimed.
+  executionClaimId String?
+  executionState   ApprovalExecutionState @default(none)
+  decisions   ApprovalDecision[]
+
   id                      String                    @id @default(cuid())
   artistId                String
   opportunityId           String?

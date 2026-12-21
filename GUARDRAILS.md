@@ -248,3 +248,34 @@ The Home hub wrapped its title in a header element, so the header locator matche
 - Preserve links, email addresses, ISO dates, line breaks and signature placement when formatting generated drafts. Apply a closing once, only to email. Preserve manually written replies. Covered by `packages/shared/test/band-voice.test.mjs` and the API drafter tests.
 - Settings stays read-only for members and viewers. Failed saves retain edits for retry. Check 44px controls and page width at 390px with `apps/web/test/band-voice-memory.test.mjs` and `apps/web/e2e/band-voice-memory.spec.ts`.
 - Cold review catches (Claude Sonnet, PR 16): dash stripping must keep hashtags, @handles and phone numbers exact, read a dash between numbers as a range ("7 to 10pm"), and turn a leading list dash into a bullet. Reply drafts keep their thread subject exactly (`preserveSubject`), so venue threading still matches. A custom default sign-off replaces the closing above the signature, even a custom closing like "Rock on,", and never lands after the signer name. Ask Duder applies the no dashes rule to model written answers only, because deterministic answers quote recorded labels such as Load-in that must stay exact, tolerates older clients without the new tables, and understands plain variations like "show our band rules". Blackout days are weekday buttons and a date picker, never 0 to 6 numbers. Covered by `packages/shared/test/band-voice.test.mjs`, `apps/api/test/band-preferences.test.mjs`, and `apps/web/test/band-voice-memory.test.mjs`.
+
+## Approval execution
+
+Approval content is revision- and hash-bound; execution runs only from the claimed snapshot.
+
+### PR 22 review regressions
+
+- **Gmail sender.** Freeze the actual mailbox identity at approval and compare the outgoing adapter before claim. Only an unattempted legacy approval may acquire that identity once, using the original approver's selection (`approval-revision-execution-race.test.mjs`).
+- **Social review race.** Carry the transaction's reviewed binding through publishing and refuse a lost race without loading newer preconditions (`social-execution-safety.test.mjs`).
+- **Selected pitches.** Keep each selected revision and hash, remove changed entries on refresh and tell the operator (`approvals-one-tap.test.mjs`).
+- **Rollback writes.** Recompute live and frozen hashes before decisions and execution, and only reconstruct a missing snapshot from matching, unattempted content (`approval-revision-execution-race.test.mjs`).
+- **Legacy initialization.** Leave SQL hashes null until canonical initialization, and discard a lost conditional write without mutating the caller's row (`approval-content-binding.test.mjs` and the migration upgrade test).
+- **Interrupted send.** Only the same reviewed approve-and-send request can resume its unclaimed pending intent. Attempted work stays claimed (`approval-revision-execution-race.test.mjs`).
+- **Uncertain receipt.** Replays must preserve the delivery warning and reconciliation guidance after a timeout (`approval-revision-execution-race.test.mjs`).
+- **Execution keys.** Persist the band-scoped execute fingerprint with the claim and reject reuse across approvals, actors or bindings (`approval-revision-execution-race.test.mjs`).
+- **Campaign promotion.** Record the reviewed revision and hash and return the new executable revision and frozen hash when delivery mode changes (`pitch-queue.test.mjs`).
+- **Send retry.** Retry with the approved binding and withdraw retry on subsequent edits (`approvals-one-tap.test.mjs`).
+- **Social media.** Publish from the claimed snapshot and verify a private copy of local bytes against the reviewed digest before uploading (`approval-content-binding.test.mjs` and `social-execution-safety.test.mjs`).
+- **Content validation.** Validate the replacement message and social title before updating linked targets or saving an edit (`approval-revision-execution-race.test.mjs` and `social-execution-safety.test.mjs`).
+- **Batch receipts.** Check role and binding before reporting an already-approved item and reject conflicting duplicate reviews (`approval-revision-execution-race.test.mjs`).
+- **Lost web responses.** Keep a request key across retries of one action and rotate it for different actions, edited drafts or completed requests (`approvals-one-tap.test.mjs`).
+- **Human edits.** A replacement social revision needs a fresh human decision even when automation previously approved the post (`social-execution-safety.test.mjs`).
+- **Band isolation.** Include artist predicates on approval and recipient finalizations as well as the initial read (`isolation-sweep.test.mjs` and `pitch-queue.test.mjs`).
+- **Viewer audit.** Record denied viewer mutations without creating a decision or storing message content (`approval-legacy-routes.test.mjs`).
+- **Attribution.** Derive the decision surface from the trusted handler, including Quick Review, and ignore claimed automation or Telegram origins in HTTP bodies (`approval-legacy-routes.test.mjs`).
+- **Delivery classification.** A known Gmail rejection and an uncertain response have different execution states. Preserve uncertainty in lifecycle projections (`pitch-send-retry.test.mjs` and `approval-lifecycle.test.mjs`).
+- **Decision history scope.** GET /approvals/:id/decisions returns 404 unless the approval belongs to the caller's band, never an empty 200 for another band's approval (cross-band-isolation.test.mjs).
+- **Identical social double click.** A second identical approve-and-post that loses the approval claim returns the stored binding and never reports a stale draft or posts twice (core-workflows.test.mjs).
+- **Concurrent binding reads.** A lost canonical initialization reloads the stored row instead of failing queue or detail reads with 409 (approval-content-binding.test.mjs).
+- **Legacy social approvals.** Social approve-and-post binds a migrated approval whose hash is still null before locking it, and compares hashes with IS NOT DISTINCT FROM (social-execution-safety.test.mjs).
+- **Backfill binding.** The follow-up date repair clears contentHash so the application binds the canonical envelope, never a hash computed with a different mailbox rule.

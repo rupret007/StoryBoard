@@ -1,3 +1,4 @@
+import { approvalContentHash } from "../approvals/approval-content-hash";
 import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
@@ -960,14 +961,14 @@ export class ManagerService {
     const [approvals, sequence, facts] = await Promise.all([
       this.prisma.client.approvalRequest.findMany({
         where: { artistId, status: { in: ["pending", "proposed"] }, actionType: { in: ["outbound_email_batch", "outbound_email_send_batch", "social_post_batch"] } },
-        select: { id: true, title: true, actionType: true, payload: true, createdAt: true },
+        select: { id: true, revision: true, title: true, actionType: true, payload: true, createdAt: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 200
       }),
       this.workSequence(artistId, now),
       this.prisma.client.managerMemoryFact.findMany({ where: { artistId, archivedAt: null, confirmedAt: null, sensitivity: "normal" }, orderBy: { updatedAt: "desc" }, take: 50 })
     ]);
-    const plan = buildManagerWeeklyPlan({ candidates: approvals.map((row) => ({ approvalId: row.id, title: row.title, actionType: row.actionType, payload: row.payload, createdAt: row.createdAt })), now });
+    const plan = buildManagerWeeklyPlan({ candidates: approvals.map((row) => ({ revision: row.revision, contentHash: approvalContentHash(row), approvalId: row.id, title: row.title, actionType: row.actionType, payload: row.payload, createdAt: row.createdAt })), now });
     return { ...plan, focusTasks: managerWeeklyFocusTasks(sequence), memoryToReview: managerMemoryReviewQueue(facts) };
   }
 

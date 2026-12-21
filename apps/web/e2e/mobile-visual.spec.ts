@@ -1,3 +1,4 @@
+import { reviewApproval } from "./approval-review";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -323,7 +324,9 @@ test("Duder keeps unchecked drafts visible and manages remembered facts on a pho
   await approve.click();
   await expect(plan).toContainText("1 approved. Nothing was sent or posted.");
   await expect(plan.getByRole("checkbox")).not.toBeChecked();
-  const retry = await post("/approvals/batch-approve", { approvalIds: [first.result.approvalId, "missing-approval"] });
+  const row = await (await page.request.get(`${api}/approvals/${first.result.approvalId}`, { headers })).json();
+  const { idempotencyKey: batchKey, ...binding } = reviewApproval(row);
+  const retry = await post("/approvals/batch-approve", { batchKey, items: [row.id, "missing-approval"].map(id => ({ id, ...binding })) });
   expect(retry.results.map((item: { outcome: string }) => item.outcome)).toEqual(["already_approved", "not_found"]);
   const remaining = await page.request.get(`${api}/manager/weekly-plan`, { headers });
   expect((await remaining.json()).approvalIds).toEqual([second.result.approvalId]);

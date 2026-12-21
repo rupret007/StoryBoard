@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -131,7 +132,7 @@ test("offer checks and approvals use the selected band's records, serialize retr
   ]);
   assert.equal(counter[0].approvalId, counter[1].approvalId);
   assert.deepEqual(counter.map(({ reused }) => reused).sort(), [false, true]);
-  await assert.rejects(approvals.approve(artistId, counter[0].approvalId, actor.actorLabel, actor.actorOperatorId, { send: true }),
+  await assert.rejects(afterReview(approvals).approve(artistId, counter[0].approvalId, actor.actorLabel, actor.actorOperatorId, { send: true }),
     /Only a pending campaign pitch/);
 
   const started = await deals.start(artistId, { replyId: door.reply.id }, actor, now);
@@ -196,9 +197,9 @@ test("Booking Agent money escalations use a review-only draft and dedupe replies
   assert.equal(review.payload.replyId, source.id);
   assert.equal(review.payload.drafts[0].message.to, seeded.contact.email);
   assert.match(review.payload.drafts[0].message.body, /\$400\.00 guarantee/);
-  await assert.rejects(approvals.approve(artistId, review.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
+  await assert.rejects(afterReview(approvals).approve(artistId, review.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
   await client.approvalRequest.update({ where: { id: review.id }, data: { status: "approved" } });
-  await assert.rejects(approvals.executeApproved(artistId, review.id, actor.actorLabel, { actorOperatorId: actor.actorOperatorId }), /Execution not enabled/);
+  await assert.rejects(afterReview(approvals).executeApproved(artistId, review.id, actor.actorLabel, { actorOperatorId: actor.actorOperatorId }), /Execution not enabled/);
 
   const tracked = await client.bookingReply.create({
     data: {
@@ -443,7 +444,7 @@ test("a chosen counter tier is recomputed on the server, stays at or above the a
   for (const internal of ["Example Singer", "$405.00", "$270.00", "Stretch", "floor", "forecast"]) assert.equal(`${message.subject}\n${message.body}`.includes(internal), false, internal);
 
   assert.equal((await coach.list(artistId, now))[0].draftWaiting, true);
-  await assert.rejects(approvals.approve(artistId, row.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
+  await assert.rejects(afterReview(approvals).approve(artistId, row.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "approval.created", aggregateId: row.id } }), 1);
   assert.deepEqual(providerWork, []);
 });

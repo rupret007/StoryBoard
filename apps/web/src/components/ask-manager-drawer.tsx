@@ -1,5 +1,7 @@
 "use client";
 
+import { finishReview, reviewKey } from "@/lib/approval-review";
+
 import {
   ASK_MANAGER_STARTERS,
   DUDER_LABELS,
@@ -29,7 +31,7 @@ type Turn = {
 
 type Escalation = { id: string; status: string };
 
-type WeeklyPlanItem = { approvalId: string; kind: string; title: string; ownerOnly: boolean };
+type WeeklyPlanItem = { revision: number; contentHash: string; approvalId: string; kind: string; title: string; ownerOnly: boolean };
 type WeeklyPlan = {
   headline: string;
   sections: { kind: string; label: string; later: number; items: WeeklyPlanItem[] }[];
@@ -191,10 +193,15 @@ export function AskManagerDrawer({
     setBusy(true);
     setError(null);
     try {
+      const items = plan.sections.flatMap(section => section.items)
+        .filter(item => selected.has(item.approvalId))
+        .map(item => ({ id: item.approvalId, expectedRevision: item.revision, contentHash: item.contentHash }));
+      const batchKey = reviewKey([artistId, "batch", items]);
       const result = await scopedApiFetch(artistId)<BatchResult>("/approvals/batch-approve", {
         method: "POST",
-        json: { approvalIds: [...selected] }
+        json: { batchKey, items }
       });
+      finishReview(batchKey);
       const done = result.approved + result.alreadyApproved;
       const problems = result.results.filter((item) => item.outcome !== "approved" && item.outcome !== "already_approved");
       const titles = new Map(plan.sections.flatMap((section) => section.items.map((item) => [item.approvalId, item.title] as const)));

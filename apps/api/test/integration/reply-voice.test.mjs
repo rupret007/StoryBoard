@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -200,7 +201,7 @@ test("networking isolates identical artist names and preserves pending copy afte
   const pending = await prepare(a, a.expectedIdentityKey);
   assert.match(pending.preview.body, /I'm Sam with Stalemate/);
   assert.doesNotMatch(pending.preview.body, /Rad Dad|DFW|Jeff/);
-  await left.approvals.approve(a.id, pending.approval.id, "Owner", left.owner.id);
+  await afterReview(left.approvals).approve(a.id, pending.approval.id, "Owner", left.owner.id);
   await client.artistMembership.deleteMany({ where: { artistId: a.id, operatorId: left.member.id } });
   const current = await a.service.get(a.id, a.row.id);
   assert.equal(current.draftFacts.signerName, null);
@@ -209,7 +210,7 @@ test("networking isolates identical artist names and preserves pending copy afte
   assert.equal(saved.status, "approved");
   assert.equal(saved.actionType, "outbound_email_batch");
   assert.equal(saved.payload.drafts[0].message.body, pending.preview.body);
-  await assert.rejects(left.approvals.executeApproved(a.id, saved.id, "Owner", { actorOperatorId: left.owner.id }), /signer changed/i);
+  await assert.rejects(afterReview(left.approvals).executeApproved(a.id, saved.id, "Owner", { actorOperatorId: left.owner.id }), /signer changed/i);
   const refused = await client.approvalRequest.findUniqueOrThrow({ where: { id: saved.id } });
   assert.equal(refused.executionAttemptedAt, null);
   assert.deepEqual(refused.payload, saved.payload);
@@ -224,7 +225,7 @@ test("networking isolates identical artist names and preserves pending copy afte
   assert.match(fresh.preview.body, /\n\nStalemate$/);
   assert.doesNotMatch(fresh.preview.body, /Rad Dad|DFW|Jeff|Renamed Owner/);
   await client.operator.update({ where: { id: right.owner.id }, data: { name: "Jeff Example" } });
-  await assert.rejects(right.approvals.approve(b.id, fresh.approval.id, "Owner", right.owner.id), /signer changed/i);
+  await assert.rejects(afterReview(right.approvals).approve(b.id, fresh.approval.id, "Owner", right.owner.id), /signer changed/i);
   const beforeApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: fresh.approval.id } });
   assert.equal(beforeApproval.status, "expired");
   assert.equal(beforeApproval.approvedAt, null);

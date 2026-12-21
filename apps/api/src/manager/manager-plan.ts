@@ -121,6 +121,8 @@ export type ManagerWeeklyPlanKind = keyof typeof MANAGER_WEEKLY_PLAN_LIMITS;
 
 export type ManagerWeeklyPlanCandidate = {
   approvalId: string;
+  revision: number;
+  contentHash: string;
   title: string;
   actionType: string;
   payload: unknown;
@@ -129,6 +131,8 @@ export type ManagerWeeklyPlanCandidate = {
 
 export type ManagerWeeklyPlanItem = {
   approvalId: string;
+  revision: number;
+  contentHash: string;
   kind: ManagerWeeklyPlanKind;
   title: string;
   /** Social posts need an owner to approve. */
@@ -181,7 +185,7 @@ export function buildManagerWeeklyPlan(input: { candidates: ManagerWeeklyPlanCan
     if (seen.has(candidate.approvalId)) continue;
     seen.add(candidate.approvalId);
     const kind = classifyWeeklyPlanApproval(candidate);
-    if (kind) buckets[kind].push({ approvalId: candidate.approvalId, kind, title: candidate.title, ownerOnly: kind === "post" });
+    if (kind) buckets[kind].push({ revision: candidate.revision, contentHash: candidate.contentHash, approvalId: candidate.approvalId, kind, title: candidate.title, ownerOnly: kind === "post" });
   }
   const sections = (Object.keys(MANAGER_WEEKLY_PLAN_LIMITS) as ManagerWeeklyPlanKind[]).map((kind): ManagerWeeklyPlanSection => {
     const limit = MANAGER_WEEKLY_PLAN_LIMITS[kind];

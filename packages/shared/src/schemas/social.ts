@@ -68,6 +68,10 @@ export const socialPostBatchPayloadSchema = z
     voiceKey: socialVoiceKeySchema,
     mediaUrl: z.string().url().optional(),
     mediaKind: socialMediaKindSchema.optional(),
+    mediaBinding: z.object({
+      id: z.string(), version: z.number().int(), byteSize: z.number().int(),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), mediaType: z.string(), storageKey: z.string().nullable()
+    }).strict().optional(),
     targets: z
       .array(
         z
