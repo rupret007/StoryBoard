@@ -223,12 +223,19 @@ export class AskStoryBoardService {
     @Optional() private readonly marketPitchDesk?: MarketPitchDeskService
   ) {}
 
-  async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
+  async ask(artistId: string, operator: RequestOperator, question: string, now = new Date(),
+    options: { source?: "memo" | undefined; memoShowId?: string | undefined } = {}): Promise<AskStoryBoardAnswer> {
     if (managerQuestionContainsCredential(question)) {
       throw new BadRequestException("Remove credentials from your question and ask again.");
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    const memo = options.source === "memo";
+    const weekday = memo && intent.kind === "follow_up"
+      ? /^(?:this |next )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(?:['’]s)? (?:show|gig|booking)[.!?]?$/i.exec(intent.search)?.[1]
+      : undefined;
+    if (options.memoShowId && !weekday) throw new BadRequestException("Review the show again.");
+    let memoChoices: AskStoryBoardAnswer["memoChoices"];
     let read: Answer;
     switch (intent.kind) {
       case "band_preferences": {
@@ -263,17 +270,37 @@ export class AskStoryBoardService {
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
-      case "follow_up": read = await this.followUp(artistId, intent.search, now, operator.id); break;
+      case "follow_up": {
+        if (!weekday) {
+          read = await this.followUp(artistId, intent.search, now, operator.id);
+          break;
+        }
+        const shows = await this.memoShows(artistId, weekday, now);
+        if (!options.memoShowId) {
+          memoChoices = shows.map(({ id, label }) => ({ id, label }));
+          read = { answer: shows.length ? "Which show should I use? Nothing has been drafted."
+            : "No matching show among the next 50 confirmed gigs. Enter the exact booking name.", evidence: [] };
+          break;
+        }
+        const selected = shows.find(show => show.id === options.memoShowId);
+        if (!selected) throw new BadRequestException("That show changed. Review the choices again.");
+        read = selected.booking
+          ? await this.followUp(artistId, selected.booking.title, now, operator.id, selected.booking.id)
+          : { answer: "This show has no linked booking. Check Booking before drafting.", evidence: [] };
+        read.answer = selected.label + ". " + read.answer;
+        break;
+      }
       case "overview": read = await this.overview(artistId, question, now); break;
     }
     const facts = [...new Map(read.evidence.map((row) => [row.id, row])).values()].slice(0, ASK_EVIDENCE_LIMIT);
     // Band voice applies to every answer, including the deterministic fallback when no model is configured.
     const context = await loadBandVoiceContext(this.prisma.client, artistId);
-    const providerContext = read.useProvider && facts.length ? context : null;
+    const providerContext = !memo && read.useProvider && facts.length ? context : null;
     const provider = providerContext
       ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts), bandVoicePromptLines(context)), facts)
       : null;
     const result: AskStoryBoardAnswer = {
+      ...(memoChoices ? { memoChoices } : {}),
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
@@ -296,7 +323,7 @@ export class AskStoryBoardService {
         result.approvalId = single[0]!.approvalId;
       } else if (single.length) result.approvalCards = single;
     }
-    const omitText = result.approvalId || result.approvalCards || intent.kind === "follow_up" || intent.kind === "contact";
+    const omitText = memo || result.approvalId || result.approvalCards || intent.kind === "follow_up" || intent.kind === "contact";
     await this.audit.log({
       artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
       actorLabel: operator.email, actorOperatorId: operator.id,
@@ -785,7 +812,28 @@ export class AskStoryBoardService {
     return result;
   }
 
-  private async followUp(artistId: string, search: string, now: Date, operatorId: string): Promise<Answer> {
+  private async memoShows(artistId: string, weekday: string, now: Date) {
+    const rows = await this.prisma.client.bandEvent.findMany({
+      where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: 50,
+      select: { id: true, artistId: true, startsAt: true, title: true, timezone: true,
+        venue: { select: { name: true, artistId: true } },
+        opportunity: { select: { id: true, title: true, artistId: true } } }
+    });
+    const settings = await this.prisma.client.managerSettings.findUnique({ where: { artistId }, select: { artistId: true, timezone: true } });
+    const zone = usableTimeZone(settings?.artistId === artistId ? settings.timezone : null);
+    return rows.flatMap(row => {
+      if (row.artistId !== artistId || !row.startsAt) return [];
+      const timeZone = usableTimeZone(row.timezone) ?? zone ?? "America/Chicago";
+      if (new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(row.startsAt).toLowerCase() !== weekday.toLowerCase()) return [];
+      const when = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short", timeZone }).format(row.startsAt);
+      const venue = row.venue?.artistId === artistId ? row.venue.name : "";
+      return [{ id: row.id, label: [row.title, venue, when, timeZone].filter(Boolean).join(", "),
+        booking: row.opportunity?.artistId === artistId ? row.opportunity : null }];
+    });
+  }
+
+  private async followUp(artistId: string, search: string, now: Date, operatorId: string, bookingId?: string): Promise<Answer> {
     if (!search) return { answer: "Enter the exact venue or booking name to prepare a follow-up.", evidence: [] };
     const same = (value: string) => value.trim().toLowerCase() === search.toLowerCase();
     const [quiet, campaign, include] = await Promise.all([
@@ -793,10 +841,10 @@ export class AskStoryBoardService {
       this.followUps.list(artistId, now, operatorId, true),
       this.opportunities(artistId, search)
     ]);
-    const own = new Map(include.filter((row) => same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));
+    const own = new Map(include.filter((row) => bookingId ? row.id === bookingId : same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));
     const pending = [
       ...[...own.values()].flatMap(row => row.approvals.filter(a => a.actionType.startsWith("outbound_email_"))),
-      ...campaign.flatMap(row => row.preview?.approvalId && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId)))
+      ...campaign.flatMap(row => row.preview?.approvalId && ((!bookingId && same(row.prospectName)) || (row.opportunityId && own.has(row.opportunityId)))
         ? [{ id: row.preview.approvalId, title: row.prospectName, status: "pending" }] : [])
     ];
     if (pending.length) return listed("Existing email for review", [
@@ -812,7 +860,7 @@ export class AskStoryBoardService {
         record: evidence(row.opportunityId, booking.title, bookingHref(row.opportunityId), booking.title, { type: "booking" })
       });
     }
-    const due = campaign.filter((row) => row.due && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId))));
+    const due = campaign.filter((row) => row.due && ((!bookingId && same(row.prospectName)) || (row.opportunityId && own.has(row.opportunityId))));
     if (due.length) {
       const draftRecipients = await this.prisma.client.bookingCampaignRecipient.findMany({
         where: {

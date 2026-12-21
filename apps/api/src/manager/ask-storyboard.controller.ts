@@ -29,6 +29,6 @@ export class AskStoryBoardController {
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const parsed = askStoryBoardSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    return this.questions.ask(artistId, operator, parsed.data.question);
+    return this.questions.ask(artistId, operator, parsed.data.question, new Date(), parsed.data);
   }
 }
