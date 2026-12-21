@@ -14,6 +14,7 @@ const [prismaMod, addMod] = await Promise.all([load("lib/prisma.js"), load("appr
 const client = prismaMod.createPrismaClient();
 const created = [];
 after(async () => {
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created } } });
   await client.artist.deleteMany({ where: { id: { in: created } } });
   await client.$disconnect();
 });

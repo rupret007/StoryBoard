@@ -24,6 +24,7 @@ const artists = [];
 const operators = [];
 
 after(async () => {
+  await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
   await client.artist.deleteMany({ where: { id: { in: artists } } });
   await client.operator.deleteMany({ where: { id: { in: operators } } });
   await client.$disconnect();

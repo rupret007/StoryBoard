@@ -19,7 +19,9 @@ test("social execution will not re-send or erase a platform id", () => {
   assert.match(execution, /const claimed = await tx.socialPostTarget.updateMany\(\{\s*where: \{ id: row.id, postId: post.id, accountId: row.accountId, status: \{ in: \["draft", "pending"\] \}, externalPostId: null \}/);
   assert.match(execution, /bandMode: storedAdapterMode\(artistForMode.socialAdapterMode\) \?\? "mock"/);
   assert.match(execution, /accountMode: storedAdapterMode\(row.account\?\.adapterMode\) \?\? "mock"/);
-  assert.match(execution, /post.targets.some\(\(target\) => target.account && target.account.artistId !== artistId\)/);
+  assert.match(execution, /!ownsPostRelations\(artistId, post\)/);
+  const ownership = readFileSync(join(dir, "../src/social/social-post-ownership.ts"), "utf8");
+  assert.match(ownership, /post.targets.every\(target => !target.account \|\| target.account.artistId === artistId\)/);
   assert.match(execution, /if \(claimed.count !== 1\) throw new BadRequestException/);
   assert.match(execution, /shouldSkipSocialTargetSend\(row\)/);
   assert.match(execution, /preserveSocialTargetPostId\(\s*liveTarget\?\.externalPostId/);

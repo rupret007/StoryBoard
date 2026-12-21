@@ -29,6 +29,7 @@ test("demo seed creates an isolated fictional workspace and reset removes only t
   const count = async (table, artistId) =>
     Number((await client.query(`SELECT count(*) FROM "${table}" WHERE "artistId" = $1`, [artistId])).rows[0].count);
   try {
+    await client.query(`DELETE FROM "AuditEvent" WHERE "artistId" IN (SELECT id FROM "Artist" WHERE slug = 'demo-band' AND id LIKE 'demo-band-%')`);
     await client.query(`DELETE FROM "Artist" WHERE slug = 'demo-band' AND id LIKE 'demo-band-%'`);
     await client.query(`INSERT INTO "Operator" ("id","email","name","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5)`,
       [operatorId, email, "Demo Test Operator", now, now]);
@@ -61,7 +62,9 @@ test("demo seed creates an isolated fictional workspace and reset removes only t
     assert.equal(await count("Venue", bystanderId), 1);
     assert.match(run(email, "--reset"), /already absent/);
   } finally {
+    await client.query(`DELETE FROM "AuditEvent" WHERE "artistId" IN (SELECT id FROM "Artist" WHERE slug = 'demo-band' AND id LIKE 'demo-band-%')`);
     await client.query(`DELETE FROM "Artist" WHERE slug = 'demo-band' AND id LIKE 'demo-band-%'`);
+    await client.query(`DELETE FROM "AuditEvent" WHERE "artistId" = $1`, [bystanderId]);
     await client.query(`DELETE FROM "Artist" WHERE id = $1`, [bystanderId]);
     await client.query(`DELETE FROM "Operator" WHERE id = $1`, [operatorId]);
     await client.end();

@@ -24,6 +24,7 @@ async function columnDefault(table, column) {
 test("database integration: SocialMediaAsset.updatedAt has no leftover insert default", async (t) => {
   const artistId = randomUUID();
   t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId } });
     await client.artist.deleteMany({ where: { id: artistId } });
   });
   await client.artist.create({

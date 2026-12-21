@@ -12,6 +12,7 @@ export async function fixture(t, provider) {
   const artistId = randomUUID();
   const other = randomUUID();
   t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: { in: [artistId, other] } } });
     await client.artist.deleteMany({ where: { id: { in: [artistId, other] } } });
     await client.operator.delete({ where: { id: actor.id } });
     await client.$disconnect();

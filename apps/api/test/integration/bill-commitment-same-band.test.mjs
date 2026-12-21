@@ -15,6 +15,7 @@ const client = clientMod.createPrismaClient();
 const artists = [];
 
 after(async () => {
+  if (artists.length) await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
   if (artists.length) await client.artist.deleteMany({ where: { id: { in: artists } } });
   await client.$disconnect();
 });

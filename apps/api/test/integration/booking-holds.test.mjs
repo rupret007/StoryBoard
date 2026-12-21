@@ -21,6 +21,7 @@ const holds = new holdsMod.BookingHoldsService(prisma);
 const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, new auditMod.AuditService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.operator.deleteMany({ where: { id: { in: created.operators } } });
   await client.$disconnect();

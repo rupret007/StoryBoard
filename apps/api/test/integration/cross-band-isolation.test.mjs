@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { NestFactory } from "@nestjs/core";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+import { artistChecks, indirectArtistChecks, schemaModels } from "../../../../scripts/artist-audit-checks.mjs";
+import { runCheck } from "../../../../scripts/audit-artist-references.mjs";
 import { routes } from "../artist-routes.mjs";
 import session from "../../dist/auth/session-cookie.js";
 import prisma from "../../dist/prisma/prisma.service.js";
@@ -11,6 +13,42 @@ import queue from "../../dist/queue/storyboard-queue.service.js";
 import scheduler from "../../dist/booking-agent/booking-agent.scheduler.js";
 import pkce from "../../dist/integrations/oauth-pkce-store.js";
 import upload from "../../dist/social/social-media-upload-adapter.js";
+
+import { assertZeroProviderCalls } from "../../../../scripts/test/helpers/nock-zero-call.mjs";
+import pitch from "../../../../packages/shared/test/fixtures/outreach/pet-shop-fixed.json" with { type: "json" };
+import hash from "../../dist/approvals/approval-content-hash.js";
+const { approvalContentHash } = hash;
+
+function guardedPitch(artistId, venueId) {
+  return { artistId, title: "Pitch", sourceKey: "same-local-pitch", status: "pending", actionType: "outbound_email_batch",
+    payload: { intent: pitch.intent, drafts: [{ venueId, message: {
+      to: "buyer@example.test", subject: pitch.subject, body: pitch.body
+    } }] } };
+}
+
+async function removeArtists(db, artists) {
+  const where = { artistId: { in: artists } };
+  await db.auditEvent.deleteMany({ where });
+  await db.artist.deleteMany({ where: { id: { in: artists } } });
+  assert.equal(await db.auditEvent.count({ where }), 0, "fixture audit events survived teardown");
+}
+
+function captureState(app, db, artists) {
+  const jobs = [];
+  const record = (...args) => jobs.push(structuredClone(args));
+  app.get(queue.StoryboardQueueService).queue = { add: record, addBulk: record, upsertJobScheduler: record, close() {} };
+  return async () => {
+    const rows = {};
+    // JSON-LD exports are generated directly from the artist, event and venue.
+    for (const model of ["bandMemoryRule", "approvalRequest", "approvalDecision", "outreachGuardrailReport",
+      "auditEvent", "bandEvent", "venue", "artist"]) {
+      rows[model] = await db[model].findMany({
+        where: { [model === "artist" ? "id" : "artistId"]: { in: artists } }, orderBy: { id: "asc" }
+      });
+    }
+    return { rows, jobs: structuredClone(jobs) };
+  };
+}
 
 const secret = randomUUID();
 Object.assign(process.env, {
@@ -50,7 +88,7 @@ async function seedRecords(db, artistId, operatorId) {
   await add("tasks", "task", { title });
   await add("prerequisiteTaskId", "task", { title: "Prerequisite" });
   await add("dependency", "taskDependency", { taskId: ids.tasks, prerequisiteTaskId: ids.prerequisiteTaskId });
-  await add("approvals", "approvalRequest", { title, actionType: "test", payload: {} });
+  await add("approvals", "approvalRequest", guardedPitch(artistId, ids.venues));
   await add("workflow/notifications", "workflowNotification", { title, body: title, recipientOperatorId: operatorId, kind: "approval_created" });
   const event = await add("events", "bandEvent", { title, type: "gig", startsAt: now });
   await add("itemId", "eventScheduleItem", { eventId: event.id, title, startsAt: now }, false);
@@ -128,18 +166,21 @@ test("an A-only owner cannot select band B or access B records inside band A", a
     try {
       await db.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
       await db.memberLedgerEntry.deleteMany({ where: { artistId: { in: artists } } });
-      await db.artist.deleteMany({ where: { id: { in: artists } } });
+      await removeArtists(db, artists);
       await db.operator.deleteMany({ where: { id: { in: operators } } });
     } finally { await app.close(); }
   });
   const http = app.getHttpAdapter().getInstance();
   const registered = new Set();
+  const expected = new Set(routes.map(({ key }) => key));
   http.addHook("onRoute", ({ method, url }) => {
-    if (method !== "HEAD") registered.add(method + " " + url);
+    const key = method + " " + url;
+    if (method === "HEAD" && expected.has("GET " + url) && !expected.has(key)) return;
+    registered.add(key);
   });
   await app.init();
   await http.ready();
-  assert.deepEqual(registered, new Set(routes.map(({ key }) => key)), "controller inventory differs from Fastify");
+  assert.deepEqual(registered, expected, "controller inventory differs from Fastify");
   for (const name of ["A", "B"]) {
     const artist = await db.artist.create({ data: { name, slug: randomUUID() } });
     artists.push(artist.id);
@@ -156,6 +197,8 @@ test("an A-only owner cannot select band B or access B records inside band A", a
   const control = await http.inject({ method: "GET", url: "/venues", headers });
   assert.equal(control.statusCode, 200);
   assert.deepEqual(control.json(), []);
+  const snapshot = captureState(app, db, artists);
+  const before = await snapshot();
   const failures = [];
   let probes = 0;
   for (const { verb: method, path, key, exempt } of routes) {
@@ -179,11 +222,200 @@ test("an A-only owner cannot select band B or access B records inside band A", a
         ? { artistId: b, operatorId: operators[1], role: "member" } : patches[path] ?? {}) : undefined;
       const response = await http.inject({ method, url, headers: { ...headers, "x-artist-id": target }, query, payload });
       probes++;
-      if (![403, 404].includes(response.statusCode) || response.body.includes("Cannot " + method)) {
-        failures.push([key, target === a ? "B record" : "B band", response.statusCode, response.body.slice(0, 220)]);
+      if (target === a) {
+        const missing = await http.inject({ method, url: path.replace(/:\w+/g, () => randomUUID()),
+          headers: { ...headers, "x-artist-id": a }, query, payload });
+        assert.equal(response.statusCode, 404, key);
+        assert.deepEqual([response.statusCode, response.body], [missing.statusCode, missing.body], key);
+      } else if (response.statusCode !== 403) {
+        failures.push([key, "B band", response.statusCode, response.body.slice(0, 220)]);
       }
     }
   }
-  t.diagnostic(`${probes - failures.length}/${probes} probes denied with 403 or 404`);
+  t.diagnostic(`${probes - failures.length}/${probes} probes denied (403 for band selection, 404 for records)`);
   assert.deepEqual(failures, []);
+  assert.deepEqual(await snapshot(), before);
+});
+
+test("dual-member foreign writes, exports and guardrails match missing records without side effects", async (t) => {
+  // The operator genuinely belongs to BOTH bands. A handler that resolves
+  // ownership from "any of the operator's memberships" instead of the one
+  // artistId actually resolved for this request would wrongly let this
+  // through; a single-membership operator could never expose that bug.
+  t.mock.method(queue.StoryboardQueueService.prototype, "onModuleInit", () => {});
+  t.mock.method(scheduler.BookingAgentScheduler.prototype, "onApplicationBootstrap", () => {});
+  t.mock.method(pkce.OAuthPkceStore.prototype, "onModuleInit", () => {});
+  const app = await NestFactory.create(AppModule, new upload.SocialMediaUploadAdapter(), { logger: false, abortOnError: false });
+  const db = app.get(prisma.PrismaService).client;
+  const artists = [], operators = [];
+  t.after(async () => {
+    try {
+      await removeArtists(db, artists);
+      await db.operator.deleteMany({ where: { id: { in: operators } } });
+    } finally { await app.close(); }
+  });
+  const http = app.getHttpAdapter().getInstance();
+  await app.init();
+  await http.ready();
+
+  for (const name of ["Dual A", "Dual B"]) {
+    const artist = await db.artist.create({ data: { name, slug: randomUUID() } });
+    artists.push(artist.id);
+  }
+  const [a, b] = artists;
+  const operator = await db.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  operators.push(operator.id);
+  await db.artistMembership.create({ data: { artistId: a, operatorId: operator.id, role: "owner" } });
+  await db.artistMembership.create({ data: { artistId: b, operatorId: operator.id, role: "owner" } });
+
+  const bRule = await db.bandMemoryRule.create({ data: { artistId: b, text: "Band B only rule", createdByOperatorId: operator.id } });
+  const venue = await db.venue.create({ data: { artistId: b, name: "Club", city: "Chicago" } });
+  const event = await db.bandEvent.create({ data: { artistId: b, title: "Private show", type: "gig",
+    status: "confirmed", venueId: venue.id, startsAt: new Date(), timezone: "America/Chicago", address: "1 Test St, Chicago, IL" } });
+  const bApproval = await db.approvalRequest.create({ data: guardedPitch(b, venue.id) });
+  const approved = { ...guardedPitch(b, venue.id), sourceKey: "approved-pitch", id: randomUUID(), status: "approved" };
+  const executable = await db.approvalRequest.create({ data: { ...approved,
+    approvedSnapshot: hash.freezeApproval(approved), contentHash: approvalContentHash(approved) } });
+  const aVenue = await db.venue.create({ data: { artistId: a, name: "Club", city: "Chicago" } });
+  await db.approvalRequest.create({ data: guardedPitch(a, aVenue.id) });
+
+  const token = session.signSessionPayload({
+    v: 1, operatorId: operator.id, currentArtistId: a, iat: Date.now(), exp: Date.now() + 600000
+  }, secret);
+  const resolvedIntoA = { cookie: session.SESSION_COOKIE_NAME + "=" + token, origin: process.env.WEB_URL };
+  const resolvedIntoB = { ...resolvedIntoA, "x-artist-id": b };
+  const snapshot = captureState(app, db, artists);
+  const exportShow = () => http.inject({ method: "GET", url: `/exports/events/${event.id}/music-event.jsonld`, headers: resolvedIntoB });
+  const exported = await exportShow();
+  assert.equal(exported.statusCode, 200, exported.body);
+  const before = await snapshot();
+  const review = { expectedRevision: bApproval.revision, contentHash: approvalContentHash(bApproval), idempotencyKey: randomUUID() };
+  await assertZeroProviderCalls(async () => {
+    for (const [method, path, id, payload] of [
+      ["PATCH", "/band-memory/:id", bRule.id, { enabled: false }],
+      ["DELETE", "/band-memory/:id", bRule.id],
+      ["PUT", "/venues/:id/do-not-contact", venue.id, { doNotContact: true, reason: "Private" }],
+      ["GET", "/exports/events/:id/music-event.jsonld", event.id],
+      ["GET", "/approvals/:id", bApproval.id],
+      ["GET", "/approvals/:id/decisions", bApproval.id],
+      ["GET", "/approvals/:id/guardrails", bApproval.id],
+      ["POST", "/approvals/:id/decide", bApproval.id, { ...review, decision: "approve" }],
+      ["POST", "/approvals/:id/execute", executable.id, {
+        expectedRevision: executable.revision, contentHash: executable.contentHash, idempotencyKey: randomUUID()
+      }]
+    ]) {
+      const request = value => http.inject({ method, url: path.replace(":id", value), headers: resolvedIntoA, payload });
+      const denied = await request(id);
+      const missing = await request(randomUUID());
+      assert.equal(denied.statusCode, 404, method + " " + path + " " + denied.body);
+      assert.deepEqual([denied.statusCode, denied.body], [missing.statusCode, missing.body], path);
+    }
+  });
+  assert.deepEqual(await snapshot(), before);
+  assert.equal((await exportShow()).body, exported.body);
+  const report = await http.inject({ method: "GET", url: `/approvals/${bApproval.id}/guardrails`, headers: resolvedIntoB });
+  assert.equal(report.statusCode, 200, report.body);
+  assert.equal(report.json().approvalId, bApproval.id);
+  assert.equal(report.json().artistId, b);
+  assert.equal(await db.outreachGuardrailReport.count({ where: { artistId: b, approvalId: bApproval.id } }), 1);
+
+  // The same operator, explicitly switched into band B, can reach the same records —
+  // proving the earlier denials were tenant scoping, not a lack of underlying access.
+  const allowed = await Promise.all([
+    http.inject({ method: "GET", url: `/approvals/${bApproval.id}`, headers: resolvedIntoB }),
+    http.inject({ method: "GET", url: `/approvals/${bApproval.id}/decisions`, headers: resolvedIntoB }),
+    http.inject({ method: "PATCH", url: `/band-memory/${bRule.id}`, headers: resolvedIntoB, payload: { enabled: false } })
+  ]);
+  for (const response of allowed) {
+    assert.equal(response.statusCode, 200, `expected 200 while resolved into B, got ${response.statusCode}: ${response.body}`);
+  }
+});
+
+test("fixture teardown removes audit events without an Artist foreign key", async () => {
+  const service = new prisma.PrismaService();
+  const db = service.client;
+  const id = randomUUID();
+  try {
+    await db.artist.create({ data: { id, name: "Cleanup", slug: id } });
+    await db.auditEvent.create({ data: { artistId: id, aggregateId: id, aggregateType: "Artist", action: "test", metadata: {} } });
+    await removeArtists(db, [id]);
+    assert.equal(await db.auditEvent.count({ where: { artistId: id } }), 0);
+    assert.equal(await db.artist.count({ where: { id } }), 0);
+  } finally {
+    await db.auditEvent.deleteMany({ where: { artistId: id } });
+    await db.artist.deleteMany({ where: { id } });
+    await service.onModuleDestroy();
+  }
+});
+
+test("generated checks catch SocialPostTarget, BandEvent.liveSetlistItem and SocialSendLog.target mismatches", async (t) => {
+  // SocialPostTarget has no artistId of its own and (unlike the networking
+  // tables) no same-band database trigger protects it. The generated audit
+  // check in scripts/artist-audit-checks.mjs is the only thing that catches
+  // a post from band A fanning out to an account that belongs to band B.
+  const connectionString = requireTestDatabaseUrl();
+  const { default: pg } = await import("pg");
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  t.after(async () => {
+    try { await client.query("ROLLBACK"); } finally { await client.end(); }
+  });
+  await client.query("BEGIN");
+
+  const a = randomUUID(), b = randomUUID(), postId = randomUUID(), accountId = randomUUID(), targetId = randomUUID();
+
+  await client.query('INSERT INTO "Artist" (id, name, slug, "createdAt", "updatedAt") VALUES ($1, $2, $2, now(), now())', [a, "Audit A"]);
+  await client.query('INSERT INTO "Artist" (id, name, slug, "createdAt", "updatedAt") VALUES ($1, $2, $2, now(), now())', [b, "Audit B"]);
+  await client.query(
+    'INSERT INTO "SocialPost" (id, "artistId", note, "voiceKey", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, now(), now())',
+    [postId, a, "Fixture post", "unknown"]
+  );
+  // The account belongs to band B while the post it is targeted from belongs to band A.
+  await client.query(
+    'INSERT INTO "SocialAccount" (id, "artistId", platform, "accountLabel", "externalAccountId", "voiceKey", scopes, "createdAt", "updatedAt") ' +
+    "VALUES ($1, $2, $3, $4, $5, $6, ARRAY[]::text[], now(), now())",
+    [accountId, b, "facebook", "Fixture account", randomUUID(), "unknown"]
+  );
+  await client.query(
+    'INSERT INTO "SocialPostTarget" (id, "postId", "accountId", platform, caption, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, now(), now())',
+    [targetId, postId, accountId, "facebook", "Fixture caption"]
+  );
+
+  const models = schemaModels();
+  // The existing externalPostId column is null. Treat it as an optional
+  // first FK in this test metadata to exercise the real sibling comparison.
+  const optionalFirst = structuredClone(models);
+  optionalFirst.SocialPostTarget.fields.unshift({ name: "optional", type: "SocialPost",
+    relationFromFields: ["externalPostId"], relationToFields: ["id"] });
+  const sibling = indirectArtistChecks(optionalFirst).find(c => c.relation.startsWith("SocialPostTarget.post ↔ SocialPostTarget.account"));
+  assert.deepEqual((await runCheck(client, sibling)).rows.map(row => row.recordId), [targetId]);
+  const check = indirectArtistChecks(models).find((c) => c.relation === "SocialPostTarget.post ↔ SocialPostTarget.account (indirect ownership)");
+  assert.ok(check, "expected a generated SocialPostTarget indirect-ownership check");
+  const { total, rows } = await runCheck(client, check);
+  assert.equal(total, 1, "the deliberately cross-band row must be caught exactly once");
+  assert.equal(rows[0].recordId, targetId);
+  assert.equal(rows[0].relatedId, accountId);
+  assert.equal(rows[0].recordArtistId, a);
+  assert.equal(rows[0].relatedArtistId, b);
+
+  const setlist = randomUUID(), item = randomUUID(), event = randomUUID(), log = randomUUID();
+  await client.query(`INSERT INTO "Setlist" (id, "artistId", name, "updatedAt") VALUES ($1,$2,'Set',now())`, [setlist, a]);
+  await client.query(`INSERT INTO "SetlistItem" (id, "setlistId", "sortOrder") VALUES ($1,$2,1)`, [item, setlist]);
+  await client.query(`INSERT INTO "BandEvent" (id, "artistId", title, type, "liveSetlistItemId", "updatedAt")
+    VALUES ($1,$2,'Show','gig',$3,now())`, [event, b, item]);
+  const otherPost = randomUUID();
+  await client.query(`INSERT INTO "SocialPost" (id,"artistId",note,"voiceKey","updatedAt")
+    VALUES ($1,$2,'Other','unknown',now())`, [otherPost, b]);
+  await client.query(`INSERT INTO "SocialSendLog" (id,"artistId","postId","targetId","approvalRequestId",platform,
+    "voiceKey",outcome,"requestSummary","durationMs","adapterMode")
+    VALUES ($1,$2,$3,$4,$5,'facebook','unknown','simulated','{}',0,'mock')`, [log, b, otherPost, targetId, randomUUID()]);
+  const generated = artistChecks(models);
+  for (const [relation, recordId, relatedId] of [
+    ["BandEvent.liveSetlistItem → SetlistItem", event, item],
+    ["SocialSendLog.target → SocialPostTarget", log, targetId]
+  ]) {
+    assert.deepEqual(await runCheck(client, generated.find(c => c.relation === relation)), {
+      total: 1, rows: [{ recordId, relatedId, recordArtistId: b, relatedArtistId: a }]
+    });
+  }
 });

@@ -25,6 +25,7 @@ const actor = "operator@example.test";
 after(async () => {
   try {
     await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
+    await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
     await client.artist.deleteMany({ where: { id: { in: artists } } });
   } finally {
     await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });

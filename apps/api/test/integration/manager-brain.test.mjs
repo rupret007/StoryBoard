@@ -28,6 +28,7 @@ const created = { artists: [] };
 after(async () => {
   await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.bookingProspect.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.$disconnect();
 });
