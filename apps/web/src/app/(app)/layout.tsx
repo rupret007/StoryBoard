@@ -59,8 +59,9 @@ export default async function AppLayout({
   const activeMembership = me.memberships.find((m) => m.artistId === me.currentArtistId) ?? me.memberships[0]!;
   const activeArtistId = activeMembership.artistId;
   const showTeamLink = activeMembership.role === "owner";
+  const viewer = activeMembership.role === "viewer";
 
-  const shell = me.shell?.artistId === activeArtistId ? me.shell : null;
+  const shell = !viewer && me.shell?.artistId === activeArtistId ? me.shell : null;
   const memberships = me.memberships.map((m) => ({
     artistId: m.artistId,
     artistName: m.artistName
@@ -86,7 +87,9 @@ export default async function AppLayout({
         </aside>
       )}
       <GoogleConnectNoticeBanner />
-      <ConnectGmailBanner initialStatus={shell?.gmail ?? null} artistId={activeArtistId} artistName={activeMembership.artistName} canConnectBand={showTeamLink} />
+      {viewer ? null : (
+        <ConnectGmailBanner initialStatus={shell?.gmail ?? null} artistId={activeArtistId} artistName={activeMembership.artistName} canConnectBand={showTeamLink} />
+      )}
       {children}
     </AppShell>
   );

@@ -34,7 +34,8 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
   await post("/merch/items", { name: "Example Low-stock Tee", priceMinor: 1000, onHand: 1, lowStockAt: 2 });
 
   await page.goto("/");
-  await expect(page.getByTestId("home-hub")).toContainText("Test Band Home");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" }).locator("..")).toContainText("Test Band Home");
   await expect(page.getByTestId("home-hub").getByText("Posts scheduled")).toBeVisible();
   const comingUp = page.getByRole("region", { name: "Coming up" });
   await expect(comingUp.getByRole("heading", { name: "Coming up" })).toBeVisible();

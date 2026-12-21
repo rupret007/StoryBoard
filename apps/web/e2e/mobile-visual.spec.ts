@@ -397,7 +397,7 @@ test("Home wraps long answers and shows paused, viewer and unavailable states", 
     await expectNoHorizontalOverflow(page, name);
     // Center the relevant content inside the real viewport so fixed tabs do not
     // obscure the status in a stitched full page screenshot.
-    const focus = name === "00-expanded-answer" ? hub.getByText("Records used") : hub.locator("#home-automation");
+    const focus = name === "00-expanded-answer" ? hub.getByText("Records used") : name === "00-viewer" ? hub.getByText("View Setlists") : hub.locator("#home-automation");
     await focus.evaluate((node) => node.scrollIntoView({ block: "center" }));
     await expect(focus).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: path.join(artifactDir, name + ".png"), animations: "disabled", caret: "hide" });
@@ -427,7 +427,8 @@ test("Home wraps long answers and shows paused, viewer and unavailable states", 
     await capture("00-paused");
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2', ["viewer", id]);
     await page.reload();
-    await expect(hub.getByText("View Automation")).toBeVisible();
+    await expect(hub.getByText("View Setlists")).toBeVisible();
+    await expect(hub.locator("#home-automation")).toHaveCount(0);
     await expect(hub.getByRole("textbox")).toHaveCount(0);
     await capture("00-viewer");
     await select(outage);

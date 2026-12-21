@@ -268,3 +268,8 @@ body {
     line-height: 1.25;
   }
 }
+
+/* Keep setup prompts in full Home so the gig stays visible at large text sizes. */
+main:has([data-bandmate-view="true"]) [data-testid="connect-gmail-banner"] {
+  display: none;
+}

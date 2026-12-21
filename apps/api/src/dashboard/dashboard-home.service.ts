@@ -66,10 +66,16 @@ export class DashboardHomeService {
 
   async read(artistId: string, operatorId: string, role: ArtistMembershipRole, now = new Date()) {
     const db = this.prisma.client;
+    const generatedAt = now.toISOString();
+    // Viewers get the next confirmed gig only. Management reads stay off this path.
+    if (role === ArtistMembershipRole.viewer) {
+      const bandmateShow = await section(() => readBandmateShow(db, artistId, now));
+      return { artistId, generatedAt, bandmateShow };
+    }
     const attention = this.intelligence.getApprovalAttention(artistId);
     const metrics = dashboardMetrics(db, artistId, now, attention);
     const week = section(() => readBandWeek(db, artistId, operatorId, now));
-    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation] =
+    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow] =
       await Promise.all([
         section(() => metrics.stats),
         section(() => db.task.findMany({
@@ -115,10 +121,51 @@ export class DashboardHomeService {
           const { artistId: id, settings, canEdit, today, inQuietHours } =
             await this.automationService.view(artistId, role === ArtistMembershipRole.owner, now);
           return { artistId: id, settings, canEdit, today, inQuietHours };
-        })
+        }),
+        section(() => readBandmateShow(db, artistId, now))
       ]);
-    return { artistId, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation };
+    return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow };
   }
+}
+
+async function readBandmateShow(db: Db, artistId: string, now: Date) {
+  const generatedAt = now.toISOString();
+  // Confirmed upcoming gigs only, including dates beyond this week. Holds, undated
+  // rows and other bands stay out. Timezone is the event's recorded zone.
+  const event = await db.bandEvent.findFirst({
+    where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true, artistId: true, title: true, startsAt: true, timezone: true, locationName: true,
+      loadInAt: true, setlistId: true,
+      venue: { where: { artistId }, select: { name: true } },
+      setlist: { where: { artistId }, select: { id: true, name: true, artistId: true } }
+    }
+  });
+  if (!event) return { artistId, state: "empty" as const, generatedAt, show: null };
+  if (event.artistId !== artistId) {
+    return { artistId, state: "unavailable" as const, generatedAt, show: null };
+  }
+  const assignedId = typeof event.setlistId === "string" && event.setlistId.trim() ? event.setlistId : null;
+  const setlist = event.setlist && event.setlist.artistId === artistId && event.setlist.id === assignedId
+    ? event.setlist : null;
+  return {
+    artistId,
+    state: "ready" as const,
+    generatedAt,
+    show: {
+      artistId,
+      eventId: event.id,
+      title: event.title,
+      startsAt: event.startsAt?.toISOString() ?? null,
+      timezone: event.timezone,
+      venueName: event.locationName ?? event.venue?.name ?? null,
+      loadInAt: event.loadInAt?.toISOString() ?? null,
+      setlistId: setlist?.id ?? null,
+      setlistName: setlist?.name ?? null,
+      setlistAssigned: Boolean(assignedId)
+    }
+  };
 }
 
 async function readReadiness(

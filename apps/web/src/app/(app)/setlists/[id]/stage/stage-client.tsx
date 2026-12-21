@@ -78,7 +78,8 @@ function StagePerformance({
   wake,
   savedForOffline,
   offlineSavedAt,
-  onRetry
+  onRetry,
+  exitHref
 }: {
   setlist: StageSetlistRecord;
   layout: StagePacketLayout;
@@ -89,6 +90,7 @@ function StagePerformance({
   savedForOffline: boolean;
   offlineSavedAt: string | null;
   onRetry: () => void;
+  exitHref: string;
 }) {
   const count = setlist.items.length;
   const itemKey = setlist.items.map((entry) => entry.id).join("\n");
@@ -162,7 +164,7 @@ function StagePerformance({
   return <>
     <header className="min-w-0 border-b border-zinc-700 pb-2">
       <div className="flex items-center justify-between gap-2">
-        <Link className="inline-flex min-h-11 min-w-0 items-center underline" href="/operations?tab=music">Exit stage</Link>
+        <Link className="inline-flex min-h-11 min-w-0 items-center underline" href={exitHref}>Exit stage</Link>
         <p className="font-semibold tabular-nums" aria-live="polite">{place} / {count}</p>
         <div className="flex gap-1">
           <button type="button" className={textButton} aria-label="Decrease text size" disabled={scale === 0} onClick={() => resizeText(-1)}>A-</button>
@@ -284,11 +286,12 @@ function rememberStageSong(previous: StageSetlistRecord | null, next: StageSetli
   }
 }
 
-export function StageClient({ artistId, id, saved, scope }: {
+export function StageClient({ artistId, id, saved, scope, exitHref = "/operations?tab=music" }: {
   artistId: string | null;
   id: string;
   saved?: CachedStageEnvelope;
   scope: string | null;
+  exitHref?: string;
 }) {
   const router = useRouter();
   const [result, setResult] = useState<StageSetlistRecord | null | undefined>(saved?.payload);
@@ -404,8 +407,8 @@ export function StageClient({ artistId, id, saved, scope }: {
     if (event.detail > 0 && event.target instanceof HTMLButtonElement) event.target.blur();
   }}>
     <div className="stage-screen mx-auto grid h-full w-full min-w-0 max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} savedForOffline={savedForOffline} offlineSavedAt={offlineSavedAt} onRetry={quietRetry} /> : <section className="min-w-0 space-y-4">
-        <Link className="inline-flex min-h-11 items-center underline" href="/operations?tab=music">Exit stage</Link>
+      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} savedForOffline={savedForOffline} offlineSavedAt={offlineSavedAt} onRetry={quietRetry} exitHref={exitHref} /> : <section className="min-w-0 space-y-4">
+        <Link className="inline-flex min-h-11 items-center underline" href={exitHref}>Exit stage</Link>
         <h1 className="text-[2rem] font-bold">Stage mode</h1>
         <WakeLockPill status={wake.status} onRequest={wake.request} />
         {offlineSavedAt ? <StageOfflineNotice savedAt={offlineSavedAt} onRetry={quietRetry} /> : emptySetlist ? <OfflineStatus kind="setlist" saved={savedForOffline} /> : null}

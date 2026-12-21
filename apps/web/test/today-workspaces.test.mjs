@@ -122,11 +122,18 @@ test("one band's error does not hide the other band or claim it has no work", ()
 
 test("Needs you appears before Coming up and Who we pitched on Home", async () => {
   const { readFileSync } = await import("node:fs");
-  const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
+  const source = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
+  const page = source.split('data-testid="dashboard-loaded"')[1];
   assert.ok(page.indexOf("<TodayCard") < page.indexOf("<ComingUpCard"));
   assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf("<WhoWePitched"));
   assert.match(page, /title="More numbers & tools"/);
   assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf('data-testid="dashboard-metrics"'));
+  const unavailable = source.slice(
+    source.indexOf('data-testid="dashboard-api-unavailable"'),
+    source.indexOf('data-testid="dashboard-loaded"')
+  );
+  assert.ok(unavailable.indexOf("<TodayCard") < unavailable.indexOf("<ComingUpCard"));
+  assert.ok(unavailable.indexOf("<ComingUpCard") < unavailable.indexOf("The dashboard could not be loaded"));
 });
 
 test("Home loads only the selected band, even when the operator belongs to two", async () => {
@@ -151,7 +158,7 @@ test("Home loads only the selected band, even when the operator belongs to two",
       "./whats-working-card": { WhatsWorkingCard: "whats-working" },
       "./who-we-pitched": { WhoWePitched: "div" },
       "./next-show-readiness": { NextShowReadiness: "div", NextShowEmpty: "div" },
-      "./bandmate-quick-start": { BandmateQuickStart: "div" }
+      "./bandmate-quick-start": { BandmateQuickStart: "div", BandmateHome: "bandmate-home" }
     }
   });
   const tree = elements(await DashboardPage());

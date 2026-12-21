@@ -102,10 +102,16 @@ test("Home hub scopes questions and verified results and fits a phone", async ({
     for (const role of ["member", "viewer"]) {
       await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3', [role, artistId, me.operator.id]);
       await page.reload();
-      await expect(results.getByText("1", { exact: true })).toHaveCount(1);
-      await expect(hub.getByText("All automation paused")).toBeVisible();
-      await expect(hub.locator("dd")).toHaveText(["Paused", "Paused", "Paused"]);
-      await expect(hub.getByText("View Automation")).toBeVisible();
+      if (role === "viewer") {
+        await expect(results).toHaveCount(0);
+        await expect(hub.locator("#home-automation")).toHaveCount(0);
+        await expect(hub.getByRole("link", { name: "View Setlists" })).toHaveAttribute("href", "/setlists");
+      } else {
+        await expect(results.getByText("1", { exact: true })).toHaveCount(1);
+        await expect(hub.getByText("All automation paused")).toBeVisible();
+        await expect(hub.locator("dd")).toHaveText(["Paused", "Paused", "Paused"]);
+        await expect(hub.getByText("View Automation")).toBeVisible();
+      }
       await expect(hub.locator('a[href*="controlled-automation"]')).toHaveCount(0);
       await expect(question).toHaveCount(role === "viewer" ? 0 : 1);
     }
