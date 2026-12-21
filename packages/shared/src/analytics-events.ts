@@ -98,7 +98,11 @@ const EVENT_SPECS = {
   booking_confirmed: { band_id: id, opportunity_id: id, source: oneOf("deal", "booked", "stage") },
   money_page_viewed: { band_id: id },
   invoice_draft_viewed: { band_id: id, show_id: id, kind: oneOf(...SHOW_INVOICE_KINDS) },
-  manager_suggestion_feedback: { band_id: id, helpful: bool }
+  manager_suggestion_feedback: { band_id: id, helpful: bool },
+  routine_compile_started: { band_id: id },
+  routine_compile_outcome: { band_id: id, outcome: oneOf("preview", "clarification", "rejected", "failed") },
+  routine_trial_started: { band_id: id },
+  routine_trial_outcome: { band_id: id, outcome: oneOf("completed", "quota", "stale", "failed"), qualified_count: { kind: "count" } }
 } as const;
 
 export type AnalyticsEventName = keyof typeof EVENT_SPECS;

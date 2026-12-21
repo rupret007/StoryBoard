@@ -134,6 +134,7 @@ export * from "./song-lyric-coverage";
 export * from "./provenance";
 export * from "./home-scorecard";
 export * from "./band-voice";
+export * from "./band-routine";
 
 
 export * from "./approval-envelope";

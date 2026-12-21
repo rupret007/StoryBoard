@@ -51,7 +51,8 @@ export const MENU_GROUPS = [
     { href: "/tasks", label: "Tasks" },
     { href: "/money", label: "Money" },
     { href: "/assets", label: "Files" },
-    { href: "/fans", label: "Fans" }
+    { href: "/fans", label: "Fans" },
+    { href: "/duder/routines", label: "Routines" }
   ] },
   { label: "Booking", links: [
     { href: "/venues", label: "Venues" },

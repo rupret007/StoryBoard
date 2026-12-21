@@ -78,6 +78,12 @@ async function seedRecords(db, artistId, operatorId) {
   await add("booking-prospects", "bookingProspect", { name, city, kind: "venue" });
   await add("market-sprints", "bookingMarketSprint", { name, city });
   await add("booking-campaigns", "bookingCampaign", { name, subjectTemplate: title, bodyTemplate: title });
+  await add("routines", "bandRoutine", {
+    campaignId: ids["booking-campaigns"], campaignArtistId: artistId, sourceText: title,
+    grammarVersion: "band_routine_v1", ruleJson: {}, timeZone: "America/Chicago",
+    weekday: 1, hour: 9, minute: 0, dailyCap: 1, stopConditions: [],
+    evidenceHash: "a".repeat(64), createdByOperatorId: operatorId
+  });
   await add("recipientId", "bookingCampaignRecipient", {
     campaignId: ids["booking-campaigns"], prospectId: ids["booking-prospects"]
   }, false);

@@ -62,6 +62,12 @@ test("Band Memory, Approval and PR 23 models stay direct artist-scoped", () => {
   }
 });
 
+test("PR 29 routine models stay direct artist-scoped", () => {
+  for (const name of ["BandRoutine", "BandRoutineRun", "BandRoutineDailyUsage", "BandRoutineProcessedItem"]) {
+    assert.equal(classifyModel(models, name)?.kind, "direct", name);
+  }
+});
+
 test("every controller route resolves membership or carries an explicit, non-empty justification", () => {
   const reasons = new Map([...publicRoutes, ...outsideArtistPolicy]);
   assert.deepEqual([...publicOrPlatform].filter((key) => !reasons.has(key)), [], "exempt route missing from route-exemption-reasons.mjs");
@@ -81,7 +87,8 @@ test("Band Memory, Approval and PR 23 routes resolve band membership", () => {
   for (const key of [
     "GET /band-preferences", "POST /band-memory", "PATCH /band-memory/:id", "DELETE /band-memory/:id",
     "GET /approvals/:id/guardrails", "GET /approvals/:id", "GET /approvals/:id/decisions", "PATCH /approvals/:id/content",
-    "POST /approvals/:id/decide", "POST /approvals/:id/execute"
+    "POST /approvals/:id/decide", "POST /approvals/:id/execute",
+    "GET /routines", "POST /routines/compile", "GET /routines/:id", "POST /routines/:id/trial", "POST /routines/:id/activate"
   ]) {
     const route = byKey.get(key);
     assert.ok(route, `${key} missing from the controller route inventory`);

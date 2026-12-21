@@ -1,5 +1,6 @@
 import { CredentialsController } from "./llm/credentials.controller";
 import { BandPreferencesModule } from "./band-preferences/band-preferences.module";
+import { RoutinesModule } from "./routines/routines.module";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
@@ -68,6 +69,7 @@ import { AdminModule } from "./admin/admin.module";
     BookingAgentModule,
     BookingModule,
     BandPreferencesModule,
+    RoutinesModule,
     TasksModule,
     ApprovalsModule,
     AuditEventsModule,

@@ -589,6 +589,10 @@ model Artist {
   llmRoutes BandLlmRoute[]
   llmCooldowns BandLlmCooldown[]
   llmReceipts BandLlmReceipt[]
+  bandRoutines BandRoutine[]
+  bandRoutineRuns BandRoutineRun[]
+  bandRoutineDailyUsage BandRoutineDailyUsage[]
+  bandRoutineProcessedItems BandRoutineProcessedItem[]
   billCommitments BillCommitment[]
   guardrailReports OutreachGuardrailReport[]
   voicePreferences BandVoicePreferences?
@@ -1578,7 +1582,9 @@ model BookingCampaign {
   marketSprint        BookingMarketSprint?        @relation(fields: [marketSprintId], references: [id], onDelete: SetNull)
   approvalRequest     ApprovalRequest?            @relation("CampaignApproval", fields: [approvalRequestId], references: [id], onDelete: SetNull)
   recipients          BookingCampaignRecipient[]
+  routines            BandRoutine[]
 
+  @@unique([artistId, id])
   @@index([artistId, status])
   @@index([artistId, updatedAt])
   @@index([marketSprintId, status])
@@ -3371,4 +3377,85 @@ model BandLlmReceipt {
   artist    Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@index([artistId, createdAt])
+}
+
+/// Versioned plain-English routine. Status stays preview; activation belongs to a later card.
+model BandRoutine {
+  id                   String   @id @default(cuid())
+  artistId             String
+  version              Int      @default(1)
+  status               String   @default("preview") @db.VarChar(20)
+  sourceText           String   @db.VarChar(280)
+  grammarVersion       String   @db.VarChar(40)
+  ruleJson             Json
+  campaignId           String?
+  campaignArtistId     String?
+  timeZone             String
+  weekday              Int
+  hour                 Int
+  minute               Int
+  dailyCap             Int
+  stopConditions       Json
+  nextOccurrenceAt     DateTime?
+  evidenceHash         String   @db.Char(64)
+  createdByOperatorId  String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  artist               Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  campaign             BookingCampaign? @relation(fields: [campaignArtistId, campaignId], references: [artistId, id], onDelete: SetNull)
+  runs                 BandRoutineRun[]
+  processedItems       BandRoutineProcessedItem[]
+
+  @@unique([artistId, id])
+  @@index([artistId, updatedAt])
+  @@index([campaignId])
+}
+
+model BandRoutineRun {
+  id                  String   @id @default(cuid())
+  artistId            String
+  routineId           String
+  routineVersion      Int
+  kind                String   @db.VarChar(20)
+  evidenceHash        String   @db.Char(64)
+  qualifiedCount      Int
+  skippedCount        Int
+  scannedCount        Int
+  resultJson          Json
+  createdByOperatorId String
+  createdAt           DateTime @default(now())
+  artist              Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  routine             BandRoutine @relation(fields: [artistId, routineId], references: [artistId, id], onDelete: Cascade)
+  processedItems      BandRoutineProcessedItem[]
+
+  @@index([artistId, createdAt])
+  @@unique([artistId, routineId, id])
+  @@index([routineId, createdAt])
+}
+
+model BandRoutineDailyUsage {
+  artistId     String
+  day          String   @db.VarChar(10)
+  trialCount   Int      @default(0)
+  compileCount Int      @default(0)
+  artist       Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([artistId, day])
+}
+
+model BandRoutineProcessedItem {
+  id        String   @id @default(cuid())
+  artistId  String
+  routineId String
+  runId     String
+  itemKey   String   @db.VarChar(80)
+  outcome   String   @db.VarChar(20)
+  reason    String   @db.VarChar(120)
+  createdAt DateTime @default(now())
+  artist    Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  routine   BandRoutine @relation(fields: [artistId, routineId], references: [artistId, id], onDelete: Cascade)
+  run       BandRoutineRun @relation(fields: [artistId, routineId, runId], references: [artistId, routineId, id], onDelete: Cascade)
+
+  @@unique([artistId, routineId, runId, itemKey])
+  @@index([artistId, itemKey])
 }
