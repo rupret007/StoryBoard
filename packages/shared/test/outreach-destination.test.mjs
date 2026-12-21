@@ -55,3 +55,26 @@ test("city aliases work in both directions and a second booking request stays bl
   const mixed = direct.replace("open a show you already have booked", "get a support slot or put together the lineup");
   assert.ok(codes(legacy(mixed), venue).includes("ask_kind_ambiguous"));
 });
+
+test("first pitch starter and previously saved generic pitch are checked on rendered text", () => {
+  const old = legacy("Would you be open to talking about a show at River Room in OKC?");
+  assert.ok(codes(old, venue).includes("travel_direction_missing"));
+  assert.ok(codes(old, venue).includes("ask_kind_unstated"));
+  const starter = shared.splitPitchTemplate("pitch_first", shared.starterPitchTemplates[0].bodyTemplate);
+  const rendered = shared.renderBookingPitch(starter, { market: "OKC, OK", prospectName: "River Room", artistName: "Paper Lights", contactName: "Booker" });
+  assert.equal(evaluate({ ...rendered, intent: null }, venue).verdict, "pass");
+  assert.ok(codes({ ...rendered, intent: null }, { ...venue, targetCity: null }).includes("target_city_missing"));
+});
+
+test("follow-up subjects, casual introductions and discussing costs do not create an opening request", () => {
+  const subject = "Re: Opening slot inquiry at River Room";
+  assert.equal(evaluate({ ...legacy("Just checking in."), subject }, venue).verdict, "pass");
+  assert.equal(evaluate({ ...legacy(unclear), subject }, venue).verdict, "block");
+  const ctx = { networking: true, recipientKind: "local_band" };
+  const hello = "Would you be into sharing a bill sometime?";
+  assert.equal(evaluate(legacy(hello), ctx).verdict, "pass");
+  assert.equal(evaluate(legacy(hello + " Could we get an opening slot?"), ctx).verdict, "block");
+  const hold = { intent: { ...intent, askKind: "hold_date_build_bill" }, subject: "A date in March",
+    body: "We're looking to play in Oklahoma City. Could we hold a date and build the bill at River Room? We're open to discussing room costs." };
+  assert.ok(!codes(hold, venue).includes("ask_kind_ambiguous"));
+});

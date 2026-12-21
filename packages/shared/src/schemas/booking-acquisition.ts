@@ -257,11 +257,13 @@ export const starterPitchTemplates = [
 
 Hi {{contactName}},
 
+We're looking to play in {{market}}.
+
 {{bookingPitch}}
 
 {{bandFacts}}
 
-Would you be open to talking about a show at {{prospectName}} in {{market}}?
+Could we open a show you already have booked at {{prospectName}}?
 {{openDates}}
 
 {{pressKitUrl}}

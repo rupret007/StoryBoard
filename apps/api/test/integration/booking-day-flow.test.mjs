@@ -171,7 +171,7 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
     const campaign = await request("POST", campaignsPath, {
       name: `Example pitch for ${rooms[0].name}`, deliveryMode,
       subjectTemplate: "Booking inquiry for {{prospectName}}",
-      bodyTemplate: "Hi, do you have an opening for {{artistName}}? {{bookingPitch}}"
+      bodyTemplate: "Hi, we're {{artistName}}. We're looking to play in {{market}}. Could we open a show you already have booked at {{prospectName}}? {{bookingPitch}}"
     });
     assert.equal(campaign.defaultFollowUpDays, 7);
     for (const { name, email, opportunityId, venueId } of rooms) {
@@ -224,7 +224,7 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
     const previews = approvalEmailPreviews(item.payload);
     const expected = rooms.map(({ name, email }) => ({
       to: email, subject: `Booking inquiry for ${name}`,
-      body: `Hi, do you have an opening for ${bandName}? We play an original rock set.`
+      body: `Hi, we're ${bandName}. We're looking to play in ${city}. Could we open a show you already have booked at ${name}? We play an original rock set.`
     }));
     assert.deepEqual(previews.sort((a, b) => a.to.localeCompare(b.to)), expected.sort((a, b) => a.to.localeCompare(b.to)));
     if (decision) {

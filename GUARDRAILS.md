@@ -629,3 +629,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Phone copy must keep the promotional link on its own line. Generated drafts are checked through the same evaluator as edited drafts, including curly apostrophes and existing-show wording.
 - A saved OKC destination accepts Oklahoma City as well as the abbreviation. A shared market abbreviation cannot pick the first matching city. The destination tests also reject a support slot mixed with building a lineup in a draft without intent.
 - A subject beginning with Opening at can also introduce a networking note. Check that phrase in the body. Keep the existing networking, greeting, entity and formatting regression cases passing.
+- The booking agent uses a separate starter template. Test its rendered destination and existing-show ask, and hold older generic requests to talk about a show for clarification without rewriting saved templates.
+- A follow-up can inherit an opening subject. Check the body even for Re: subjects. Preserve the casual networking starter, but block a new opening request attached to it.
+- Being open to discussing room costs is not a second booking request. Hold-date and existing-show requests share one classifier so the two checks agree.

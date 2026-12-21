@@ -330,7 +330,7 @@ test("composePitch renders known facts and removes gaps for missing facts", () =
   assert.match(message.body, /We play Example Rock, are based in Example City, Example Region, and typically draw around 150 people\./);
   assert.match(message.body, /https:\/\/example\.com\/press\nhttps:\/\/example\.com\/live/);
   const empty = composePitch("Test Band", null, lead);
-  assert.equal(empty.body, "Hi Example Booker,\n\nWould you be open to talking about a show at Example Hall first in Example City, Example Region, Example Country?\n\nThanks,\nTest Band");
+  assert.equal(empty.body, "Hi Example Booker,\n\nWe're looking to play in Example City, Example Region, Example Country.\n\nCould we open a show you already have booked at Example Hall first?\n\nThanks,\nTest Band");
   assert.equal(pitchFacts({ ...profile, homeCity: null, homeRegion: null, genres: [], typicalDraw: 0 }).bandFacts,
     "We typically draw around 0 people.");
 });

@@ -243,7 +243,7 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
     name: "Example spring pitch",
     deliveryMode: "send_on_execution",
     subjectTemplate: "Booking inquiry for {{prospectName}}",
-    bodyTemplate: "Hi, do you have an opening for {{artistName}}? {{bookingPitch}}"
+    bodyTemplate: "Hi, we're {{artistName}}. We're looking to play in {{market}}. Could we open a show you already have booked at {{prospectName}}? {{bookingPitch}}"
   });
   await request("POST", `/booking-campaigns/${campaign.id}/recipients`, {
     prospectId: offering.prospect.id, opportunityId: offering.opportunity.id
