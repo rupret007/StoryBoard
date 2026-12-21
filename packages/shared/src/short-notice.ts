@@ -52,11 +52,13 @@ export const SHORT_NOTICE_SUBJECT = "Open dates soon: {{artistName}}";
 export const SHORT_NOTICE_BODY = [
   "Hi {{contactName}},",
   "",
-  "{{artistName}} has a few open nights coming up and we'd like to play {{prospectName}}. {{openDates}}",
+  "{{artistName}} has a few open nights coming up. We're looking to play in {{market}}. {{openDates}}",
   "",
-  "If one of those works, or you need a fill-in or an opener on short notice, just reply here and we'll lock it in.",
+  "Could we open a show you already have booked at {{prospectName}} on one of those nights?",
   "",
-  "{{bandFacts}} {{liveVideoUrl}}",
+  "{{bandFacts}}",
+  "",
+  "{{liveVideoUrl}}",
   "",
   "Thanks,",
   "{{artistName}}"

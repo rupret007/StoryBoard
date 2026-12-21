@@ -1,4 +1,4 @@
-import { isolatedGuardrails } from "./guardrail-store.mjs";
+import { guardrailStore, isolatedGuardrails } from "./guardrail-store.mjs";
 import { boundFixture, decisionFixture, review } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
@@ -1619,7 +1619,8 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
   const rows = [
     ...bandRows("pitch", { actionType: "outbound_email_batch", sourceKey: null,
       status: "pending", createdAt: now, payload: { proposedInCommand: true,
-        drafts: [{ message: { to: "booker@example.com", subject: "Opening slot", body: "Hi, we would love to play. Thanks" } }] } }),
+        drafts: [{ venueId: "room-a", message: { to: "booker@example.com", subject: "Opening slot",
+          body: "We are looking to play in OKC. Could we open a show you already have booked at River Room?" } }] } }),
     ...bandRows("social", { actionType: "social_post_batch",
       status: "pending", createdAt: now, payload: {} })
   ].map((row) => boundFixture({ ...row, executionAttemptedAt: null, title: `${row.artistId} ${row.id}` }));
@@ -1642,11 +1643,14 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
     auditEvent: { create: async ({ data }) => audits.push(data) }
   });
   const audit = new AuditService(prisma);
+  const store = guardrailStore();
+  store.venue = { findMany: async ({ where }) => where.artistId === BAND_A
+    ? [{ id: "room-a", name: "River Room", city: "Oklahoma City" }] : [] };
   const dependencies = {
     ManagerService: new ManagerService(prisma, audit),
     ApprovalsService: new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, {
       enqueueApprovalNotify: async (event) => notifications.push(event)
-    }, undefined, isolatedGuardrails())
+    }, undefined, isolatedGuardrails(store))
   };
   const plan = await invoke("GET /manager/weekly-plan", { prisma, dependencies });
   assert.deepEqual(plan.approvalIds, ["pitch-1", "social-1"]);

@@ -132,6 +132,7 @@ test("GET workspace scopes sources, joins latest activity, and POST pitch-draft 
     networkConnection: rows([
       {
         id: "duo",
+        homeCity: "Oklahoma City",
         kind: "band",
         name: "New\u2014Duo",
         genres: ["pop"],
@@ -166,8 +167,12 @@ test("GET workspace scopes sources, joins latest activity, and POST pitch-draft 
   const room = [...plan.wave1, ...plan.wave2].find((row) => row.id === "room");
   assert.equal(room.providerThreadId, "thread-example");
   assert.equal(room.replySummary, "Which dates?");
+  await assert.rejects(api.draft({ targetId: "room" }, operator, {}), /Add the city/);
   const draft = await api.draft({ targetId: "duo" }, operator, {});
   assert.match(draft.body, /show swap in Lake City/);
+  assert.match(draft.body, /looking to play in Oklahoma City/);
+  assert.match(draft.subject, /Oklahoma City/);
+  assert.doesNotMatch(draft.subject, /Lake City/);
   assert.doesNotMatch(draft.subject + draft.body, /[\u2013\u2014]/);
   for (const targetId of ["blocked", "large", ""])
     await assert.rejects(api.draft({ targetId }, operator, {}), { status: 400 });

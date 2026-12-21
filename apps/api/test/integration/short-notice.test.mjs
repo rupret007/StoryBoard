@@ -135,7 +135,8 @@ test("create: a member makes a draft-only short-notice campaign; nothing waits i
   const prepared = await campaigns.prepareApproval(artistId, campaign.id, {}, ctx.owner.email, ctx.owner.id);
   assert.equal(prepared.approval.status, "pending");
   const text = prepared.previews[0].body;
-  assert.match(text, /has a few open nights coming up and we'd like to play Example (Hall|Room)\. Open dates we can offer: /);
+  assert.match(text, /looking to play in Oklahoma City[^.]*\. Open dates we can offer: /);
+  assert.match(text, /Could we open a show you already have booked at Example (Hall|Room)/);
   assert.deepEqual(bookingCopyLintViolations(`${prepared.previews[0].subject}\n${text}`), []);
 });
 

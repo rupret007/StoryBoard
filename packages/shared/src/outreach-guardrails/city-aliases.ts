@@ -19,6 +19,20 @@ export function mentionsName(text: string, name: string) {
   return new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "u").test(text.normalize("NFKC"));
 }
 
+function cityNames(city: string) {
+  const target = normalize(city).trim();
+  if (!target) return [];
+  const matches = [...aliases].filter(([name, short]) => name === target || short.includes(target));
+  // An ambiguous market name (DFW) must not resolve to the first listed city.
+  return matches.length === 1 ? [matches[0]![0], ...matches[0]![1]] : [target];
+}
+
 export function namesCity(text: string, city: string) {
-  return [city, ...aliases.get(city.toLowerCase()) ?? []].some(name => mentions(text, name));
+  return cityNames(city).some(name => mentions(text, name));
+}
+
+/** A destination must follow the travel or performance verb, not just occur somewhere in a paragraph. */
+export function startsWithCity(text: string, city: string) {
+  const value = normalize(text);
+  return cityNames(city).some(name => value.startsWith(normalize(name)));
 }

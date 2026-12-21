@@ -1,11 +1,11 @@
+import { bookingSignals } from "./booking-destination";
 import { finding } from "../copy";
 import type { Check } from "../types";
 
-export const askType: Check = ({ intent, body }, ctx) => {
+export const askType: Check = ({ intent, body, subject }, ctx) => {
   if (ctx.reply) return [];
-  const open = /\b(open|opener|opening slot|jump on)\b/i.test(body);
-  const hold = /\b(hold a date|put together a bill|bring bands|build the (?:bill|lineup)|our own show)\b/i.test(body);
-  if (open && hold) return [finding("ask_kind_ambiguous", "Pick one ask", "Ask to open an existing show or to hold a date and build your own lineup.")];
+  const { open, build } = bookingSignals(body, subject);
+  if (open && build) return [finding("ask_kind_ambiguous", "Pick one ask", "Ask to open an existing show or to hold a date and build your own lineup.")];
   const issues = [];
   if (intent?.askKind === "open_existing_bill" && (!open || !/a show you already have booked/i.test(body)))
     issues.push(finding("ask_kind_unstated", "Say which show you want to open", "Ask to open a show they already have booked."));

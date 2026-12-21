@@ -160,6 +160,7 @@ export class OutreachIntelligenceService {
     if (target.excluded || ["passed", "booked"].includes(target.stage)) {
       throw new BadRequestException(target.reason ?? "This conversation is closed.");
     }
+    if (!target.city?.trim()) throw new BadRequestException("Add the city where you want to play before drafting this pitch.");
     return applyBandVoiceToDraft(generateTailoredPitch(target, profile, window ? { window } : {}), await loadBandVoiceContext(this.prisma.client, artistId));
   }
 }

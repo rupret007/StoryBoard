@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const OUTREACH_GUARDRAILS_POLICY_VERSION = "outreach_guardrails_v1";
+export const OUTREACH_GUARDRAILS_POLICY_VERSION = "outreach_guardrails_v2";
 const name = z.string().trim().min(1).max(240).regex(/^[^\r\n@]+$/);
 const place = z.strictObject({ city: name, region: name.nullable() });
 export const outreachIntentSchema = z.strictObject({

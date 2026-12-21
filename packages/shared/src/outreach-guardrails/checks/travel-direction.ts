@@ -1,15 +1,15 @@
+import { statesVisit } from "./booking-destination";
 import { namesCity } from "../city-aliases";
 import { finding } from "../copy";
 import type { Check, OutreachIntent } from "../types";
 
-const travel = /\b(coming (?:up |down |out )?to|heading to|travell?ing to|playing in|in town|making a trip to)\b/i;
 const invite = /\b(come (?:to|play)|you (?:come|play|want to play)|get you a show|host you|set you up|return the favor|swap shows?)\b/i;
 
 export function classifySentenceDirection(sentence: string, intent: OutreachIntent) {
   const home = namesCity(sentence, intent.home.city);
   const target = namesCity(sentence, intent.target.city);
   if (home && invite.test(sentence)) return "toward_home";
-  if (target && travel.test(sentence)) return "toward_target";
+  if (target && statesVisit(sentence, intent.target.city)) return "toward_target";
   return home && target && !namesCity(intent.home.city, intent.target.city) ? "ambiguous" : "neutral";
 }
 
