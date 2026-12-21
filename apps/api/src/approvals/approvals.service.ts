@@ -72,7 +72,7 @@ import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertQuietNudgeMailbox } from "../booking/gmail-reply-tracking";
-import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
+import { assertFollowUpStillAllowed, lockBookingRecipients } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { expireChangedNetworkIdentity, SIGNER_CHANGED } from "../networking/network-identity";
@@ -2214,6 +2214,7 @@ export class ApprovalsService {
     campaign: NonNullable<OutboundEmailBatchPayload["campaign"]>,
     drafts: { message: { to: string } }[]
   ) {
+    await lockBookingRecipients(tx, artistId, campaign.recipients.map(r => r.recipientId));
     const deliveries = await tx.bookingCampaignDelivery.findMany({
       where: {
         artistId, approvalId: approval.id, status: "pending",

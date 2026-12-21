@@ -91,6 +91,20 @@ const REASON_TEXT: Record<ExecutionStopReason, string> = {
   pitch_recipient_changed: "the original pitch recipient has changed"
 };
 
+/** Pin recipient links first, then their current addresses through claim commit.
+ * Sorted locks avoid opposing batch orders. Never hold them during provider I/O. */
+export async function lockBookingRecipients(tx: Prisma.TransactionClient, artistId: string, ids: string[]) {
+  const recipients = await tx.$queryRaw<{ contactId: string | null }[]>`
+    SELECT r."contactId" FROM "BookingCampaignRecipient" r
+    JOIN "BookingCampaign" c ON c.id = r."campaignId"
+    WHERE c."artistId" = ${artistId} AND r.id = ANY(${ids}::text[])
+    ORDER BY r.id FOR UPDATE OF r`;
+  const contacts = recipients.flatMap(r => r.contactId ? [r.contactId] : []);
+  if (contacts.length) await tx.$queryRaw`
+    SELECT id FROM "Contact" WHERE "artistId" = ${artistId} AND id = ANY(${contacts}::text[])
+    ORDER BY id FOR SHARE`;
+}
+
 /**
  * Execute-time recheck of the whole stop list, read inside the caller's
  * transaction with the recipient rows locked so a reply or opt-out recorded at
@@ -110,7 +124,7 @@ export async function assertFollowUpStillAllowed(
   const ids = followUp.recipients.map((row) => row.recipientId);
   if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
   if (messages.length !== ids.length) throw new BadRequestException("Follow-up approval does not match its recipients");
-  await tx.$queryRaw`SELECT id FROM "BookingCampaignRecipient" WHERE id = ANY(${ids}::text[]) FOR UPDATE`;
+  await lockBookingRecipients(tx, artistId, ids);
   const [rows, optOuts, ownDeliveries, unconfirmed, sentPitches] = await Promise.all([
     tx.bookingCampaignRecipient.findMany({
       where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId }, prospect: { artistId } },

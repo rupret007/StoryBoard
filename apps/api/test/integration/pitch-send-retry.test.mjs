@@ -237,3 +237,25 @@ test("draft-only campaign refuses the entire batch after a recipient address cha
   assert.equal(saved.executionAttemptedAt, null);
   assert.equal(saved.status, "approved");
 });
+
+test("the claim holds both recipient and contact until commit without locking other bands", async () => {
+  const { lockBookingRecipients } = await load("booking/follow-up-guard");
+  const setup = async email => {
+    const { artistId, inspect } = await fixture(async () => assert.fail("No provider access"), [email]);
+    const [recipient] = (await inspect()).recipients;
+    return { artistId, recipient };
+  };
+  const own = await setup("first@example.test");
+  const other = await setup("second@example.test");
+  const contactLock = id => client.$queryRaw`SELECT id FROM "Contact" WHERE id = ${id} FOR UPDATE NOWAIT`;
+  const recipientLock = id => client.$queryRaw`SELECT id FROM "BookingCampaignRecipient" WHERE id = ${id} FOR UPDATE NOWAIT`;
+  await client.$transaction(async tx => {
+    await lockBookingRecipients(tx, own.artistId, [own.recipient.id, other.recipient.id]);
+    await assert.rejects(async () => contactLock(own.recipient.contactId), /55P03|could not obtain lock/i);
+    await assert.rejects(async () => recipientLock(own.recipient.id), /55P03|could not obtain lock/i);
+    assert.equal((await contactLock(other.recipient.contactId)).length, 1);
+    assert.equal((await recipientLock(other.recipient.id)).length, 1);
+  });
+  assert.equal((await contactLock(own.recipient.contactId)).length, 1);
+  assert.equal((await recipientLock(own.recipient.id)).length, 1);
+});
