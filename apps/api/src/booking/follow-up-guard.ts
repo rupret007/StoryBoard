@@ -88,7 +88,7 @@ const REASON_TEXT: Record<ExecutionStopReason, string> = {
   stale: "another follow-up came first",
   missing: "a venue is no longer in the campaign",
   reply_tracking_unavailable: "the sender does not match the original mailbox or requires a manual reply check",
-  pitch_recipient_changed: "the scheduled draft no longer matches the original pitch recipient"
+  pitch_recipient_changed: "the original pitch recipient has changed"
 };
 
 /**
@@ -168,12 +168,13 @@ export async function assertFollowUpStillAllowed(
         opportunityStage: stages.get(recipientId) ?? null
       }, now);
       if (!decision.due) reason = decision.reason;
+      else if (row.contact?.artistId !== artistId || row.contact.email?.trim().toLowerCase() !== to.trim().toLowerCase())
+        reason = "pitch_recipient_changed";
       else if (followUp.scheduledPitchSentAt) {
         const pitch = originalTrackedPitch(sentPitches, artistId, followUp.campaignId, recipientId);
         const address = pitch?.address.toLowerCase();
         if (!pitch || pitch.sentAt.getTime() !== Date.parse(followUp.scheduledPitchSentAt) || pitch.threadId !== messages[index]!.threadId ||
-            address !== to.trim().toLowerCase() || row.contact?.artistId !== artistId ||
-            address !== row.contact.email?.trim().toLowerCase()) reason = "pitch_recipient_changed";
+            address !== to.trim().toLowerCase()) reason = "pitch_recipient_changed";
       }
     }
     if (reason) blocked.push(REASON_TEXT[reason]);

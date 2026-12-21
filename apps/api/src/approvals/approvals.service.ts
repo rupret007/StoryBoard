@@ -2200,14 +2200,14 @@ export class ApprovalsService {
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
       throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
     }
-    await this.assertCurrentCampaignSend(tx, artistId, approval, campaign, payload.data.drafts);
+    await this.assertCurrentCampaignRecipient(tx, artistId, approval, campaign, payload.data.drafts);
     return {
       actionType: "outbound_email_send_batch",
       payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
     };
   }
 
-  private async assertCurrentCampaignSend(
+  private async assertCurrentCampaignRecipient(
     tx: Prisma.TransactionClient,
     artistId: string,
     approval: ApprovalRequest,
@@ -2440,8 +2440,8 @@ export class ApprovalsService {
       });
       if (changed.count === 1) {
         await options.record(tx);
-        if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
-          await this.assertCurrentCampaignSend(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
+        if (followUpContext?.campaign) {
+          await this.assertCurrentCampaignRecipient(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
         }
         await tx.auditEvent.create({
           data: {
