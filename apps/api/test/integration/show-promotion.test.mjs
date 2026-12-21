@@ -19,6 +19,7 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   const other = await client.artist.create({ data: { name: "Example Duo", slug: `example-promotion-other-${suffix}` } });
   const actor = await client.operator.create({ data: { email: `example-${suffix}@example.test` } });
   t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: { in: [artist.id, other.id] } } });
     await client.artist.deleteMany({ where: { id: { in: [artist.id, other.id] } } });
     await client.operator.delete({ where: { id: actor.id } });
     await client.$disconnect();

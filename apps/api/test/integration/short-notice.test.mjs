@@ -35,6 +35,7 @@ const controller = new controllerMod.ShortNoticeController(service, new membersh
 const created = { artists: [], operators: [] };
 after(async () => {
   await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.auditEvent.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.operator.deleteMany({ where: { id: { in: created.operators } } });
   await client.$disconnect();

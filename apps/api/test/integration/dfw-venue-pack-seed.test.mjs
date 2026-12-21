@@ -67,6 +67,7 @@ test("seedDfwVenuePacks creates Venue and Contact rows and re-seed is idempotent
     );
     assert.equal(venueCountAfter.rows[0].count, DFW_VENUE_PACK_CANONICAL.length);
   } finally {
+    await client.query(`DELETE FROM "AuditEvent" WHERE "artistId" = $1`, [artistId]);
     await client.query(`DELETE FROM "Artist" WHERE id = $1`, [artistId]);
     await client.end();
   }

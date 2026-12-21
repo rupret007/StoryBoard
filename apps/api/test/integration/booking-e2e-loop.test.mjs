@@ -169,6 +169,7 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
       // Member splits restrict member deletes, so settlements go first.
       await client.settlement.deleteMany({ where: { artistId } });
       await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
     } finally {

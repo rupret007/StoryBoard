@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { buildE2eEnvironment } from "../../../scripts/e2e-environment.mjs";
+import { assertZeroProviderCalls } from "../../../scripts/test/helpers/nock-zero-call.mjs";
 
 const require = createRequire(import.meta.url);
 const { buildAdapterRegistry, providerModes } = require("../dist/integrations/build-registry.js");
 const { validateEnv } = require("../dist/config/env.validation.js");
+const { MembershipService } = require("../dist/auth/membership.service.js");
 
 test("browser environment selects only mock adapters and disables provider automation", () => {
   const inherited = {
@@ -38,4 +40,47 @@ test("browser environment selects only mock adapters and disables provider autom
   assert.equal(env.SYSTEM_MAIL_HTTP_URL, undefined);
   assert.equal(env.SYSTEM_MAIL_HTTP_TOKEN, undefined);
   assert.equal(env.SYSTEM_MAIL_FROM, undefined);
+});
+
+test("foreign approval HTTP requests make zero provider calls and never echo credentials", async t => {
+  const { Module } = require("@nestjs/common");
+  const { NestFactory } = require("@nestjs/core");
+  const { FastifyAdapter } = require("@nestjs/platform-fastify");
+  const { ApprovalsController } = require("../dist/approvals/approvals.controller.js");
+  const { AuthService } = require("../dist/auth/auth.service.js");
+  const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
+  const { ApprovalsService } = require("../dist/approvals/approvals.service.js");
+  const seen = [];
+  const membership = new MembershipService({ client: { artistMembership: {
+    findUnique: async ({ where }) => { seen.push(where.operatorId_artistId); return null; }
+  } } });
+  class TestModule {}
+  Module({
+    controllers: [ApprovalsController],
+    providers: [
+      { provide: AuthService, useValue: {
+        parseSessionFromRequest: () => ({ operatorId: "operator-a" }),
+        loadOperatorOrThrow: () => ({ id: "operator-a" }), isDevBypassSession: () => false
+      } },
+      { provide: MembershipService, useValue: membership },
+      { provide: RolePolicyService, useValue: {} },
+      { provide: ApprovalsService, useValue: {} }
+    ]
+  })(TestModule);
+  const app = await NestFactory.create(TestModule, new FastifyAdapter(), { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  await app.init();
+  const artistId = "sk_live_should_never_appear";
+  await assertZeroProviderCalls(async () => {
+    for (const action of ["decide", "execute"]) {
+      const response = await app.inject({
+        method: "POST", url: "/approvals/foreign/" + action, headers: { "x-artist-id": artistId },
+        payload: { decision: "approve", expectedRevision: 1, contentHash: "a".repeat(64), idempotencyKey: "foreign-request-key" }
+      });
+      assert.equal(response.statusCode, 403);
+      assert.equal(response.json().message, "Not a member of this artist");
+      assert.ok(!response.body.includes(artistId));
+    }
+  });
+  assert.deepEqual(seen, Array(2).fill({ operatorId: "operator-a", artistId }));
 });

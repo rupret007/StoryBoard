@@ -1,34 +1,102 @@
 #!/usr/bin/env node
 import "dotenv/config";
 import pg from "pg";
-import { artistChecks, schemaModels } from "./artist-audit-checks.mjs";
+import { pathToFileURL } from "node:url";
+import { artistChecks, indirectArtistChecks, schemaModels } from "./artist-audit-checks.mjs";
 
 const { Client } = pg;
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  console.error("DATABASE_URL is required for the relationship audit.");
-  process.exit(1);
+// Every check's SELECT list must stay restricted to this allowlist. These are
+// all opaque record identifiers; no secrets, free text, tokens or payloads.
+const ALLOWED_COLUMNS = new Set(["recordId", "recordArtistId", "relatedId", "relatedArtistId"]);
+const IDENTIFIERS = new Set([
+  "id", "artistId", "originId", "connectionId", "managerRecommendationId", "prospectId", "contactId", "opportunityId",
+  "followUpTaskId", "approvalId", "recipientId", "eventId", "songId", "setlistId", "bandMemberId", "taskId",
+  "decisionId", "memoryFactId", "projectId", "initiativeId", "goalId", "createdByOperatorId", "managerMessageId"
+]);
+export const SAMPLE_LIMIT = 50;
+
+// Deliberately small SQL grammar. Only bare identifier columns and COALESCE
+// over those columns may be projected. Fail closed on any new expression.
+export function checkColumns(query) {
+  let depth = 0, start, item, end;
+  const items = [];
+  for (const match of query.matchAll(/"[^"]*"|'(?:''|[^'])*'|\w+|[(),]/g)) {
+    const token = match[0].toUpperCase();
+    if (token === "(") depth++;
+    if (token === ")") depth--;
+    if (depth !== 0) continue;
+    if (token === "SELECT") {
+      if (start !== undefined) throw new Error("Unexpected extra SELECT");
+      start = item = match.index + token.length;
+    } else if (item !== undefined && (token === "," || token === "FROM")) {
+      items.push(query.slice(item, match.index).trim());
+      item = match.index + 1;
+      if (token === "FROM") {
+        end = match.index;
+        item = undefined;
+      }
+    }
+  }
+  if (!end || depth || /--|\/\*|\$\$/.test(query)) throw new Error("Unsupported audit projection");
+  const identifier = /^(?:[a-z]+\d*\.)?"(\w+)"$/;
+  const names = items.map((raw, i) => {
+    const projection = i ? raw : raw.replace(/^DISTINCT\s+/i, "");
+    const match = /^(.+?)\s+AS\s+"(\w+)"$/is.exec(projection);
+    if (!match || !ALLOWED_COLUMNS.has(match[2])) throw new Error(`Invalid audit projection: ${raw}`);
+    const args = /^COALESCE\((.*)\)$/s.exec(match[1])?.[1].split(",") ?? [match[1]];
+    if (!args.every(arg => IDENTIFIERS.has(identifier.exec(arg.trim())?.[1]))) throw new Error(`Invalid identifier projection: ${raw}`);
+    return match[2];
+  });
+  if (new Set(names).size !== names.length) throw new Error("Duplicate diagnostic column");
+  return names;
 }
 
-const models = schemaModels();
-const generated = artistChecks(models);
-const scopedCount = Object.values(models).filter((model) => model.fields.some((field) => field.name === "artistId")).length;
-console.log(`Checking ${scopedCount} models with artistId and ${generated.length - scopedCount} direct band relationships`);
+/**
+ * Pure: builds the full checklist (generated direct, generated indirect, and
+ * the hand-written graph/JSON-link checks) from a loaded model map. Exported
+ * so tests can exercise it without a database connection.
+ */
+export function buildChecks(models) {
+  const generated = artistChecks(models);
+  const indirect = indirectArtistChecks(models);
+  return { generated, indirect, checks: [...generated, ...indirect, ...manualChecks] };
+}
 
-// Preserve indirect ownership, graph invariants, JSON links and membership checks.
-const checks = [
-  ...generated,
+/**
+ * Runs one check with a bounded sample. Returns the true total row count and
+ * up to `sampleLimit` sample rows, so a large SaaS database never loads an
+ * unbounded result set into memory just to report an integrity issue.
+ */
+export async function runCheck(client, check, sampleLimit = SAMPLE_LIMIT) {
+  // A CTE body cannot contain a bare statement-terminating semicolon.
+  const body = check.query.trim().replace(/;\s*$/, "");
+  const columns = checkColumns(body);
+  const counted = await client.query(`WITH audit_check AS (${body}) SELECT count(*)::int AS total FROM audit_check`);
+  const total = counted.rows[0].total;
+  if (total === 0) return { total, rows: [] };
+  const sampled = await client.query(
+    `WITH audit_check AS (${body}) SELECT * FROM audit_check ORDER BY 1 LIMIT $1`,
+    [sampleLimit]
+  );
+  if (sampled.fields.length !== columns.length || sampled.fields.some(({ name }, i) => name !== columns[i]) ||
+      sampled.rows.some(row => Object.keys(row).some(key => !ALLOWED_COLUMNS.has(key)))) {
+    throw new Error("Unexpected diagnostic result fields");
+  }
+  return { total, rows: sampled.rows };
+}
+
+const manualChecks = [
   {
     relation: "TaskDependency graph cycles",
     query: `
       WITH RECURSIVE walk AS (
-        SELECT d."artistId", d."taskId" AS origin, d."prerequisiteTaskId" AS current,
+        SELECT d."artistId", d."taskId" AS "originId", d."prerequisiteTaskId" AS current,
                ARRAY[d."taskId", d."prerequisiteTaskId"] AS path,
                d."taskId" = d."prerequisiteTaskId" AS cycle
         FROM "TaskDependency" d
         UNION ALL
-        SELECT w."artistId", w.origin, d."prerequisiteTaskId",
+        SELECT w."artistId", w."originId", d."prerequisiteTaskId",
                w.path || d."prerequisiteTaskId",
                d."prerequisiteTaskId" = ANY(w.path)
         FROM walk w
@@ -36,18 +104,18 @@ const checks = [
           ON d."artistId" = w."artistId" AND d."taskId" = w.current
         WHERE NOT w.cycle AND cardinality(w.path) < 100
       )
-      SELECT DISTINCT origin AS "recordId", "artistId" AS "recordArtistId",
-             array_to_string(path, ' -> ') AS "relatedId", "artistId" AS "relatedArtistId"
+      SELECT DISTINCT "originId" AS "recordId", "artistId" AS "recordArtistId",
+             "originId" AS "relatedId", "artistId" AS "relatedArtistId"
       FROM walk
       WHERE cycle
-      ORDER BY origin;
+      ORDER BY "originId";
     `
   },
   {
     relation: "TaskDependency completion and date order",
     query: `
       SELECT d."id" AS "recordId", d."artistId" AS "recordArtistId",
-             CONCAT(t."id", ' -> ', p."id") AS "relatedId", d."artistId" AS "relatedArtistId"
+             p."id" AS "relatedId", d."artistId" AS "relatedArtistId"
       FROM "TaskDependency" d
       INNER JOIN "Task" t ON t."id" = d."taskId"
       INNER JOIN "Task" p ON p."id" = d."prerequisiteTaskId"
@@ -211,14 +279,18 @@ const checks = [
     `
   },
   {
-    relation: "Manager goal progress and evaluation runs → artist-owned manager records",
+    relation: "Manager goal progress → artist-owned manager records",
     query: `
       SELECT p."id" AS "recordId", p."artistId" AS "recordArtistId",
              p."goalId" AS "relatedId", g."artistId" AS "relatedArtistId"
       FROM "ManagerGoalProgressEvent" p
       INNER JOIN "ManagerGoal" g ON g."id" = p."goalId"
       WHERE p."artistId" <> g."artistId"
-      UNION ALL
+    `
+  },
+  {
+    relation: "Manager evaluation run → artist membership",
+    query: `
       SELECT e."id" AS "recordId", e."artistId" AS "recordArtistId",
              e."createdByOperatorId" AS "relatedId", m."artistId" AS "relatedArtistId"
       FROM "ManagerEvaluationRun" e
@@ -268,7 +340,7 @@ const checks = [
     relation: "Manager brief notification → run and active team recipient",
     query: `
       SELECT n."id" AS "recordId", n."artistId" AS "recordArtistId",
-             COALESCE(n."metadata"->>'managerRunId', n."recipientOperatorId") AS "relatedId",
+             r."id" AS "relatedId",
              COALESCE(r."artistId", m."artistId") AS "relatedArtistId"
       FROM "WorkflowNotification" n
       LEFT JOIN "ManagerRun" r ON r."id" = n."metadata"->>'managerRunId'
@@ -284,30 +356,53 @@ const checks = [
   },
 ];
 
-const client = new Client({ connectionString });
-let issueCount = 0;
-
-try {
-  await client.connect();
-  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  for (const check of checks) {
-    const result = await client.query(check.query);
-    if (result.rows.length === 0) {
-      console.log(`${check.relation}: no integrity issues`);
-      continue;
-    }
-    issueCount += result.rows.length;
-    console.error(`${check.relation}: ${result.rows.length} integrity issue(s)`);
-    console.table(result.rows);
+async function main() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    console.error("DATABASE_URL is required for the relationship audit.");
+    process.exitCode = 1;
+    return;
   }
-} finally {
-  await client.end().catch(() => undefined);
+
+  const models = schemaModels();
+  const { generated, indirect, checks } = buildChecks(models);
+  for (const check of checks) checkColumns(check.query);
+  const scopedCount = Object.values(models).filter((model) => model.fields.some((field) => field.name === "artistId")).length;
+  console.log(
+    `Checking ${scopedCount} models with artistId, ${generated.length - scopedCount} direct band relationships, ` +
+    `and ${indirect.length} indirect ownership relationships`
+  );
+
+  const client = new Client({ connectionString });
+  let issueCount = 0;
+
+  try {
+    await client.connect();
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    for (const check of checks) {
+      const { total, rows } = await runCheck(client, check);
+      if (total === 0) {
+        console.log(`${check.relation}: no integrity issues`);
+        continue;
+      }
+      issueCount += total;
+      const shown = rows.length < total ? ` (showing first ${rows.length})` : "";
+      console.error(`${check.relation}: ${total} integrity issue(s)${shown}`);
+      console.table(rows);
+    }
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+
+  console.log(`Relationship audit: ${issueCount} mismatched rows across ${checks.length} checks`);
+  if (issueCount > 0) {
+    console.error(
+      "No data was changed. Resolve these records deliberately before release."
+    );
+    process.exitCode = 2;
+  }
 }
 
-console.log(`Relationship audit: ${issueCount} mismatched rows across ${checks.length} checks`);
-if (issueCount > 0) {
-  console.error(
-    "No data was changed. Resolve these records deliberately before release."
-  );
-  process.exitCode = 2;
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  await main();
 }

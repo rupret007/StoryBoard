@@ -17,6 +17,7 @@ const artists = [];
 const approvalOwners = [];
 
 after(async () => {
+  await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
   if (artists.length) await client.artist.deleteMany({ where: { id: { in: artists } } });
   await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });
   await client.$disconnect();

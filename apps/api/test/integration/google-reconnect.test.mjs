@@ -17,7 +17,7 @@ const secretBox = { configured: () => true, decryptJson: () => ({ v: 1, refreshT
 test("database integration: a revoked Google grant flips only this band to reconnect_required and keeps its secrets", async (t) => {
   const mine = randomUUID();
   const other = randomUUID();
-  t.after(async () => { await client.artist.deleteMany({ where: { id: { in: [mine, other] } } }); });
+  t.after(async () => { await client.auditEvent.deleteMany({ where: { artistId: { in: [mine, other] } } }); await client.artist.deleteMany({ where: { id: { in: [mine, other] } } }); });
   for (const id of [mine, other]) {
     await client.artist.create({ data: { id, slug: `test-band-${id}`, name: "Test Band" } });
     await client.integrationConnection.create({ data: {

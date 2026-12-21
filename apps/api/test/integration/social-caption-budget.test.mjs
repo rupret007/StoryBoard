@@ -54,6 +54,7 @@ beforeEach(async () => {
   await first.artistAiUsageDaily.deleteMany({ where });
 });
 after(async () => {
+  await first.auditEvent.deleteMany({ where });
   await first.artist.deleteMany({ where: { id: where.artistId } });
   await Promise.all(clients.map((client) => client.$disconnect()));
 });

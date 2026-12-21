@@ -1,3 +1,4 @@
+import { ownsPostRelations } from "./social-post-ownership";
 import { bindApproval } from "../approvals/approval-content-hash";
 import { ApprovalDecisionService } from "../approvals/approval-decision.service";
 import { sha256 } from "../approvals/approval-content-hash";
@@ -77,7 +78,7 @@ export class SocialService {
         where: { id: postId, artistId },
         include: { targets: { include: { account: true } }, mediaAsset: true, approval: true }
       });
-      if (!post?.approval || post.approval.artistId !== artistId || post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
+      if (!post?.approval || !ownsPostRelations(artistId, post) || post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
         post.approval.sourceKey !== `social_post:${post.id}`) {
         return { decision: "require_approval" as const, reason: "no_approval_record" };
       }
@@ -170,7 +171,8 @@ export class SocialService {
           targets: { include: { account: true } },
           mediaAsset: true,
           approval: true,
-          sendLogs: { orderBy: { attemptedAt: "desc" }, take: 20 }
+          event: { select: { artistId: true } },
+          sendLogs: { where: { artistId }, orderBy: { attemptedAt: "desc" }, take: 20 }
         },
         orderBy: { createdAt: "desc" },
         take: 20
@@ -229,7 +231,7 @@ export class SocialService {
       })),
       events,
       posts: posts
-        .filter((post) => post.targets.every((target) => !target.account || target.account.artistId === artistId))
+        .filter((post) => ownsPostRelations(artistId, post))
         .map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
       captionDrafting: this.captions.draftingStatus()
     };
@@ -389,8 +391,7 @@ export class SocialService {
         where: { id: input.postId, artistId },
         include: { targets: { include: { account: true } }, mediaAsset: true, approval: true }
       });
-      if (!post?.approval || post.approval.artistId !== artistId ||
-          post.targets.some((target) => target.account && target.account.artistId !== artistId) ||
+      if (!post?.approval || !ownsPostRelations(artistId, post) ||
           post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
           post.approval.sourceKey !== `social_post:${post.id}`) {
         throw new BadRequestException("This drop has no matching approval record.");

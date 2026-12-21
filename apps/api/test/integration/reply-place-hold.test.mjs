@@ -84,6 +84,7 @@ test("direct-hold-from-reply: offered dates are persisted and a one-tap hold cre
       await app?.close();
       await client.bookingReply.deleteMany({ where: { artistId } });
       await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
     } finally {
@@ -193,6 +194,7 @@ test("direct-hold-from-reply: a reply with no offered dates cannot be held from 
       await app?.close();
       await client.bookingReply.deleteMany({ where: { artistId } });
       await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
     } finally {

@@ -50,6 +50,8 @@ test("Prisma loads sibling relations on one transaction without overlapping pg q
   } finally {
     process.off("warning", recordWarning);
     try {
+      const doomed = (await client.artist.findMany({ where: { slug }, select: { id: true } })).map(({ id }) => id);
+      await client.auditEvent.deleteMany({ where: { artistId: { in: doomed } } });
       await client.artist.deleteMany({ where: { slug } });
     } finally {
       await client.$disconnect();
