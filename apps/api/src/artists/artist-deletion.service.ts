@@ -157,6 +157,8 @@ export class ArtistDeletionService {
   }
 
   private async revokeCredentials(artistId: string, revoke: GoogleRevoke) {
+    // Commit the wipe before external revocation or a failed cascade can interrupt deletion.
+    await this.prisma.client.bandLlmCredential.deleteMany({ where: { artistId } });
     await this.credentials.disconnectAllForDeletion(artistId);
     await this.registry.revokeGoogleGrantForArtist(artistId, revoke);
     await this.revokePersonalGoogle(artistId, revoke);

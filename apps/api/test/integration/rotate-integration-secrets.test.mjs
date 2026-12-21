@@ -52,6 +52,11 @@ async function seed(perModel) {
       expected.set(`IntegrationConnection:${row.id}`, secret);
     }
     for (let n = 0; n < perModel; n += 1) {
+      const bound = { artistId: band.id, provider: ["openai", "anthropic"][n] ?? `fixture-${n}`, apiKey: `synthetic-rotation-${suffix}` };
+      const credential = await client.bandLlmCredential.create({ data: {
+        artistId: band.id, provider: bound.provider, model: "fixture", suffix: suffix.slice(-4), encryptedPayload: oldBox.encryptJson(bound)
+      } });
+      expected.set(`BandLlmCredential:${credential.id}`, bound);
       const operator = await client.operator.create({ data: { email: `rotation-${suffix}-${index}-${n}@example.test` } });
       operators.push(operator.id);
       await client.artistMembership.create({ data: { artistId: band.id, operatorId: operator.id, role: "member" } });
@@ -84,6 +89,9 @@ async function storedBlobs(artistIds) {
   for (const row of await client.socialPageSelection.findMany({ where: { artistId: { in: artistIds } } })) {
     blobs.set(`SocialPageSelection:${row.id}`, row.encryptedPayload);
   }
+  for (const row of await client.bandLlmCredential.findMany({ where: { artistId: { in: artistIds } } })) {
+    blobs.set(`BandLlmCredential:${row.id}`, row.encryptedPayload);
+  }
   return blobs;
 }
 
@@ -106,9 +114,9 @@ async function withPg(run) {
   }
 }
 
-test("rotation re-encrypts 100% of rows in all three models, only the new key reads them, and rollback restores the old key", async () => {
+test("rotation re-encrypts 100% of rows in all four models, only the new key reads them, and rollback restores the old key", async () => {
   const { artistIds, expected } = await seed(3);
-  assert.equal(expected.size, 18);
+  assert.equal(expected.size, 24);
   const before = await storedBlobs(artistIds);
   const updatedAtBefore = (await client.integrationConnection.findMany({ where: { artistId: { in: artistIds } }, orderBy: { id: "asc" } })).map((row) => row.updatedAt.getTime());
 
@@ -116,8 +124,8 @@ test("rotation re-encrypts 100% of rows in all three models, only the new key re
   // A dry run reads everything and writes nothing.
   const dry = await withPg((pgClient) => rotateIntegrationSecrets(pgClient, { box: rotating, SecretBox, artistIds, batchSize: 4 }));
   assert.equal(dry.apply, false);
-  assert.deepEqual(Object.values(dry.models).map((row) => row.total), [6, 6, 6]);
-  assert.deepEqual(Object.values(dry.models).map((row) => row.rewritten), [6, 6, 6]);
+  assert.deepEqual(Object.values(dry.models).map((row) => row.total), [6, 6, 6, 6]);
+  assert.deepEqual(Object.values(dry.models).map((row) => row.rewritten), [6, 6, 6, 6]);
   assert.deepEqual(await storedBlobs(artistIds), before, "a dry run leaves every row untouched");
 
   const applied = await withPg((pgClient) => rotateIntegrationSecrets(pgClient, { box: rotating, SecretBox, artistIds, batchSize: 4, apply: true }));
@@ -140,11 +148,11 @@ test("rotation re-encrypts 100% of rows in all three models, only the new key re
 
   // Re-running is a no-op.
   const again = await withPg((pgClient) => rotateIntegrationSecrets(pgClient, { box: rotating, SecretBox, artistIds, apply: true }));
-  assert.deepEqual(Object.values(again.models).map((row) => [row.rewritten, row.alreadyCurrent]), [[0, 6], [0, 6], [0, 6]]);
+  assert.deepEqual(Object.values(again.models).map((row) => [row.rewritten, row.alreadyCurrent]), [[0, 6], [0, 6], [0, 6], [0, 6]]);
 
   // Rollback writes v: 1 under the old key, which the previous release reads.
   const rollback = await withPg((pgClient) => rotateIntegrationSecrets(pgClient, { box: rotating, SecretBox, artistIds, targetKid: "legacy", apply: true }));
-  assert.deepEqual(Object.values(rollback.models).map((row) => row.rewritten), [6, 6, 6]);
+  assert.deepEqual(Object.values(rollback.models).map((row) => row.rewritten), [6, 6, 6, 6]);
   const rolledBack = await storedBlobs(artistIds);
   for (const blob of rolledBack.values()) assert.deepEqual(SecretBox.describe(blob), { version: 1, kid: null });
   assertAllDecrypt(rolledBack, expected, new SecretBox(oldKey), "old key after rollback");
@@ -191,11 +199,13 @@ test("the CLI is a dry run by default, applies with --apply, and never prints ke
   const dry = await run(process.execPath, ["scripts/rotate-integration-secrets.mjs", ...scope], { cwd: root, env });
   assert.match(dry.stdout, /^Dry run: re-encrypt under key id "k1" for 2 band\(s\)\./);
   assert.match(dry.stdout, /IntegrationConnection: 2 rows, 2 would be re-encrypted/);
+  assert.match(dry.stdout, /BandLlmCredential: 2 rows, 2 would be re-encrypted/);
   assert.match(dry.stdout, /Nothing was written/);
   for (const blob of (await storedBlobs(artistIds)).values()) assert.equal(SecretBox.describe(blob).version, 1);
 
   const applied = await run(process.execPath, ["scripts/rotate-integration-secrets.mjs", "--apply", "--batch-size", "1", ...scope], { cwd: root, env });
   assert.match(applied.stdout, /PersonalGoogleConnection: 2 rows, 2 re-encrypted/);
+  assert.match(applied.stdout, /BandLlmCredential: 2 rows, 2 re-encrypted/);
   assert.match(applied.stdout, /SocialPageSelection: 2 rows, 2 re-encrypted/);
   assertAllDecrypt(await storedBlobs(artistIds), expected, new SecretBox(undefined, `k1:${newKey}`), "after CLI apply");
 
@@ -203,11 +213,35 @@ test("the CLI is a dry run by default, applies with --apply, and never prints ke
   assert.match(rollback.stdout, /v: 1 rollback format/);
   assertAllDecrypt(await storedBlobs(artistIds), expected, new SecretBox(oldKey), "after CLI rollback");
   const printed = dry.stdout + dry.stderr + applied.stdout + applied.stderr + rollback.stdout + rollback.stderr;
-  for (const secret of [oldKey, newKey, ...[...expected.values()].map((row) => row.refreshToken ?? row.userAccessToken)]) {
+  for (const secret of [oldKey, newKey, ...[...expected.values()].map((row) => row.apiKey ?? row.refreshToken ?? row.userAccessToken)]) {
     assert.ok(!printed.includes(secret), "CLI output never includes key or token text");
   }
   await assert.rejects(
     run(process.execPath, ["scripts/rotate-integration-secrets.mjs", "--target-kid", "missing", ...scope], { cwd: root, env }),
     (error) => /Key id "missing" is not configured/.test(error.stderr) && !error.stderr.includes(newKey)
   );
+});
+
+test("rotation refuses an AI key copied to another band even under the current key", async () => {
+  const { artistIds } = await seed(1);
+  const source = await client.bandLlmCredential.findFirstOrThrow({ where: { artistId: artistIds[0] } });
+  const target = await client.bandLlmCredential.findFirstOrThrow({ where: { artistId: artistIds[1] } });
+  await client.bandLlmCredential.update({ where: { id: target.id }, data: { encryptedPayload: source.encryptedPayload } });
+  const report = await withPg(pgClient => rotateIntegrationSecrets(pgClient, {
+    box: new SecretBox(oldKey), SecretBox, artistIds, apply: true
+  }));
+  assert.deepEqual(report.failed.map(row => [row.model, row.row]), [["BandLlmCredential", target.id]]);
+  assert.ok(!JSON.stringify(report).includes(source.encryptedPayload));
+});
+
+test("rotation rejects a same-band provider swap", async () => {
+  const { artistIds } = await seed(2);
+  const [first, second] = await client.bandLlmCredential.findMany({ where: { artistId: artistIds[0] } });
+  for (const [row, other] of [[first, second], [second, first]]) {
+    await client.bandLlmCredential.update({ where: { id: row.id }, data: { encryptedPayload: other.encryptedPayload } });
+  }
+  const report = await withPg(pgClient => rotateIntegrationSecrets(pgClient, {
+    box: new SecretBox(oldKey), SecretBox, artistIds, apply: true
+  }));
+  assert.deepEqual(report.failed.map(row => row.row).sort(), [first.id, second.id].sort());
 });

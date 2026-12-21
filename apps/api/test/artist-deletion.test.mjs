@@ -31,6 +31,7 @@ function fixture({ role = "owner" } = {}) {
       { artistId, status: "active", encryptedSecrets: { blob: "secret-a" } },
       { artistId: otherBand, status: "active", encryptedSecrets: { blob: "secret-b" } }
     ],
+    keys: [{ artistId, encryptedPayload: "sealed-a" }, { artistId: otherBand, encryptedPayload: "sealed-b" }],
     personal: [{ artistId, encryptedSecrets: { blob: "personal-a" } }, { artistId: otherBand, encryptedSecrets: { blob: "personal-b" } }],
     social: [{ artistId, status: "active" }, { artistId: otherBand, status: "active" }],
     pages: [{ artistId }, { artistId: otherBand }],
@@ -93,6 +94,7 @@ function fixture({ role = "owner" } = {}) {
 
   const client = {
     artist: artistApi,
+    bandLlmCredential: scopedUpdate(state.keys),
     calendarFeedToken: scopedUpdate(state.calendar),
     telegramRegistrationToken: scopedUpdate(state.telegram),
     integrationConnection: scopedUpdate(state.integrations),
@@ -127,7 +129,7 @@ function fixture({ role = "owner" } = {}) {
     {},
     deletion
   );
-  return { state, deletion, controller, now };
+  return { state, deletion, controller, now, artistApi };
 }
 
 test("owner request and cancel stay on the selected band and write audits", async () => {
@@ -151,6 +153,7 @@ test("due deletion revokes credentials, deletes only that band, and skips a canc
   const due = new Date(requestedAt.getTime() + 14 * 24 * 60 * 60 * 1000);
   const result = await deletion.executeDue(artistId, due);
   assert.equal(result.deleted, true);
+  assert.deepEqual(state.keys, [{ artistId: otherBand, encryptedPayload: "sealed-b" }]);
   assert.deepEqual(state.revoked, [`disconnect:${artistId}`, artistId]);
   assert.equal(state.artists.some((row) => row.id === artistId), false);
   assert.equal(state.artists.some((row) => row.id === otherBand), true);
@@ -163,6 +166,7 @@ test("due deletion revokes credentials, deletes only that band, and skips a canc
   await other.deletion.cancel(artistId, operator, requestedAt);
   const skipped = await other.deletion.executeDue(artistId, due);
   assert.equal(skipped.skipped, true);
+  assert.equal(other.state.keys.length, 2);
   assert.equal(other.state.artists.some((row) => row.id === artistId), true);
 });
 
@@ -175,4 +179,17 @@ test("members, viewers, and foreign bands cannot request or cancel deletion", as
   await assert.rejects(viewer.controller.cancelDeletion(operator, req, artistId), { status: 403 });
   await assert.rejects(owner.controller.requestDeletion(operator, req, otherBand), { status: 403 });
   await assert.rejects(owner.controller.cancelDeletion(operator, req, otherBand), { status: 403 });
+});
+
+test("a failed cascade leaves only the other band's key, including on retry", async () => {
+  const { state, deletion, now, artistApi } = fixture();
+  await deletion.request(artistId, operator, now);
+  const due = new Date("2042-06-16T00:00:00Z");
+  const remove = artistApi.delete;
+  artistApi.delete = async () => { throw new Error("cascade failed"); };
+  await assert.rejects(deletion.executeDue(artistId, due), /cascade failed/);
+  assert.deepEqual(state.keys, [{ artistId: otherBand, encryptedPayload: "sealed-b" }]);
+  artistApi.delete = remove;
+  assert.equal((await deletion.executeDue(artistId, due)).deleted, true);
+  assert.deepEqual(state.keys, [{ artistId: otherBand, encryptedPayload: "sealed-b" }]);
 });

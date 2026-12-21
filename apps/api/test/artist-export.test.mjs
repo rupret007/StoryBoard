@@ -28,6 +28,7 @@ function zipText(buffer) {
 
 function fixture({ role = "owner" } = {}) {
   const rows = Object.fromEntries(ARTIST_EXPORT_TABLES.map((model) => [model, []]));
+  rows.BandLlmCredential = [{ artistId, suffix: "Q7XZ", encryptedPayload: "sealed-provider-key" }];
   rows.Venue = [
     { id: "venue-a", artistId, name: "Band A Hall", encryptedSecrets: undefined },
     { id: "venue-b", artistId: otherBand, name: "Band B Hall" }
@@ -58,7 +59,7 @@ function fixture({ role = "owner" } = {}) {
         where.operatorId === operator.id && where.artistId === artistId ? { role } : null
     }
   };
-  for (const model of ARTIST_EXPORT_TABLES) {
+  for (const model of Object.keys(rows)) {
     const key = artistExportDelegate(model);
     client[key] = {
       ...(client[key] ?? {}),
@@ -77,14 +78,15 @@ function fixture({ role = "owner" } = {}) {
   return { service, controller, audits, rows };
 }
 
-test("export tables match every Prisma model with artistId", () => {
-  assert.deepEqual([...ARTIST_EXPORT_TABLES].sort(), schemaArtistModels());
+test("export tables include every artist-scoped model except BandLlmCredential", () => {
+  assert.deepEqual([...ARTIST_EXPORT_TABLES].sort(), schemaArtistModels().filter(name => name !== "BandLlmCredential"));
 });
 
 test("owner export contains only the requesting band across artistId tables", async () => {
   const { service, audits } = fixture();
   const zip = await service.exportZip(artistId, operator);
   const text = zipText(zip);
+  assert.doesNotMatch(text, /BandLlmCredential|Q7XZ|sealed-provider-key/);
   assert.match(text, /Band A Hall/);
   assert.match(text, /Band A Contact/);
   assert.match(text, /Band A Song/);

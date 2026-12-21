@@ -28,7 +28,7 @@ Venue, contact, and song CSV import preview and apply through the current band. 
 
 `GET /artists/export.zip` writes one CSV per artistId-scoped table from the Round 1 inventory, plus the Artist row. Queries filter by the resolved band. Secret fields are redacted. The download records `artist.exported`.
 
-**Guardrail:** `apps/api/test/artist-export.test.mjs` checks that the export contains only the requesting band's rows across those tables, that members and viewers are refused, and that a foreign band header is 403. `ARTIST_EXPORT_TABLES` must match every Prisma model with `artistId`.
+**Guardrail:** `apps/api/test/artist-export.test.mjs` checks that the export contains only the requesting band's rows across those tables, that members and viewers are refused, and that a foreign band header is 403. `ARTIST_EXPORT_TABLES` must match every Prisma model with `artistId` except `BandLlmCredential`. The ZIP fixture excludes its table name, suffix and ciphertext.
 
 ### Band deletion waits 14 days and leaves other bands alone
 
@@ -318,3 +318,16 @@ node --test apps/api/test/isolation-sweep.test.mjs apps/api/test/route-artist-sc
 STORYBOARD_TEST_DATABASE_URL=... DATABASE_URL=... node --test --test-concurrency=1 apps/api/test/integration/cross-band-isolation.test.mjs
 DATABASE_URL=... pnpm db:audit-relationships
 ```
+
+## Band AI provider keys (PR 26)
+
+- Resolve membership for every read and require the current band's owner for Save, Test and Remove. Never expose a key or encrypted blob through responses, logs, diagnostics, analytics, jobs, audit metadata, receipts or the export ZIP. Keep the password field uncontrolled and clear it on submit and provider change.
+- Seal the artist and provider with the key. Verify both before use and rotation. Removal deletes the local credential. Replacement invalidates the previous check. Never treat a check as permission to route or spend.
+- Only explicit Test may issue a fixed-origin, allowlisted model metadata GET. Reject custom endpoints, redirects and unknown models. Limit each band/provider to one attempt per minute with a four-second timeout. Dev login cannot contact providers.
+- Regression coverage lives in `apps/api/test/provider-probe.test.mjs`, `apps/api/test/integration/provider-keys.test.mjs`, `apps/api/test/integration/rotate-integration-secrets.test.mjs`, `apps/api/test/artist-export.test.mjs` and `apps/web/e2e/provider-keys.spec.ts`.
+- **Provider test announcements.** The live status must identify the tested provider and report the returned access result. Missing results are unavailable. The preview denial is covered by `apps/web/e2e/provider-keys.spec.ts`.
+- **Shared preview.** Shared owners could store keys. Reject Save, Test and Remove with 403 and hide all entry and mutation controls until a private session is confirmed. `isolation-sweep.test.mjs` and the provider HTTP tests enforce authorization. The phone spec signs in separate synthetic accounts on the isolated test database.
+- **Deletion retry.** A failed cascade could leave a key readable. Wipe only the due band's credentials before other revocation and the deletion transaction. `artist-deletion.test.mjs` checks failure, retry, cancellation and preservation of the other band's ciphertext.
+- **Read isolation.** A foreign-header denial alone cannot detect an unscoped query. `integration/provider-keys.test.mjs` saves two distinct suffixes, checks member reads and enforces private, no-store responses.
+- **Phone failures.** `provider-keys.spec.ts` checks unavailable storage, failed loading, cleared input after invalid Save, cooldown feedback, replacement and removal at 390px. Never carry a previous access result onto a replacement.
+- **Probe and rotation boundaries.** The provider HTTP fixture stubs both providers and checks unsigned requests, viewer denial, disabled storage, independent cooldowns and replacement during Test. A stale result must write neither status nor receipt. Rotation tests reject same-band provider swaps and check CLI counts without key text. `scripts/test/e2e-environment.test.mjs` requires the browser API to preload the no-egress fixture.
