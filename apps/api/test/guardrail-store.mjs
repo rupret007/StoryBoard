@@ -18,8 +18,7 @@ export function guardrailStore() {
   };
 }
 
-export function isolatedGuardrails() {
-  const store = guardrailStore();
+export function isolatedGuardrails(store = guardrailStore()) {
   const service = new guardrails.OutreachGuardrailService();
   return { enforce: (_db, row) => service.enforce(store, row) };
 }

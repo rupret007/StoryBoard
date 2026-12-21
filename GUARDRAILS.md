@@ -634,3 +634,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Being open to discussing room costs is not a second booking request. Hold-date and existing-show requests share one classifier so the two checks agree.
 - Short-notice campaigns must name the destination and ask about an existing show without promising a booking. Test rendered text against the same rules used at approval and execution.
 - Phone approval fixtures must distinguish an unclear first request from formatting-only warnings. Seed a disposable saved city and compare the passing, warning and missing-travel variants. The manual networking review also uses an explicit destination.
+- Mixed bulk approvals require a valid saved venue on a real opening request. The isolation sweep uses a band-scoped room and an explicit city while retaining foreign, forbidden, duplicate and audit assertions.
