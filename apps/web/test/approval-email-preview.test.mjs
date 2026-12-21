@@ -11,7 +11,8 @@ const { ApprovalEmailPreview, ApprovalAgeNote } = loadWebModule("../src/app/(app
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== "object") return node;
-  if (typeof node.type === "function") return expand(node.type(node.props));
+  // GuardrailBadge loads its saved report with hooks; these pure expansions skip it.
+  if (typeof node.type === "function" && node.type.name !== "GuardrailBadge") return expand(node.type(node.props));
   return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
 }
 function words(node) {

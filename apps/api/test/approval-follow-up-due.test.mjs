@@ -1,3 +1,4 @@
+import { isolatedGuardrails } from "./guardrail-store.mjs";
 import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -266,7 +267,7 @@ function approvingService(row) {
     { client: { artistMembership: { findUnique: async () => ({ role: "owner" }) }, approvalRequest: { findFirst: async () => structuredClone(state.row) }, $transaction: async (work) => work(tx) } },
     { log: async () => undefined },
     { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
-    { enqueueApprovalNotify: async () => undefined }
+    { enqueueApprovalNotify: async () => undefined }, undefined, isolatedGuardrails()
   );
   return { service: reviewed(service), state };
 }

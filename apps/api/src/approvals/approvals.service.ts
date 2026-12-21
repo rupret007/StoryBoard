@@ -1,3 +1,4 @@
+import { guarded, OutreachGuardrailService } from "../outreach-guardrails/outreach-guardrail.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { ForbiddenException } from "@nestjs/common";
 import { ApprovalExecutionService, type ExecutionOptions } from "./approval-execution.service";
@@ -350,7 +351,8 @@ export class ApprovalsService {
     private readonly storyboardQueue: StoryboardQueueService,
     @Optional()
     @Inject(SOCIAL_SERVICE)
-    private readonly social?: SocialPublisherPort
+    private readonly social?: SocialPublisherPort,
+    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService()
   ) {
     this.execution = new ApprovalExecutionService(prisma, (artistId, id) => this.get(artistId, id),
       (snapshot, label, options) => this.runExecution(snapshot, label, options));
@@ -1990,6 +1992,12 @@ export class ApprovalsService {
       metadata: { kind, outcome: "forbidden", surface: kind === "quick" ? "web_quick" : "web_approvals" } });
   }
 
+  async guardrailReport(artistId: string, id: string) {
+    const row = await this.get(artistId, id);
+    if (!guarded(row.actionType)) throw new NotFoundException("No email to check");
+    return this.guardrails.evaluate(this.prisma.client, row);
+  }
+
   async approve(artistId: string, id: string, email: string, operatorId: string, options: Review & { send?: boolean; batchKey?: string }) {
     requireReview(options);
     return accepted(await this.decisions.decide(artistId, id, { id: operatorId, email },
@@ -2031,6 +2039,8 @@ export class ApprovalsService {
       }
     }
     const outbound = { ...approvalRow, ...sendFields };
+    // Check the exact content being approved, after payload validation so a broken campaign keeps its repair message.
+    if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const mailbox = !reject && gmailAction(outbound)
       ? adapterMailbox(await this.registryResolver.resolveForArtist(artistId, actor.id)) : undefined;
     const approvedHash = approvalContentHash(outbound, mailbox);
@@ -2192,6 +2202,10 @@ export class ApprovalsService {
   }
 
   private async runExecution(approvalRow: ApprovalRequest, actorLabel: string, options: ExecutionOptions) {
+    if (guarded(approvalRow.actionType)) {
+      parseOutboundPayload(approvalRow.payload, approvalRow.id);
+      await this.guardrails.enforce(this.prisma.client, approvalRow);
+    }
     const { artistId, id } = approvalRow;
     if (approvalRow.actionType === "social_post_batch") {
       await assertSocialOwner(this.prisma.client, artistId, options?.actorOperatorId);
@@ -2326,6 +2340,7 @@ export class ApprovalsService {
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
+      if (guarded(approvalRow.actionType)) await this.guardrails.enforce(tx, approvalRow);
       if (await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId)) {
         return "signer_changed" as const;
       }
@@ -2356,7 +2371,7 @@ export class ApprovalsService {
       }
       const changed = await this.execution.claim(tx, approvalRow, now, {
           // A missing network key must not turn a linked draft into ordinary mail.
-          ...(followUpContext && { networkTouch }),
+          ...(followUpContext && { networkTouch, updatedAt: approvalRow.updatedAt, actionType: approvalRow.actionType }),
           ...(networkTouch && {
             actionType: approvalRow.actionType, sourceKey: approvalRow.sourceKey, updatedAt: approvalRow.updatedAt
           })

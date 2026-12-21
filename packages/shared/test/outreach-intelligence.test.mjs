@@ -118,6 +118,6 @@ test("drafts clean punctuation even with the general sanitizer disabled in prefe
     if (kind === "promoter") assert.equal(draft.subject, "Bay City | May, June | Paper Lights | Folk");
     if (kind === "venue") assert.match(draft.body, /open.*change over in 8 minutes/);
     if (kind === "band") assert.match(draft.body, /We play Folk\.[\s\S]*show swap in Lake City/);
-    else assert.match(draft.body, /35-minute set/);
+    else assert.match(draft.body, /35 minute set/);
   }
 });

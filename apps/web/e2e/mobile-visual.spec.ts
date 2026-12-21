@@ -1,5 +1,6 @@
 import { reviewApproval } from "./approval-review";
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -446,5 +447,59 @@ test("Home wraps long answers and shows paused, viewer and unavailable states", 
         await db.end();
       }
     }
+  }
+});
+
+test("email checks explain blocked, warning and clean drafts on a phone", async ({ page }) => {
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Email review" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  const selected = await page.request.post(`${api}/auth/session/artist`, { headers, data: { artistId } });
+  expect(selected.ok()).toBe(true);
+  // There is no HTTP endpoint for creating arbitrary approval payloads. Seed only
+  // this disposable band, then exercise the real queue and persisted report API.
+  const { Client } = createRequire(path.resolve(process.cwd(), "../../package.json"))("pg");
+  // Playwright loads specs as CommonJS, so read the explicit disposable test URL directly.
+  const testDatabaseUrl = process.env.STORYBOARD_TEST_DATABASE_URL?.trim();
+  if (!testDatabaseUrl) throw new Error("STORYBOARD_TEST_DATABASE_URL is required");
+  const db = new Client({ connectionString: testDatabaseUrl });
+  const petShop = {
+    intent: { recipientKind: "venue", askKind: "open_existing_bill", target: { city: "Oklahoma City", region: "OK", venueName: "The Pet Shop" },
+      home: { city: "Denton", region: "TX" }, direction: "coming_to_target", dates: [], swapOffer: null, namedEntityIds: [] },
+    drafts: [{ message: { to: "buyer@example.test", subject: "Opening at The Pet Shop",
+      body: "Hi The Pet Shop,\n\nWe are a North Texas trio looking for an opening slot. Could we hold a date and build the lineup?\n\nWe play a 45 minute set and are flexible on dates." } }]
+  };
+  const cases = [
+    ["blocked", null, petShop],
+    ["warning", "Warnings · Check before approving", { drafts: [{ message: { to: "buyer@example.test", subject: "Opening slot", body: "Could we play a 45-minute set?" } }] }],
+    ["clean", "Guardrails pass", { drafts: [{ message: { to: "buyer@example.test", subject: "Opening slot", body: "Could we play a 45 minute set?" } }] }]
+  ] as const;
+  await db.connect();
+  try {
+    for (const [key, , payload] of cases) {
+      await db.query(`INSERT INTO "ApprovalRequest" (id, "artistId", title, status, "actionType", payload, "updatedAt")
+        VALUES ($1, $2, $3, 'pending', 'outbound_email_batch', $4, NOW())`,
+      [artistId + key, artistId, "Opening at The Pet Shop", JSON.stringify(payload)]);
+    }
+  } finally {
+    await db.end();
+  }
+  await page.goto("/approvals");
+  for (const [key, label] of cases) {
+    const card = page.locator(`#approval-${artistId}${key}`);
+    if (label) await expect(card.getByText(label, { exact: true })).toBeVisible();
+    else {
+      await expect(card.getByText(/^Blocked · \d+ things? to fix$/)).toBeVisible();
+      await expect(card.getByText("Say where you want to play")).toBeVisible();
+    }
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.screenshot({ path: path.join(artifactDir, `guardrails-${key}.png`) });
   }
 });

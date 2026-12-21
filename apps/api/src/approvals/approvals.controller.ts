@@ -186,6 +186,17 @@ export class ApprovalsController {
     return this.present(operator.id, artistId, await this.approvals.get(artistId, id));
   }
 
+  @Get(":id/guardrails")
+  async guardrails(
+    @Param("id") id: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    return this.approvals.guardrailReport(artistId, id);
+  }
+
   @Get(":id/reconciliations")
   async reconciliations(
     @Param("id") id: string,

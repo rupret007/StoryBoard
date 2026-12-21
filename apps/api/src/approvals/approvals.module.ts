@@ -1,3 +1,4 @@
+import { OutreachGuardrailsModule } from "../outreach-guardrails/outreach-guardrails.module";
 import { ApprovalDecisionService } from "./approval-decision.service";
 import { ApprovalExecutionService } from "./approval-execution.service";
 import { Module, forwardRef } from "@nestjs/common";
@@ -9,7 +10,7 @@ import { ApprovalsService } from "./approvals.service";
 import { APPROVALS_SERVICE } from "./approvals.tokens";
 
 @Module({
-  imports: [AuthModule, QueueModule, forwardRef(() => SocialModule)],
+  imports: [OutreachGuardrailsModule, AuthModule, QueueModule, forwardRef(() => SocialModule)],
   controllers: [ApprovalsController],
   providers: [
     ApprovalsService,

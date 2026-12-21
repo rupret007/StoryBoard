@@ -1,3 +1,4 @@
+import { isolatedGuardrails } from "./guardrail-store.mjs";
 import { boundFixture, reviewed } from "./helpers/approval-review.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -337,7 +338,7 @@ test("Dev login cannot execute an approval that would use a band's real Google c
       }
     }, { get: (target, key) => target[key] ?? (() => { writes.push(String(key)); throw new Error(`unexpected prisma ${String(key)}`); }) })
   };
-  const approvals = new ApprovalsService(prisma, { log: forbidden("audit") }, resolver, { enqueue: forbidden("queue") });
+  const approvals = new ApprovalsService(prisma, { log: forbidden("audit") }, resolver, { enqueue: forbidden("queue") }, undefined, isolatedGuardrails());
   await runWithRequestAuthContext(async () => {
     await assert.rejects(reviewed(approvals).executeApproved("real-band-id", "approval-a", "dev@localhost", { actorOperatorId: "dev-operator" }), DevLoginGoogleBlockedException);
   }, { devBypass: true });

@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
+import { GuardrailBadge, GuardrailBand } from "@/components/approval-card/guardrail-badge";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
@@ -93,6 +94,8 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
                 </div>
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
                 {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
+                {!decided && ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType) &&
+                  <GuardrailBand.Provider value={artistId}><GuardrailBadge id={approval.id} key={approval.updatedAt} /></GuardrailBand.Provider>}
                 {sendChoice ? <ApprovalEmailPreview payload={approval.payload} id={approval.id} /> : (
                   <>
                     {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}

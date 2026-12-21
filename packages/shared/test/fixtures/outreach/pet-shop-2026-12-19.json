@@ -1,0 +1,22 @@
+{
+  "reconstructed": true,
+  "subject": "Opening at The Pet Shop",
+  "body": "Hi The Pet Shop,\n\nWe’re a North Texas trio looking for an opening slot. Could we hold a date and build the lineup with Belle Riots and Veranda Bandits?\n\nWe play a 45 minute set and are flexible on dates.\n\nhttps://example.test/music",
+  "intent": {
+    "recipientKind": "venue",
+    "askKind": "open_existing_bill",
+    "target": {
+      "city": "Oklahoma City",
+      "region": "OK",
+      "venueName": "The Pet Shop"
+    },
+    "home": {
+      "city": "Denton",
+      "region": "TX"
+    },
+    "direction": "coming_to_target",
+    "dates": [],
+    "swapOffer": null,
+    "namedEntityIds": []
+  }
+}

@@ -279,3 +279,9 @@ Approval content is revision- and hash-bound; execution runs only from the claim
 - **Concurrent binding reads.** A lost canonical initialization reloads the stored row instead of failing queue or detail reads with 409 (approval-content-binding.test.mjs).
 - **Legacy social approvals.** Social approve-and-post binds a migrated approval whose hash is still null before locking it, and compares hashes with IS NOT DISTINCT FROM (social-execution-safety.test.mjs).
 - **Backfill binding.** The follow-up date repair clears contentHash so the application binds the canonical envelope, never a hash computed with a different mailbox rule.
+
+### Rebase onto PR 22 (revision bound approvals)
+
+- Guardrail enforcement runs inside the PR 22 decision transaction on the exact content being approved, after campaign payload validation, so approve, approve and send, Quick Review and batch decisions all pass through it. Execution checks the frozen approved snapshot before the claim and again inside the claim transaction.
+- Reports store the approval revision they evaluated.
+- Covered by `apps/api/test/integration/outreach-guardrail-execute.test.mjs`, which reviews each decision with the PR 22 revision and hash binding.
