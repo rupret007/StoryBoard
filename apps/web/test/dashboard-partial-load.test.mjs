@@ -9,7 +9,7 @@ const dashboard = readFileSync(join(root, "src/app/(app)/dashboard/page.tsx"), "
 
 import { elements, loadWebModule } from "./component-harness.mjs";
 
-async function renderHome(payload) {
+async function renderHome(payload, access = { artistId: "a", memberships: [], isOwner: true, role: "owner", canManage: true, operatorId: "op-1" }, fetchError = null) {
   const requests = [];
   const { default: DashboardPage } = loadWebModule("../src/app/(app)/dashboard/page.tsx", {
     imports: {
@@ -19,10 +19,11 @@ async function renderHome(payload) {
       "@/lib/api-server": {
         serverBandAccess: async () => {
           requests.push("session");
-          return { artistId: "a", memberships: [], isOwner: true, role: "owner" };
+          return access;
         },
         serverApiFetch: async (path, options) => {
           requests.push([path, options.artistId, options.cache]);
+          if (fetchError) throw fetchError;
           return payload;
         }
       },
@@ -33,7 +34,7 @@ async function renderHome(payload) {
       "./whats-working-card": { WhatsWorkingCard: "working" },
       "./who-we-pitched": { WhoWePitched: "pitches" },
       "./next-show-readiness": { NextShowReadiness: "readiness", NextShowEmpty: "empty" },
-      "./bandmate-quick-start": { BandmateQuickStart: "quick-start" }
+      "./bandmate-quick-start": { BandmateQuickStart: "quick-start", BandmateHome: "bandmate-home" }
     }
   });
   const tree = await DashboardPage();
@@ -98,4 +99,41 @@ test("independent hub sections survive failure of each other and of the older da
     assert.equal(hub.props[key === "scorecard" ? "automation" : "scorecard"], null);
     assert.ok(tree.indexOf(hub) < tree.findIndex((node) => node.type === "today"));
   }
+});
+
+test("a viewer Home read stays loaded without management cards or a dashboard error", async () => {
+  const tree = await renderHome({
+    artistId: "a",
+    bandmateShow: {
+      artistId: "a", state: "ready", generatedAt: "2030-06-15T12:00:00.000Z",
+      show: {
+        artistId: "a", eventId: "show-1", title: "Metro Friday", startsAt: "2030-06-16T01:30:00.000Z",
+        timezone: "America/Chicago", venueName: "Metro Chicago", loadInAt: "2030-06-16T00:30:00.000Z",
+        setlistId: "set-1", setlistName: "Friday set"
+      }
+    }
+  }, { artistId: "a", memberships: [], isOwner: false, role: "viewer", canManage: false, operatorId: "op-1" });
+  assert.ok(tree.some(({ props }) => props["data-testid"] === "dashboard-viewer-home"));
+  assert.ok(!tree.some(({ props }) => props["data-testid"] === "dashboard-api-unavailable"));
+  assert.ok(!tree.some(({ props }) => props.role === "alert" && String(props.children).includes("dashboard could not be loaded")));
+  assert.ok(!tree.some(({ type }) => type === "today" || type === "week" || type === "pitches"));
+  const hub = tree.find((node) => node.type === "hub");
+  assert.equal(hub.props.canManage, false);
+  assert.equal(hub.props.isOwner, false);
+  assert.equal(hub.props.scorecard, null);
+  assert.equal(hub.props.automation, null);
+  const home = tree.find((node) => node.type === "bandmate-home");
+  assert.equal(home.props.snapshot.show.venueName, "Metro Chicago");
+  assert.equal(home.props.permissionDenied, false);
+});
+
+test("a permission error does not keep a cached gig snapshot on Home", async () => {
+  const tree = await renderHome(null, {
+    artistId: "a", memberships: [], isOwner: true, role: "owner", canManage: true, operatorId: "op-1"
+  }, { status: 403 });
+  assert.ok(tree.some(({ props }) => props["data-testid"] === "dashboard-api-unavailable"));
+  const home = tree.find((node) => node.type === "bandmate-home");
+  assert.equal(home.props.permissionDenied, true);
+  assert.equal(home.props.snapshot.state, "unavailable");
+  assert.equal(home.props.snapshot.show, null);
 });

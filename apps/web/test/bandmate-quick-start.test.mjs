@@ -13,9 +13,15 @@ function load(storage, events) {
       imports: {
         "@storyboard/ui": { SurfaceCard: "section" },
         "next/link": { default: "a" },
+        "@storyboard/shared": {
+          formatRecordedShowTime: () => "Date not recorded",
+          showDayHref: (eventId) => `/show-day?eventId=${eventId}`,
+          stageModeHref: (setlistId) => `/setlists/${setlistId}/stage`
+        },
         "@/components/mobile/command-palette-items": { OPEN_COMMAND_PALETTE_EVENT },
         react: {
           useState: (initial) => mounted.useState(initial),
+          useEffect: () => {},
           useSyncExternalStore: (_subscribe, snapshot, getServerSnapshot) => {
             events.serverSnapshot = getServerSnapshot;
             return snapshot();

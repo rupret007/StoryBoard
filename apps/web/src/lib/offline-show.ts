@@ -3,7 +3,26 @@ import { clearAllCachedStageSetlists, type CachedStageEnvelope } from "./stage-s
 
 const dataCache = "bandduder-shows-v1";
 const scopeKey = "bandduder:offline-scope";
+const bandmateGigPrefix = "storyboard:bandmate-gig:";
 const maxAge = 24 * 60 * 60 * 1000;
+
+function clearBandmateGigCopies() {
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(bandmateGigPrefix)) keys.push(key);
+    }
+    for (const key of keys) localStorage.removeItem(key);
+  } catch {
+    // Sign-out still works when device storage is blocked.
+  }
+  try {
+    window.dispatchEvent(new Event("storyboard-bandmate-gig-clear"));
+  } catch {
+    // In-memory copies disappear with the page when events cannot fire.
+  }
+}
 
 type Snapshot = { kind: "packet"; model: ShowDayModel } | { kind: "stage"; setlist: CachedStageEnvelope };
 type SavedShow = Snapshot & { scope: string; savedAt: number };
@@ -11,6 +30,7 @@ type SavedShow = Snapshot & { scope: string; savedAt: number };
 export function clearOfflineShows() {
   try {
     clearAllCachedStageSetlists();
+    clearBandmateGigCopies();
     localStorage.removeItem(scopeKey);
     void caches.delete(dataCache).catch(() => {});
   } catch {

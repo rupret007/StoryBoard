@@ -123,10 +123,11 @@ export class AuthController {
     const me = await this.auth.getMe(operator.id, session);
     // Only the active membership returned by getMe can supply shell data.
     const artistId = me.currentArtistId ?? me.memberships[0]?.artistId;
+    const membership = me.memberships.find((row) => row.artistId === artistId);
     return {
       ...me,
       ...(operator.devBypass ? { devLogin: true } : {}),
-      ...(shell === "1" && artistId ? { shell: await this.auth.shell(operator, artistId) } : {})
+      ...(shell === "1" && artistId ? { shell: await this.auth.shell(operator, artistId, membership?.role ?? null) } : {})
     };
   }
 

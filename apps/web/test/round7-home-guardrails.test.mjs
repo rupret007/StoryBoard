@@ -31,9 +31,28 @@ test("the selected band owns the hub and its sections add no Home fetches", () =
   const page = read("../src/app/(app)/dashboard/page.tsx");
   assert.equal(page.match(/serverApiFetch</g)?.length, 1);
   assert.match(page, /<HomeHub key=\{access.artistId\}/);
-  for (const file of ["home-hub", "home-quick-actions", "home-scorecard", "home-automation-summary"]) {
+  for (const file of ["home-hub", "home-quick-actions", "home-scorecard", "home-automation-summary", "bandmate-quick-start"]) {
     assert.doesNotMatch(read("../src/app/(app)/dashboard/" + file + ".tsx"), /\b(?:fetch|apiFetch|serverApiFetch)\b/);
   }
   const loaded = page.split('data-testid="dashboard-loaded"')[1];
   assert.match(loaded, /\{hub\}[\s\S]*\{setupCard\}[\s\S]*<TodayCard[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard[\s\S]*Approval results to check[\s\S]*More numbers & tools/);
+  const unavailable = page.slice(
+    page.indexOf('data-testid="dashboard-api-unavailable"'),
+    page.indexOf('data-testid="dashboard-loaded"')
+  );
+  assert.match(unavailable, /\{hub\}[\s\S]*\{setupCard\}[\s\S]*<TodayCard[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard/);
+  assert.match(page, /<BandmateHome[\s\S]*\{setupCard\}[\s\S]*<TodayCard/);
+  assert.match(page, /<BandmateHome[\s\S]*\{hub\}/);
+});
+
+test("viewer Home shell omits approval attention and Gmail connection payloads", () => {
+  const layout = read("../src/app/(app)/layout.tsx");
+  const auth = read("../../api/src/auth/auth.service.ts");
+  const controller = read("../../api/src/auth/auth.controller.ts");
+  assert.match(auth, /role === "viewer"|resolved !== "owner"/);
+  assert.match(controller, /membership\?\.role|membership\.role/);
+  assert.match(layout, /role === "viewer"/);
+  assert.match(layout, /!viewer && me\.shell\?\.artistId === activeArtistId/);
+  assert.match(layout, /viewer \? null/);
+  assert.match(layout, /ConnectGmailBanner/);
 });

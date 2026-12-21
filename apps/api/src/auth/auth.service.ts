@@ -182,7 +182,15 @@ export class AuthService {
     };
   }
 
-  async shell(operator: RequestOperator, artistId: string) {
+  async shell(operator: RequestOperator, artistId: string, role?: string | null) {
+    const resolved = role ?? (await this.prisma.client.artistMembership.findUnique({
+      where: { operatorId_artistId: { operatorId: operator.id, artistId } },
+      select: { role: true }
+    }))?.role ?? null;
+    // Viewers get identity only. Approval attention and Google connection stay unread.
+    if (resolved !== "owner" && resolved !== "member") {
+      return { artistId, approvalAttention: null, gmail: null };
+    }
     const [approvalAttention, gmail] = await Promise.all([
       readApprovalAttention(this.prisma.client, artistId).catch(() => null),
       googleConnectionStatus(this.prisma.client, this.config, operator, artistId).catch(() => null)

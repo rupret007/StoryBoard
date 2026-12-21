@@ -269,7 +269,7 @@ Keep all four actions visible on a normal 390 × 844 phone. Controls must measur
 
 The Home hub wrapped its title in a header element, so the header locator matched both the app banner and the hub. The band name then appeared twice inside header, and e2e/pilot-access.spec.ts failed with a strict mode violation after an invited member joined a band.
 
-**Guardrail:** The hub title block is a plain div, and the app shell keeps the only page banner. apps/web/test/home-hub.test.mjs fails if home-hub.tsx contains a header element.
+**Guardrail:** The hub title block is a plain div, and the app shell keeps the only page banner. apps/web/test/home-hub.test.mjs fails if home-hub.tsx or bandmate-quick-start.tsx contains a header element.
 
 ## Band preferences and Band Memory
 
@@ -453,3 +453,143 @@ Approval decisions used to read the actor role before the transaction. After a d
 - Build the quota race preview at the same fixed clock as the trial. integration/band-routines.test.mjs must exercise quota after the previous occurrence has expired.
 - integration/band-routines.test.mjs exercises a search past 101 misleading campaign names. routine-activation.test.mjs rejects a renamed market and keeps refreshed occurrence fields aligned. band-routine.test.mjs rejects schedule overrides and allows campaign selection only.
 - A two-band viewer sees only the newly saved second-band routine in integration/band-routines.test.mjs. routine-activation.test.mjs compares list and detail hashes and local occurrence refresh through both Chicago DST transitions.
+
+## PR 46 · Bandmate mode
+
+### Bandmate mode is a display preference, not a role
+
+Home can switch between full view and a gig view. The preference is stored per operator and band. Toggling it must not change `canManage`, owner checks, Ask visibility, or approve/send authority.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` writes Bandmate mode for one operator and band, reads a second band and a second operator as full view, and asserts viewer and member authority stay the same after the toggle. `apps/web/e2e/bandmate-mode.spec.ts` opens Bandmate mode, returns to full view, and checks `/auth/me` still reports the same role.
+
+### Load-in uses the recorded show zone and never the phone clock
+
+A Tokyo handset viewing a Chicago gig must still see Chicago local load-in. Missing load-in stays unconfirmed. The start time is never substituted. A missing venue zone is labeled, never invented.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` formats `2030-06-16T00:30:00.000Z` in `America/Chicago` as 7:30 PM CDT with `TZ=Asia/Tokyo`, keeps June 15 on the date line, and requires “Load-in unconfirmed” when `loadInAt` is absent. `apps/web/e2e/bandmate-mode.spec.ts` runs at 390×844 with `timezoneId: "Asia/Tokyo"` and compares the gig view to Show Day.
+
+### Home keeps one selected-band aggregate and omits private notes
+
+Bandmate mode reads the existing `/dashboard/home` snapshot. Opening the gig view must not issue a second Home request or preload Show Day, settlement, advance, or band-week management payloads. The Home projection adds only load-in and the in-band setlist name. Private notes, lyrics, deal terms, and contacts stay off that summary. Basic show details stay available on Free.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` and `apps/web/test/round7-home-guardrails.test.mjs` keep a single Home fetch and forbid fetch helpers in the Bandmate files. The Home service source must select `loadInAt` and `setlistId` and must not select production, travel, hospitality notes, or lyrics. If `bandmateShow` is missing while a next show exists, Home treats the gig as unavailable and does not invent load-in from the week summary. The phone journey counts Home and management requests while Bandmate mode opens.
+
+### Cached gig details cannot cross bands, and stale offline copies stay labeled
+
+A last-good gig copy lives in memory for the current operator and band. Switching bands drops the other band’s copy. Offline or aged copies say they may be stale. A failed Home read is not an empty calendar. Persistent `storyboard:bandmate-gig:` keys are ignored and removed.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` writes two band copies, clears foreign keys, strips private notes from the saved copy, and refuses a snapshot whose `artistId` does not match the selected band. When the live snapshot is unavailable, Bandmate Home may show only that selected-band in-memory copy and must label it stale or offline. A leftover localStorage gig key cannot paint a foreign hall, including when the live aggregate is forced unavailable by the browser fixture and no in-memory copy exists. Empty, unavailable, missing, and stale states have distinct copy. `apps/web/e2e/bandmate-mode.spec.ts` captures success, empty, missing, error, and denied screens in `e2e-artifacts/mobile-390/bandmate-mode-*.png` from the untouched 390×844 viewport.
+
+### Viewers cannot approve or send, and foreign show or setlist links stay denied
+
+Bandmate mode and full Home both hide approve and send for viewers. Show and setlist links are emitted only for the selected band’s recorded ids. A deep link to another band’s show or setlist must not reveal that record.
+
+**Guardrail:** `apps/web/e2e/bandmate-mode.spec.ts` demotes the operator to viewer, checks both views for approve/send controls, and opens a foreign show and setlist. `apps/web/test/home-hub.test.mjs` rejects foreign, malformed, and `javascript:` ids.
+
+### Bandmate mode keeps one banner, four Home actions, and 44px phone controls
+
+The app shell keeps the only banner. Full Home still shows the four quick actions. Gig controls stay at least 44px, wrap at 390px, and remain usable with large text and the keyboard.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` still fails if `home-hub.tsx` adds a header. `apps/web/e2e/bandmate-mode.spec.ts` checks one banner, four actions, overflow, large text, and keyboard open/return.
+
+### Viewer Home does not load management payloads
+
+A viewer opening Home must not trigger metrics, approval attention, band week, Manager, pitches, scorecard, automation, or Google connection reads. `/auth/me?shell=1` returns null approval attention and Gmail status for a viewer, and the layout does not deliver those fields or mount the Gmail banner. The Home JSON is the selected-band gig snapshot only. Returning to full Home must not show a dashboard load error, unavailable scorecard cards, or an unavailable automation summary. Ask plus approve/send stay closed.
+
+**Guardrail:** `apps/api/test/dashboard-home-bandmate.test.mjs` spies a viewer session plus Home read, requires zero `approvalRequest.count` and Google connection lookups, and checks `GET /dashboard/home` JSON has no `stats`, `today`, `bandWeek`, or pitches. A shell lookup that has to resolve the viewer role still skips those management reads. `apps/web/test/round7-home-guardrails.test.mjs` keeps the viewer shell skip in source and requires the layout to withhold shell payloads and the Gmail banner from viewers. `apps/web/test/dashboard-partial-load.test.mjs` renders viewer Home without the unavailable dashboard alert. `apps/web/e2e/bandmate-mode.spec.ts` reads the viewer shell and Home JSON and checks both views for approve/send.
+
+### Bandmate next show is the next confirmed dated gig, not the week hold
+
+The gig view uses one tenant-filtered confirmed upcoming query ordered by `startsAt` then `id`, including dates after this week. A hold, cancelled show, undated row, or another band cannot hide that gig. A failed query stays unavailable and does not fall back to `bandWeek.nextShow`. Timezone stays the event's recorded zone.
+
+**Guardrail:** `apps/api/test/dashboard-home-bandmate.test.mjs` covers a hold before the confirmed show, cancelled, no date, another band, next month, deterministic id order, and a failed query. `apps/web/test/home-hub.test.mjs` reads only the `readBandmateShow` projection and rejects a `bandWeek` fallback on the Home page.
+
+### Permission errors hide cached gigs, and offline proof must keep the saved show on screen
+
+A 401 or 403 Home read must not paint a saved gig, and it must drop that operator and band’s in-memory copy. Logout, operator change, and band change clear leftover gig keys without clearing the presentation preference. Offline mode keeps the selected-band in-memory copy visible and labels it offline and stale. Viewport captures are 390×844 with `fullPage: false` and no scripted scroll.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` requires the offline copy `You are offline` and `This copy may be stale` beside the saved venue and setlist, and a permission-denied Bandmate view must omit that cache, drop leftover gig keys, and keep the presentation preference. Logout and scope-loss events clear the in-memory copy. `apps/web/test/offline-show.test.mjs` clears leftover gig keys on logout cleanup, 401-driven `clearOfflineShows`, operator change, and band change, and keeps the mode preference. `apps/web/e2e/bandmate-mode.spec.ts` goes offline without treating a generic alert as success, then removes membership and asserts the cached hall is gone and `/dashboard/home` is 403.
+
+### Home card order stays intact around the Bandmate wrapper
+
+Full Home and the unavailable branch still render hub, setup, Needs you, next-show readiness, and Coming up in that order. Source tests read the rendered children, not a wrapper placeholder.
+
+**Guardrail:** `apps/web/test/round7-home-guardrails.test.mjs` and `apps/web/test/today-workspaces.test.mjs` keep the loaded order and also check the unavailable branch.
+
+- In home-hub.test.mjs, assert the BandmateHome child identity and render BandmateGigView with its actual props before checking offline and denied copy. A component placeholder cannot prove the presence or absence of cached details.
+
+### Bandmate mode puts load-in and the setlist in the first viewport
+
+Toggling Bandmate mode hides Ask, the four Home actions, the scorecard, and the automation summary so the gig is first. Full view restores those four actions and the existing card order. Viewers never receive unavailable scorecard or automation cards.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` renders Bandmate Home without the full-view management chrome and keeps viewer scorecard and automation sections off HomeHub. `apps/web/e2e/bandmate-mode.spec.ts` asserts load-in and Open setlist are in the untouched 390×844 viewport after the toggle, including at 200% text, then checks full view restores four actions.
+
+### An open gig ages into its stale state without navigation
+
+Freshness is recomputed when the 15-minute threshold passes and when a backgrounded tab becomes visible again. The warning does not wait for another click or a connectivity change.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` opens a fresh Bandmate gig, advances a controlled clock past 15 minutes, fires the scheduled timeout, and requires the stale warning without navigation or a connectivity change. The same test backgrounds the tab, resumes it, and requires the warning after `visibilitychange`.
+
+### Blocked storage keeps Bandmate mode usable and reports the failed save
+
+If `localStorage` throws or rejects a write, the per-operator per-band preference still applies in memory and the toggle reports that the browser could not save Bandmate mode.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` makes the storage getter throw and separately rejects writes, then reads the in-memory mode, requires `writeBandmateMode` to return false, and requires the complete Home wrapper to keep one mounted toggle, keep Bandmate mode usable, and still show `This browser could not save Bandmate mode.` after the switch.
+
+### Stage Mode opened from Home returns to that band’s Home
+
+Open setlist from Bandmate mode uses `?from=home`. Exit stage then goes to `/dashboard` for the current band. Other Stage Mode entries still return to Music & setlists. The phone journey uses the visible Exit stage control, then restores full view.
+
+**Guardrail:** `apps/web/e2e/bandmate-mode.spec.ts` opens the authorized setlist with the keyboard, exits Stage Mode with the visible control, lands on Home, and restores full view. Foreign setlist access stays denied.
+
+### Bandmate toggle announces the next action, not a pressed Full view
+
+The control is an action button named Bandmate mode or Full view. It does not combine a changing name with `aria-pressed`. Home keeps one header and that same toggle mounted across full view and Bandmate mode. The full Home test id stays on the hub.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` requires the Bandmate source to omit `aria-pressed`, keep a single `BandmateModeToggle`, and leave `data-testid="home-hub"` on the hub. `apps/web/e2e/bandmate-mode.spec.ts` checks the accessible name before and after the toggle, keeps keyboard focus on the control, and asserts the toggle has no `aria-pressed` state.
+
+### Recorded load-in uses the real formatter across Chicago DST edges
+
+Bandmate load-in calls `formatRecordedShowTime`. Chicago spring-forward, both fall-back 1:30 AM instants, missing zones, and invalid zones stay labeled from the recorded IANA zone.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` compares Bandmate load-in to the shared formatter for `2026-03-08T07:30:00.000Z`, `2026-03-08T08:30:00.000Z`, `2026-11-01T06:30:00.000Z`, and `2026-11-01T07:30:00.000Z` on a Tokyo device clock.
+
+### Home still performs one aggregate read when Bandmate mode opens
+
+The dashboard page issues one `/dashboard/home` read. Toggling Bandmate mode does not fetch Home again. The API controller’s Home handler calls the aggregate once. Browser proof counts the real server aggregate, because Home is rendered on the server.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` and `apps/web/test/round7-home-guardrails.test.mjs` keep a single Home fetch. `apps/api/test/dashboard-home-bandmate.test.mjs` counts one `DashboardHomeService.read` per `GET /dashboard/home`. The Playwright API preload `apps/api/test/fixtures/home-automation-outage.cjs` appends one marker per safe band id under `apps/web/test-results/bandmate-home` and ignores every other path. `apps/web/e2e/bandmate-mode.spec.ts` requires that marker count to rise by one when Home opens, stay unchanged after the toggle, start the five-second lookup when Home opens, and keep the gig `generatedAt` unchanged after the toggle. Production Home code stays free of that instrumentation.
+
+### Role checks compare the same membership before and after each toggle
+
+Toggling Bandmate mode is a display preference. Owner, member, and viewer roles on the open band stay the same before and after each toggle.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` compares authority for owner, member, and viewer across both toggles. `apps/web/e2e/bandmate-mode.spec.ts` repeats that comparison on the same band membership for all three roles.
+
+- Home publishes a stable stale flag to React rather than a ticking timestamp. The cache test in home-hub.test.mjs must also evict the previous operator and other bands from memory, including under the downlevel test loader.
+- Viewer quick actions link to the setlist library. Tests in home-hub.spec.ts and mobile-visual.spec.ts reject the broken automation anchor and management summary while retaining the member and owner controls.
+
+### Cross-tab sign-out hides gig details that arrived with the page
+
+Logout in one tab clears the offline scope and leftover gig keys. Other tabs receive those storage events, drop the in-memory copy, and hide venue, setlist, and other gig fields even when the current page still holds them in props.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` opens Bandmate Home with a ready snapshot, ignores a mode-preference storage event, then fires an offline-scope storage event and requires the venue to disappear while the unavailable copy remains. `apps/web/e2e/bandmate-mode.spec.ts` opens the gig in one tab, signs out from the Menu drawer in another tab, and requires the first tab to hide the hall without a reload.
+
+### Unavailable or offline Home without a saved copy does not claim saved details
+
+Saved-copy and stale warnings appear only when Bandmate mode is showing a ready gig. An unavailable aggregate, including offline with no in-memory copy, says the show could not be loaded.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` renders unavailable Bandmate Home offline and rejects `Showing saved show details`. `apps/web/e2e/bandmate-mode.spec.ts` forces the Home aggregate unavailable through a fixture signal file named only from a safe band id, then checks foreign leftover storage cannot paint another hall and that offline unavailable Home does not claim a saved copy.
+
+### Home fixture markers stay inside the ephemeral browser test directory
+
+The synthetic Home outage preload may record aggregate calls and force a band unavailable. It must not accept a caller-supplied directory, and a failed marker write must not invent a successful Home read.
+
+**Guardrail:** `apps/api/test/dashboard-home-bandmate.test.mjs` requires the preload to resolve `apps/web/test-results/bandmate-home`, accept only `[A-Za-z0-9_-]` band ids, and keep production Home source free of marker files. Marker write failures are swallowed only in that preload; the browser journey still fails if the count never appears.
+- Expand the mounted toggle once per render in home-hub.test.mjs. Rendering it twice assigns two different state slots and conceals the blocked-storage notification.
+- Wait for the hydrated Home preference before pressing the toggle. In the 200% phone check keep the Gmail setup banner in full Home only, and place the setlist action directly beside load-in. Covered by bandmate-mode.spec.ts.
+- Removing an old gig key must not revoke the session. home-hub.test.mjs checks scope loss and restoration. The phone spec checks the rendered band on Stage return, the pre-toggle snapshot, and both hit points on the fully visible setlist link under 200% text.
+- Stage return tests confirm the actual stage route and Home destination and press Enter on the exit link itself. Avoid a detached keyboard event during the offline status update.
+- Exit stage from Home targets the stable mode toggle. Both owner and viewer journeys verify automatic keyboard focus. At double text size, verify all three secondary fields in full after scrolling, after checking the untouched load-in and setlist action.
+- A fragment alone left focus on the body after Stage exit. Restore focus on hydration for that fragment only, preserving any focus already placed by the user. Both keyboard journeys assert the active control.
+- Capture the error image during the forced outage with its visible alert. The later switch to a permitted band proves safe recovery, a distinct state.

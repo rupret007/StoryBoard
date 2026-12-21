@@ -11,7 +11,7 @@ import type {
   Task,
   WeeklySummary
 } from "@/lib/types";
-import { describeTaskDueDate } from "@storyboard/shared";
+import { describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import {
   ArrowRight,
@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { TodayNextShow } from "@/lib/band-manager-view";
-import { BandmateQuickStart } from "./bandmate-quick-start";
+import { BandmateHome, BandmateQuickStart, type BandmateShowSnapshot } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
 import { NextShowEmpty, NextShowReadiness } from "./next-show-readiness";
 import { TodayCard, type ManagerToday } from "./today-card";
@@ -45,18 +45,36 @@ type DashboardHome = {
   networkLeads: NetworkingLeadList | null;
   pitches: PitchedCampaign[] | null;
   setupStatus: SetupStatus | null;
+  generatedAt?: string | null;
+  bandmateShow?: BandmateShowSnapshot | null;
 };
+
+function bandmateSnapshot(home: DashboardHome | null, artistId: string | undefined): BandmateShowSnapshot | null {
+  if (!artistId) return null;
+  if (!home || home.artistId !== artistId) {
+    return { artistId, state: "unavailable", generatedAt: null, show: null };
+  }
+  if (home.bandmateShow && home.bandmateShow.artistId === artistId) return home.bandmateShow;
+  return { artistId, state: "unavailable", generatedAt: home.generatedAt ?? null, show: null };
+}
+
+function permissionDenied(error: unknown) {
+  return Boolean(error && typeof error === "object" && "status" in error
+    && ((error as { status?: number }).status === 401 || (error as { status?: number }).status === 403));
+}
 
 export default async function DashboardPage() {
   let home: DashboardHome | null = null;
   let access: Awaited<ReturnType<typeof serverBandAccess>> | null = null;
+  let denied = false;
   try {
     access = await serverBandAccess();
     const result = await serverApiFetch<DashboardHome>("/dashboard/home", {
       artistId: access.artistId, cache: "no-store"
     });
     if (result.artistId === access.artistId) home = result;
-  } catch {
+  } catch (error) {
+    denied = permissionDenied(error);
     // Keep the unavailable state separate from a band with no work.
   }
 
@@ -100,28 +118,98 @@ export default async function DashboardPage() {
 
   const hub = access ? (
     <HomeHub key={access.artistId} artistId={access.artistId} artistName={access.artistName}
-      canManage={access.canManage} isOwner={access.isOwner}
+      operatorId={access.operatorId} canManage={access.canManage} isOwner={access.isOwner}
       scorecard={home?.scorecard ?? null} automation={home?.automation ?? null} />
   ) : <PageHeader title="Home" description="Your band could not be verified. Refresh to try again." />;
+  const gig = bandmateSnapshot(home, activeBandId);
+  const viewerHome = access?.role === "viewer" && home?.artistId === access.artistId;
+
+  if (viewerHome && access) {
+    const show = gig?.state === "ready" ? gig.show : null;
+    return (
+      <div className="space-y-5" data-testid="dashboard-viewer-home">
+        <BandmateHome
+          key={access.artistId}
+          operatorId={access.operatorId}
+          artistId={access.artistId}
+          artistName={access.artistName}
+          snapshot={gig}
+          permissionDenied={denied}
+        >
+          {hub}
+          <SurfaceCard>
+            <h2 className="text-lg font-semibold">Next show</h2>
+            {gig?.state === "empty" ? (
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">No upcoming show is recorded for this band.</p>
+            ) : null}
+            {gig?.state === "unavailable" || !gig ? (
+              <p role="alert" className="mt-2 text-sm text-[var(--text-secondary)]">
+                Show details could not be loaded. A missing show is not an empty calendar.
+              </p>
+            ) : null}
+            {show ? (
+              <div className="mt-2 space-y-1 text-sm text-[var(--text-secondary)]">
+                <p className="font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{show.title}</p>
+                <p>{show.venueName ?? "Venue not recorded"}</p>
+                <p>{formatRecordedShowTime(show.startsAt, show.timezone)}</p>
+              </div>
+            ) : null}
+            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+              Viewing this show does not approve or send anything.
+            </p>
+          </SurfaceCard>
+        </BandmateHome>
+      </div>
+    );
+  }
 
   if (commandCenterUnavailable) {
     return (
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
-        {hub}
-        {setupCard}
-        <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-        {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-        <ComingUpCard week={bandWeek} />
-        <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
-          <div className="flex gap-3">
-            <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
-            <div>
-              <p role="alert" className="text-sm text-amber-100">
-                The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
-              </p>
-            </div>
-          </div>
-        </SurfaceCard>
+        {access ? (
+          <BandmateHome
+            key={access.artistId}
+            operatorId={access.operatorId}
+            artistId={access.artistId}
+            artistName={access.artistName}
+            snapshot={denied ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
+            permissionDenied={denied}
+          >
+            {hub}
+            {setupCard}
+            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
+            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
+            <ComingUpCard week={bandWeek} />
+            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
+              <div className="flex gap-3">
+                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
+                <div>
+                  <p role="alert" className="text-sm text-amber-100">
+                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
+                  </p>
+                </div>
+              </div>
+            </SurfaceCard>
+          </BandmateHome>
+        ) : (
+          <>
+            {hub}
+            {setupCard}
+            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
+            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
+            <ComingUpCard week={bandWeek} />
+            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
+              <div className="flex gap-3">
+                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
+                <div>
+                  <p role="alert" className="text-sm text-amber-100">
+                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
+                  </p>
+                </div>
+              </div>
+            </SurfaceCard>
+          </>
+        )}
       </div>
     );
   }
@@ -143,8 +231,15 @@ export default async function DashboardPage() {
     : [];
   return (
     <div className="space-y-5" data-testid="dashboard-loaded">
+      <BandmateHome
+        key={access?.artistId ?? "unverified"}
+        operatorId={access?.operatorId ?? ""}
+        artistId={access?.artistId ?? ""}
+        artistName={access?.artistName ?? ""}
+        snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
+        permissionDenied={denied}
+      >
       {hub}
-
       {setupCard}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
@@ -480,6 +575,7 @@ export default async function DashboardPage() {
         </SurfaceCard>
       ) : null}
       </ClosedDisclosure>
+      </BandmateHome>
     </div>
   );
 }

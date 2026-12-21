@@ -81,7 +81,7 @@ test("the dashboard directs the operator to review saved approval results", asyn
       "./whats-working-card": { WhatsWorkingCard: "div" },
       "./who-we-pitched": { WhoWePitched: "div" },
       "./next-show-readiness": { NextShowReadiness: "div", NextShowEmpty: "div" },
-      "./bandmate-quick-start": { BandmateQuickStart: "div" }
+      "./bandmate-quick-start": { BandmateQuickStart: "div", BandmateHome: "bandmate-home" }
     }
   });
   const tree = elements(await DashboardPage());

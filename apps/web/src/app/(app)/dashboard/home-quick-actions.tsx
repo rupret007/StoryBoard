@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin, Megaphone, MessagesSquare, SlidersHorizontal } from "lucide-react";
+import { MapPin, Megaphone, MessagesSquare, SlidersHorizontal, ListMusic } from "lucide-react";
 import Link from "next/link";
 import { useRef } from "react";
 import { CONTROLLED_AUTOMATION_HREF } from "@/components/controlled-automation-card";
@@ -22,9 +22,15 @@ export function HomeQuickActions({ canManage, isOwner }: { canManage: boolean; i
       <button ref={trigger} className={card} type="button" aria-haspopup="dialog" onClick={() => chooser.current?.showModal()}>
         <MessagesSquare className={icon} aria-hidden />Check Email &amp; Social Replies
       </button>
+      {!canManage ? (
+        <Link className={card} href="/setlists" prefetch={false}>
+          <ListMusic className={icon} aria-hidden />View Setlists
+        </Link>
+      ) : (
       <Link className={card} href={isOwner ? CONTROLLED_AUTOMATION_HREF : "#home-automation"}>
         <SlidersHorizontal className={icon} aria-hidden />{isOwner ? "Adjust Automation Level" : "View Automation"}
       </Link>
+      )}
       <dialog ref={chooser} aria-labelledby="check-replies" onClose={() => trigger.current?.focus()}
         className="m-auto w-80 max-w-[calc(100%-2rem)] rounded-xl bg-[var(--surface-1)] p-4 text-[var(--text-primary)] backdrop:bg-[var(--surface-2)]/80">
         <h2 id="check-replies" className="text-lg font-semibold">Check replies</h2>
