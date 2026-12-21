@@ -332,7 +332,12 @@ export class BookingRepliesService {
             if (resolvedOpportunityId && (venuePassed || venueOffered || repitch)) {
               await tx.$queryRaw`SELECT id FROM "BookingOpportunity" WHERE id = ${resolvedOpportunityId} AND "artistId" = ${artistId} FOR NO KEY UPDATE`;
             }
-            const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : venueEvidence.length ? { evidence: venueEvidence } : {}) } });
+            const replyTo = message.headers?.["reply-to"]?.trim().toLowerCase();
+            const replyAddress = replyTo?.match(/^[^<>,]*<([^<>,]+)>$/)?.[1] ?? replyTo;
+            const reply = await tx.bookingReply.create({ data: { artistId,
+              hadCc: Boolean(message.headers?.cc?.trim()),
+              replyToMismatch: Boolean(replyAddress && replyAddress !== message.fromEmail.trim().toLowerCase()),
+              recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : venueEvidence.length ? { evidence: venueEvidence } : {}) } });
             const latestDecision = (venuePassed || venueOffered || Boolean(repitch)) &&
               !await tx.bookingReply.findFirst({
                 where: {

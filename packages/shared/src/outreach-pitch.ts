@@ -26,7 +26,7 @@ export function generateTailoredPitch(
   const window = options.window || target.window;
   const genre = profile.genres?.slice(0, 2).join(" and ");
   const intro = `We're ${bandName}${profile.homeCity ? " from " + profile.homeCity : ""}.${genre ? " We play " + genre + "." : ""}`;
-  const set = setLengthMinutes ? `We can play a ${setLengthMinutes}-minute set.` : "";
+  const set = setLengthMinutes ? `We can play a ${setLengthMinutes} minute set.` : "";
   const promo = profile.activePromoUrl || profile.liveVideoUrl || profile.pressKitUrl;
   const linkLabel = profile.activePromoUrl
     ? profile.activePromoTitle || "Listen here"

@@ -132,6 +132,10 @@ enum AuditSeverity {
 }
 
 enum ContactKind {
+  festival
+  press_radio
+  fan
+  local_band
   general
   promoter
   venue_staff
@@ -580,6 +584,8 @@ model CalendarFeedToken {
 }
 
 model Artist {
+  billCommitments BillCommitment[]
+  guardrailReports OutreachGuardrailReport[]
   voicePreferences BandVoicePreferences?
   memoryRules BandMemoryRule[]
 
@@ -1382,6 +1388,7 @@ model Contact {
 }
 
 model BookingOpportunity {
+  billCommitments BillCommitment[]
   id                    String                     @id @default(cuid())
   artistId              String
   venueId               String?
@@ -1638,6 +1645,8 @@ model ArtistBookingReplySettings {
 }
 
 model BookingReply {
+  replyToMismatch Boolean @default(false)
+  hadCc           Boolean @default(false)
   id                    String                       @id @default(cuid())
   artistId              String
   recipientId           String
@@ -1751,6 +1760,7 @@ model ApprovalDecision {
 }
 
 model ApprovalRequest {
+  guardrailReports OutreachGuardrailReport[]
   /// Incremented on every content edit. Approval binds to one revision.
   revision    Int     @default(1)
   /// sha256 of the canonical IMMUTABLE OUTBOUND ENVELOPE (see approvalContentCanonical). Backfilled for legacy rows.
@@ -1878,6 +1888,7 @@ model IntegrationConnection {
 }
 
 model BandEvent {
+  billCommitments BillCommitment[]
   id                     String                  @id @default(cuid())
   artistId               String
   opportunityId          String?                 @unique
@@ -3041,6 +3052,7 @@ enum NetworkLedgerDirection {
 
 /// Someone worth knowing who is not a room: a band, promoter, venue staff, or scene connector. Per band.
 model NetworkConnection {
+  billCommitments BillCommitment[]
   id                 String                   @id @default(cuid())
   artistId           String
   kind               NetworkConnectionKind
@@ -3100,6 +3112,7 @@ model NetworkConnectionVenue {
 
 /// A logged conversation event. network_touch_same_band checks connectionId and approvalRequestId.
 model NetworkTouch {
+  billCommitments BillCommitment[]
   id                  String            @id @default(cuid())
   artistId            String
   connectionId        String
@@ -3249,4 +3262,54 @@ model BandMemoryRule {
   updatedAt DateTime @updatedAt
 
   @@index([artistId, enabled])
+}
+
+enum BillCommitmentStatus {
+  asked
+  tentative
+  confirmed
+  declined
+}
+
+model BillCommitment {
+  id                    String @id @default(cuid())
+  artistId              String
+  opportunityId         String?
+  eventId               String?
+  connectionId          String
+  status                BillCommitmentStatus @default(asked)
+  evidenceTouchId       String?
+  confirmedByOperatorId String?
+  confirmedAt           DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  artist                Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  connection            NetworkConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  opportunity           BookingOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  event                 BandEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  evidenceTouch         NetworkTouch? @relation(fields: [evidenceTouchId], references: [id], onDelete: SetNull)
+
+  @@unique([artistId, connectionId, opportunityId])
+  @@index([artistId, status])
+}
+
+model OutreachGuardrailReport {
+  id               String @id @default(cuid())
+  artistId         String
+  approvalId       String
+  revision         Int
+  contentHash      String @db.Char(64)
+  policyVersion    String @db.VarChar(40)
+  evidenceHash     String @db.Char(64)
+  evidenceVersions Json
+  evaluatedAt      DateTime @default(now())
+  verdict          String @db.VarChar(8)
+  findings         Json
+  critique         Json?
+  createdAt        DateTime @default(now())
+  artist           Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  approval         ApprovalRequest @relation(fields: [approvalId, artistId], references: [id, artistId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([approvalId, revision, policyVersion, evidenceHash], map: "guardrail_snapshot_key")
+  @@index([artistId, verdict, createdAt])
 }

@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
+import { GuardrailBand } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
@@ -214,6 +215,7 @@ export function ApprovalsClient({
   const hasActiveWork = queue.counts.attentionTotal > 0;
 
   return (
+    <GuardrailBand.Provider value={artistId}>
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
@@ -489,6 +491,7 @@ export function ApprovalsClient({
         </section>
       ) : null}
     </div>
+    </GuardrailBand.Provider>
   );
 }
 
@@ -807,7 +810,10 @@ function ApprovalCard({
             <ApprovalMetadata approval={approval} />
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
-            <ApprovalEmailPreview payload={approval.payload} id={approval.id} />
+            <ApprovalEmailPreview payload={approval.payload} id={approval.id}
+              check={["pending", "proposed", "approved"].includes(approval.status) &&
+                ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType)}
+              key={approval.updatedAt} />
             {approval.actionType === "calendar_hold_batch" ? <CalendarApprovalPreview payload={approval.payload} /> : null}
             {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
               <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>

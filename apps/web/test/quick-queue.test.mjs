@@ -29,7 +29,7 @@ function load(requests, refreshes, respond = async () => ({}), { effects = [], d
   return component;
 }
 
-const text = (tree) => elements(tree).flatMap(({ type, props }) => typeof type === "function"
+const text = (tree) => elements(tree).flatMap(({ type, props }) => typeof type === "function" && type.name !== "GuardrailBadge"
   ? [text(type(props))]
   : [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
 const buttons = (tree, label) => elements(tree).filter(({ type, props }) => type === "button" && text({ type, props }) === label);

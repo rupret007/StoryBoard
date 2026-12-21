@@ -1,3 +1,4 @@
+import { outreachIntentSchema } from "../outreach-guardrails/types";
 import { z } from "zod";
 
 export const gmailDraftSchema = z.object({
@@ -13,10 +14,12 @@ export const gmailDraftSchema = z.object({
 export const campaignFollowUpDueAtSchema = z.string().datetime({ offset: true });
 
 export const outboundEmailBatchPayloadSchema = z.object({
+  intent: outreachIntentSchema.optional(),
   drafts: z
     .array(
       z.object({
         venueId: z.string().optional(),
+        intent: outreachIntentSchema.optional(),
         message: gmailDraftSchema
       })
     )

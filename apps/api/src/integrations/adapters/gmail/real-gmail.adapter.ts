@@ -135,6 +135,10 @@ export class RealGmailAdapter implements GmailAdapter {
         threadId: message.threadId,
         ...(header(headers, "Message-ID") ? { rfcMessageId: header(headers, "Message-ID") } : {}),
         fromEmail,
+        headers: Object.fromEntries(["reply-to", "cc"].flatMap(name => {
+          const values = headers?.filter(h => h.name?.toLowerCase() === name).map(h => h.value).filter(Boolean);
+          return values?.length ? [[name, values.join(", ")]] : [];
+        })),
         ...(match?.[1]?.trim() ? { fromName: match[1].trim() } : {}),
         ...(header(headers, "Subject") ? { subject: header(headers, "Subject") } : {}),
         ...(message.snippet ? { snippet: message.snippet.slice(0, 500) } : {}),

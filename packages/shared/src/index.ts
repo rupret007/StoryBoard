@@ -138,3 +138,4 @@ export * from "./band-voice";
 
 export * from "./approval-envelope";
 export * from "./approval-lifecycle-stage";
+export * from "./outreach-guardrails";

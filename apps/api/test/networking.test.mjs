@@ -1,3 +1,4 @@
+import { isolatedGuardrails } from "./guardrail-store.mjs";
 import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
@@ -698,7 +699,7 @@ test("the execution claim rechecks the link and approval version before the adap
         mode: "mock", draftMessage: async (item) => { drafts.push(item.to); return { draftId: "draft", preview: "Hello" }; },
         sendMessage: async () => assert.fail("networking cannot send")
       } })
-    }, { enqueueApprovalNotify: async () => {} });
+    }, { enqueueApprovalNotify: async () => {} }, undefined, isolatedGuardrails());
     Object.assign(approval, boundFixture(approval));
     Object.assign(client, decisionFixture(client.approvalRequest.findFirst));
     client.artistMembership = { findUnique: async () => ({ role: "owner" }) };

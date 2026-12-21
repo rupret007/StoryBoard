@@ -86,6 +86,8 @@ export const ARTIST_EXPORT_TABLES = [
   "BandReplyVoice",
   "BandVoicePreferences",
   "BandMemoryRule",
+  "BillCommitment",
+  "OutreachGuardrailReport",
   "NetworkConnection",
   "NetworkTouch",
   "NetworkLedgerEntry",
