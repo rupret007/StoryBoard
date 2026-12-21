@@ -269,3 +269,21 @@ function holdLine(row: ListedHold, today: string): string {
     row.state === "no_expiry" ? null : last ? `last day ${last}` : "last day not set"
   ].filter((part): part is string => Boolean(part)).join(" - ");
 }
+
+export function festivalQuestion(value:string) {
+  const match = /^(?:please )?(?:(?:find|show|list|which|what|search for|look up)(?: me| us)? )?(?:music )?festivals(?: are)? within (\d+)\s*(?:mi|miles?)(?: (?:of|from) (.{1,100}))?$/i.exec(value);
+  return match ? {kind:"festivals" as const,radius:Number(match[1]),market:match[2] ?? ""} : null;
+}
+
+export function presentFestivalRead(result:import("@storyboard/shared").FestivalSearchResult, market:string) {
+  const normalized = market.trim().toLowerCase();
+  const city = result.homeCity?.toLowerCase();
+  const matches = !normalized || ["home","our home","us",city].includes(normalized)
+    || (normalized === "dfw" && ["dallas","fort worth","dallas-fort worth"].includes(city ?? "") && result.homeRegion === "TX");
+  if (!matches) return "That market differs from the band profile. Confirm a starting venue in Prospects.";
+  return [
+    `Saved festivals within ${result.radius} miles of ${result.origin} · ${result.nearby.length} in range, ${result.unknown.length} with unknown distance.`,
+    ...result.nearby.slice(0,5).map(r=>`${r.name} · ${r.miles?.toFixed(1)} mi. ${r.fit} ${r.status}`),
+    result.notice
+  ].join("\n");
+}

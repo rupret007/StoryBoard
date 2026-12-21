@@ -1,5 +1,6 @@
 "use client";
 
+import { FestivalSearch } from "./festival-search";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { Compass, ExternalLink, Plus, Search, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -29,6 +30,7 @@ function messageFrom(error: unknown) {
 }
 
 export function ProspectsClient({
+  festivalListingsLicensed = false,
   artistId,
   accessState,
   loadError,
@@ -40,6 +42,7 @@ export function ProspectsClient({
   contacts,
   sprints
 }: {
+  festivalListingsLicensed?: boolean;
   artistId: string | null;
   accessState: "manage" | "read_only" | "unavailable";
   loadError: string | null;
@@ -181,6 +184,7 @@ export function ProspectsClient({
         </p>
       ) : null}
 
+      {artistId && canManage && <FestivalSearch artistId={artistId} canManage={canManage && festivalListingsLicensed} />}
       <BookingProfileSummary initialProfile={profileAvailable ? initialProfile : null} />
       <fieldset disabled={!canManage} className="min-w-0 space-y-6">
       <SurfaceCard>

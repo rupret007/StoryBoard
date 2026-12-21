@@ -19,9 +19,17 @@ const ui = {
 const summary = loadWebModule("../src/components/booking-profile-summary.tsx", {
   imports: { "@storyboard/ui": ui, "next/link": { default: "a" } }
 });
+const festivalSearch = loadWebModule(route + "/festival-search.tsx", {
+  imports: {
+    "@storyboard/ui": ui,
+    "next/navigation": { useSearchParams: () => new URLSearchParams("festivalRadius=140") },
+    "@/lib/api": { scopedApiFetch: () => () => assert.fail("Unexpected festival request") }
+  }
+});
 const prospectsClient = loadWebModule(`${route}/prospects-client.tsx`, {
   imports: {
     "@storyboard/ui": ui,
+    "./festival-search": festivalSearch,
     "next/navigation": { useRouter: () => ({}) },
     "@/lib/api": { scopedApiFetch: () => () => assert.fail("Unexpected client request") },
     "@/components/booking-profile-summary": summary,
@@ -29,9 +37,10 @@ const prospectsClient = loadWebModule(`${route}/prospects-client.tsx`, {
   }
 });
 
-async function renderProspects({ accessState = "manage", unavailable = [] } = {}) {
+async function renderProspects({ accessState = "manage", unavailable = [], license } = {}) {
   const artistId = "test-band";
   const { default: ProspectsPage } = loadWebModule(`${route}/tab.tsx`, {
+    globals: {process: {env: {TICKETMASTER_FESTIVAL_LICENSED:license}}},
     imports: {
       "@storyboard/ui": ui,
       "./prospects-client": prospectsClient,
@@ -117,4 +126,14 @@ test("the Band profile editor still never claims a missing profile when it faile
   assert.match(profileForm, /readiness \? \(readiness\.ready \? "Ready to book"[^\n]+: "Profile unavailable"/);
   assert.match(profileForm, /const canEdit = Boolean\(artistId && initialProfile\)/);
   assert.match(profileForm, /disabled=\{!canEdit \|\| busy\}/);
+});
+
+test("festival research renders local radius without a provider and only offers licensed consent to managers", async () => {
+  for (const license of [undefined, "false", "TRUE", "true"]) {
+    const html = await renderProspects({license});
+    assert.match(html,/Festival research/);
+    assert.match(html,/name="radius" value="140"/);
+    assert.equal(html.includes("Share start coordinates"),license === "true");
+    assert.doesNotMatch(await renderProspects({license,accessState:"read_only"}),/Share start coordinates/);
+  }
 });
