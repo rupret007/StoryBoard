@@ -17,7 +17,34 @@ export class StripeAdapter {
 
   private client() {
     if (!this.key || !this.isCheckoutConfigured()) throw new ServiceUnavailableException("Stripe is unavailable.");
-    return new Stripe(this.key);
+    return new Stripe(this.key, { maxNetworkRetries: 1, timeout: 5000 });
+  }
+
+  private isProPrice(price: Stripe.Price, allowedId = this.priceId) {
+    return price.id === allowedId && price.currency === "usd" &&
+      price.unit_amount === PLAN_TIERS.PRO.monthlyPriceCents &&
+      price.recurring?.interval === "month" && price.recurring.interval_count === 1 &&
+      price.recurring.usage_type === "licensed";
+  }
+
+  async retrieveSubscription(id: string, boundPrice?: string) {
+    const client = this.client();
+    const subscription = await client.subscriptions.retrieve(id);
+    const item = subscription.items.data[0];
+    // Existing subscribers can keep an archived price, but never a different product.
+    const single = item && !subscription.items.has_more && subscription.items.data.length === 1 && item.quantity === 1;
+    let pro = single && this.isProPrice(item.price);
+    if (single && !pro && boundPrice && boundPrice !== this.priceId && this.isProPrice(item.price, boundPrice)) {
+      const configured = await client.prices.retrieve(this.priceId!);
+      const productId = (value: Stripe.Price["product"]) => typeof value === "string" ? value : value?.id;
+      const product = productId(configured.product);
+      pro = configured.id === this.priceId && Boolean(product) && product === productId(item.price.product);
+    }
+    return {
+      id: subscription.id, customer: subscription.customer, metadata: subscription.metadata,
+      status: subscription.status, cancel_at_period_end: subscription.cancel_at_period_end,
+      items: { data: pro && item ? [{ price: item.price.id, current_period_end: item.current_period_end }] : [] }
+    };
   }
 
   async createCheckoutSession(input: {
@@ -25,9 +52,7 @@ export class StripeAdapter {
   }) {
     const client = this.client();
     const price = await client.prices.retrieve(this.priceId!);
-    if (!price.active || price.currency !== "usd" || price.unit_amount !== PLAN_TIERS.PRO.monthlyPriceCents ||
-        price.recurring?.interval !== "month" || price.recurring.interval_count !== 1 ||
-        price.recurring.usage_type !== "licensed") {
+    if (!price.active || !this.isProPrice(price)) {
       throw new ServiceUnavailableException("The monthly Pro price needs to be checked.");
     }
     const metadata = { artistId: input.artistId };

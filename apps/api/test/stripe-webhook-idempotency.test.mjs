@@ -1213,3 +1213,24 @@ test("in-limit Stripe webhook over a real socket is delivered to the handler", a
     assert.equal(response.body, JSON.stringify({ ok: true }));
   });
 });
+
+test("failed preparation leaves no receipt and completed retries skip provider work", async () => {
+  const store = claimStore();
+  const service = new StripeWebhookIdempotencyService(store.prisma);
+  const event = { id: "evt_prepare", type: "customer.subscription.updated" };
+  let calls = 0;
+  service.usePreparation(async input => {
+    if (++calls === 1) throw new Error("offline");
+    return input;
+  });
+  const run = () => service.runVerified(event, async () => "done");
+  store.seed("evt_busy_prepare");
+  await assert.rejects(service.runVerified({ ...event, id: "evt_busy_prepare" }, async () => "done"),
+    isStripeWebhookInFlightError);
+  assert.equal(calls, 0);
+  await assert.rejects(run(), /offline/);
+  assert.equal(store.row(event.id), undefined);
+  assert.equal((await run()).duplicate, false);
+  assert.equal((await run()).duplicate, true);
+  assert.equal(calls, 2);
+});

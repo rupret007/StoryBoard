@@ -21,10 +21,15 @@ export async function readGrant(db: PlanReader, artistId: string) {
       throw new ServiceUnavailableException("Could not verify the band plan.");
     }
   }
-  const status = row?.billingStatus;
+  // Re-evaluate the paid interval on every read, including deferred work.
+  // Missing rows and manual pilot grants retain their existing rollout policy.
+  const expired = Boolean(row?.stripeSubscriptionId &&
+    (!row.currentPeriodEnd || row.currentPeriodEnd.getTime() <= Date.now()));
+  const status = expired && row?.cancelAtPeriodEnd ? "canceled"
+    : expired && row?.billingStatus === "active" ? "past_due" : row?.billingStatus;
   const billingStatus: BandPlan["billingStatus"] =
     status === "active" || status === "past_due" || status === "canceled" ? status : "waitlist_beta";
-  const tier = normalizePlanTier(row?.plan);
+  const tier: BandPlan["tier"] = expired || status === "canceled" ? "FREE" : normalizePlanTier(row?.plan);
   const parsedPlanLimits = row?.limits ? bandLimitsSchema.safeParse(row.limits) : null;
   const planOverrides = parsedPlanLimits?.success ? parsedPlanLimits.data : {};
   return {
