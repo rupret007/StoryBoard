@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "../generated/prisma/client";
 import { StripeWebhookEventStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
+import type { StripeWebhookEvent } from "./stripe-webhook-signature";
 
 export const STRIPE_WEBHOOK_CLAIM_LEASE_MS = 5 * 60 * 1000;
 export const STRIPE_WEBHOOK_IN_FLIGHT_CODE = "STRIPE_WEBHOOK_IN_FLIGHT";
@@ -26,6 +27,9 @@ export function isStripeWebhookInFlightError(
       error.code === STRIPE_WEBHOOK_IN_FLIGHT_CODE
   );
 }
+
+export const onStripeCommit = Symbol("onStripeCommit");
+export type PreparedStripeEvent = StripeWebhookEvent & { [onStripeCommit]?: () => void };
 
 export type StripeWebhookWork<T> = (tx: Prisma.TransactionClient) => Promise<T>;
 
@@ -51,6 +55,34 @@ export class StripeWebhookIdempotencyService {
   private readonly log = new Logger(StripeWebhookIdempotencyService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  private prepare?: (event: StripeWebhookEvent) => Promise<PreparedStripeEvent>;
+
+  usePreparation(prepare: (event: StripeWebhookEvent) => Promise<PreparedStripeEvent>) {
+    this.prepare = prepare;
+  }
+
+  async runVerified<T>(
+    event: StripeWebhookEvent,
+    work: (prepared: StripeWebhookEvent, tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<StripeWebhookRunResult<T>> {
+    // Avoid provider I/O for durable duplicates. runOnce remains the definitive
+    // lease check if another delivery commits while preparation is in flight.
+    let prepared: PreparedStripeEvent = event;
+    if (this.prepare) {
+      const receipt = await this.prisma.client.stripeWebhookEvent.findUnique({
+        where: { eventId: event.id }, select: { status: true, appliedAt: true, leaseExpiresAt: true }
+      });
+      if (receipt?.status === "completed") return { duplicate: true };
+      if (receipt && !receipt.appliedAt && receipt.leaseExpiresAt.getTime() > Date.now()) {
+        throw new StripeWebhookInFlightError(event.id);
+      }
+      if (!receipt?.appliedAt) prepared = await this.prepare(event);
+    }
+    const outcome = await this.runOnce(event.id, tx => work(prepared, tx), event.type);
+    if (!outcome.duplicate) prepared[onStripeCommit]?.();
+    return outcome;
+  }
 
   /**
    * Claim a Stripe event id after signature verification.
@@ -277,11 +309,8 @@ export class StripeWebhookIdempotencyService {
           lastError: null
         }
       });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      this.log.warn(
-        `stripe webhook ${eventId} applied claim could not be promoted to completed: ${detail}`
-      );
+    } catch {
+      this.log.warn("Stripe applied receipt promotion failed");
     }
   }
 }

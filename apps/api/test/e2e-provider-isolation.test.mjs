@@ -12,6 +12,7 @@ const { MembershipService } = require("../dist/auth/membership.service.js");
 test("browser environment selects only mock adapters and disables provider automation", () => {
   const inherited = {
     NODE_ENV: "development",
+    STRIPE_SECRET_KEY: "synthetic", STRIPE_PRO_PRICE_ID: "synthetic", STRIPE_WEBHOOK_SECRET: "synthetic",
     DATABASE_URL: "postgresql://localhost/storyboard_test",
     REDIS_URL: "redis://localhost:6379",
     SESSION_SECRET: "synthetic-test-session-secret",
@@ -28,6 +29,9 @@ test("browser environment selects only mock adapters and disables provider autom
     ENABLE_QUEUE_WORKER: "true"
   };
   const env = validateEnv(buildE2eEnvironment(inherited));
+  assert.equal(env.STRIPE_SECRET_KEY, undefined);
+  assert.equal(env.STRIPE_WEBHOOK_SECRET, undefined);
+  assert.equal(env.STRIPE_PRO_PRICE_ID, "");
   assert.deepEqual(providerModes(buildAdapterRegistry(env)), {
     gmail: "mock", calendar: "mock", drive: "mock", bandsintown: "mock",
     ticketmaster: "mock", youtube: "mock", spotify: "mock"

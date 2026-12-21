@@ -13,9 +13,11 @@ const { StripeAdapter } = require("../dist/billing/adapters/stripe.adapter.js");
 const { MembershipService } = require("../dist/auth/membership.service.js");
 const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 const keys = { STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_PRO_PRICE_ID: "price_pro", STRIPE_WEBHOOK_SECRET: "whsec_fake" };
-const checkout = { client_reference_id: "a", customer: "cus_a", subscription: "sub_a" };
+const { StripeWebhookController } = require("../dist/integrations/stripe-webhook.controller.js");
+const { StripeWebhookIdempotencyService } = require("../dist/integrations/stripe-webhook-idempotency.service.js");
+const checkout = { mode: "subscription", payment_status: "paid", client_reference_id: "a", customer: "cus_a", subscription: "sub_a" };
 
-function fixture(env = keys) {
+function fixture(env = keys, route = "billing") {
   const rows = [
     { artistId: "a", plan: "free", billingStatus: "waitlist_beta" },
     { artistId: "b", plan: "pro", stripeCustomerId: "cus_b", stripeSubscriptionId: "sub_b", billingStatus: "active" }
@@ -35,23 +37,33 @@ function fixture(env = keys) {
   } };
   const config = { get: key => env[key], getOrThrow: () => "https://band.example" };
   const stripe = new StripeAdapter(config);
-  const billing = new BillingService(prisma, stripe, config);
+  const state = { customer: "cus_a", metadata: { artistId: "a" }, status: "active",
+    items: { data: [{ price: "price_pro", current_period_end: 2100000000 }] } };
+  stripe.retrieveSubscription = async id => ({ ...state, id });
   const seen = new Set();
-  const controller = new BillingController(new MembershipService(prisma), new RolePolicyService(prisma), billing, stripe, {
-    async runOnce(id, run) {
-      if (seen.has(id)) return { duplicate: true };
-      await run({ artistPlan, artist: prisma.client.artist });
-      seen.add(id);
-      return { duplicate: false };
-    }
+  prisma.client.stripeWebhookEvent = { findUnique: async ({ where }) => seen.has(where.eventId) ? { status: "completed" } : null };
+  prisma.client.$queryRaw = async (_, artistId) => rows.filter(row => row.artistId === artistId)
+    .map(row => ({ version: JSON.stringify(row) }));
+  const receipts = new StripeWebhookIdempotencyService(prisma);
+  receipts.runOnce = async (id, run) => {
+    if (seen.has(id)) return { duplicate: true };
+    await run(prisma.client);
+    seen.add(id);
+    return { duplicate: false };
+  };
+  const billing = new BillingService(prisma, stripe, config, receipts);
+  billing.onModuleInit();
+  const controller = new BillingController(new MembershipService(prisma), new RolePolicyService(prisma), billing, stripe, receipts);
+  const webhook = route === "billing" ? controller : new StripeWebhookController(config, receipts, {
+    process: (event, tx) => billing.handleWebhookEvent(event, tx)
   });
   function deliver(type, object, id = type) {
-    const rawBody = JSON.stringify({ id: "evt_" + id.replaceAll(".", "_"), type, data: { object } });
+    const rawBody = JSON.stringify({ created: 1700000000, id: "evt_" + id.replaceAll(".", "_"), type, data: { object } });
     const time = Math.floor(Date.now() / 1000);
     const sig = createHmac("sha256", keys.STRIPE_WEBHOOK_SECRET).update(`${time}.${rawBody}`).digest("hex");
-    return controller.webhook({ rawBody }, `t=${time},v1=${sig}`);
+    return webhook.webhook({ rawBody }, `t=${time},v1=${sig}`);
   }
-  return { rows, billing, controller, stripe, deliver, artistPlan };
+  return { state, webhook, rows, billing, controller, stripe, deliver, artistPlan };
 }
 
 test("missing any key disables both sessions without outbound requests", () => assertZeroProviderCalls(async () => {
@@ -82,7 +94,7 @@ test("webhooks require the exact signed body and deduplicate a completed Checkou
   const type = "checkout.session.completed";
   assert.deepEqual(await deliver(type, checkout), { ok: true, duplicate: false });
   assert.deepEqual(rows[0], { artistId: "a", plan: "pro", billingStatus: "active", stripeCustomerId: "cus_a",
-    stripeSubscriptionId: "sub_a", stripePriceId: "price_pro", cancelAtPeriodEnd: false, currentPeriodEnd: null });
+    stripeSubscriptionId: "sub_a", stripePriceId: "price_pro", cancelAtPeriodEnd: false, currentPeriodEnd: new Date(2100000000000) });
   await deliver("customer.subscription.deleted", { id: "sub_a", customer: "cus_a" });
   assert.deepEqual(await deliver(type, checkout), { ok: true, duplicate: true });
   assert.equal(rows[0].plan, "free");
@@ -95,13 +107,17 @@ test("webhooks require the exact signed body and deduplicate a completed Checkou
 });
 
 test("subscription and invoice changes resolve by metadata, customer or subscription", async () => {
-  const { rows, deliver, billing } = fixture();
+  const { rows, deliver, billing, state } = fixture();
   const obj = { id: "sub_a", customer: "cus_a" };
+  state.status = "trialing";
   await deliver("customer.subscription.created", { ...obj, metadata: { artistId: "a" }, status: "trialing" });
   assert.equal(rows[0].billingStatus, "active");
-  await deliver("invoice.payment_failed", { customer: "cus_a" });
+  state.status = "past_due";
+  await deliver("invoice.payment_failed", { customer: "cus_a", subscription: "sub_a" });
   assert.equal(rows[0].billingStatus, "past_due");
   for (const status of ["active", "past_due", "unpaid", "incomplete_expired", "canceled"]) {
+    Object.assign(state, { status, cancel_at_period_end: true });
+    state.items.data[0].current_period_end = 1900000000;
     await deliver("customer.subscription.updated", { id: "sub_a", status, cancel_at_period_end: true,
       items: { data: [{ current_period_end: 1900000000, price: { id: "price_pro" } }] } }, status);
     const view = await billing.getStatus("a");
@@ -165,9 +181,11 @@ test("the SDK sends one monthly Pro item and both artist references, and rejects
 });
 
 test("a returning customer can replace a canceled subscription without a late deletion canceling the new one", async () => {
-  const { deliver, rows, billing, stripe } = fixture();
+  const { deliver, rows, billing, stripe, state } = fixture();
   await deliver("checkout.session.completed", checkout, "first");
+  state.status = "canceled";
   await deliver("customer.subscription.updated", { id: "sub_a", customer: "cus_a", status: "canceled" });
+  state.status = "active";
   stripe.createCheckoutSession = input => input;
   assert.equal((await billing.createCheckoutSession("a")).customerId, "cus_a");
   await deliver("checkout.session.completed", { ...checkout, subscription: "sub_new" }, "second");
@@ -262,3 +280,145 @@ test("Checkout uses a stable Stripe idempotency key for the band's current billi
   assert.equal(keysSeen[0], keysSeen[1]);
   assert.match(keysSeen[0], /^bandduder-pro-checkout:a:/);
 });
+
+for (const route of ["billing", "integrations"]) {
+  test(route + " reconciles signed Checkout, outage, replacement and stale invoices", async () => {
+    const { state, webhook, controller, stripe, deliver, rows } = fixture(keys, route);
+    const before = structuredClone(rows);
+    const type = "checkout.session.completed";
+    await assert.rejects(webhook.webhook({ rawBody: "{}" }, "t=1,v1=bad"), { status: 400 });
+    const time = Math.floor(Date.now() / 1000);
+    const signed = JSON.stringify({ id: "evt_raw", type, data: { object: checkout } });
+    const mac = createHmac("sha256", keys.STRIPE_WEBHOOK_SECRET).update(time + "." + signed).digest("hex");
+    await assert.rejects(webhook.webhook({ rawBody: signed + " " }, "t=" + time + ",v1=" + mac), { status: 400 });
+    const disabled = fixture({ STRIPE_WEBHOOK_SECRET: keys.STRIPE_WEBHOOK_SECRET }, route);
+    disabled.stripe.retrieveSubscription = async () => assert.fail("disabled provider lookup");
+    await assert.rejects(disabled.deliver(type, checkout), { status: 503 });
+    assert.deepEqual(disabled.rows, before);
+    stripe.createCheckoutSession = input => input;
+    const owner = { id: "owner" };
+    await controller.checkout(owner, {}, "a");
+    assert.equal((await controller.status(owner, { query: { billing: "success" } }, "a")).tier, "FREE");
+    await deliver(type, { ...checkout, customer: "cus_b" }, "foreign");
+    await deliver(type, { ...checkout, line_items: { data: [{ price: "price_other" }] } }, "wrong_line");
+    await deliver(type, { ...checkout, metadata: { artistId: "b" } }, "conflict");
+    state.customer = "cus_b";
+    await deliver(type, checkout, "provider_customer");
+    state.customer = "cus_a";
+    const items = state.items;
+    state.items = { data: [] };
+    await deliver(type, checkout, "empty");
+    state.items = { data: [{ price: "price_other", current_period_end: 2100000000 }] };
+    await deliver(type, checkout, "wrong");
+    state.items = items;
+    const retrieve = stripe.retrieveSubscription;
+    stripe.retrieveSubscription = async () => { throw new Error("offline"); };
+    await assert.rejects(deliver(type, checkout, "retry"), { status: 503 });
+    assert.deepEqual(rows, before);
+    stripe.retrieveSubscription = retrieve;
+    assert.equal((await deliver(type, checkout, "retry")).duplicate, false);
+    stripe.retrieveSubscription = async () => { throw new Error("duplicate called provider"); };
+    assert.equal((await deliver(type, checkout, "retry")).duplicate, true);
+    stripe.retrieveSubscription = retrieve;
+    assert.equal(rows[0].plan, "pro");
+    await deliver("customer.subscription.deleted", { customer: "cus_a", id: "sub_a" });
+    await deliver("customer.subscription.updated", { customer: "cus_a", id: "sub_a", status: "active" });
+    assert.equal(rows[0].plan, "free");
+    await deliver(type, { ...checkout, subscription: "sub_new" }, "replace");
+    state.status = "past_due";
+    for (const [i, invoice] of [{}, { subscription: "sub_a" },
+      { subscription: "sub_new", parent: { subscription_details: { subscription: "sub_a" } } }].entries()) {
+      await deliver("invoice.payment_failed", { customer: "cus_a", ...invoice }, "late" + i);
+    }
+    assert.equal(rows[0].stripeSubscriptionId, "sub_new");
+    assert.equal(rows[0].billingStatus, "active");
+    assert.deepEqual(rows[1], before[1]);
+  });
+}
+
+test("the subscription adapter checks the monthly price contract and single licensed quantity", async () => {
+  const stripe = new StripeAdapter({ get: key => keys[key] });
+  const price = { id: "price_pro", currency: "usd", unit_amount: 1000,
+    recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } };
+  const item = { quantity: 1, price, current_period_end: 2100000000 };
+  const variants = [[item], [{ ...item, price: { ...price, unit_amount: 1500 } }],
+    [{ ...item, quantity: 2 }], [item, item], []];
+  nock.disableNetConnect();
+  try {
+    for (const [i, data] of variants.entries()) {
+      const mock = nock("https://api.stripe.com").get("/v1/subscriptions/sub_a")
+        .reply(200, { id: "sub_a", customer: "cus_a", status: "active", items: { data } });
+      const result = await stripe.retrieveSubscription("sub_a");
+      assert.equal(result.items.data.length, i === 0 ? 1 : 0);
+      mock.done();
+    }
+  } finally {
+    nock.cleanAll();
+    nock.enableNetConnect();
+  }
+});
+
+test("a failed renewal and an outage cannot extend or shorten confirmed access", async t => {
+  const { deliver, billing, state, stripe, rows } = fixture();
+  await deliver("checkout.session.completed", checkout);
+  state.status = "past_due";
+  state.items.data[0].current_period_end += 86400;
+  await deliver("invoice.payment_failed", { customer: "cus_a", parent: { subscription_details: { subscription: "sub_a" } } });
+  assert.equal(rows[0].currentPeriodEnd.getTime(), 2100000000000);
+  stripe.retrieveSubscription = async () => { throw new Error("offline"); };
+  await assert.rejects(deliver("customer.subscription.updated", { id: "sub_a", customer: "cus_a" }), { status: 503 });
+  assert.equal((await billing.getStatus("a")).tier, "PRO");
+  t.mock.method(Date, "now", () => 2100000000000);
+  assert.equal((await billing.getStatus("a")).tier, "FREE");
+});
+
+for (const route of ["billing", "integrations"]) {
+  test(route + " verifies the prior subscription before replacing it ahead of deletion", async () => {
+    const { deliver, stripe, rows, state } = fixture(keys, route);
+    await deliver("checkout.session.completed", checkout, "initial");
+    const replacement = { ...checkout, subscription: "sub_next" };
+    await deliver("checkout.session.completed", replacement, "competing");
+    assert.equal(rows[0].stripeSubscriptionId, "sub_a");
+    stripe.retrieveSubscription = async id => ({ ...state, id, status: id === "sub_a" ? "canceled" : "active" });
+    await deliver("customer.subscription.created", { id: "sub_next", customer: "cus_a", metadata: { artistId: "a" } });
+    await deliver("customer.subscription.deleted", { id: "sub_a", customer: "cus_a" });
+    assert.equal(rows[0].stripeSubscriptionId, "sub_next");
+    assert.equal(rows[0].plan, "pro");
+  });
+}
+
+test("archived renewal requires an existing price binding and the configured product", async () => {
+  const stripe = new StripeAdapter({ get: key => keys[key] });
+  const price = { id: "price_old", active: false, product: "prod_pro", unit_amount: 1000, currency: "usd",
+    recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } };
+  nock.disableNetConnect();
+  try {
+    for (const [bound, product, accepted] of [[undefined, "prod_pro", false], ["price_other", "prod_pro", false],
+      ["price_old", "prod_other", false], ["price_old", "prod_pro", true]]) {
+      const mock = nock("https://api.stripe.com").get("/v1/subscriptions/sub_a")
+        .reply(200, { id: "sub_a", customer: "cus_a", status: "active", items: {
+          data: [{ price, quantity: 1, current_period_end: 2100000000 }] } });
+      if (bound === "price_old") mock.get("/v1/prices/price_pro").reply(200, { id: "price_pro", product });
+      const result = await stripe.retrieveSubscription("sub_a", bound);
+      assert.equal(result.items.data[0]?.price, accepted ? "price_old" : undefined);
+      mock.done();
+    }
+  } finally { nock.cleanAll(); nock.enableNetConnect(); }
+});
+
+for (const route of ["billing", "integrations"]) {
+  test(route + " preserves a verified old price on renewal, never on a new subscription", async () => {
+    const { deliver, rows, state } = fixture(keys, route);
+    const update = { id: "sub_a", metadata: { artistId: "a" }, customer: "cus_a", items: { data: [{ price: "price_old" }] } };
+    state.items.data[0].price = "price_old";
+    await deliver("customer.subscription.created", update, "foreign_price");
+    assert.equal(rows[0].plan, "free");
+    Object.assign(rows[0], { plan: "pro", billingStatus: "active", stripeSubscriptionId: "sub_a",
+      stripeCustomerId: "cus_a", stripePriceId: "price_old", currentPeriodEnd: new Date(1) });
+    await deliver("customer.subscription.updated", update, "renew");
+    assert.equal(rows[0].currentPeriodEnd.getTime(), 2100000000000);
+    assert.equal(rows[0].stripePriceId, "price_old");
+    await deliver("customer.subscription.deleted", update, "ended");
+    assert.equal(rows[0].plan, "free");
+  });
+}

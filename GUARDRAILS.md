@@ -209,6 +209,16 @@ The Controlled Automation card printed audit summaries like "Changed bookingEmai
 - Verify the raw signature on both webhook routes. Claim the event and change the plan in the same transaction. Ignore conflicting band, customer or subscription identities. Preserve the customer when a subscription ends.
 - Run `apps/api/test/billing.test.mjs` with the API suite and `pnpm test:e2e:mobile-visual` for the 390px settings flow.
 
+## PR 61 — Stripe entitlement integrity
+
+- **Checkout returns and replay.** A success query cannot grant Pro. Require owner membership for sessions, verify raw signatures on both webhook routes and skip completed receipts before contacting Stripe. Keep all three Stripe settings empty in browser runs. See `apps/api/test/billing.test.mjs` and `apps/api/test/e2e-provider-isolation.test.mjs`.
+- **Conflicting deliveries.** Event timestamps can tie. Read the authoritative subscription outside the transaction, then compare the band's PostgreSQL row version inside the serializable receipt transaction. Retry a stale lookup or provider outage without consuming the receipt. Emit the anonymous grant signal only after commit. See `apps/api/test/stripe-webhook-idempotency.test.mjs` and `apps/api/test/integration/plan-transition.test.mjs` for rollback, retry and equal-second races on both routes.
+- **Foreign grants and replacements.** Correlate band, customer, subscription and the single licensed monthly Pro price. Ignore customer-only invoices and conflicting subscription references. Retain terminal IDs, verify the old subscription has ended before replacing it and ignore late deliveries for it. See the signed route matrix and SDK fixtures in `apps/api/test/billing.test.mjs`.
+- **Expired access.** A failed renewal cannot extend the confirmed period. Check expiry whenever reading a Stripe grant, including at execution of deferred Pro work. The CSV and weekly-plan cases in `apps/api/test/integration/plan-transition.test.mjs` cover the period boundary.
+- A Stripe price ID rotation must not freeze renewals. Only the exact stored price on the same customer and subscription can renew against the same product and monthly terms. Preserve the verified price. The adapter and both signed webhook paths are exercised by billing.test.mjs.
+- Keep the item presence check at subscription projection even when price validation succeeded. The empty-items case in billing.test.mjs and strict typecheck protect this boundary.
+- Remove fixture audit events before deleting billing test bands. The tenant-inventory.test.mjs teardown check covers plan-transition.test.mjs on both routes.
+
 ## Unified Home hub
 
 ### Inventory and samples inflated results

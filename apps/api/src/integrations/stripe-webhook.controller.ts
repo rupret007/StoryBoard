@@ -72,10 +72,8 @@ export class StripeWebhookController {
     }
 
     try {
-      const outcome = await this.idempotency.runOnce(
-        event.id,
-        (tx) => this.stripe.process(event, tx),
-        event.type
+      const outcome = await this.idempotency.runVerified(
+        event, (prepared, tx) => this.stripe.process(prepared, tx)
       );
       return { ok: true, duplicate: outcome.duplicate };
     } catch (error) {
