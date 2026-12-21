@@ -30,7 +30,10 @@ function serviceFixture({
   recipientOpportunityId = "opp-a",
   recipientOpportunityArtistId = "artist-a",
   prospectOpportunityId = null,
-  prospectOpportunityArtistId = "artist-a"
+  prospectOpportunityArtistId = "artist-a",
+  contactEmail = "buyer@example.test",
+  sentTo = "buyer@example.test",
+  deliveries = null
 } = {}) {
   const state = {
     replies: [],
@@ -65,22 +68,16 @@ function serviceFixture({
       })
     },
     bookingCampaignDelivery: {
-      findMany: async () => [
-        {
-          id: "delivery-a",
-          recipientId: "recipient-a",
-          providerMessageId: "sent-a",
-          providerThreadId: "thread-a",
-          recipient: {
-            campaignId: "campaign-a",
-            prospectId: "prospect-a",
-            opportunityId: recipientOpportunityId,
-            opportunity: recipientOpportunityId ? { id: recipientOpportunityId, artistId: recipientOpportunityArtistId } : null,
-            contact: { email: "buyer@example.test" },
-            prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId, opportunity: prospectOpportunityId ? { id: prospectOpportunityId, artistId: prospectOpportunityArtistId } : null }
-          }
-        }
-      ]
+      findMany: async (args = {}) => {
+        const rows = deliveries ?? [defaultDelivery()];
+        const where = args.where ?? {};
+        return rows.filter((row) => {
+          if (typeof where.artistId === "string" && row.artistId !== where.artistId) return false;
+          if (typeof where.providerThreadId === "string" && row.providerThreadId !== where.providerThreadId) return false;
+          if (where.providerThreadId?.not === null && !row.providerThreadId) return false;
+          return true;
+        });
+      }
     },
     bookingReply: {
       findMany: async ({ where }) => state.replies.filter((row) => row.artistId === where.artistId && row.opportunityId === where.opportunityId),
@@ -211,6 +208,41 @@ function serviceFixture({
     },
     $transaction: async (fn) => typeof fn === "function" ? fn(client) : Promise.all(fn)
   };
+
+  function defaultDelivery() {
+    return {
+      id: "delivery-a",
+      artistId: "artist-a",
+      recipientId: "recipient-a",
+      status: "sent",
+      sentAt: new Date("2026-12-01T12:00:00Z"),
+      providerMessageId: "sent-a",
+      providerThreadId: "thread-a",
+      approval: {
+        artistId: "artist-a",
+        actionType: "outbound_email_send_batch",
+        status: "executed",
+        payload: {
+          drafts: [{ message: { to: sentTo, subject: "Inquiry", body: "Hi" } }],
+          campaign: {
+            campaignId: "campaign-a",
+            deliveryMode: "send_on_execution",
+            recipients: [{ recipientId: "recipient-a", followUpDueAt: "2027-01-10T12:00:00Z" }]
+          }
+        }
+      },
+      recipient: {
+        id: "recipient-a",
+        campaignId: "campaign-a",
+        campaign: { id: "campaign-a", artistId: "artist-a" },
+        prospectId: "prospect-a",
+        opportunityId: recipientOpportunityId,
+        opportunity: recipientOpportunityId ? { id: recipientOpportunityId, artistId: recipientOpportunityArtistId } : null,
+        contact: { email: contactEmail },
+        prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId, opportunity: prospectOpportunityId ? { id: prospectOpportunityId, artistId: prospectOpportunityArtistId } : null }
+      }
+    };
+  }
 
   const approvalStore = {
     create: async (_artistId, spec) => {
@@ -1008,12 +1040,15 @@ test("Analyze fails closed to the rules when the model errors", async () => {
 
 test("a hard bounce blocks the pitched address and leaves the booking where it is", async () => {
   const { service, state } = serviceFixture({
+    contactEmail: "replacement@example.test",
+    sentTo: "buyer@example.test",
     existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
     threadMessages: venueReply("Address not found. 550 5.1.1 user unknown", { fromEmail: "mailer-daemon@example.test", fromName: "Mail Delivery Subsystem", subject: "Delivery Status Notification (Failure)" })
   });
   await service.sync("artist-a", "owner", "operator-a");
   assert.equal(state.replies[0].analysisMode, "rules");
   assert.deepEqual(state.optOuts.map(({ kind, value, source }) => ({ kind, value, source })), [{ kind: "email", value: "buyer@example.test", source: "bounce" }]);
+  assert.equal(state.optOuts.some(({ value }) => value === "replacement@example.test"), false);
   assert.ok(state.audits.some((row) => row.action === "booking_reply.address_blocked" && row.metadata.source === "bounce"));
   assert.equal(state.opportunities[0].stage, "outreach");
   assert.equal(state.approvals.length, 0);
@@ -1365,4 +1400,308 @@ test("a new offer leaves an explicit opt-out closed and blocked", async () => {
   assert.equal(state.recipientStatus, "declined");
   assert.deepEqual(state.optOuts.map(({ value }) => value), ["buyer@example.test"]);
   assert.equal(state.approvals.length, 0);
+});
+
+function hardBounceMessage(extra = {}) {
+  return venueReply("Address not found. 550 5.1.1 user unknown", {
+    fromEmail: "mailer-daemon@example.test",
+    fromName: "Mail Delivery Subsystem",
+    subject: "Delivery Status Notification (Failure)",
+    ...extra
+  });
+}
+
+function campaignSendDelivery(overrides = {}) {
+  const recipientId = overrides.recipientId ?? "recipient-a";
+  const threadId = overrides.providerThreadId ?? "thread-a";
+  const to = overrides.to ?? "buyer@example.test";
+  return {
+    id: overrides.id ?? "delivery-a",
+    artistId: overrides.artistId ?? "artist-a",
+    recipientId,
+    status: overrides.status ?? "sent",
+    sentAt: overrides.sentAt === undefined ? new Date("2026-12-01T12:00:00Z") : overrides.sentAt,
+    providerMessageId: overrides.providerMessageId ?? "sent-a",
+    providerThreadId: threadId,
+    approval: overrides.approval ?? {
+      artistId: overrides.approvalArtistId ?? "artist-a",
+      actionType: "outbound_email_send_batch",
+      status: "executed",
+      payload: {
+        drafts: [{ message: { to, subject: "Inquiry", body: "Hi" } }],
+        campaign: {
+          campaignId: "campaign-a",
+          deliveryMode: "send_on_execution",
+          recipients: [{ recipientId, followUpDueAt: "2027-01-10T12:00:00Z" }]
+        }
+      }
+    },
+    recipient: {
+      id: recipientId,
+      campaignId: "campaign-a",
+      campaign: { id: "campaign-a", artistId: overrides.campaignArtistId ?? "artist-a" },
+      prospectId: "prospect-a",
+      opportunityId: "opp-a",
+      opportunity: { id: "opp-a", artistId: "artist-a" },
+      contact: { email: overrides.contactEmail ?? "replacement@example.test" },
+      prospect: { id: "prospect-a", name: "A Buyer", opportunityId: null, opportunity: null }
+    }
+  };
+}
+
+function assertBounceHold(state, reason) {
+  assert.deepEqual(state.optOuts, []);
+  assert.equal(state.opportunities[0].stage, "outreach");
+  assert.equal(state.approvals.length, 0);
+  const hold = state.audits.find((row) => row.action === "booking_reply.bounce_held");
+  assert.ok(hold, "unproven bounce evidence leaves an auditable hold");
+  assert.equal(hold.metadata.reason, reason);
+  assert.equal(hold.metadata.source, "bounce");
+  assert.equal(JSON.stringify(hold.metadata).includes("@"), false);
+  assert.equal(state.audits.some((row) => row.action === "booking_reply.address_blocked"), false);
+}
+
+for (const aiAnalysisEnabled of [false, true]) {
+  test(`a hard bounce after a contact correction blocks only the sent destination with AI ${aiAnalysisEnabled ? "on" : "off"}`, async () => {
+    const { service, state } = serviceFixture({
+      contactEmail: "replacement@example.test",
+      sentTo: "buyer@example.test",
+      openAiEnabled: aiAnalysisEnabled,
+      settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled },
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+      threadMessages: hardBounceMessage()
+    });
+    await service.sync("artist-a", "owner", "operator-a");
+    assert.deepEqual(state.optOuts.map(({ kind, value, source }) => ({ kind, value, source })), [{ kind: "email", value: "buyer@example.test", source: "bounce" }]);
+    assert.equal(state.optOuts.some(({ value }) => value === "replacement@example.test"), false);
+    assert.equal(state.opportunities[0].stage, "outreach");
+    assert.equal(state.approvals.length, 0);
+  });
+}
+
+test("a hard bounce on a follow-up batch blocks the follow-up destination", async () => {
+  const { service, state } = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [campaignSendDelivery({
+      approval: {
+        artistId: "artist-a",
+        actionType: "outbound_email_send_batch",
+        status: "executed",
+        payload: {
+          drafts: [{ message: { to: "buyer@example.test", subject: "Re: Inquiry", body: "Checking in", threadId: "thread-a" } }],
+          followUp: { campaignId: "campaign-a", step: 1, deliveryMode: "send_on_execution", recipients: [{ recipientId: "recipient-a" }] }
+        }
+      }
+    })]
+  });
+  await service.sync("artist-a", "owner", "operator-a");
+  assert.deepEqual(state.optOuts.map(({ value, source }) => ({ value, source })), [{ value: "buyer@example.test", source: "bounce" }]);
+  assert.equal(state.optOuts.some(({ value }) => value === "replacement@example.test"), false);
+  assert.equal(state.opportunities[0].stage, "outreach");
+});
+
+test("a hard bounce in a multi-recipient batch blocks only that recipient slot", async () => {
+  const deliveries = [
+    campaignSendDelivery({ id: "delivery-a", recipientId: "recipient-a", providerThreadId: "thread-a", to: "buyer@example.test" }),
+    campaignSendDelivery({ id: "delivery-b", recipientId: "recipient-b", providerThreadId: "thread-b", providerMessageId: "sent-b", to: "other@example.test" })
+  ];
+  const { service, state } = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    deliveries,
+    getTrackedThread: async (threadId) => threadId === "thread-a" ? hardBounceMessage() : []
+  });
+  await service.sync("artist-a", "owner", "operator-a");
+  assert.deepEqual(state.optOuts.map(({ value }) => value), ["buyer@example.test"]);
+  assert.equal(state.optOuts.some(({ value }) => value === "other@example.test" || value === "replacement@example.test"), false);
+  assert.equal(state.opportunities[0].stage, "outreach");
+  assert.equal(state.approvals.length, 0);
+});
+
+test("a duplicate recipient slot on a hard bounce holds without blocking", async () => {
+  const { service, state } = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [campaignSendDelivery({
+      approval: {
+        artistId: "artist-a",
+        actionType: "outbound_email_send_batch",
+        status: "executed",
+        payload: {
+          drafts: [
+            { message: { to: "buyer@example.test", subject: "Inquiry", body: "Hi" } },
+            { message: { to: "other@example.test", subject: "Inquiry", body: "Hi" } }
+          ],
+          campaign: {
+            campaignId: "campaign-a",
+            deliveryMode: "send_on_execution",
+            recipients: [
+              { recipientId: "recipient-a", followUpDueAt: "2027-01-10T12:00:00Z" },
+              { recipientId: "recipient-a", followUpDueAt: "2027-01-10T12:00:00Z" }
+            ]
+          }
+        }
+      }
+    })]
+  });
+  await service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(state, "ambiguous");
+  assert.match(state.replies[0].recommendedNextAction, /could not be proven/);
+});
+
+test("corrupted or cross-artist bounce evidence holds without blocking", async () => {
+  const corrupted = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [campaignSendDelivery({
+      approval: { artistId: "artist-a", actionType: "outbound_email_send_batch", status: "executed", payload: { drafts: "nope" } }
+    })]
+  });
+  await corrupted.service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(corrupted.state, "malformed");
+
+  const foreign = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [campaignSendDelivery({ approvalArtistId: "artist-b" })]
+  });
+  await foreign.service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(foreign.state, "foreign");
+});
+
+test("a hard bounce with no reliable target holds for review and invents no destination", async () => {
+  const missing = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage({
+      bodyText: "Address not found for guessed@example.test. 550 5.1.1 user unknown",
+      snippet: "Address not found for guessed@example.test."
+    }),
+    deliveries: [campaignSendDelivery({
+      approval: {
+        artistId: "artist-a",
+        actionType: "outbound_email_send_batch",
+        status: "executed",
+        payload: { drafts: [{ message: { to: "buyer@example.test", subject: "Inquiry", body: "Hi" } }] }
+      }
+    })]
+  });
+  await missing.service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(missing.state, "missing");
+  assert.equal(missing.state.optOuts.some(({ value }) => value === "guessed@example.test" || value === "replacement@example.test"), false);
+  assert.match(missing.state.replies[0].recommendedNextAction, /Review this reply yourself/);
+
+  const ambiguous = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [
+      campaignSendDelivery({ id: "delivery-a", to: "buyer@example.test" }),
+      campaignSendDelivery({ id: "delivery-b", providerMessageId: "sent-b", to: "other@example.test" })
+    ]
+  });
+  await ambiguous.service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(ambiguous.state, "ambiguous");
+
+  const stale = serviceFixture({
+    contactEmail: "replacement@example.test",
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: hardBounceMessage(),
+    deliveries: [campaignSendDelivery({ status: "failed", sentAt: null })]
+  });
+  await stale.service.sync("artist-a", "owner", "operator-a");
+  assertBounceHold(stale.state, "stale");
+});
+
+test("draft-only evidence or an unconfirmed delivery cannot prove the recipient of a hard bounce", async () => {
+  for (const variant of ["draft", "missingMessageId", "draftMode", "missingCampaign"]) {
+    const delivery = campaignSendDelivery();
+    if (variant === "draft") {
+      delivery.status = "drafted";
+      delivery.sentAt = null;
+      delivery.approval.actionType = "outbound_email_batch";
+      delivery.approval.payload.campaign.deliveryMode = "draft_only";
+    }
+    if (variant === "missingMessageId") delivery.providerMessageId = null;
+    if (variant === "draftMode") delivery.approval.payload.campaign.deliveryMode = "draft_only";
+    if (variant === "missingCampaign") delivery.recipient.campaign = null;
+    const {service,state} = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+      deliveries: [delivery], threadMessages: hardBounceMessage()
+    });
+    await service.sync("artist-a");
+    assertBounceHold(state, variant === "missingCampaign" ? "foreign" : "stale");
+  }
+});
+
+test("a mismatched Gmail thread cannot select a different delivery for suppression", async () => {
+  const {service,state} = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    deliveries: [campaignSendDelivery(),campaignSendDelivery({id:"delivery-b",providerThreadId:"thread-b",to:"other@example.test"})],
+    getTrackedThread: async threadId => threadId === "thread-a" ? hardBounceMessage({threadId:"thread-b"}) : []
+  });
+  await service.sync("artist-a");
+  assert.deepEqual(state.optOuts, []);
+  assert.equal(state.replies.length,0);
+});
+
+test("a mixed mailbox thread holds even when both approvals name the same address", async () => {
+  const manual = campaignSendDelivery({id:"personal",providerMessageId:"sent-b"});
+  manual.approval.payload.executionResult = {gmailReplyTracking:{kind:"manual"}};
+  const {service,state} = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    deliveries: [campaignSendDelivery(),manual], threadMessages: hardBounceMessage()
+  });
+  await service.sync("artist-a");
+  assertBounceHold(state,"stale");
+});
+
+test("the second recipient in one approved batch maps to its own draft on a hard bounce", async () => {
+  const delivery = campaignSendDelivery();
+  const {campaign,drafts} = delivery.approval.payload;
+  campaign.recipients.unshift({...campaign.recipients[0],recipientId:"other"});
+  drafts.unshift({message:{to:"other@example.test",subject:"Inquiry",body:"Hi"}});
+  const {service,state} = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    deliveries:[delivery], threadMessages:hardBounceMessage()
+  });
+  await service.sync("artist-a");
+  assert.deepEqual(state.optOuts.map(row => row.value),["buyer@example.test"]);
+});
+
+test("AI-enabled sync explains a held bounce immediately and keeps manual review on analysis", async () => {
+  const {service,state} = serviceFixture({
+    openAiEnabled:true,settings:{id:"settings-a",syncEnabled:true,aiAnalysisEnabled:true},
+    existingOpportunity: {id:"opp-a",artistId:"artist-a",stage:"outreach"},
+    deliveries:[campaignSendDelivery({sentAt:null})],threadMessages:hardBounceMessage()
+  });
+  await service.sync("artist-a");
+  assertBounceHold(state,"stale");
+  const reply = state.replies[0];
+  assert.match(reply.recommendedNextAction,/could not be proven/);
+  const analyzed = await service.analyze("artist-a",reply.id,"owner","operator-a");
+  assert.equal(analyzed.recommendedNextAction,reply.recommendedNextAction);
+  assert.match(analyzed.recommendedNextAction,/Review this reply yourself/);
+  assert.equal(analyzed.suggestedReplyBody,null);
+  assertBounceHold(state,"stale");
+});
+
+test("analyzing an already suppressed hard bounce cannot advance a booking or draft to the mail daemon", async () => {
+  const {service,state} = serviceFixture({
+    openAiEnabled:true,settings:{id:"settings-a",syncEnabled:true,aiAnalysisEnabled:true},
+    existingOpportunity:{id:"opp-a",artistId:"artist-a",stage:"outreach"},
+    threadMessages:hardBounceMessage()
+  });
+  await service.sync("artist-a");
+  assert.equal(state.optOuts.length,1);
+  const analyzed = await service.analyze("artist-a",state.replies[0].id,"owner","operator-a");
+  assert.equal(state.opportunities[0].stage,"outreach");
+  assert.equal(analyzed.suggestedReplyBody,null);
+  assert.equal(analyzed.suggestedReplySubject,null);
+  assert.doesNotMatch(analyzed.recommendedNextAction,/Nothing was blocked/);
+  assert.equal(state.approvals.length,0);
 });
