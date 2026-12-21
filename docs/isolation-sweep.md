@@ -71,6 +71,7 @@
 | LedgerController `/ledger` | Header. CSV also accepts a band in the URL through MembershipService. | Member | `GET /ledger/currencies` lists codes from the resolved band's entries and finalized settlements, including for viewers. Summary, member history, writes, and CSV cover foreign-band records. |
 | MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |
 | InboxReaderController `/inbox-reader` | Header | Any band role may call `GET`, but only owners get the list; owner to `POST /messages/:messageId/draft-reply` and `POST /turn-off` | Reads only this band's Google connection (never the env fallback) and links mail to this band's venues and deals by `artistId`. Draft reply creates a pending Approval only. Dev login always gets fixture mail and can't turn reading off. |
+| RoutinesController `/routines` | Header | Any band role reads; member to compile, trial and activate | Lists and trials only the selected band's preview routines. Compile binds a campaign from that band. Trial writes a ledger receipt and never creates approvals, jobs or sends. Activation stays unavailable. Foreign routine or campaign IDs return 404. `routine-activation.test.mjs`, `routine-isolation.test.mjs`. |
 
 ## Routes with other authentication or write boundaries
 

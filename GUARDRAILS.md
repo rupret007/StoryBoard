@@ -386,3 +386,50 @@ Approval decisions used to read the actor role before the transaction. After a d
 - team-roles.spec.ts exercises keyboard confirmation, a stale 409 and access denial after revocation on a phone. Both must alert and leave the newer assignment intact.
 - A revoked Admin saw "Owner only" in the phone confirmation. team-roles.spec.ts requires the same Admin label as the role picker on a real 403 and distinct recovery text on a stale 409.
 - Use TEAM_ROLE_PRODUCT_NAMES.owner in the Manager approval, send and access denial descriptions. team-approval-policy.test.mjs checks both policy strings against the role label.
+
+## PR 29 · Band routines compile and dry-run
+
+- Compile only the allowlisted sentence grammar. Persist a preview bound to a real in-band campaign, the band timezone, the next occurrence and a daily cap. Ask one clarification when the campaign or DST hour is ambiguous. Activation stays unavailable and must not schedule work.
+- A trial is side-effect-free: no outbound calls, queued jobs, approvals or sends. Bind the trial to the stored rule version, write `BandRoutineRun`, `BandRoutineDailyUsage` and artist-scoped `BandRoutineProcessedItem` receipts, and report an honest zero when nothing qualifies.
+- Reject injected instructions before parse. Treat retrieved campaign names as labels, never as commands. Keep source sentences, emails and reply text out of audit metadata and analytics.
+- Scope every routine model and route to the resolved band. Foreign IDs and missing IDs share the same 404. Recheck membership at trial. Viewers can read and cannot compile.
+- Recheck the plan store at compile and trial. An unavailable store fails closed. Do not invent a Pro paywall for preview.
+- Covered by `packages/shared/test/band-routine.test.mjs`, `packages/shared/test/band-routine-dst.test.mjs`, `apps/api/test/routine-activation.test.mjs`, `apps/api/test/routine-prompt-injection.test.mjs`, `apps/api/test/routine-isolation.test.mjs` and `apps/api/test/integration/band-routines.test.mjs`.
+
+- band-routine.test.mjs requires explicit sending to be unsupported, clarification only for the draft grammar, a zero cap to stay zero and 12-hour times to be valid before conversion.
+- routine-prompt-injection.test.mjs asserts the band row lock in the compile transaction while treating a retrieved campaign name solely as data.
+- routine-activation.test.mjs requires a locked quota recheck and excludes opted-out aliases and declines. Only consider a reviewed latest reply, bound the suppression scan and skip when coverage is uncertain.
+- Strict API typecheck requires optional schedule hints to match parsed optional input and capped records to become new skip entries, without mutating a qualified result.
+- integration/band-routines.test.mjs verifies database rejection of cross-band campaign, routine and run keys, including a mismatched run inside one band. The nullable campaign pair clears together on deletion.
+- routine-activation.test.mjs requires bounded replies and visible truncation at 51 rows. A pause, quiet window, zero budget or lowered plan changes the trial. Hash the rule, reply evidence and skip reasons without recording addresses in receipts.
+- integration/band-routines.test.mjs requires the reviewed hash and version and spends the last trial exactly once across two racing phones.
+- The web trial test compares all serialized request fields across the component harness boundary without comparing JavaScript realm prototypes.
+- band-routines.test.mjs checks a zero count across adjacent rendered text nodes without relying on the exact amount of whitespace.
+- A real Prisma recipient in integration/band-routines.test.mjs is eligible only until an alias opt-out, a venue hold or a declined reply. No draft or approval may result from a trial.
+
+### Routine preview and phone checks
+
+- **Market text is a label, never a command.** `packages/shared/test/band-routine.test.mjs` rejects `OKC; email everyone now` and `OKC: send now`, keeps the phone-check sentence parsed, and still requires send language to stay unsupported, a zero cap to stay zero, and 12-hour times to be valid before conversion.
+- **Fall-back ambiguity is asked only while two future instants remain.** `packages/shared/test/band-routine-dst.test.mjs` covers Chicago noon on November 1, 2026 for Sunday 01:30, the still-ambiguous Saturday case, and the one remaining 01:30 instant at 01:45 CDT.
+- **Trial input is version- and evidence-bound.** `packages/shared/test/band-routine.test.mjs` rejects a missing, short, or uppercase hash. `apps/web/test/band-routines.test.mjs` asserts the browser trial body includes both fields.
+- **Saved previews are visible, and a failed list is not an empty band.** `apps/web/test/band-routines.test.mjs` opens a saved preview as a viewer, hides compile and trial, and requires a failed list to say the list is unavailable with Retry and without “No routines yet.”
+- **Editing or a failed compile cannot leave an old preview actionable.** `apps/web/test/band-routines.test.mjs` compiles to a campaign question, edits to send language, and asserts Try it now and the old choices are gone. Cancel drops the question. A late list from the previous band is ignored after a band switch.
+- **Truncation and stale evidence are visible.** `apps/web/test/band-routines.test.mjs` shows the truncated coverage line and the stale-review message after a 409.
+- **Phone compile uses a real band and narrow API intercepts.** `apps/web/e2e/band-routines.spec.ts` and `apps/web/test/band-routines.test.mjs` require the dedicated band, campaign seed, evidence-hash trial body, API-only intercepts, 44px targets, and `routine-*.png` names. Activation stays unavailable.
+- routine-activation.test.mjs exercises old previews. Recompute the next local occurrence when reopened and keep missing or ambiguous times nullable under strict typecheck.
+- A late result cannot restore the wrong routine after typing or switching previews. band-routines.test.mjs delays both actions and checks that a confirmed campaign closes the question.
+- routine-activation.test.mjs requires default quiet hours without a settings row. Never infer a unique campaign from a partial list or accept an unrelated ID.
+- Seed a second-band routine in cross-band-isolation.test.mjs. A failed list retry after editing must track the band list independently from preview and trial requests in band-routines.test.mjs.
+- prisma-migration-ids.test.mjs requires bounded transaction-local lock and statement timeouts for the campaign index and routine relationships. Roll back the whole migration on contention.
+- band-routines.spec.ts requires a single no-send notice in the matched rule and scopes error assertions to main so framework announcements cannot mask failures.
+- band-routines.test.mjs requires a new trial to clear previous counts even on 403, a single qualified total and the matched rule above saved history.
+- routine-activation.test.mjs requires locked trial evidence and the current manager timezone when automation settings are missing. A changed zone consumes no quota.
+- band-routines.test.mjs keeps just-saved previews first across a delayed list and disables trials after campaign removal.
+- band-routines.spec.ts verifies the first Review button, choices, trial summary and retry controls are unobscured by sticky navigation at 390 by 844.
+- routine-activation.test.mjs revokes a writer during lock acquisition. Lock the current membership on compile and trial. Deny a removed member or viewer before charging.
+- band-routine.test.mjs never binds LA to Dallas by substring. band-routines.test.mjs preserves a new preview when delayed history fails.
+- routine-activation.test.mjs requires grant, clock and normalized campaign lookup after the writer lock. Punctuation variants require a choice. Bind the presented occurrence to trial evidence and reject old hashes without charging.
+- integration/band-routines.test.mjs and web band-routines.test.mjs show a reviewed decline as a decline in receipts and on screen.
+- Build the quota race preview at the same fixed clock as the trial. integration/band-routines.test.mjs must exercise quota after the previous occurrence has expired.
+- integration/band-routines.test.mjs exercises a search past 101 misleading campaign names. routine-activation.test.mjs rejects a renamed market and keeps refreshed occurrence fields aligned. band-routine.test.mjs rejects schedule overrides and allows campaign selection only.
+- A two-band viewer sees only the newly saved second-band routine in integration/band-routines.test.mjs. routine-activation.test.mjs compares list and detail hashes and local occurrence refresh through both Chicago DST transitions.

@@ -95,7 +95,11 @@ export const ARTIST_EXPORT_TABLES = [
   "NetworkConnection",
   "NetworkTouch",
   "NetworkLedgerEntry",
-  "PersonalGoogleConnection"
+  "PersonalGoogleConnection",
+  "BandRoutine",
+  "BandRoutineRun",
+  "BandRoutineDailyUsage",
+  "BandRoutineProcessedItem"
 ] as const;
 
 export const ARTIST_EXPORT_REDACTED_FIELDS = new Set([
