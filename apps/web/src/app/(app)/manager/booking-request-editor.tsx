@@ -61,9 +61,9 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       </label>
       <fieldset>
         <legend className="sb-label">Preferred nights</legend>
-        <div className="mt-1 grid grid-cols-4 gap-1 sm:grid-cols-7">
+        <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(4.5rem,100%),1fr))] gap-1">
           {bandWeekdays.map((day, index) => <button key={day} type="button" aria-pressed={fields.days.includes(index)}
-            className="sb-btn-secondary min-w-11 px-1 aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]"
+            className="sb-btn-secondary min-w-11 gap-1! px-1! whitespace-nowrap aria-pressed:border-[var(--accent)]! aria-pressed:text-[var(--accent)]!"
             aria-label={day} onClick={() => change({ days: fields.days.includes(index)
               ? fields.days.filter(value => value !== index) : [...fields.days, index] })}>
             {fields.days.includes(index) && <span aria-hidden>✓</span>}{day.slice(0, 3)}
