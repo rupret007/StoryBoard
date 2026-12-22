@@ -80,6 +80,12 @@ function clean(text: string | null | undefined) {
   return (text ?? "").normalize("NFKC").toLowerCase().replace(/[.'’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+/** Only a positive hint. An unknown city may still be a real destination. */
+export function isKnownMarketName(value: string) {
+  const key = normalizePlace(value);
+  return KNOWN_CITIES.has(key) || Object.hasOwn(METRO_STATES, key) || Object.hasOwn(PLACE_ALIASES, key);
+}
+
 /** Two-letter code for a US state code, name or common abbreviation; null otherwise. */
 export function normalizeUsState(text: string | null | undefined): string | null {
   const key = clean(text);

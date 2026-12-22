@@ -1,4 +1,5 @@
 import { asksToChangeDealOrHold } from "./manager-assistant";
+import { isKnownMarketName } from "./region-match";
 import { bandWeekdays } from "./band-voice";
 import { pitchCity } from "./outreach-guardrails/city-aliases";
 
@@ -91,6 +92,31 @@ export function isBookingRequest(text: string) {
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
 const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|any|ideally|preferably|to|please|if|where|when|because|that|which|near|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
+// Never join two recognized markets into a single pitch, including after
+// manual edits. Use the existing geographic vocabulary without geocoding.
+function adjacentMarkets(value: string) {
+  const name = value.split(",", 1)[0]!.trim();
+  if (isKnownMarketName(name)) return false;
+  const words = name.split(/\s+/);
+  return words.slice(1).some((_, i) => isKnownMarketName(words.slice(0, i + 1).join(" ")) &&
+    isKnownMarketName(words.slice(i + 1).join(" ")));
+}
+
+// Capitalization alone cannot distinguish a compound name from two
+// destinations. Only infer conventional forms. An unfamiliar spelling
+// can still be entered deliberately in the single-city editor.
+function inferablePlace(value: string) {
+  const name = value.split(",", 1)[0]!.trim();
+  const words = name.split(/\s+/);
+  if (words.length === 1 || isKnownMarketName(name)) return true;
+  if (words.length === 2) {
+    return /^(?:st\.?|saint|san|santa|santo|los|las|la|el|new|north|south|west|east|ft\.?|fort|mt\.?|mount|cape|port|lake|point|little|grand|palm|boca|baton|long|des|big) /i.test(name) ||
+      / (?:city|beach|island|springs|falls|heights|valley|park|hills|creek|rock|rapids|bay|ridge|grove|plains|harbor|junction)$/i.test(name);
+  }
+  return words.length === 3 && (/^(?:north|south|west|east|new|st\.?|san|santa|salt|lake) \S+ (?:city|beach|lake|park|island|springs)$/i.test(name) ||
+    /^\S+ (?:de|del|la|los|of|the) \S+$/i.test(name));
+}
+
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
     const phrase = part.split(/[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
@@ -104,14 +130,14 @@ function destination(value: string) {
     const parts = place.split(" ");
     const name = parts.length <= 5 && parts.every((word, i) =>
       i === 0 || /^\p{Lu}/u.test(word) || /^(?:de|del|la|las|los|le|of|the|city|beach|springs|falls|heights|valley|park)$/i.test(word));
-    return [name ? place : ""];
+    return [name && inferablePlace(place) ? place : ""];
   });
   return cities.length === 1 ? cities[0]! : "";
 }
 
 /** Never accept two cities as one destination or paste instructions into the pitch. */
 function validCity(value: string) {
-  return value.length <= 80 && /^\p{L}[\p{L}\p{M} .’'-]*(?:, [A-Za-z]{2})?$/u.test(value) &&
+  return value.length <= 80 && !adjacentMarkets(value) && /^\p{L}[\p{L}\p{M} .’'-]*(?:, [A-Za-z]{2})?$/u.test(value) &&
     !/\b(?:or|and|not|except|then|also|but|email|send|post|contact|pitch|prepare|book|check|promote|unless)\b/i.test(value.replace(/, [A-Z]{2}$/, ""));
 }
 
@@ -127,7 +153,8 @@ function contextOnly(note: string) {
 }
 
 export function parseBookingRequest(input: string): BookingRequest {
-  const normalized = expandMonths(input.trim().replace(/\s+/g, " "));
+  const normalized = expandMonths(input.trim().replace(/\s+/g, " ")
+    .replace(/, ([A-Z])\.([A-Z])\.(?=\s|$)/g, ", $1$2"));
   const text = normalized.replace(/([.!?;]) ([^.!?;]+)/g, (clause, separator: string, note: string) =>
     contextOnly(note) ? separator : clause);
   const place = destination(text);
