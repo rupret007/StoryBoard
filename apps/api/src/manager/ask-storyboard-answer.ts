@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { bookingRequestClause, isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -55,15 +55,10 @@ function asksAboutMissingLyrics(value: string) {
 
 export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
-  // Resolve an explicit first booking request on its own, before search
-  // words in later instructions. Keep the full text for limits and edits.
-  const first = bookingRequestClause(value);
-  if (first !== value && isBookingRequest(first) && !asksToChangeDealOrHold(value) &&
-      singleIntent(first).kind === "booking_request") return { kind: "booking_request" };
-  return singleIntent(value);
-}
-
-function singleIntent(value: string): AskIntent {
+  // Match an explicit booking verb and its direct object before searching
+  // for status keywords anywhere in the request. Keep all secondary tasks
+  // in the editable brief and never turn a hold or deal change into a plan.
+  if (isBookingRequest(value) && !asksToChangeDealOrHold(value)) return { kind: "booking_request" };
   const festival = festivalQuestion(value);
   if (festival) return festival;
   if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };
@@ -92,8 +87,6 @@ function singleIntent(value: string): AskIntent {
   if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
   // Booking and hold reads stay after every write guard inside their matchers.
   if (asksAboutMarketPitch(value)) return { kind: "market_pitch" };
-  // A secondary request to check holds or plan promotion stays in the original booking brief.
-  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
   if (asksAboutHolds(value)) return { kind: "holds" };
   if (asksAboutBookingPipeline(value)) return { kind: "booking_pipeline" };
   if (asksAboutSocialStatus(value)) return { kind: "social_status" };
