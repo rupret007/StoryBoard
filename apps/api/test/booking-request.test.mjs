@@ -150,3 +150,18 @@ for (const text of [
 ]) {
   test("preserve the booking goal in " + text, () => assert.equal(answerModule.askIntent(text).kind,"booking_request"));
 }
+
+for (const city of ["Washington, D.C.", "Tulsa, Okla.", "Nashville, Tenn.", "St. Paul, Minn."]) {
+  test("periods in a location do not truncate a lookup for " + city, () => {
+    for (const source of ["from 2025","in our history","on my calendar","where we played last year"]) {
+      assert.equal(answerModule.askIntent("Find a show in " + city + " " + source).kind,"overview",source);
+    }
+  });
+}
+
+test("secondary goals stay subordinate regardless of connector wording", () => {
+  for (const connector of ["and also", "and could you", "then please", "plus", "and can you also", "while you"]) {
+    const opening = "Find us a Friday opening slot in Tulsa in March 2027 ";
+    assert.equal(answerModule.askIntent(opening + connector + " check our next show.").kind, "booking_request",connector);
+  }
+});

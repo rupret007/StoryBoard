@@ -233,3 +233,9 @@ test("the drawer keeps city punctuation in a search and nights in a booking ques
     assert.equal(route.classifyManagerAssistant("Find us a Friday and Saturday opening slot in " + city + ". Check our next show.").route,"ask");
   }
 });
+
+test("an abbreviated region followed by a history filter stays in chat", () => {
+  for (const city of ["Washington, D.C.", "Tulsa, Okla."]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in " + city + " from 2025").route,"chat",city);
+  }
+});

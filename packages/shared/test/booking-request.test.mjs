@@ -413,3 +413,19 @@ test("polite sign-offs do not remove the only city", () => {
     assert.deepEqual(parse("Find us a Friday or Saturday opening slot in OKC in March 2027. " + suffix),goal,suffix);
   }
 });
+
+for (const note of [". Check Austin if Tulsa is full.", " and Austin.", " and Austin on Fridays.",
+  ". Please check Austin.", ". Try Austin instead.", ". Check Austin as a backup.", " and maybe Dallas.",
+  ". Check if Dallas works.", ". Look at Austin.", ". Please try Austin on Friday."]) {
+  test("reserve the city choice even after the window" + note, () => {
+    const request = parse("Find us an opening slot in Tulsa in March 2027" + note);
+    assert.equal(request.city,"");
+    assert.equal(render({...request,days:[5],limited:false}).body,undefined);
+  });
+}
+
+test("member count, coordination and existing contact checks retain the only city", () => {
+  for (const note of ["We're a four piece.", "We are a 4-piece.", "Check who we know.", "Check our contacts.", "Check for conflicts with our next show."]) {
+    assert.equal(parse("Find us an opening slot in Tulsa in March 2027. " + note).city,"Tulsa",note);
+  }
+});
