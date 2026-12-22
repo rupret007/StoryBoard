@@ -781,3 +781,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Reopening Ask Manager with another question could hide or overwrite that question behind the outline. Keep the unsent question visible, preserve the draft and restore the question after an explicit discard in booking-request.spec.ts.
 - Opening, previewing and discarding replaced the focused control. Check heading focus and return to the originating input in booking-request.spec.ts.
 - The controller integration fixture missed the private request path. Exercise scoped rate limiting, viewer, foreign band, revocation and private audit data in integration/ask-storyboard.test.mjs.
+- Tomorrow before a second “in” was swallowed by the city parser. End place names at trailing date modifiers even at a clause boundary. Check restrictions against the full request, and assert both Tulsa and the active limit for today, tonight, tomorrow and relative Fridays.

@@ -72,9 +72,10 @@ test("changing the nights alone cannot discard an explicit date or exception", (
 });
 
 test("relative dates never become an unrestricted month of gigs", () => {
-  for (const when of ["this Friday", "next Friday", "this coming Friday", "the upcoming Friday", "tomorrow", "Friday after next"]) {
+  for (const when of ["this Friday", "next Friday", "this coming Friday", "the upcoming Friday", "tomorrow", "today", "tonight", "Friday after next"]) {
     const request = parse("Find us an opening slot in Tulsa " + when + " in March 2027");
     assert.equal(request.limited, true, when);
+    assert.equal(request.city, "Tulsa", when);
     assert.equal(render({...request,days:[5]}).body,undefined,when);
   }
   assert.equal(shared.isBookingRequest("Find shows"),false);

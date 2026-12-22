@@ -46,7 +46,7 @@ export function isBookingRequest(text: string) {
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
-    const candidate = part.split(/\s+(?:on|for|during|this|next|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\s+|[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
+    const candidate = part.split(/\s+(?:the )?(?:on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)(?=\s|$)|[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
     if (bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
     return [candidate.replace(trailingMonth, "").replace(trailingDays, "").replace(/\s*,?\s+\d{4}$/, "").trim()];
   });
@@ -73,8 +73,8 @@ export function parseBookingRequest(input: string): BookingRequest {
   const headline = /\bheadlin(?:e|ing)\b/i.test(text);
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
-  const limited = range.test(dates) ||
-    /\b(?:except\w*|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(dates);
+  const limited = range.test(text) ||
+    /\b(?:except\w*|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
   return {
     city: validCity(city) ? city : "",
     month: months.length === 1 ? bookingMonths.find(name => name.toLowerCase() === months[0]) ?? "" : "",
