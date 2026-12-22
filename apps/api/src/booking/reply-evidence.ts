@@ -70,9 +70,14 @@ const envelope = z.object({
   executionResult: z.unknown().optional()
 });
 type Legacy = { sourceKey: string | null; createdAt: Date; booking: string | null; to: string | null; thread: string | null; step: number };
-type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId"> & { earlier?: number; mismatch?: boolean };
+type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId" | "executionAttemptedAt"> & { resolution?: string | null; earlier?: number; mismatch?: boolean };
 
-export function draftState(row: Pick<Draft, "executionState" | "status" | "payload">) {
+export function draftState(row: Pick<Draft, "executionState" | "status" | "payload" | "resolution" | "executionAttemptedAt">) {
+  if (row.status === "failed" || (row.status === "approved" && row.executionAttemptedAt)) {
+    if (row.resolution === "no_external_effect_observed") return null;
+    if (row.resolution === "external_effect_observed") return "saved";
+    return "uncertain";
+  }
   if (row.executionState === "unknown" || row.executionState === "attempted") return "uncertain";
   if (row.status === "executed" || row.executionState === "confirmed") {
     const result = resultSchema.safeParse(envelope.safeParse(row.payload).data?.executionResult);
@@ -107,7 +112,7 @@ function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
   const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
   const state = stored.invalid ? "changed" : newer ? "newer" : tied || ambiguous ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
-  const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
+  const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt, a.resolution])]);
   // A person can report an answer independently of multiple known drafts. Do not
   // infer which one was used, dismiss a pending approval or resolve unknown execution.
   const multiple = !last && remaining.length > 1;
@@ -117,7 +122,8 @@ function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
     (state === "uncertain" && !tied && knownDrafts);
   const next = tied ? "Messages arrived at the same time. Check the conversation before acting."
     : multiple && canReport ? "Multiple drafts. Check the conversation and any pending approvals before reporting your answer."
-    : draft?.earlier && canReport ? `Earlier follow-up draft ${draft.earlier}. ${instructions[state]}`
+    : state === "saved" && draft?.resolution === "external_effect_observed" ? "A member reported a draft. Check whether you sent it."
+    : draft?.earlier && canReport ? `Follow-up draft ${draft.earlier}. ${instructions[state]}`
     : instructions[state];
   const view = {
     state, version, canUndo: Boolean(last && !newer && !tied), next,
@@ -158,6 +164,10 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
     const ids = replies.map(r => r.id);
     const rows = await db.$queryRaw<(Draft & Legacy)[]>`
       SELECT id, status::text, "executionState"::text, "updatedAt", "opportunityId", "sourceKey", "createdAt",
+        "executionAttemptedAt",
+        (SELECT receipt.outcome::text FROM "ApprovalReconciliation" receipt
+          WHERE receipt."artistId" = "ApprovalRequest"."artistId" AND receipt."approvalId" = "ApprovalRequest".id
+            AND receipt."resolutionKey" = 'terminal') AS resolution,
         payload->>'quietNudgeFor' AS booking,
         CASE WHEN "sourceKey" LIKE 'quiet-nudge:%' AND NOT (payload ? 'quietReplyId') AND
           jsonb_typeof(payload->'drafts') = 'array' THEN

@@ -46,7 +46,11 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
       artistId, actionType: "outbound_email_batch",
       sourceKey: { startsWith: QUIET_NUDGE_PREFIX }
     },
-    select: { id: true, createdAt: true, status: true, executionState: true, payload: true, sourceKey: true }
+    select: { id: true, createdAt: true, status: true, executionState: true, executionAttemptedAt: true,
+      payload: true, sourceKey: true, reconciliations: {
+        where: { artistId, resolutionKey: "terminal" }, select: { outcome: true }, take: 1
+      }
+    }
   });
   const blocked = await doNotContactVenues(db, artistId, opportunities.map((row) => row.venueId));
   return opportunities.map((opportunity) => {
@@ -70,7 +74,7 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
       // Older versions saved no message link. A question received later starts its own clock.
       if (replyId ? replyId !== latest?.id : latest && approval.createdAt < latest.receivedAt) continue;
       if (approval.id === excludeApproval || counted.has(approval.id)) continue;
-      if (draftState(approval)) openNudge = true;
+      if (draftState({ ...approval, resolution: approval.reconciliations[0]?.outcome ?? null })) openNudge = true;
     }
     const decision = quietDecision({
       stage: opportunity.stage,
