@@ -1,3 +1,4 @@
+import type { Prisma } from "../generated/prisma/client";
 import { savedGmailReplyTracking } from "./gmail-reply-tracking";
 
 type Delivery = {
@@ -52,4 +53,28 @@ export function bookingSendEvidence(delivery: Delivery, artistId: string, campai
   }
   const tracking = savedGmailReplyTracking(payload);
   return evidence("verified", tracking?.kind === "band" ? tracking.mailboxId : null);
+}
+
+export function receiptDeliveries(artistId: string) {
+  return {
+    where: { artistId, status: "sent" as const },
+    orderBy: [{ sentAt: "desc" as const }, { id: "desc" as const }],
+    take: 8,
+    select: {
+      artistId: true, status: true, sentAt: true, providerMessageId: true,
+      approval: { select: { artistId: true, actionType: true, status: true, payload: true } }
+    }
+  } satisfies Prisma.BookingCampaignDeliveryFindManyArgs;
+}
+
+/** Only the derived label crosses the API boundary, never addresses, raw approvals or provider IDs. */
+export function recipientSendEvidence<T extends { id: string; status: string; deliveries: (Delivery & { artistId: string })[] }>(
+  { deliveries, ...recipient }: T, artistId: string, campaignId: string
+) {
+  if (recipient.status !== "sent") return recipient;
+  const receipts = deliveries.map(delivery => delivery.artistId === artistId
+    ? bookingSendEvidence(delivery, artistId, campaignId, recipient.id).receipt : "unconfirmed");
+  const sendEvidence = !receipts.length || receipts.some(value => !value || value === "unconfirmed") ? "unconfirmed"
+    : receipts.includes("verified") ? "verified" : "simulation";
+  return { ...recipient, sendEvidence };
 }

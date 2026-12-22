@@ -27,6 +27,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { BookingProfilesService } from "./booking-profiles.service";
+import { receiptDeliveries, recipientSendEvidence } from "./booking-send-evidence";
 import { campaignOpenDates } from "./open-dates";
 import { pitchFacts } from "./pitch-facts";
 import { applyStageSignal } from "./stage-automation";
@@ -123,6 +124,28 @@ function projectCampaign(campaign: CampaignRow) {
   };
 }
 
+// Read receipts only on the campaign views. Do not widen the recipient
+// mutation responses with approval payloads or provider identifiers.
+function campaignReadInclude(artistId: string) {
+  return {
+    ...campaignInclude,
+    recipients: {
+      ...campaignInclude.recipients,
+      include: {
+        ...campaignInclude.recipients.include,
+        deliveries: receiptDeliveries(artistId)
+      }
+    }
+  } satisfies Prisma.BookingCampaignInclude;
+}
+
+type CampaignReadRow = Prisma.BookingCampaignGetPayload<{ include: ReturnType<typeof campaignReadInclude> }>;
+
+function projectCampaignRead(campaign: CampaignReadRow) {
+  const recipients = (campaign.recipients ?? []).map(row => recipientSendEvidence(row, campaign.artistId, campaign.id));
+  return { ...projectCampaign(campaign), recipients };
+}
+
 function campaignApprovalSourceKey(
   campaignId: string,
   previousApprovalId: string | null,
@@ -162,19 +185,19 @@ export class BookingCampaignsService {
   async list(artistId: string) {
     const campaigns = await this.prisma.client.bookingCampaign.findMany({
       where: { artistId },
-      include: campaignInclude,
+      include: campaignReadInclude(artistId),
       orderBy: { updatedAt: "desc" }
     });
-    return campaigns.map(projectCampaign);
+    return campaigns.map(projectCampaignRead);
   }
 
   async get(artistId: string, id: string) {
     const campaign = await this.prisma.client.bookingCampaign.findFirst({
       where: { id, artistId },
-      include: campaignInclude
+      include: campaignReadInclude(artistId)
     });
     if (!campaign) throw new NotFoundException("Booking campaign not found");
-    return projectCampaign(campaign);
+    return projectCampaignRead(campaign);
   }
 
   private async assertContact(artistId: string, id: string) {

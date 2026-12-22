@@ -1,3 +1,4 @@
+import { receiptDeliveries, recipientSendEvidence } from "../booking/booking-send-evidence";
 import { AutomationService } from "../automation/automation.service";
 import { HomeScorecardService } from "./home-scorecard.service";
 import { Injectable } from "@nestjs/common";
@@ -99,7 +100,7 @@ export class DashboardHomeService {
             ({ id, kind, name, reasons, nextStep: { state: nextStep.state } })) };
         }),
         section(() => this.manager.whatsWorking(artistId, now)),
-        section(() => db.bookingCampaign.findMany({
+        section(async () => (await db.bookingCampaign.findMany({
           where: { artistId },
           select: {
             id: true, name: true, updatedAt: true, createdAt: true,
@@ -107,6 +108,7 @@ export class DashboardHomeService {
               where: { prospect: { artistId }, status: { notIn: ["needs_contact", "ready"] } },
               select: {
                 id: true, status: true, createdAt: true, updatedAt: true, manualSendReportedAt: true,
+                deliveries: receiptDeliveries(artistId),
                 prospect: { select: { name: true, city: true } },
                 contact: { where: { artistId }, select: { fullName: true } }
               },
@@ -114,7 +116,9 @@ export class DashboardHomeService {
             }
           },
           orderBy: { updatedAt: "desc" }
-        })),
+        })).map(campaign => ({
+          ...campaign, recipients: campaign.recipients.map(row => recipientSendEvidence(row, artistId, campaign.id))
+        }))),
         section(() => readReadiness(db, artistId, week, now)),
         section(() => this.scorecards.read(artistId, now)),
         section(async () => {

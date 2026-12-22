@@ -1,3 +1,4 @@
+import { bookingSendEvidence } from "../booking/booking-send-evidence";
 import { Injectable } from "@nestjs/common";
 import { isSampleRecord, safeExternalUrl, type HomeMetric, type HomeScorecard } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
@@ -50,8 +51,8 @@ function liveRecipient(artistId: string, row: Prisma.BookingCampaignRecipientGet
 
 // The approved draft records the destination at send time, even if the contact changes.
 function sampleDestination(payload: Prisma.JsonValue, recipientId: string) {
-  const { campaign, drafts } = object(payload);
-  const recipients = object(campaign).recipients;
+  const { campaign, followUp, drafts } = object(payload);
+  const recipients = object(campaign ?? followUp).recipients;
   if (!Array.isArray(recipients) || !Array.isArray(drafts)) return false;
   const index = recipients.findIndex((entry) => object(entry).recipientId === recipientId);
   const message = object(object(drafts[index]).message);
@@ -116,8 +117,10 @@ export class HomeScorecardService {
       }),
       metric((page) => db.bookingCampaignDelivery.findMany({
         ...page, where: { artistId, status: "sent", sentAt: { not: null }, providerMessageId: { not: null }, approval: { artistId } },
-        select: { id: true, providerMessageId: true, approval: { select: { payload: true } }, recipient: { select: recipient } }
+        select: { id: true, status: true, sentAt: true, providerMessageId: true, recipient: { select: recipient },
+          approval: { select: { artistId: true, status: true, actionType: true, payload: true } } }
       }), (row) => genuine(row.providerMessageId) && liveRecipient(artistId, row.recipient) &&
+        bookingSendEvidence(row, artistId, row.recipient.campaign.id, row.recipient.id).receipt === "verified" &&
         !sampleDestination(row.approval.payload, row.recipient.id) ? row.providerMessageId : null),
       metric((page) => db.bookingReply.findMany({
         ...page, where: { artistId, providerMessageId: { not: { startsWith: "logged:" } } },
