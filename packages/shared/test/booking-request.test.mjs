@@ -464,3 +464,13 @@ test("later constraints still block after neutral background", () => {
   assert.equal(parse(ask + "Or in 2028.").year,"");
   assert.equal(parse(ask + "Or Austin.").city,"");
 });
+
+for (const note of ["We're from Dallas and Austin works too.", "Make sure to include Austin.",
+  "March 2027 works for Austin too.", "Check our options for Austin.", "Prepare a pitch for Austin.",
+  "Friday works for Austin.", "We can open in Austin.", "We could play Austin on Fridays."]) {
+  test("a familiar prefix does not conceal another destination: " + note, () => {
+    const request = parse("Find us a Friday opening slot in Tulsa in March 2027. " + note);
+    assert.equal(request.city,"");
+    assert.equal(render({...request,limited:false,days:[5]}).body,undefined);
+  });
+}

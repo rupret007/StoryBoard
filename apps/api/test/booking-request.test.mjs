@@ -178,3 +178,14 @@ test("hometown, prior gigs and timing checks leave the booking request in front"
     assert.equal(answerModule.askIntent(message).kind,"booking_request",message);
   }
 });
+
+test("secondary booking and hold words cannot trigger a proposal instead of a private plan", () => {
+  for (const message of [
+    "Book us a Friday opening slot in Tulsa in March 2027. Check any holds.",
+    "Find us a Friday opening slot in Tulsa in March 2027 and draft an email to the booking contact.",
+    "Book us a show in Tulsa and check our holds."
+  ]) assert.equal(answerModule.askIntent(message).kind,"booking_request",message);
+  for (const message of ["Release the hold for the opening slot", "Book a show from our current hold", "Confirm the booking"]) {
+    assert.notEqual(answerModule.askIntent(message).kind,"booking_request",message);
+  }
+});

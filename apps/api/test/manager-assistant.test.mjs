@@ -252,3 +252,15 @@ test("hometown, prior gigs and timing checks leave the booking request in front"
     assert.equal(route.classifyManagerAssistant(message).route,"ask",message);
   }
 });
+
+test("a second request about the booking contact or holds never starts a command", () => {
+  for (const message of [
+    "Book us a Friday opening slot in Tulsa in March 2027. Check any holds.",
+    "Find us a Friday opening slot in Tulsa in March 2027 and draft an email to the booking contact."
+  ]) {
+    const result = route.classifyManagerAssistant(message);
+    assert.equal(result.route,"ask",message);
+    assert.equal(result.commandIntent,null);
+    assert.equal(result.suggestGrokBot,false);
+  }
+});
