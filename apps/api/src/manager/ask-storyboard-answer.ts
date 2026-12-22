@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -11,6 +11,7 @@ type AskIntent =
   | { kind: "contact"; search: string; weekday: string | null }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
+  | { kind: "booking_request" }
   | { kind: "market_pitch" }
   | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "social_status" | "overview" };
 
@@ -60,6 +61,8 @@ export function askIntent(question: string): AskIntent {
   const followUp = /^(?:please )?(?:prepare|draft|propose) (?:an? |the )?follow[- ]?up (?:for|with|to) (.+)$/i.exec(value);
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
   if (asksToPublishOrSchedule(value)) return { kind: "social_status" };
+
+  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
 
   const contact = /\bwho (?:books|handles booking|is the (?:booking )?contact)\b(.*?)\bat\s+(.+)$/i.exec(value);
   if (contact?.[2]) {

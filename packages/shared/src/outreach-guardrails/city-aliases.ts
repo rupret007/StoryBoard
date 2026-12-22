@@ -36,3 +36,11 @@ export function startsWithCity(text: string, city: string) {
   const value = normalize(text);
   return cityNames(city).some(name => value.startsWith(normalize(name)));
 }
+
+/** Expand a known shorthand only when it maps to one city. Keep the user's spelling for other cities. */
+export function pitchCity(value: string) {
+  const key = value.toLowerCase();
+  const matches = [...aliases].filter(([, short]) => short.includes(key));
+  if (!matches.length) return value;
+  return matches.length === 1 ? matches[0]![0].replace(/\b[a-z]/g, c => c.toUpperCase()) : "";
+}

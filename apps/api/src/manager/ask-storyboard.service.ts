@@ -1,6 +1,6 @@
 import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
-import { bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
+import { parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -231,6 +231,22 @@ export class AskStoryBoardService {
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    if (intent.kind === "booking_request") {
+      const [settings, voice] = await Promise.all([
+        this.prisma.client.bookingAgentSettings.findUnique({ where: { artistId }, select: { timeZone: true } }),
+        loadBandVoiceContext(this.prisma.client, artistId)
+      ]);
+      await this.audit.log({
+        artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
+        actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: intent.kind }
+      });
+      return {
+        bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
+        answer: "Check your booking plan. Nothing has been sent or booked.",
+        bookingPlan: { request: parseBookingRequest(question), today: bandDay(now, settings?.timeZone),
+          signOff: voice.preferences.defaultSignOff }
+      };
+    }
     if (intent.kind === "festivals") {
       const {radius,market} = intent;
       if (!this.festivals || radius < 1 || radius > 500) throw new BadRequestException("Choose a radius from 1 to 500 miles.");
