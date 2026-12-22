@@ -181,15 +181,28 @@ async function assertLatest(tx: Db, artistId: string, r: Reply) {
 
 /** An approved reply must still belong to the original question before the provider claim. */
 export async function assertReplyDraftCurrent(tx: Db, artistId: string, id: string,
-  opportunityId: string | null, messages: { to: string; threadId?: string | undefined }[]) {
+  opportunityId: string | null, messages: { to: string; threadId?: string | undefined }[], coach: boolean) {
   await lockReply(tx, artistId, id);
   const r = await tx.bookingReply.findFirstOrThrow({ where: { id, artistId }, select: answerSelect });
   assertScope(artistId, r);
-  await assertLatest(tx, artistId, r);
+  // Match the offer coach's source precedence. Direct replies never inherit a booking.
+  let currentBooking = r.opportunityId;
+  if (coach && !currentBooking) {
+    currentBooking = r.recipient.opportunityId;
+    if (!currentBooking) {
+      const prospect = await tx.bookingProspect.findFirst({
+        where: { id: r.recipient.prospectId, artistId },
+        select: { opportunity: { select: { id: true, artistId: true } } }
+      });
+      const linked = prospect?.opportunity;
+      if (linked?.artistId === artistId) currentBooking = linked.id;
+    }
+  }
+  await assertLatest(tx, artistId, { ...r, opportunityId: currentBooking });
   const thread = isLoggedReplyThread(r.providerThreadId) ? undefined : r.providerThreadId;
   if (messages.length !== 1 || messages[0]?.threadId !== thread || !contactAddress(messages[0]?.to) ||
       contactAddress(messages[0]?.to) !== contactAddress(r.recipient.contact?.email) ||
-      r.opportunityId !== opportunityId || r.processingStatus === "archived") {
+      currentBooking !== opportunityId || r.processingStatus === "archived") {
     throw new ConflictException("This conversation changed. Check the contact and thread before drafting.");
   }
 }

@@ -2416,7 +2416,8 @@ export class ApprovalsService {
       if (approvalRow.actionType === "outbound_email_batch" && isRecord(approvalRow.payload) &&
           typeof approvalRow.payload.bookingReplyId === "string") {
         await assertReplyDraftCurrent(tx, artistId, approvalRow.payload.bookingReplyId, approvalRow.opportunityId,
-          followUpContext?.drafts.map(draft => draft.message) ?? []);
+          followUpContext?.drafts.map(draft => draft.message) ?? [],
+          approvalRow.payload.offerCoachKey === `campaign:${approvalRow.payload.bookingReplyId}`);
       }
       if (isRecord(approvalRow.payload) && typeof approvalRow.payload.quietNudgeFor === "string") {
         if (approvalRow.payload.quietNudgeFor !== approvalRow.opportunityId) {
