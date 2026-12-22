@@ -1,6 +1,6 @@
 import { bookingSendEvidence } from "../booking/booking-send-evidence";
 import { Injectable } from "@nestjs/common";
-import { isSampleRecord, safeExternalUrl, type HomeMetric, type HomeScorecard } from "@storyboard/shared";
+import { isDeliverableEmail, isSampleRecord, safeExternalUrl, type HomeMetric, type HomeScorecard } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -56,7 +56,11 @@ function sampleDestination(payload: Prisma.JsonValue, recipientId: string) {
   if (!Array.isArray(recipients) || !Array.isArray(drafts)) return false;
   const index = recipients.findIndex((entry) => object(entry).recipientId === recipientId);
   const message = object(object(drafts[index]).message);
-  return isSampleRecord({ email: String(message.to ?? ""), text: String(message.subject ?? "") });
+  const email = String(message.to ?? "").trim();
+  // Check the saved address, never a later CRM edit. The public host check
+  // also excludes reserved example domains with otherwise deliverable TLDs.
+  return !isDeliverableEmail(email) || !safeExternalUrl("https://" + email.split("@")[1]) ||
+    isSampleRecord({ email, text: String(message.subject ?? "") });
 }
 
 // Keep only distinct identities between pages. Never truncate an all time total on failure.
