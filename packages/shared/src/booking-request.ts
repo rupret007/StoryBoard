@@ -20,7 +20,13 @@ export type BookingPlan = { request: BookingRequest; today: string; signOff: str
 const monthWord = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
 const trailingMonth = new RegExp("[, ]+(" + bookingMonths.join("|") + ")(?:,? +[0-9]{4})?$", "i");
 const dayWord = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/gi;
-const trailingDays = new RegExp("(?:,? (?:or |and )?(?:" + bandWeekdays.join("|") + ")s?)+$", "i");
+const shortDay = /\b(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b\.?/gi;
+const shortMonth = /\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b\.?(?=,?\s+\d{1,4}\b|$|[.?!;,])/gi;
+const trailingDays = new RegExp("(?:,? (?:or |and )?(?:" + bandWeekdays.join("|") + "|" + shortDay.source + ")s?)+$", "i");
+const expandDays = (text: string) => text.replace(shortDay, (_, name: string) =>
+  bandWeekdays.find(day => day.toLowerCase().startsWith(name.toLowerCase())) ?? name);
+const expandMonths = (text: string) => text.replace(shortMonth, (_, name: string) =>
+  bookingMonths.find(month => month.toLowerCase().startsWith(name.toLowerCase())) ?? name);
 const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
@@ -34,9 +40,9 @@ export function isBookingRequest(text: string) {
   const prefix = target.slice(0, noun.index).trim();
   const tail = target.slice(noun.index + noun[0].length);
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
-  const modifiers = prefix.replace(dayWord, " ").replace(monthWord, " ").split(/[\s,–—-]+/);
+  const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
-      /^\s+(?:calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
+      /^\s+(?:bags?|recaps?|recordings?|calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
       /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(value)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /^(?:shows?|gigs?)$/i.test(noun[0])) {
     return /^(?:me|us|an?|some|more|new)(?: |$)/i.test(prefix);
@@ -46,7 +52,7 @@ export function isBookingRequest(text: string) {
 
 // A date qualifier can follow the city directly or start a separate "in" clause.
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
-const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
+const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|where|when|because|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
@@ -69,12 +75,12 @@ function validCity(value: string) {
 }
 
 export function parseBookingRequest(input: string): BookingRequest {
-  const text = input.trim().replace(/\s+/g, " ");
+  const text = expandMonths(input.trim().replace(/\s+/g, " "));
   const place = destination(text);
   const city = pitchCity(place);
   // A weekday in the place name is not an instruction. Remove the entered spelling before expanding aliases.
   const at = place ? text.toLowerCase().indexOf(" in " + place.toLowerCase()) : -1;
-  const dates = at < 0 ? text : text.slice(0, at) + " " + text.slice(at + 4 + place.length);
+  const dates = expandDays(at < 0 ? text : text.slice(0, at) + " " + text.slice(at + 4 + place.length));
   // Distinguish a month from the verb in "we may be free" or "may we bring a guest?"
   const months = new Set([...dates.matchAll(monthWord)].flatMap(match => {
     const name = match[0].toLowerCase();
@@ -85,7 +91,15 @@ export function parseBookingRequest(input: string): BookingRequest {
     return dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
   }));
   const years = [...new Set(text.match(/\b\d{4}\b/g) ?? [])];
-  const days = new Set([...dates.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
+  // Recognize only a simple, affirmative date request. A weekday in another
+  // sentence or mixed with free prose may be a conflict, rehearsal or deadline.
+  const [request = "", ...notes] = dates.split(/[.!?;]+/);
+  const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
+  const laterNight = notes.some(note => note.search(dayWord) !== -1);
+  const words = request.replace(dayWord, "").replace(monthWord, "").replace(/\b\d{4}\b/g, "")
+    .split(/[\s,\/]+/).filter(Boolean);
+  const simpleNights = words.every(word =>
+    /^(?:please|can|could|would|you|find|look|for|get|book|help|me|us|we|we['’]re|i|are|looking|need|to|an?|any|some|another|more|new|local|opening|opener|support|headlin(?:e|ing)|slots?|shows?|gigs?|on|in|during|sometime|anytime|or|and|only|nights?|evenings?|weekends?|weekdays?)$/i.test(word));
   // Request a performance role explicitly. Support with a draft, an open calendar
   // and a poster headline are unrelated. Mixed roles need a choice before drafting.
   const opening = /\b(?:(?:opening|support) (?:slots?|shows?|gigs?|acts?|sets?)|opener)\b/i.test(text) ||
@@ -95,8 +109,8 @@ export function parseBookingRequest(input: string): BookingRequest {
   const either = /\b(?:open(?:ing)?|opener|support|headlin(?:e|ing))\s*(?:\bor\b|\band\b|\/)\s*(?:open(?:ing)?|opener|support|headlin(?:e|ing))\b/i.test(text);
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
-  const limited = range.test(text) || partialPeriod.test(dates) ||
-    /\b(?:except\w*|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
+  const limited = laterNight || (days.size > 0 && !simpleNights) || range.test(dates) || partialPeriod.test(dates) ||
+    /\b(?:except\w*|cannot|cant|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
   return {
     city: validCity(city) ? city : "",
     month: months.size === 1 ? bookingMonths.find(name => months.has(name.toLowerCase())) ?? "" : "",
