@@ -131,7 +131,15 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
   useEffect(() => {
-    if (!focusEventId) return;
+    if (!focusEventId) {
+      // The show list can arrive after the browser tries to follow the fragment.
+      if (window.location.hash === "#upcoming-shows") {
+        const heading = document.getElementById("upcoming-shows");
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({ block: "start" });
+      }
+      return;
+    }
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);

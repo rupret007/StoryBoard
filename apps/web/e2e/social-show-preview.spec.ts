@@ -132,7 +132,11 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   const guide = page.getByRole("region", { name: "Show campaign" });
   await expect(guide).toContainText("requires Pro");
   await guide.getByRole("link", { name: "Open Shows", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Upcoming and active" })).toBeInViewport();
+  const list = page.getByRole("heading", { name: "Upcoming and active" });
+  await expect(list).toBeFocused();
+  await expect(list).toBeInViewport({ ratio: 1 });
+  expect((await list.boundingBox())!.y).toBeGreaterThanOrEqual(60);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/preset-arrival.png", scale: "css" });
   const card = page.locator("#event-" + gig);
   await expect(card).toContainText("Local showcase");
   for (const id of [hold, practice]) {
