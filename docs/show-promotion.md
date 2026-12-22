@@ -1,6 +1,8 @@
 # Show promotion
 
-Open **Show Control → Promote this show** for a booked gig.
+In **Shows**, find the confirmed gig and choose **Promote this show**.
+From Social on Free, **Open Shows** takes you to the list. The same preview
+is available from the gig’s day-of view. No connected account is required.
 The recorded venue, start time and timezone drive the drafts and due dates.
 Check the time for bookings that originally had a date only. Add the official
 public ticket URL and ticket type when available. Add the venue handle if you

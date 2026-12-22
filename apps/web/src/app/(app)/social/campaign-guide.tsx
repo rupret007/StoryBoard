@@ -136,7 +136,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
         <div className="space-y-2">
           <p>For a free draft, open a confirmed show and choose Promote this show.</p>
           <div className="flex flex-wrap gap-2">
-            <a className="sb-btn-secondary inline-flex min-h-11 items-center" href="/operations?tab=events">Open Shows</a>
+            <a className="sb-btn-secondary inline-flex min-h-11 items-center" href="/operations?tab=events#upcoming-shows">Open Shows</a>
             <a className="inline-flex min-h-11 items-center underline" href="/settings#plan-title">View plan and usage</a>
           </div>
         </div>

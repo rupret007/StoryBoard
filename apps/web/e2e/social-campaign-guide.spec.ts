@@ -65,7 +65,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await expect(guide).toContainText("requires Pro");
   await expect(guide.getByRole("link", { name: "View plan and usage" })).toHaveAttribute("href", "/settings#plan-title");
   expect((await post(path, { action: "preview", eventId, goal: "attendance" })).status()).toBe(402);
-  await expect(guide.getByRole("link", { name: "Open Shows" })).toHaveAttribute("href", "/operations?tab=events");
+  await expect(guide.getByRole("link", { name: "Open Shows" })).toHaveAttribute("href", "/operations?tab=events#upcoming-shows");
   await capture("denied");
 
   // Only these two disposable workspaces in the guarded Playwright database.
@@ -106,7 +106,13 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await capture("error");
   await page.unroute("**" + path);
   for (const id of [artistId, sibling]) expect((await post("/social/demo-accounts", {}, id)).ok()).toBeTruthy();
-  expect((await page.request.put(api + "/social/metricool", { headers, data: { blogId: "400040" } })).ok()).toBeTruthy();
+  const blogId = String(baseTime);
+  const linked = await page.request.put(api + "/social/metricool", { headers, data: { blogId } });
+  expect(linked.ok(), await linked.text()).toBeTruthy();
+  const duplicate = await page.request.put(api + "/social/metricool", {
+    headers: { ...headers, "x-artist-id": sibling }, data: { blogId }
+  });
+  expect(duplicate.status()).toBe(409);
   await guide.getByRole("button", { name: "Retry" }).press("Enter");
   await expect(guide.getByLabel("Upcoming show")).toBeVisible();
   const preview = { action: "preview", eventId, goal: "share", assetId };
@@ -129,7 +135,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await expect(guide.getByLabel("Upcoming show")).toHaveValue(eventId);
   await generate.press("Enter");
   const first = guide.getByRole("tab").first();
-  await expect(guide).toContainText("Metricool brand 400040");
+  await expect(guide).toContainText(`Metricool brand ${blogId}`);
   await expect(guide).toContainText("club-poster.png · Rights unverified");
   await expect(guide).toContainText("Send this to a friend!");
   await expect(guide).toContainText("America/Chicago");

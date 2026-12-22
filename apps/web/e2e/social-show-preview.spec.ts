@@ -132,17 +132,21 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   const guide = page.getByRole("region", { name: "Show campaign" });
   await expect(guide).toContainText("requires Pro");
   await guide.getByRole("link", { name: "Open Shows", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Upcoming and active" })).toBeInViewport();
   const card = page.locator("#event-" + gig);
   await expect(card).toContainText("Local showcase");
   for (const id of [hold, practice]) {
     await expect(page.locator("#event-" + id)).toBeAttached();
     await expect(page.locator("#event-" + id + " a[href$='/promotion']")).toHaveCount(0);
   }
-  await card.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  await card.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 88, behavior: "instant" }));
   await page.screenshot({ path: "e2e-artifacts/mobile-390/preset-shows.png", scale: "css" });
   const start = card.getByRole("link", { name: "Promote this show", exact: true });
   await expect(start).toHaveAttribute("href", "/operations/events/" + gig + "/promotion");
-  expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await expect(start).toBeInViewport({ ratio: 1 });
+  const button = await start.boundingBox();
+  expect(button?.height).toBeGreaterThanOrEqual(44);
+  expect(button!.y + button!.height).toBeLessThanOrEqual(844 - 60);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await start.focus();
   await expect(start).toBeFocused();
