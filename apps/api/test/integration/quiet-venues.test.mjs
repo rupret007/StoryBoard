@@ -310,3 +310,18 @@ test("answer report review: an unrelated counter draft cannot block a reported a
   assert.equal(list.quiet[0].daysQuiet, 5);
   assert.equal((await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now)).step, 1);
 });
+
+test("reply claim: a subsequent deal counter on the same inbound does not count as a nudge", async () => {
+  const ctx = await band("later");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply } = await thread(ctx, "Example Room", { stage: "offer", answeredDaysAgo: 5 });
+  await client.approvalRequest.create({ data: {
+    artistId, title: "Counter", status: "executed", actionType: "outbound_email_batch", opportunityId: opportunity.id,
+    payload: { dealCounterFor: "later", bookingReplyId: reply.id, drafts: [],
+      executionResult: { gmailMode: "mock", drafts: [{ providerMode: "mock", draftId: "example" }] } }
+  } });
+  const list = await ctx.quiet.list(artistId, now);
+  assert.equal(list.quiet.length, 1);
+  assert.equal(list.quiet[0].daysQuiet, 5);
+  assert.equal((await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now)).step, 1);
+});

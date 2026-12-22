@@ -609,3 +609,24 @@ test("deciding an offer withdraws drafts still waiting to answer it, and the aud
   assert.deepEqual((await audited(accepted.id, "deal.accepted")).expiredApprovalIds, [staleCounter.approval.id]);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+test("reply claim: a logged phone offer can become a fresh counter draft without a Gmail thread", async () => {
+  const { reviewed } = await import("../helpers/approval-review.mjs");
+  const ctx = await band("phone");
+  const artistId = ctx.artist.id;
+  const { reply, contact } = await offerReply(ctx, "Sample Room");
+  await client.bookingReply.update({ where: { id: reply.id }, data: {
+    providerThreadId: "logged:" + randomUUID(), analysisMode: "logged", evidence: { channel: "phone" }
+  } });
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  const { approval } = await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor);
+  const actor = ctx.actor;
+  await reviewed(ctx.approvals).approve(artistId, approval.id, actor.actorLabel, actor.actorOperatorId);
+  await reviewed(ctx.approvals).executeApproved(artistId, approval.id, actor.actorLabel, { actorOperatorId: actor.actorOperatorId });
+  const messages = ctx.mailbox.messagesFor(contact.email);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].kind, "draft");
+  const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(row.payload.drafts[0].message.threadId, undefined);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
