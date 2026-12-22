@@ -151,7 +151,12 @@ const OFFERED_NIGHT = /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b
 // A disruption is evidence to review, including negated or historical cancellations.
 // Only a clear invitation to fill another act's vacancy can supply a new candidate.
 const DISRUPTION = /\b(?:cancel(?:s|l?ed|l?ing|lations?)?|postpon(?:e[ds]?|ing|ement)|reschedul(?:e[ds]?|ing)|fell through|falling through|pull(?:ed|ing)? the plug|call(?:ed|ing)? off|scratch(?:ed)?|lost (?:an? |our )(?:band|act|opener|headliner))\b/i;
-const TIME_CHANGE = /\b(?:set|gig|show|slot|doors?|load[ -]?in|time|date|booking|performance)\b[^.!?\n]{0,56}\b(?:moves?|moved|moving|shift(?:ed|ing)?|chang(?:e[ds]?|ing)|(?:is|are) off|pushed back)\b|\b(?:mov(?:e[ds]?|ing)|push(?:ed|ing)? back|shift(?:ed|ing)?|chang(?:e[ds]?|ing))\b[^.!?\n]{0,56}\b(?:set|gig|show|slot|doors?|load[ -]?in|time|date|booking|performance)\b/i;
+// A change to a show, doors or set time goes to review. An initial
+// negotiation ("change the date to Friday, does that work?") may still
+// propose a night. Require the thing that changed next to the verb.
+const TIME_CHANGE = /\b(?:set|gig|show|slot|doors?|load[ -]?in|time|date|booking|performance)(?: time| date)? (?:(?:has|have|is|are|was|were|will be|has been|have been) )?(?:moves?|moved|moving|shift(?:s|ed|ing)?|chang(?:e[ds]?|ing)|off|pushed back)\b|\b(?:mov(?:e[ds]?|ing)|push(?:ed|ing)? back|shift(?:ed|ing)?|chang(?:e[ds]?|ing)) (?:(?:the|our|your|that|this) )?(?:set|gig|show|slot|doors?|load[ -]?in|start time|booking|performance)\b/i;
+const DATE_CHANGE = /\b(?:move|change|shift)(?:d)? (?:the|your|our) (?:date|time) (?:to|from)\b/i;
+const NEW_PROPOSAL = /\b(?:change|move|shift) the date to [^.!?\n]{1,38}\b(?:does (?:that|this) work|(?:can|could|would) you (?:play|do|make))\b/i;
 const VACANCY = /\b(?:(?:our|another|the|a|an) (?:band|act|opener|headliner|support act) (?:just )?(?:cancel(?:l?ed)|dropped out|pulled out)|lost (?:an? |our )(?:band|act|opener|headliner)|(?:had|have) a cancellation)\b/i;
 const FILL_IN = /\b(?:(?:can|could|would) you|are you (?:available|free) to) (?:take|cover|fill|play|open|step in)\b/i;
 const SLOT = /^(?:(?:the|that|this|our|an?) )?(?:(?:opening|support|headline|headlining) )?(?:slot|spot|set|show|gig|bill|night|date)\b/i;
@@ -159,6 +164,8 @@ const PASS_THIS_TIME = /(?:^|[.!]\s+)(?:thanks(?:,? but)?[ ,]+)?(?:(?:we're|we a
 
 function scheduleSignal(text: string, days: string[], receivedAt: Date | string) {
   if (TIME_CHANGE.test(text)) return "review";
+  if (DATE_CHANGE.test(text) && !(days.length === 1 && NEW_PROPOSAL.test(text) &&
+      !/\b(?:hold|confirmed|booked|reschedule|not|never|might|maybe|your (?:show|slot|set|gig))\b/i.test(text))) return "review";
   if (!DISRUPTION.test(text)) return null;
   const vacancy = VACANCY.exec(text);
   const ask = FILL_IN.exec(text);

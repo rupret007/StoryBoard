@@ -3855,3 +3855,25 @@ test("a pass ends this pitch, an opt-out stops outreach and an automatic reply o
   assert.deepEqual(auto.offeredDates, []);
   assert.equal(auto.proposedDate, null);
 });
+
+test("a specific new proposal can change the suggested date while an existing set still needs review", () => {
+  for (const body of [
+    "We'd like to change the date to March 19 - does that work for you?",
+    "We can offer you March 19 for the show. Will your lineup change?",
+    "The change in management means we have March 19 open for a set."
+  ]) {
+    const r = read(body);
+    assert.deepEqual(r.offeredDates, ["2027-03-19"], body);
+    assert.equal(r.needsScheduleReview, false, body);
+  }
+  for (const body of [
+    "Your March 19 set has been moved from 8 to 9.",
+    "We need to move the date from March 19 to March 26. Does that work?",
+    "We'd like to change the date to March 19 for the confirmed show - does that work?",
+    "Your show is off on March 19."
+  ]) {
+    const r = read(body);
+    assert.deepEqual(r.offeredDates, [], body);
+    assert.equal(r.needsScheduleReview, true, body);
+  }
+});
