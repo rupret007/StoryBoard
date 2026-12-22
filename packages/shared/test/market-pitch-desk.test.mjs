@@ -328,3 +328,38 @@ test("a grouped confirmed booking or hold links to its own opportunity and uses 
     assert.equal(result.evidenceDate, chosen.evidenceOn);
   }
 });
+
+test("an old follow-up deadline cannot make a newer attempt due or select its sibling's link", () => {
+  const prior = room({ recordId: "a", name: "Old alias", hasReference: true, providerSentOn: "2026-06-01",
+    followUpDueOn: "2026-06-12", recipientHref: "/booking-campaigns#campaign-recipient-old" });
+  const last = room({ recordId: "z", name: "Latest room", providerSentOn: "2026-06-14",
+    followUpDueOn: "2026-06-21", recipientHref: "/booking-campaigns#campaign-recipient-current" });
+  for (const rows of [[prior, last], [last, prior]]) {
+    const action = only(rows);
+    assert.equal(action.bucket, "awaiting_reply");
+    assert.equal(action.href, last.recipientHref);
+    assert.equal(action.venueName, last.name);
+    assert.equal(action.evidenceDate, last.providerSentOn);
+    assert.match(action.reason, /2026-06-21/);
+  }
+  const manual = { ...last, manualReportOn: "2026-06-15", providerSentOn: null, followUpDueOn: null };
+  assert.equal(only([prior, manual]).evidenceKind, "manual_report");
+  assert.equal(only([prior, manual]).bucket, "awaiting_reply");
+});
+
+test("a blocker or approval must open the record behind that decision, even without its deep link", () => {
+  const alias = room({ recordId: "a", name: "Reference", hasReference: true, evidenceOn: "2026-06-15",
+    href: "/prospects#prospect-a", recipientHref: "/booking-campaigns#campaign-recipient-old" });
+  for (const patch of [{ sendFailed: true }, { deliveryUnconfirmed: true }, { optedOut: true }, { doNotContact: true },
+    { pendingApprovalId: "review", pendingApprovalStatus: "pending", approvalHref: "/approvals#approval-review" }]) {
+    const source = room({ recordId: "z", name: "Current", evidenceOn: "2026-06-12", href: "/prospects#prospect-z", ...patch });
+    for (const rows of [[alias, source], [source, alias]]) {
+      const action = only(rows);
+      assert.equal(action.href, source.approvalHref ?? source.href);
+      assert.equal(action.recordId, source.recordId);
+      assert.equal(action.venueName, source.name);
+      assert.equal(action.evidenceDate, source.evidenceOn);
+      assert.equal(action.bucket, source.pendingApprovalId ? "ready_for_review" : "blocked");
+    }
+  }
+});

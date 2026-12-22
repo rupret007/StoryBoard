@@ -194,3 +194,26 @@ test("a public reference distinguishes saved aliases without leaking a private l
     assert.deepEqual(writes, []);
   }
 });
+
+test("two campaigns on a single prospect keep follow-up timing paired to the latest report", async () => {
+  const row = (id, reported, due) => ({
+    id, status: "sent", followUpDueAt: new Date(due), followUpCount: 0,
+    manualSendReportedAt: new Date(reported), updatedAt: new Date(reported),
+    contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+    campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+    replies: [], deliveries: []
+  });
+  const prior = row("old", "2026-06-10T14:00Z", "2026-06-12T14:00Z");
+  const latest = row("new", "2026-06-14T21:00Z", "2026-06-21T14:00Z");
+  for (const campaignRecipients of [[prior, latest], [latest, prior]]) {
+    const { client: db, writes } = client(fixturesFor([prospect({ campaignRecipients })]));
+    const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+    assert.equal(desk.venues.length, 1);
+    const [result] = desk.venues;
+    assert.equal(result.bucket, "awaiting_reply");
+    assert.equal(result.href, "/booking-campaigns#campaign-recipient-new");
+    assert.equal(result.evidenceDate, "2026-06-14");
+    assert.match(result.reason, /2026-06-21/);
+    assert.deepEqual(writes, []);
+  }
+});
