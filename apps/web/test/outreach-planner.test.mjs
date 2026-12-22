@@ -113,7 +113,8 @@ test("low-ranked replies and follow-ups come first and closed conversations neve
   const order = nodes.filter((node) => node.type === "strong").map((node) => node.props.children);
   assert.deepEqual(order.slice(0, 2).sort(), ["Asked for dates", "Due today"]);
   assert.equal(order[2], "Review now");
-  const groups = nodes.filter((node) => node.type === "details");
+  const groups = nodes.filter((node) => node.type === "details" && !node.props["data-testid"]);
+  assert.equal(nodes.filter(node => node.props["data-testid"] === "outreach-profile").length, 10);
   assert.deepEqual(names(groups[0]), ["Review later"]);
   assert.deepEqual(names(groups[1]).sort(), ["Draft ready", "Needs approval", "Waiting Room"]);
   assert.deepEqual(names(groups[2]).sort(), ["Huge hall", "No thanks", "Sold out"]);

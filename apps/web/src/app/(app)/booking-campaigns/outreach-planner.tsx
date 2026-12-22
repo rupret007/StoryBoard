@@ -45,7 +45,7 @@ function leadProfile(row: Lead) {
         className="min-h-11 cursor-pointer content-center py-2 font-semibold text-[var(--accent)]"
         aria-label={`Profile for ${row.name}`}
       >
-        {row.name}
+        <strong className="font-semibold">{row.name}</strong>
         {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
         <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
           {[kinds[row.kind], row.city || "Location unknown", row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" \u00b7 ")}
@@ -71,7 +71,7 @@ function leadProfile(row: Lead) {
         <p>Saved genres · {row.genres?.join(", ") || "Unknown"}</p>
         {row.kind === "venue" && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
         <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
-          <details>
+          <details data-testid="profile-ranking">
             <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
             {factors.map(([points, label]) => (
               <p key={label} className="flex justify-between gap-2"><span>{label}</span><span>{points} pts</span></p>
