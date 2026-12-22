@@ -170,3 +170,34 @@ test("when a band can open or headline, ask which role to pitch", () => {
   assert.equal(parse(request + "We want to headline.").slot, "headline");
   assert.equal(parse(request + "A headline slot. Please support the draft.").slot, "headline");
 });
+
+test("when and where stay separate in casual requests", () => {
+  for (const suffix of ["sometime in March", "around March", "the week of March", "sometime during March", "later in March", "in early March", "in the middle of March"]) {
+    const request = parse("Find us a Friday opening slot in Tulsa " + suffix + " 2027");
+    assert.equal(request.city, "Tulsa", suffix);
+    assert.equal(request.month, "March", suffix);
+    assert.equal(request.year, "2027", suffix);
+  }
+  assert.equal(parse("Find us a Friday opening slot in Cape May in March 2027").city, "Cape May");
+});
+
+test("partial months cannot silently expand to all Fridays", () => {
+  for (const period of ["mid March", "mid-March", "the middle of March", "the week of March", "the end of March", "the beginning of March", "the latter half of March"]) {
+    const result = parse("Find us a Friday opening slot in Tulsa in " + period + " 2027");
+    assert.equal(result.limited, true, period);
+    assert.equal(result.city, "Tulsa", period);
+    assert.equal(result.month, "March", period);
+    assert.match(render({...result,days:[5]}).question, /specific date/);
+  }
+});
+
+test("May needs date context so uncertainty does not choose or erase the month", () => {
+  const phrase = "Find us a Friday opening slot in Tulsa";
+  assert.equal(parse(phrase + ". We may be free.").month, "");
+  assert.equal(parse(phrase + " in March 2027. We may be free.").month, "March");
+  assert.equal(parse(phrase + " in 2027. May we bring a guest?").month, "");
+  assert.equal(parse(phrase + " in may 2027").month, "May");
+  assert.equal(parse(phrase + " in May.").month, "May");
+  assert.equal(parse(phrase + " in May or June 2027").month, "");
+  assert.equal(parse(phrase + " in March or May 2027").month, "");
+});
