@@ -217,3 +217,27 @@ test("two campaigns on a single prospect keep follow-up timing paired to the lat
     assert.deepEqual(writes, []);
   }
 });
+
+test("two methods on one band day keep the time, recipient and evidence kind together", async () => {
+  const at = time => new Date("2026-06-14T" + time + ":00Z");
+  const recipient = {
+    id: "manual", status: "sent", followUpDueAt: null, followUpCount: 0, updatedAt: at("14:00"),
+    contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+    campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+    replies: [], deliveries: []
+  };
+  const provider = { ...recipient, id: "provider", manualSendReportedAt: null, updatedAt: at("18:00"), deliveries: [{
+    status: "sent", sentAt: at("18:00"), createdAt: at("17:00"),
+    approval: { id: "ap", artistId: "band-a", status: "executed", payload: {}, executionAttemptedAt: at("18:00") }
+  }] };
+  for (const [time, expected, label] of [["14:00", "provider", "provider_send"], ["20:00", "manual", "manual_report"]]) {
+    const manual = { ...recipient, manualSendReportedAt: at(time) };
+    const { client: db } = client(fixturesFor([prospect({ campaignRecipients: [manual, provider] })]));
+    const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+    const [action] = desk.venues;
+    assert.equal(action.href, "/booking-campaigns#campaign-recipient-" + expected);
+    assert.equal(action.evidenceKind, label);
+    assert.ok(action.states.includes("manual_report") && action.states.includes("provider_send"));
+    assert.equal(action.bucket, "awaiting_reply");
+  }
+});
