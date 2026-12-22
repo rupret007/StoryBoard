@@ -26,7 +26,7 @@ function candidateTerms(reply: AgentReply) {
 async function sourceFromReply(db: Db, reply: AgentReply, terms: NonNullable<ReturnType<typeof candidateTerms>>, bandZone?: string | null): Promise<OfferSource | null> {
   const { action, artistId, fromEmail } = reply;
   const reading = readCampaignReply({ fromEmail, subject: reply.subject, body: reply.snippet, receivedAt: reply.receivedAt ?? reply.createdAt });
-  if (notOffers.has(reading.kind)) return null;
+  if (reading.needsScheduleReview || notOffers.has(reading.kind)) return null;
   const sameBand = action?.artistId === artistId;
   const context = sameBand && action ? await bookingContext(db, action) : null;
   const venue = context?.prospect.venueId ? await db.venue.findFirst({

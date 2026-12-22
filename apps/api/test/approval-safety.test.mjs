@@ -21,6 +21,7 @@ function fakeHarness({
   event = null,
   opportunity = null,
   reply = null,
+  laterReply = null,
   recommendation = null,
   membershipRole = "owner",
   failSuccessAudit = false,
@@ -36,6 +37,7 @@ function fakeHarness({
   const events = new Map(event ? [[event.id, event]] : []);
   const opportunities = new Map(opportunity ? [[opportunity.id, { ...opportunity, stage: opportunity.stage ?? "target" }]] : []);
   const replies = new Map(reply ? [[reply.id, reply]] : []);
+  if (laterReply) replies.set(laterReply.id, laterReply);
   const recommendations = new Map(
     recommendation ? [[recommendation.id, recommendation]] : []
   );
@@ -153,6 +155,9 @@ function fakeHarness({
   const bookingReplyDelegate = {
     findMany: async ({ where }) => [...replies.values()].filter((row) => row.artistId === where.artistId && row.opportunityId === where.opportunityId),
     findFirst: async ({ where }) => {
+      if (where.intent?.in) return [...replies.values()].find(row => row.artistId === where.artistId &&
+        row.opportunityId === where.opportunityId && row.id !== where.id.not &&
+        row.receivedAt >= where.receivedAt.gte && where.intent.in.includes(row.intent)) ?? null;
       const row = [...replies.values()].find((candidate) => candidate.id === where.id && candidate.artistId === where.artistId);
       return row ? { ...row } : null;
     }
@@ -491,7 +496,7 @@ test("booking reply confirmation execution confirms opportunity and upserts gig 
     id: "reply-1",
     artistId: "artist-1",
     opportunityId: "opp-1",
-    termsAppliedAt: new Date().toISOString()
+    intent: "offer", receivedAt: new Date(), termsAppliedAt: new Date().toISOString()
   };
   const approval = approvalRow({
     id: "approval-1",
@@ -531,7 +536,7 @@ test("a previously prepared booking confirmation cannot book a date now on secon
     targetDate: new Date("2027-04-02T12:00:00.000Z"), venueId: null
   };
   const reply = {
-    id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date(),
+    id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, intent: "offer", receivedAt: new Date(), termsAppliedAt: new Date(),
     evidence: [{ venueHolds: [{ date: "2027-04-02", position: 2, challenged: false }] }]
   };
   const approval = approvalRow({
@@ -557,7 +562,7 @@ test("booking reply confirmation preserves the event schedule of an already-conf
     startsAt: new Date("2027-04-03T01:00:00.000Z"),
     endsAt: new Date("2027-04-03T03:00:00.000Z"), timezone: "America/Chicago"
   };
-  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date() };
+  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, intent: "offer", receivedAt: new Date(), termsAppliedAt: new Date() };
   const approval = approvalRow({
     status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
     payload: { replyId: reply.id, opportunityId: opportunity.id }
@@ -630,7 +635,7 @@ test("booking reply confirmation execution fails if reply terms were not applied
 test("a booking reply confirmation checks current time off before creating the gig", async () => {
   const opportunity = { id: "opp-1", artistId: "artist-1", stage: "offer", title: "Example Show",
     targetDate: new Date("2031-02-03T12:00:00Z"), venueId: null };
-  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date() };
+  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, intent: "offer", receivedAt: new Date(), termsAppliedAt: new Date() };
   const approval = approvalRow({
     status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
     payload: { opportunityId: opportunity.id, replyId: reply.id }
@@ -875,4 +880,39 @@ test("a blocked address fails the run and adds nothing; a pending one cannot run
   const pending = approvalRow({ status: "pending", actionType: "venue_contact_add", payload: contactPayload() });
   await assert.rejects(fakeHarness({ approval: pending, contactRows, prospectRows }).service.executeApproved("artist-1", pending.id, "owner@test.invalid"));
   assert.equal(contactRows.length, 0);
+});
+
+test("a reply no longer offering terms cannot execute a stale confirmation", async () => {
+  for (const intent of ["decline", "unknown", "out_of_office", "needs_info", null]) {
+    const opportunity = { id: "opp-1", artistId: "artist-1", stage: "hold", title: "Example Hall",
+      targetDate: new Date("2027-04-02T12:00:00Z"), venueId: null };
+    const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date(), intent };
+    const approval = approvalRow({
+      status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+      payload: { replyId: reply.id, opportunityId: opportunity.id }
+    });
+    const harness = fakeHarness({ approval, opportunity, reply });
+    const result = await harness.service.executeApproved("artist-1", approval.id, "owner@example.test");
+    assert.equal(result.status, "failed", intent);
+    assert.match(result.payload.executionError, /Review this reply/);
+    assert.equal(harness.events.size, 0);
+    assert.equal(harness.opportunities.get(opportunity.id).stage, "hold");
+  }
+});
+
+
+test("a subsequent decline prevents executing an approval on a previously valid reply", async () => {
+  const opportunity = { id: "opp-1", artistId: "artist-1", stage: "hold", title: "Example Hall",
+    targetDate: new Date("2027-04-02T12:00:00Z"), venueId: null };
+  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date(),
+    intent: "offer", receivedAt: new Date("2027-01-04") };
+  const approval = approvalRow({ status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+    payload: { replyId: reply.id, opportunityId: opportunity.id } });
+  const laterReply = { ...reply, id: "reply-2", intent: "decline", receivedAt: new Date("2027-01-06") };
+  const harness = fakeHarness({ approval, opportunity, reply, laterReply });
+  const result = await harness.service.executeApproved("artist-1", approval.id, "owner@example.test");
+  assert.equal(result.status, "failed");
+  assert.match(result.payload.executionError, /latest replies/);
+  assert.equal(harness.events.size, 0);
+  assert.equal(harness.opportunities.get(opportunity.id).stage, "hold");
 });

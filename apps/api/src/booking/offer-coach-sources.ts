@@ -95,6 +95,7 @@ export function campaignOfferSource(reply: CampaignOfferRow, bandZone?: string |
   });
   if (!terms) return null;
   const reading = text ? readCampaignReply({ fromEmail: reply.fromEmail, subject: reply.subject ?? "", body: text, receivedAt: reply.receivedAt }) : null;
+  if (reading?.needsScheduleReview) return null;
   if (reading && nonOffers.has(reading.kind) && reply.analysisMode !== "logged") return null;
 
   const opportunity = sameBand(artistId, reply.opportunity) ?? sameBand(artistId, recipient.opportunity) ?? sameBand(artistId, recipient.prospect.opportunity);

@@ -88,6 +88,10 @@ function serviceFixture({
             where.artistId_providerMessageId.providerMessageId
         ) ?? null,
       findFirst: async ({ where }) => {
+        if (where?.intent?.in) {
+          return state.replies.find(row => row.artistId === where.artistId && row.opportunityId === where.opportunityId &&
+            row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte && where.intent.in.includes(row.intent)) ?? null;
+        }
         if (where?.receivedAt) {
           return state.replies.find((row) => row.artistId === where.artistId &&
             row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte &&
@@ -531,6 +535,7 @@ test("apply terms refuses closed opportunities and is idempotent after the first
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: 100000,
     proposedCurrency: "USD",
@@ -556,6 +561,7 @@ test("apply terms refuses closed opportunities and is idempotent after the first
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: 100000,
     proposedCurrency: "USD",
@@ -593,6 +599,7 @@ test("apply terms keeps recorded fee and conditions when analysis fields are nul
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: null,
     proposedCurrency: null,
@@ -621,7 +628,7 @@ test("applying reply terms keeps the held night or asks the operator to move the
   const offeredFirst = new Date("2027-01-15T12:00:00.000Z");
   const reply = {
     id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
-    analyzedAt: new Date(), termsAppliedAt: null,
+    intent: "offer", receivedAt: new Date(), analyzedAt: new Date(), termsAppliedAt: null,
     proposedDate: offeredFirst, proposedDates: ["2027-01-15", "2027-01-22"],
     proposedFeeMinor: 50000, proposedCurrency: "USD"
   };
@@ -687,6 +694,7 @@ test("prepare confirmation requires applied terms", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -718,6 +726,7 @@ test("prepare confirmation rejects closed opportunities", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: new Date().toISOString(),
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -751,6 +760,7 @@ test("prepare confirmation creates idempotent approval payload", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: new Date().toISOString(),
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -800,7 +810,7 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
   const [reply] = state.replies;
   assert.equal(reply.intent, "interested");
   assert.equal(reply.analysisMode, "rules");
-  assert.equal(reply.promptVersion, "booking-reply-rules-v1");
+  assert.equal(reply.promptVersion, "booking-reply-rules-v2");
   assert.equal(reply.proposedDate.toISOString(), "2027-01-15T12:00:00.000Z");
   assert.ok(reply.confidence >= 0.6);
   assert.match(reply.recommendedNextAction, /both bands/);
@@ -1025,17 +1035,17 @@ for (const [source, message, value] of [
 }
 
 test("Analyze fails closed to the rules when the model errors", async () => {
-  const messages = venueReply("Thanks, but we're not booking live music right now.");
+  const messages = venueReply("We can pay $350 flat on March 19.");
   const { service, state } = serviceFixture({
     openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true }, threadMessages: messages
   });
   state.replies.push({ id: "reply-x", artistId: "artist-a", providerMessageId: "reply-rules", providerThreadId: "thread-a", analysisMode: null, opportunityId: null, recipient: { prospect: { name: "A Buyer" } } });
   // The fixture config has no API key reader, so the model call throws before any network use.
   const row = await service.analyze("artist-a", "reply-x", "owner", "operator-a");
-  assert.equal(row.intent, "decline");
+  assert.equal(row.intent, "offer");
   assert.equal(row.analysisMode, "rules");
-  assert.match(row.recommendedNextAction, /no follow-up/);
-  assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v1");
+  assert.equal(row.proposedFeeMinor, 35000);
+  assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v2");
 });
 
 test("a hard bounce blocks the pitched address and leaves the booking where it is", async () => {
@@ -1704,4 +1714,118 @@ test("analyzing an already suppressed hard bounce cannot advance a booking or dr
   assert.equal(analyzed.suggestedReplySubject,null);
   assert.doesNotMatch(analyzed.recommendedNextAction,/Nothing was blocked/);
   assert.equal(state.approvals.length,0);
+});
+
+test("sync and re-analysis never release a live hold for a schedule change or inferred pass", async () => {
+  for (const body of [
+    "We are canceling your March 19 set. We can pay a $300 cancellation fee.",
+    "Your March 19 set moves from 8 to 9.",
+    "We haven't canceled the March 19 show.",
+    "We're passing this time.\n\nOn Monday, Example wrote:\n> Can you open March 19?"
+  ]) {
+    const { service, state } = serviceFixture({
+      openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true },
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body)
+    });
+    assert.equal((await service.sync("artist-a")).created, 1, body);
+    const [reply] = state.replies;
+    const check = (row) => {
+      assert.equal(row.analysisMode, "rules", body);
+      assert.equal(row.proposedDate, null, body);
+      assert.ok(!Array.isArray(row.proposedDates) || !row.proposedDates.length, body);
+      assert.equal(row.proposedFeeMinor, null, body);
+      assert.equal(row.suggestedReplyBody, null, body);
+      assert.ok(row.evidence.every(e => !e?.venueHolds && !e?.confirmedVenueDates), body);
+      assert.equal(state.opportunities[0].stage, "hold", body);
+      assert.equal(state.opportunities[0].holdExpiresOn.toISOString().slice(0, 10), "2027-01-09", body);
+      assert.equal(state.capturedOffers.length, 0, body);
+      assert.equal(state.approvals.length, 0, body);
+      assert.equal(state.optOuts.length, 0, body);
+    };
+    check(reply);
+    await assert.rejects(() => service.placeHold("artist-a", reply.id,
+      { date: "2027-03-19", expiresOn: "2027-03-01" }, "owner", "operator-a"), /didn't offer a date/);
+    check(await service.analyze("artist-a", reply.id, "owner", "operator-a"));
+  }
+});
+
+test("historical money on a refusal or redirect stays out of booking terms", async () => {
+  for (const body of [
+    "We're not booking this season. If you insisted we could do $200 for June 12, but we won't.",
+    "I don't handle booking anymore, please reach out to talent@example.test. The old hold was $400 for March 20."
+  ]) {
+    const { service, state } = serviceFixture({ threadMessages: venueReply(body) });
+    await service.sync("artist-a");
+    const [reply] = state.replies;
+    assert.equal(reply.proposedFeeMinor, null, body);
+    assert.equal(reply.proposedCurrency, null, body);
+    assert.equal(reply.proposedDate, null, body);
+    assert.equal(state.capturedOffers.length, 0);
+  }
+});
+
+test("terms and confirmation reject non-offers even when a previous read saved terms", async () => {
+  for (const intent of ["decline", "unknown", "needs_info", "out_of_office", null]) {
+    const { state, service } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" }
+    });
+    const reply = { id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+      analyzedAt: new Date(), termsAppliedAt: null, intent, proposedFeeMinor: 45000, proposedCurrency: "USD",
+      recipient: { prospect: { name: "Example Room" } } };
+    state.replies.push(reply);
+    const args = ["artist-a", reply.id, "owner", "operator-a"];
+    await assert.rejects(service.applyTerms(...args), /Review this reply/);
+    assert.equal(reply.termsAppliedAt, null);
+    reply.termsAppliedAt = new Date();
+    await assert.rejects(service.prepareConfirmation(...args), /Review this reply/);
+    assert.equal(state.approvals.length, 0);
+    assert.equal(state.opportunities[0].stage, "hold");
+    assert.notEqual(state.opportunities[0].proposedFeeMinor, 45000);
+  }
+});
+
+
+test("a newer review or pass for this opportunity blocks actions on the old offer only", async () => {
+  for (const intent of ["unknown", "decline"]) {
+    const { state, service } = serviceFixture({ existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" } });
+    const offer = { id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+      receivedAt: new Date("2027-01-04"), analyzedAt: new Date(), termsAppliedAt: null, intent: "offer",
+      proposedDate: new Date("2027-03-19T12:00:00Z"), recipient: { prospect: { name: "Example Room" } } };
+    const later = { ...offer, id: "reply-b", intent, receivedAt: new Date("2027-01-06") };
+    state.replies.push(offer, later);
+    const args = ["artist-a", offer.id, "owner", "operator-a"];
+    await assert.rejects(service.applyTerms(...args), /latest replies/);
+    await assert.rejects(service.placeHold("artist-a", offer.id, { date: "2027-03-19", expiresOn: "2027-03-05" }, "owner", "operator-a"), /latest replies/);
+    offer.termsAppliedAt = new Date();
+    await assert.rejects(service.prepareConfirmation(...args), /latest replies/);
+    assert.equal(state.approvals.length, 0);
+    offer.termsAppliedAt = null;
+    later.artistId = "another-artist";
+    state.replies.push({ ...later, artistId: "artist-a", opportunityId: "another-opportunity" });
+    assert.ok((await service.applyTerms(...args)).termsAppliedAt);
+  }
+});
+
+test("new-act passes and withdrawn or unaccepted holds cannot populate actionable booking facts", () => {
+  for (const [text, intent, reason] of [
+    ["We are not booking any new acts this year.", "decline", /passed/i],
+    ["Sorry, we aren't booking new artists this season.", "decline", /passed/i],
+    ["We're not booking new acts. You still have the March 19 hold.", "unknown", /before closing/i],
+    ["We aren't taking new bands, but could offer you $500 on March 19.", "unknown", /before closing/i],
+    ["We can no longer offer you a hold on March 12.", "unknown", /hold/i],
+    ["We have withdrawn your first hold on March 12.", "unknown", /hold/i],
+    ["We can give you a first hold on March 12.", "unknown", /proposed first hold/i],
+    ["We could offer you second hold on March 12 if interested.", "unknown", /proposed second hold/i],
+    ["We can offer you first hold on March 12 at $400.", "unknown", /check.*terms/i]
+  ]) {
+    const { data } = repliesMod.rulesReplyAnalysis({ bodyText: text, fromEmail: "buyer@example.test",
+      subject: "Opening slot", receivedAt: "2027-01-11T16:00:00Z" }, { bandName: "Example Band" });
+    assert.equal(data.intent, intent, text);
+    assert.match(data.recommendedNextAction, reason, text);
+    assert.deepEqual(repliesMod.replyOfferedDates(data), [], text);
+    assert.equal(data.proposedFeeMinor, null, text);
+    assert.equal(data.suggestedReplyBody, null, text);
+    assert.equal(data.evidence.some(f => f?.venueHolds || f?.confirmedVenueDates), false, text);
+  }
 });

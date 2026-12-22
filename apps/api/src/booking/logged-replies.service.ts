@@ -68,6 +68,7 @@ export class LoggedRepliesService {
     this.assertNotFuture(input.receivedOn, today);
     const reading = readLoggedReply(input.text, input.receivedOn ?? today);
     const intent = input.intent ?? reading.intent;
+    const reviewAction = intent === reading.intent ? reading.reviewAction : undefined;
     const proposedDate = input.proposedDate !== undefined ? input.proposedDate : reading.proposedDate;
     const proposedFeeMinor = input.proposedFee !== undefined ? (input.proposedFee === null ? null : input.proposedFee * 100) : reading.proposedFeeMinor;
     const delivery = recipient.deliveries[0] ?? null;
@@ -86,6 +87,7 @@ export class LoggedRepliesService {
           intent, proposedDate: proposedDate ? noonUtc(proposedDate) : null,
           proposedFeeMinor, proposedCurrency: proposedFeeMinor === null ? null : "USD",
           questions: reading.questions, evidence: { channel: input.channel, loggedBy: actor.actorOperatorId },
+          ...(reviewAction ? { recommendedNextAction: reviewAction } : {}),
           analysisMode: "logged", analyzedAt: now
         },
         select: { id: true, intent: true, proposedDate: true, proposedFeeMinor: true, receivedAt: true, subject: true }
@@ -98,7 +100,7 @@ export class LoggedRepliesService {
       const pitched = recipient.status !== BookingCampaignRecipientStatus.approval_requested;
       if (pitched && repitch) {
         await scheduleRepitch(tx, artistId, { opportunityId: recipient.opportunityId, venueId: recipient.prospect.venueId, repitch, bookingReplyId: row.id }, actor);
-      } else if (pitched && intent !== "out_of_office") {
+      } else if (pitched && !reviewAction && intent !== "out_of_office") {
         const signal = intent === "decline" ? "decline_received" : intent === "offer" ? "offer_received" : "reply_received";
         await applyStageSignal(tx, artistId, recipient.opportunityId, signal, actor, { bookingReplyId: row.id, replyKind: "logged" });
       }

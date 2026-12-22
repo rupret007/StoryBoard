@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { dealDay, knownIanaTimeZone, showDateTiming } from "@storyboard/shared";
+import { bookingReplyCanAdvance, dealDay, knownIanaTimeZone, showDateTiming } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 
@@ -59,4 +59,24 @@ export async function assertVenueHoldCanConfirm(
     }
     return;
   }
+}
+
+
+/** Check a specific reply again at mutation time, including on a previously approved confirmation. */
+export async function assertBookingReplyCanAdvance(
+  tx: Pick<Prisma.TransactionClient, "bookingReply">,
+  artistId: string,
+  reply: { id: string; opportunityId: string | null; intent: string | null; receivedAt: Date }
+) {
+  if (!reply.opportunityId || !bookingReplyCanAdvance(reply.intent)) {
+    throw new BadRequestException("Review this reply before changing the booking. It is not a current offer.");
+  }
+  const newer = await tx.bookingReply.findFirst({
+    where: {
+      artistId, opportunityId: reply.opportunityId, id: { not: reply.id },
+      receivedAt: { gte: reply.receivedAt }, intent: { in: ["decline", "unknown"] }
+    },
+    select: { id: true }
+  });
+  if (newer) throw new BadRequestException("Review the latest replies before changing this booking. A newer message may change the plan.");
 }

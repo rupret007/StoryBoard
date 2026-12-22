@@ -46,6 +46,7 @@ export type LoggedReplyReading = {
   repitch: RepitchLater | null;
   /** True when the same opt-out classifier a Gmail reply uses matched. The address is blocked; try-again does not nurture. */
   optOut: boolean;
+  reviewAction?: string;
 };
 
 function isRealDay(value: string) {
@@ -110,7 +111,16 @@ export function readLoggedReplyDate(text: string, today: string): string | null 
   // taken, can't do, only a maybe, ...) are not offers here either. A logged
   // "June 8 is already on hold for another band" must not prefill June 8.
   const receivedAt = `${today}T12:00:00.000Z`;
-  const offered = new Set(readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt }).offeredDates);
+  const reply = readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt });
+  if (reply.needsScheduleReview || ["opt_out", "out_of_office", "auto_reply", "bounce"].includes(reply.kind)) return null;
+  const offered = new Set(reply.offeredDates);
+  // In a call note, "Nov 2 was great, want Dec 18?" asks for the second
+  // date only. Never turn the earlier show into the proposed night.
+  if (reply.kind === "question") {
+    const invite = /(?:^|[,.!]\s+)want\s+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)\s*\?\s*$/i.exec(text);
+    const day = invite?.[1] && campaignReplyDates(invite[1], receivedAt)[0];
+    if (day && !reply.unavailableDates.includes(day)) offered.add(day);
+  }
   const notOffered = new Set(campaignReplyDates(text, receivedAt).filter((day) => !offered.has(day)));
   const first = found.filter((item) => item.value && item.value >= today && !notOffered.has(item.value)).sort((a, b) => a.index - b.index)[0];
   return first?.value ?? null;
@@ -136,8 +146,9 @@ const NEEDS_INFO = /\b(send (us|me|over)|what('?s| is) your|do you have|links?|e
 
 /** Read one logged reply: intent, the first date, a fee, and any questions. */
 export function readLoggedReply(text: string, today: string): LoggedReplyReading {
-  const proposedDate = readLoggedReplyDate(text, today);
-  const proposedFeeMinor = readLoggedReplyFee(text);
+  const own = ownWords(text);
+  const proposedDate = own ? readLoggedReplyDate(own, today) : null;
+  const proposedFeeMinor = readLoggedReplyFee(own);
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
   const takeOff = readTakeOff(text);
   const classified = classifyBookingAgentReply("", text, today, { checkAutomated: false });
@@ -145,7 +156,22 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   // reversal, a limiter, or an exception. It can still catch a note the reader
   // did not treat as a removal at all.
   if (takeOff === "opt_out" || (takeOff === "none" && classified.kind === "opt_out")) {
-    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
+    return { intent: "decline", proposedDate: null, proposedFeeMinor: null, questions, repitch: null, optOut: true };
+  }
+  const campaign = readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt: today + "T12:00:00Z" });
+  if (campaign.needsScheduleReview || campaign.reviewBeforeClosing) {
+    return { intent: campaign.needsScheduleReview ? "unknown" : "decline", proposedDate: null,
+      proposedFeeMinor: null, questions, repitch: null, optOut: false, reviewAction: campaign.recommendedNextAction };
+  }
+  if (campaign.kind === "out_of_office" || campaign.kind === "auto_reply") {
+    return { intent: "out_of_office", proposedDate: null,
+      proposedFeeMinor: null, questions, repitch: null, optOut: false };
+  }
+  if (campaign.kind === "wrong_contact" || campaign.kind === "bounce") {
+    return { intent: "unknown", proposedDate: null, proposedFeeMinor: null, questions, repitch: null, optOut: false };
+  }
+  if (campaign.kind === "not_booking" && proposedFeeMinor !== null) {
+    return { intent: "decline", proposedDate: null, proposedFeeMinor: null, questions, repitch: campaign.repitch, optOut: false };
   }
   // A removal that is not a clean opt-out or a one-night move is for a person.
   // It is not a question, and it is not interest.
@@ -163,10 +189,9 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   let intent: LoggedReplyIntent = "unknown";
   // Interest has to be in the sender's own words. A header, a quote, or an
   // empty strip cannot make the reply interested.
-  const sender = ownWords(text).trim();
-  const senderInterested = sender !== "" && (Boolean(readLoggedReplyDate(sender, today)) || INTERESTED.test(sender));
+  const senderInterested = Boolean(own && (proposedDate || INTERESTED.test(own)));
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
-  else if (DECLINE.test(text) && !proposedDate) intent = "decline";
+  else if ((campaign.kind === "not_booking" || DECLINE.test(text)) && !proposedDate) intent = "decline";
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
   else if (senderInterested) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";

@@ -961,7 +961,7 @@ export function automatedReplyText(subject: string, body: string, legacySubject 
   const content = normalize(authoredBody(body));
   const match = outOfOffice.exec(header);
   const subjectSignal = match && (legacySubject || match.index === 0) ? match[0] : "";
-  const autoResponse = /(?:^|[.!]\s+)this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content);
+  const autoResponse = /^\s*auto(?:matic)?[- ]?(?:reply|response)\s*:/i.test(content) || /(?:^|[.!]\s+)this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content);
   const away = awayNotice(content);
   const autoWording = autoResponse || Boolean(subjectSignal && /^auto/i.test(subjectSignal));
   // Auto-reply labels still read as out of office when the same message says
