@@ -1,3 +1,5 @@
+import { answerEvidence, checkReplyDraft, lockReply, replyOrder, replyScope, reportInput, saveReport } from "./reply-evidence";
+import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft, bandVoicePromptLines, type BandVoiceContext } from "@storyboard/shared";
 import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
@@ -47,6 +49,13 @@ const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "o
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
 const analysisSchema = z.object({ intent: z.nativeEnum(BookingReplyIntent), summary: z.string().min(1).max(2000), proposedDate: z.string().datetime({ offset: true }).nullable(), proposedFeeMinor: z.number().int().nonnegative().max(2_147_483_647).nullable(), proposedCurrency: z.string().trim().min(3).max(3).nullable(), proposedVenue: z.string().max(500).nullable(), materialConditions: z.string().max(5000).nullable(), questions: z.array(z.string().max(1000)).max(10), recommendedNextAction: z.string().min(1).max(2000), suggestedReplySubject: z.string().min(1).max(200), suggestedReplyBody: z.string().min(1).max(20000), confidence: z.number().min(0).max(1), evidence: z.array(z.string().max(500)).max(5) }).strict();
+
+/** Never return the internal binding or approval IDs with a message. */
+function publicReply<T extends { answerRecord: unknown }>(row: T) {
+  const { answerRecord, ...reply } = row;
+  void answerRecord;
+  return reply;
+}
 
 function prismaErrorCode(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && typeof (error as { code: unknown }).code === "string"
@@ -242,14 +251,20 @@ export class BookingRepliesService {
     return this.settings(artistId);
   }
 
-  list(artistId: string) {
-    return this.prisma.client.bookingReply.findMany({ where: { artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
+  async list(artistId: string) {
+    const replies = await this.prisma.client.bookingReply.findMany({ where: replyScope(artistId), include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: replyOrder, take: 200 });
+    const evidence = await answerEvidence(this.prisma.client, artistId, replies);
+    return replies.map(reply => ({ ...publicReply(reply), answer: evidence.get(reply.id)!.view }));
+  }
+
+  recordAnswer(artistId: string, id: string, input: z.infer<typeof reportInput>, actor: string, operatorId: string) {
+    return this.prisma.client.$transaction(tx => saveReport(tx, artistId, id, input, actor, operatorId));
   }
 
   async get(artistId: string, id: string) {
-    const row = await this.prisma.client.bookingReply.findFirst({ where: { id, artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } }, delivery: true } });
+    const row = await this.prisma.client.bookingReply.findFirst({ where: { ...replyScope(artistId), id }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } }, delivery: true } });
     if (!row) throw new NotFoundException("Booking reply not found");
-    return row;
+    return publicReply(row);
   }
 
   async sync(artistId: string, actorLabel = "booking reply sync", actorOperatorId: string | null = null, checked?: (pitch: CheckedCampaignPitch) => void) {
@@ -463,10 +478,10 @@ export class BookingRepliesService {
   async patch(artistId: string, id: string, input: { processingStatus?: BookingReplyProcessingStatus | undefined; intent?: BookingReplyIntent | undefined }, actorLabel: string, actorOperatorId: string) {
     await this.get(artistId, id);
     const data = { ...(input.processingStatus !== undefined ? { processingStatus: input.processingStatus } : {}), ...(input.intent !== undefined ? { intent: input.intent } : {}) };
-    const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
+    const row = await this.prisma.client.bookingReply.update({ where: { id, artistId }, data });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.reviewed", actorLabel, actorOperatorId, metadata: input });
     if (input.intent !== undefined) await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-    return row;
+    return publicReply(row);
   }
 
   /** Reviewed labels can advance a conversation. Closing from the inbox requires a tracked decline. */
@@ -495,7 +510,7 @@ export class BookingRepliesService {
         data: { ...data, recommendedNextAction: held ? BOUNCE_REVIEW : read.recommendedNextAction, suggestedReplySubject: null, suggestedReplyBody: null }
       });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { mode: "rules", held } });
-      return row;
+      return publicReply(row);
     }
     // Preserve amounts that require a person to verify the terms.
     let analysis: z.infer<typeof analysisSchema> | null = null;
@@ -513,15 +528,15 @@ export class BookingRepliesService {
       }
     }
     if (!analysis) {
-      const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
+      const row = await this.prisma.client.bookingReply.update({ where: { id, artistId }, data });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, kind: read.kind, read: "rules", promptVersion: CAMPAIGN_REPLY_READ_VERSION } });
       if (!read.needsScheduleReview) await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-      return row;
+      return publicReply(row);
     }
     const draft = applyBandVoiceToDraft({ subject: analysis.suggestedReplySubject, body: analysis.suggestedReplyBody }, context, { preserveSubject: true });
     const holdSummary = read.holds.slice(0, 4).map(campaignReplyHoldLabel).join(" ");
     const row = await this.prisma.client.bookingReply.update({
-      where: { id },
+      where: { id, artistId },
       data: {
         intent: analysis.intent,
         summary: holdSummary ? `${holdSummary} ${analysis.summary}` : analysis.summary,
@@ -541,7 +556,7 @@ export class BookingRepliesService {
     });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, promptVersion: ANALYSIS_PROMPT_VERSION } });
     await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-    return row;
+    return publicReply(row);
   }
 
   async applyTerms(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
@@ -611,12 +626,33 @@ export class BookingRepliesService {
   }
 
   async prepareApproval(artistId: string, id: string, input: { subject: string; body: string }, actorLabel: string, actorOperatorId: string) {
-    const reply = await this.get(artistId, id);
     assertReplyVoice(input.body);
-    const to = reply.recipient.contact?.email;
-    if (!to) throw new BadRequestException("The campaign recipient has no contact email");
-    const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
-    return { approval, preview: { to, subject: input.subject, body: input.body } };
+    const createdIds: string[] = [];
+    const result = await this.prisma.client.$transaction(async tx => {
+      await lockReply(tx, artistId, id);
+      const reply = await tx.bookingReply.findFirstOrThrow({ where: { id, artistId },
+        include: { recipient: { include: { contact: true, prospect: true, campaign: { select: { artistId: true } } } } }
+      });
+      await checkReplyDraft(tx, artistId, reply);
+      const to = reply.recipient.contact?.email;
+      if (!to) throw new BadRequestException("The campaign recipient has no contact email");
+      await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
+      await assertNotOptedOut(tx, artistId, [to], "Nothing was prepared.");
+      if (reply.opportunityId) {
+        const booking = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: reply.opportunityId, artistId } });
+        await assertVenuesContactable(tx, artistId, [booking.venueId]);
+      }
+      const message = { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) };
+      const [approval] = await this.approvals.createMany(artistId, [{
+        title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch",
+        payload: { drafts: [{ message }], bookingReplyId: id }, opportunityId: reply.opportunityId,
+        proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId
+      }], { tx, collectCreatedIds: createdIds });
+      if (!approval) throw new ConflictException("The reply could not be prepared. Nothing was sent.");
+      return { approval, preview: { to, subject: input.subject, body: input.body } };
+    });
+    this.approvals.notifyCreatedApprovals(artistId, createdIds);
+    return result;
   }
 
   /**

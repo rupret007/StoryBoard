@@ -14,7 +14,8 @@ import { matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha2
 export type Review = Pick<ApprovalDecisionInput, "expectedRevision" | "contentHash" | "idempotencyKey">;
 export type Actor = { id: string; email: string; telegramId?: bigint };
 type Decision = ApprovalDecisionInput & { mailbox?: string; send?: boolean; batchKey?: string };
-type Edit = ApprovalContentEditInput & { to?: string; contentHash?: string; decision: "edit"; surface: ApprovalSurface };
+type Edit = (ApprovalContentEditInput & { to?: string; contentHash?: string; decision: "edit"; surface: ApprovalSurface })
+  | (Review & { returnToReview: true; decision: "edit"; surface: "web_approvals" });
 type Result = ApprovalDecisionResult & { approval?: ApprovalRequest };
 
 const surfaceNames: Record<ApprovalSurface, string> = {
@@ -47,6 +48,18 @@ export function accepted(result: Result) {
 }
 
 async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, input: Edit) {
+  if ("returnToReview" in input) {
+    // Invalidate approval without accepting a replacement message from the client.
+    const payload = row.payload;
+    if (row.status !== "approved" || row.actionType !== "outbound_email_batch" ||
+        !["none", "pending"].includes(row.executionState) || !payload || typeof payload !== "object" ||
+        Array.isArray(payload) || payload.bookingAgentCompliance || payload.campaign ||
+        !(typeof payload.bookingReplyId === "string" || typeof payload.quietNudgeFor === "string") ||
+        !Array.isArray(payload.drafts) || payload.drafts.length !== 1) throw new ConflictException(messages.stale_revision);
+    const next = { ...payload };
+    delete next.dryRunPreview;
+    return next as Prisma.InputJsonObject;
+  }
   if (row.actionType === "social_post_batch") {
     const source = { ...(row.payload as Prisma.JsonObject) };
     delete source.dryRunPreview;
@@ -143,6 +156,11 @@ export class ApprovalDecisionService {
     return this.commit(artistId, id, actor, { ...input, decision: "edit", surface: "web_chat" });
   }
 
+  returnToReview(artistId: string, id: string, actor: Actor, input: Review) {
+    requireReview(input);
+    return this.commit(artistId, id, actor, { ...input, decision: "edit", surface: "web_approvals", returnToReview: true });
+  }
+
   edit(artistId: string, id: string, actor: Actor, input: ApprovalContentEditInput) {
     return this.commit(artistId, id, actor, { ...input, decision: "edit", surface: "web_approvals" });
   }
@@ -168,6 +186,7 @@ export class ApprovalDecisionService {
   private async commit(artistId: string, id: string, actor: Actor, input: Decision | Edit): Promise<Result> {
     const { decision: kind, expectedRevision, surface, idempotencyKey } = input;
     const requestFingerprint = sha256(JSON.stringify([artistId, id, kind, surface, expectedRevision,
+      "returnToReview" in input ? ["returnToReview", input.contentHash] :
       input.decision === "edit" ? (input.to === undefined ? [input.subject, input.body] : [input.to, input.subject, input.body, input.contentHash]) : input.contentHash,
       actor.id, actor.telegramId?.toString(), "send" in input && !!input.send]));
     return this.prisma.client.$transaction(async (tx): Promise<Result> => {

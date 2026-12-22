@@ -29,7 +29,7 @@ export type QuietCandidate = {
   stage: string;
   /** When the venue last wrote. */
   lastVenueAt: Date | null;
-  /** When our last answer or nudge to them was run (executed approval). */
+  /** When a person last reported an answer or follow-up. */
   lastOurAt: Date | null;
   nudgesSent: number;
   openNudge: boolean;

@@ -1,6 +1,7 @@
+import { answerEvidence, answerSelect, checkReplyDraft, lockReply, replyOrder, replyScope } from "./reply-evidence";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft } from "@storyboard/shared";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import {
   isLoggedReplyThread,
@@ -20,18 +21,11 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertReplyVoice, humanReplyDraft, loadReplyVoice } from "./reply-voice.service";
-import { assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
+import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
-const OPEN_APPROVAL = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
 /** Rows read per source. Older replies are long settled; the queue stays bounded. */
 const READ_LIMIT = 500;
 const snippetOf = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, 280);
-
-function replyIdOf(payload: unknown) {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-  const value = (payload as { bookingReplyId?: unknown }).bookingReplyId;
-  return typeof value === "string" ? value : null;
-}
 
 export type ReplyMailbox = {
   /** "real" reads Gmail; "mock" is the simulated mailbox used in dev and tests. */
@@ -51,34 +45,17 @@ export class ReplyTriageService {
     private readonly registry: AdapterRegistryResolver
   ) {}
 
-  /** Answer approvals per reply: "waiting" while one is open, "answered" once one ran. */
-  private async replyAnswers(db: Pick<PrismaService["client"], "approvalRequest">, artistId: string) {
-    const rows = await db.approvalRequest.findMany({
-      where: { artistId, status: { in: [...OPEN_APPROVAL, ApprovalStatus.executed] }, actionType: "outbound_email_batch" },
-      select: { status: true, payload: true }
-    });
-    const answers = new Map<string, "waiting" | "answered">();
-    for (const row of rows) {
-      const id = replyIdOf(row.payload);
-      if (!id) continue;
-      if (row.status !== ApprovalStatus.executed) answers.set(id, "waiting");
-      else if (!answers.has(id)) answers.set(id, "answered");
-    }
-    return answers;
-  }
-
   /** Read recorded work for both reply sources. No mailbox or provider lookup. */
   async items(artistId: string): Promise<ReplyTriageItem[]> {
     const db = this.prisma.client;
-    const [campaignReplies, agentReplies, answers] = await Promise.all([
+    const [campaignReplies, agentReplies] = await Promise.all([
       db.bookingReply.findMany({
-        where: { artistId },
+        where: replyScope(artistId),
         select: {
-          id: true, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
-          confidence: true, analysisMode: true,
-          recipient: { select: { prospect: { select: { name: true } } } }
+          ...answerSelect, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
+          confidence: true, analysisMode: true
         },
-        orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+        orderBy: replyOrder,
         take: READ_LIMIT
       }),
       db.bookingAgentReply.findMany({
@@ -86,9 +63,9 @@ export class ReplyTriageService {
         select: { id: true, classification: true, status: true, escalated: true, confidence: true, subject: true, snippet: true, receivedAt: true, createdAt: true, fromEmail: true, action: { select: { prospectId: true } } },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: READ_LIMIT
-      }),
-      this.replyAnswers(db, artistId)
+      })
     ]);
+    const answers = await answerEvidence(db, artistId, campaignReplies);
     const prospectIds = [...new Set(agentReplies.map((reply) => reply.action?.prospectId).filter((id): id is string => Boolean(id)))];
     const prospects = new Map(
       (prospectIds.length
@@ -98,16 +75,18 @@ export class ReplyTriageService {
     );
 
     return [
-      ...campaignReplies.map((reply) => {
+      // Earlier questions remain in the inbox history. Only the current one needs a decision.
+      ...campaignReplies.filter(reply => answers.get(reply.id)?.view.state !== "newer").map((reply) => {
+        const { view } = answers.get(reply.id)!;
         const decision = triageCampaignReply({
           id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
-          answer: answers.get(reply.id) ?? "none", proposedDate: reply.proposedDate
+          answer: view.state === "waiting" ? "waiting" : view.state === "answered" ? "answered" : "none", proposedDate: reply.proposedDate
         });
         const read = readReplyIntent({
           source: "campaign", stored: reply.intent, confidence: reply.confidence,
           setByPerson: reply.analysisMode === "logged", text: reply.snippet ?? ""
         });
-        return routeTriageItem({
+        const item = routeTriageItem({
           ...decision,
           source: "campaign" as const,
           id: reply.id,
@@ -118,6 +97,10 @@ export class ReplyTriageService {
           href: `/booking-inbox#reply-${reply.id}`,
           canPrepareReply: decision.state === "needs_you" && replyCanBeAnswered(decision.category)
         }, read);
+        // Uncertain intent must not erase a warning about an existing draft.
+        if (view.state === "automatic") return { ...item, state: "handled" as const, canPrepareReply: false, nextStep: view.next };
+        if (view.state === "none" || view.state === "answered" || view.state === "waiting" || reply.processingStatus === "archived") return item;
+        return { ...item, state: "needs_you" as const, canPrepareReply: false, nextStep: view.next };
       }),
       ...agentReplies.map((reply) => {
         const decision = triageAgentReply({ id: reply.id, classification: reply.classification, status: reply.status, escalated: reply.escalated });
@@ -176,16 +159,14 @@ export class ReplyTriageService {
   ) {
     const createdIds: string[] = [];
     const result = await this.prisma.client.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${replyId} AND "artistId" = ${artistId} FOR UPDATE`;
-      if (!locked.length) throw new NotFoundException("Booking reply not found");
+      await lockReply(tx, artistId, replyId);
       const reply = await tx.bookingReply.findFirstOrThrow({
         where: { id: replyId, artistId },
-        include: { recipient: { include: { contact: true, prospect: true } } }
+        include: { recipient: { include: { contact: true, prospect: true, campaign: { select: { artistId: true } } } } }
       });
-      const answer = (await this.replyAnswers(tx, artistId)).get(reply.id) ?? "none";
-      if (answer === "waiting") throw new ConflictException("An answer to this reply is already waiting in Approvals.");
+      await checkReplyDraft(tx, artistId, reply);
       const decision = triageCampaignReply({
-        id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus, answer, proposedDate: reply.proposedDate
+        id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus, answer: "none", proposedDate: reply.proposedDate
       });
       if (decision.state !== "needs_you") {
         throw new BadRequestException("This reply is already handled. Mark it unread to answer it.");
@@ -193,6 +174,7 @@ export class ReplyTriageService {
       const to = reply.recipient.contact?.email;
       if (!to) throw new BadRequestException("The venue has no contact email. Add one first.");
       await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
+      await assertNotOptedOut(tx, artistId, [to], "Nothing was prepared.");
       if (reply.opportunityId) {
         const opportunity = await tx.bookingOpportunity.findFirst({ where: { id: reply.opportunityId, artistId }, select: { venueId: true } });
         await assertVenuesContactable(tx, artistId, [opportunity?.venueId]);

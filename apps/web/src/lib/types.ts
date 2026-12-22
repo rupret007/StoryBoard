@@ -237,6 +237,16 @@ export type BookingReplySettings = {
 };
 
 export type BookingReply = {
+  opportunityId?: string | null;
+  answer?: {
+    version: string;
+    state: "none" | "waiting" | "saved" | "test" | "uncertain" | "answered" | "changed" | "newer" | "automatic" | "paused";
+    next: string;
+    last: { channel: "email" | "phone" | "text" | "other"; at: string } | null;
+    followUps: number;
+    canUndo: boolean;
+    report: "answer" | "follow_up" | null;
+  };
   id: string;
   /** Campaign recipient the reply belongs to. Seeded demo replies use a `demo-` id. */
   recipientId?: string;

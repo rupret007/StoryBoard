@@ -1656,6 +1656,8 @@ model ArtistBookingReplySettings {
 }
 
 model BookingReply {
+  /// Explicit human reports only. No provider claims, addresses or message content.
+  answerRecord          Json?
   replyToMismatch Boolean @default(false)
   hadCc           Boolean @default(false)
   id                    String                       @id @default(cuid())

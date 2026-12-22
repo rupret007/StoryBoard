@@ -29,6 +29,7 @@ function zipText(buffer) {
 function fixture({ role = "owner" } = {}) {
   const rows = Object.fromEntries(ARTIST_EXPORT_TABLES.map((model) => [model, []]));
   rows.BandLlmCredential = [{ artistId, suffix: "Q7XZ", encryptedPayload: "sealed-provider-key" }];
+  rows.BookingReply = [{ artistId, answerRecord: { binding: "private-report-binding", reports: [{ draft: "private-draft-reference" }] } }];
   rows.Venue = [
     { id: "venue-a", artistId, name: "Band A Hall", encryptedSecrets: undefined },
     { id: "venue-b", artistId: otherBand, name: "Band B Hall" }
@@ -93,10 +94,11 @@ test("owner export contains only the requesting band across artistId tables", as
   assert.doesNotMatch(text, /Band B Hall|Band B Contact|Band B Song|example-band|secret-b/);
   assert.match(text, /\[redacted\]/);
   assert.doesNotMatch(text, /secret-a/);
+  assert.doesNotMatch(text, /private-report-binding|private-draft-reference/);
   assert.equal(audits[0].action, "artist.exported");
   assert.equal(audits[0].artistId, artistId);
   for (const model of ARTIST_EXPORT_TABLES) {
-    assert.equal(audits[0].metadata.counts[model] ?? 0, ["Venue", "Contact", "Song", "CalendarFeedToken"].includes(model) ? 1 : 0);
+    assert.equal(audits[0].metadata.counts[model] ?? 0, ["Venue", "Contact", "Song", "CalendarFeedToken", "BookingReply"].includes(model) ? 1 : 0);
   }
 });
 

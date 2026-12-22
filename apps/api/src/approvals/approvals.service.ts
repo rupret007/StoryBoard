@@ -1,3 +1,5 @@
+import { assertReplyDraftCurrent } from "../booking/reply-evidence";
+import { assertQuietDraftCurrent } from "../booking/quiet-evidence";
 import { canActOnApproval } from "@storyboard/shared";
 import { cardSource, projectApprovalCard } from "./approval-card.projector";
 import { surfaceReport } from "./approval-surface-sync";
@@ -2290,12 +2292,32 @@ export class ApprovalsService {
         ? parseBookingReplyConfirmation(approvalRow.payload)
         : null;
 
+    const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
+      ? parseOutboundPayload(approvalRow.payload, approvalRow.id)
+      : null;
+    const checkBookingDraft = async (tx: Prisma.TransactionClient, tracking: Parameters<typeof assertQuietNudgeMailbox>[3]) => {
+      if (approvalRow.actionType === "outbound_email_batch" && isRecord(approvalRow.payload) &&
+          typeof approvalRow.payload.bookingReplyId === "string") {
+        await assertReplyDraftCurrent(tx, artistId, approvalRow.payload.bookingReplyId, approvalRow.opportunityId,
+          followUpContext?.drafts.map(draft => draft.message) ?? [],
+          approvalRow.payload.offerCoachKey === `campaign:${approvalRow.payload.bookingReplyId}`);
+      }
+      if (isRecord(approvalRow.payload) && typeof approvalRow.payload.quietNudgeFor === "string") {
+        if (approvalRow.payload.quietNudgeFor !== approvalRow.opportunityId) {
+          throw new BadRequestException("The quiet-venue approval no longer matches its booking. Nothing was sent.");
+        }
+        await assertQuietNudgeMailbox(tx, artistId, approvalRow.payload.quietNudgeFor, tracking,
+          followUpContext?.drafts[0]?.message.threadId);
+        await assertQuietDraftCurrent(tx, artistId, id, approvalRow.payload.quietNudgeFor, approvalRow.payload,
+          followUpContext?.drafts.map(draft => draft.message) ?? [], now);
+      }
+    };
+
     if (dryRun) {
       const adapters = await this.registryResolver.resolveForArtist(artistId);
       let preview: Record<string, unknown> = {};
       if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
-        const drafts = outbound.drafts;
+        const drafts = followUpContext!.drafts;
         preview = {
           ...(approvalRow.actionType === "outbound_email_send_batch" ? { wouldSendEmails: drafts.length } : { wouldCreateDrafts: drafts.length }),
           gmailMode: adapters.gmail.mode,
@@ -2337,6 +2359,7 @@ export class ApprovalsService {
         dryRunPreview: { at: now.toISOString(), ...preview }
       };
       return this.prisma.client.$transaction(async (tx) => {
+        await checkBookingDraft(tx, adapters.gmailReplyTracking);
         const changed = await tx.approvalRequest.updateMany({
           where: {
             id,
@@ -2396,9 +2419,6 @@ export class ApprovalsService {
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
     }
 
-    const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
-      ? parseOutboundPayload(approvalRow.payload, approvalRow.id)
-      : null;
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
       throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
     }
@@ -2411,13 +2431,7 @@ export class ApprovalsService {
       // Recheck the link at write time too. A read inside the transaction
       // alone cannot prevent a concurrent relink before the claim.
       const networkTouch = await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
-      if (isRecord(approvalRow.payload) && typeof approvalRow.payload.quietNudgeFor === "string") {
-        if (approvalRow.payload.quietNudgeFor !== approvalRow.opportunityId) {
-          throw new BadRequestException("The quiet-venue approval no longer matches its booking. Nothing was sent.");
-        }
-        await assertQuietNudgeMailbox(tx, artistId, approvalRow.payload.quietNudgeFor, outboundAdapters?.gmailReplyTracking,
-          followUpContext?.drafts[0]?.message.threadId);
-      }
+      await checkBookingDraft(tx, outboundAdapters?.gmailReplyTracking);
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.

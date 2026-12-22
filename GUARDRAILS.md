@@ -2,6 +2,46 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking reply evidence
+- In CI an early scroll left the draft outside the phone viewport. In booking-answer load the saved reply link, require focus and visibility before repositioning for the image, and check the viewport again. Only the framing step can repeat.
+- A consistent alternate sender could strand a deal. In deal-flow check the same sender or a member-logged call in the original conversation. Allow a reviewed booking without a new draft. Reject an unrelated sender and stale decisions.
+- A generic stale-message warning hid the venue's specific date refusal. Keep the date check first in the acceptance transaction. The tracked-offer test in deal-flow checks both refusal reasons and zero committed events.
+- An automatic message or contact edit prevented recording agreed terms. Require the latest human reply for acceptance, skip unsafe drafts with a reason and refuse stale decisions even when mail is paused. See deal-flow and the booking-answer phone link.
+- An automatic response hid a human question. Keep the last real question available for manual reporting and correction while pausing drafts and reminders. Exercise both states in quiet-venues and booking-answer.
+- Old drafts crowded out new questions. Keep superseded questions in history, outside the active and handled counts. Check before and after reporting the latest answer in quiet-venues.
+- Date-only phone and text entries share a noon timestamp. Use entry order only between logged messages, keep real mailbox ties blocked and cover reminders, undo and deal acceptance in quiet-venues and deal-flow.
+- Draft transport timeouts return a failed approval with unknown execution. Check both fields before recording the mailbox outcome in quiet-venues.
+- A draft timeout stayed blocked after the mailbox check. Exercise uncertain, found and absent outcomes through the reconciliation service for answers and reminders in quiet-venues. No automatic retry and no receipt notes in the response.
+- A phone or text reply has no email sender. Exercise the real manual logging service after a counter, with and without a linked delivery. Keep refusing imported messages missing a sender. See deal-flow.
+- A later venue confirmation can arrive after an unavailable date. Check that stale consent creates no event, then submit the current reply ID from the inbox in deal-flow. Verify its phone link in booking-answer.
+- A counter or acceptance after a new venue reply could stay bound to the original offer. Check the displayed message at preparation, preview and execution. Cover both paths plus stale decisions, wrong thread and sender in deal-flow and deal-flow-panel.
+- Booking allows 20,000 characters but editing allows 10,000. Return the stored draft by revision and hash without resubmitting a body. Check long text, stale content and replay in deal-flow and approvals-one-tap.
+- A stale acceptance or legacy phone draft can already be approved. Use the revision reset before rejecting, then draft from the current reply without booking again. Test approval recovery in deal-flow, approvals-one-tap and booking-answer.
+- Multiple drafts before a report could strand an answer. Allow explicit reports without attributing a particular draft, preserve unknown execution stops and refuse duplicates. Hide report and undo on simultaneous questions. Check both cases in quiet-venues.
+- Undoing a full sequence must leave the original answer report available again. Exercise three undos and re-report both follow-ups in order without preparing another draft in quiet-venues.
+- Older follow-up drafts lack a message ID. Require an explicit answer first. Exercise one and two earlier drafts, undo, newer inbound, pending approval and mismatched contacts and threads in quiet-venues. Never convert an old draft into a send.
+- An execution preview could promise a stale draft. Exercise both preview and execution after a newer message in reply-triage and quiet-venues.
+- The offer coach can find a booking through the recipient or prospect when the message has no direct link. Recheck the same band and link order when creating the draft. Test both paths and a relink before execution in offer-coach.
+- Execute offer coach and deal counter approvals in a simulated mailbox. Match normalized email while rejecting a changed recipient and never use a logged phone ID as a Gmail thread. Covered by offer-coach and deal-flow.
+- A later negotiation can reference the same reply. Keep that draft separate from the two follow-up steps. Exercise a counter after the initial answer in quiet-venues.
+- Count the synthetic reply in the owner export audit even with its report redacted. The artist-export test checks both the row count and absence of private values.
+- Keep report bindings and approval IDs out of patch and analysis results and the owner CSV. Verify public results and export sentinels in reply-triage and artist-export.
+- Stale undo and approved replies could act after a newer inbound. Check both decisions against the latest question and test before any mailbox call in reply-triage.
+- A separate counter could suppress a valid reminder indefinitely. Bind draft checks to the exact inbound or nudge in quiet-venues.test.mjs.
+- Strip the private report record from the public message through one tested projection. The reply-triage fixture checks the result and the API lint gate rejects unused projections or imports.
+- A full inbox expanded the approval filter per reply. Bind one list of reply IDs per purpose, return only draft evidence and exercise the band and IDs in isolation-sweep.test.mjs. Include each linked artist in the test fixture.
+- Both isolation fixtures now include campaign recipients. Remove their test campaigns before the artist and assert none remain in cross-band-isolation.test.mjs.
+- A stale report error left old buttons on the screen. Refresh once without repeating the write and return focus to the result. Check both behaviors in booking-answer.spec.ts.
+- Test a foreign reply ID on the actual HTTP route and a recipient belonging to another band in cross-band-isolation and reply-triage. Reject either without a write. Bound repeated reports and keep outcome analytics content-free even on capture failure.
+- Older messages could still offer an answer after a new question arrived. Exercise the stale card, refresh, undo and new question in booking-answer.spec.ts and block the obsolete action server-side in reply-triage.test.mjs.
+- Queue and message loaded independently could offer conflicting actions. Read the draft status on the message itself and test a manual report without queue data in booking-inbox-sync.test.mjs. Never imply receipt in the quiet card. Check the wording in quiet-venues-card.test.mjs.
+- A second draft entry bypassed the inbox lock. Race both routes and require exactly one approval in reply-triage.test.mjs.
+- A person can report an answer and undo it. Reject a stale version, new inbound, or lost access. Exercise both correction and audit in reply-triage.test.mjs.
+- An old follow-up could still be prepared in Gmail after the conversation changed. Recheck the reported answer, latest reply, contact, booking, step and timing inside the claim. Exercise stale actions and both follow-up windows in quiet-venues.test.mjs.
+
+- A completed draft approval hid the venue question. Keep it visible for a person to check, identify a simulated draft and prevent duplicate preparation. Exercise the full approval path in `reply-triage.test.mjs`.
+- A draft started the follow-up clock. Check both the list and direct preparation nine days after a simulated draft in `quiet-venues.test.mjs`. Draft IDs, message IDs and execution timestamps alone never prove an answer.
+
 ## Guided social campaigns (roadmap 40)
 - Bind media to the band open in this tab. The phone spec changes the shared session, proves the original preview still loads and rejects conflicting, repeated or unauthorized band identifiers.
 

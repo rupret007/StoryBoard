@@ -596,3 +596,25 @@ test("lost response retries reuse a key scoped to the action, binding and batch"
   finishReview(first);
   assert.notEqual(key(approval(), "approve"), first);
 });
+
+test("booking draft recovery: return one approved draft to review without execution or a recipient change", async () => {
+  const row = approval({ status: "approved", lifecycleStage: "ready_to_execute", executionState: "pending",
+    actionType: "outbound_email_batch", capabilities: { canExecute: true },
+    payload: { bookingReplyId: "message", drafts: [{ message: { to: "example@example.test", subject: "Show", body: "y".repeat(20000) } }] } });
+  const { component, calls, refreshes } = load({ respond: async () => ({
+    outcome: "applied", approval: { status: "pending", revision: 2, id: row.id }
+  }) });
+  const show = item => render(component, { ...queue([]), readyToExecute: [item] });
+  for (const patch of [{ executionState: "unknown" }, { actionType: "outbound_email_send_batch" },
+    { payload: approval().payload }, { capabilities: { canExecute: false } }]) {
+    assert.equal(button(show({ ...row, ...patch }), "Return to review"), undefined);
+  }
+  const reset = button(show(row), "Return to review");
+  assert.ok(reset);
+  reset.props.onClick();
+  await settle();
+  assert.deepEqual(calls.map(([path, init]) => [path, init.method]), [["/approvals/a1/content", "PATCH"]]);
+  assert.ok(calls[0][1].headers["Idempotency-Key"]);
+  assert.deepEqual({ ...calls[0][1].json }, { expectedRevision: 1, contentHash: row.contentHash, returnToReview: true });
+  assert.equal(refreshes.length, 1);
+});

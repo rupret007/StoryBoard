@@ -339,3 +339,20 @@ test("a coached door offer keeps the extracted figure out of the flat-fee accept
   assert.equal(button(tree, "Accept their offer"), undefined);
   assert.ok(button(tree, "Counter"), "the operator can still write a reviewed counter");
 });
+
+test("deal conversation: a newer reply is visible and changing it invalidates an open confirmation", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const render = id => component.render({ artistId: "test-band", canManage: true, loadError: false,
+    deals: [deal({ latestReply: { id, excerpt: "Yes, that works." }, counter: { feeMinor: 50000 } })] });
+  assert.match(text(render("r2")), /Yes, that works/);
+  button(render("r2"), "They said yes to our counter").props.onClick();
+  assert.equal(button(render("r3"), "Yes, book it").props.disabled, true);
+  button(render("r3"), "They said yes to our counter").props.onClick();
+  button(render("r3"), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests)[0][3], { basis: "our_counter", reviewedReplyId: "r3" });
+  button(render("r3"), "Counter").props.onClick();
+  const changed = render("r4");
+  assert.ok(elements(changed).find(node => node.type === "button" && node.props.type === "submit").props.disabled);
+});

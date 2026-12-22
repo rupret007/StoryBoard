@@ -25,7 +25,7 @@ function reasonOf(cause: unknown, fallback: string) {
 
 const STAGE_LABELS: Record<QuietVenue["stage"], string> = { conversation: "talking", offer: "offer out" };
 
-/** Venues that wrote, got our answer, then went quiet. Prepare a short follow-up; it waits in Approvals. */
+/** No newer reply on record after a reported answer. Prepare a short follow-up; it waits in Approvals. */
 export function QuietVenuesCard({ artistId, canManage, view, loadError }: { artistId: string | null; canManage: boolean; view: QuietVenuesView | null; loadError: boolean }) {
   const router = useRouter();
   const api = scopedApiFetch(artistId);
@@ -55,8 +55,8 @@ export function QuietVenuesCard({ artistId, canManage, view, loadError }: { arti
   return (
     <SurfaceCard>
       <h2 className="text-lg font-semibold">Gone quiet</h2>
-      <p className="text-sm text-[var(--text-secondary)]">These venues wrote back, got your answer, and have not replied since. A follow-up is a draft in Approvals until someone approves it.</p>
-      {view.waiting ? <p className="text-sm text-[var(--text-secondary)]">{view.waiting === 1 ? "One follow-up is" : `${view.waiting} follow-ups are`} already waiting in Approvals.</p> : null}
+      <p className="text-sm text-[var(--text-secondary)]">No newer reply is recorded since your band reported writing back. Check the conversation first. Approval only creates a draft.</p>
+      {view.waiting ? <p className="text-sm text-[var(--text-secondary)]">{view.waiting === 1 ? "One follow-up is" : `${view.waiting} follow-ups are`} awaiting a draft check. Review Approvals and the conversation.</p> : null}
       {canManage && view.voice === "not_set" ? <p className="text-sm text-[var(--warning)]">Set who signs replies above first. Follow-ups go out in a band member&apos;s voice.</p> : null}
       {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
       <ul className="mt-3 space-y-3">
@@ -65,7 +65,7 @@ export function QuietVenuesCard({ artistId, canManage, view, loadError }: { arti
           return (
             <li key={row.opportunityId} data-testid="quiet-venue" className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <p className="font-medium">{row.venueName}</p>
-              <p className="text-sm text-[var(--text-secondary)]">{STAGE_LABELS[row.stage]}, quiet {row.daysQuiet} {row.daysQuiet === 1 ? "day" : "days"}{row.step > 1 ? ", last follow-up got no answer" : ""}</p>
+              <p className="text-sm text-[var(--text-secondary)]">{STAGE_LABELS[row.stage]}, quiet {row.daysQuiet} {row.daysQuiet === 1 ? "day" : "days"}{row.step > 1 ? ", no reply recorded after the last follow-up" : ""}</p>
               {done ? (
                 <div className="mt-2 text-sm">
                   <p>Follow-up is waiting in Approvals. Nothing was sent.</p>

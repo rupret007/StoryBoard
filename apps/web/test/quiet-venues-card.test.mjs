@@ -37,7 +37,7 @@ test("a member prepares one follow-up; it lands in Approvals and nothing is sent
   let tree = component.render(props);
   assert.match(text(tree), /Gone quiet/);
   assert.match(text(tree), /talking\s*,\s*quiet\s*9\s*days/);
-  assert.match(text(tree), /offer out\s*,\s*quiet\s*1\s*day\s*, last follow-up got no answer/);
+  assert.match(text(tree), /offer out\s*,\s*quiet\s*1\s*day\s*, no reply recorded after the last follow-up/);
   assert.equal(buttons(tree).length, 2);
   buttons(tree)[0].props.onClick();
   await new Promise(setImmediate);
@@ -66,7 +66,7 @@ test("viewers only read; no voice disables preparing; errors and load failures a
 
   assert.match(text(load([], []).render({ ...props, view: null, loadError: true })), /could not be loaded/);
   assert.equal(load([], []).render({ ...props, view: view({ quiet: [] }) }), null, "nothing quiet, nothing shown");
-  assert.match(text(load([], []).render({ ...props, view: view({ quiet: [], waiting: 2 }) })), /2 follow-ups are\s*already waiting/);
+  assert.match(text(load([], []).render({ ...props, view: view({ quiet: [], waiting: 2 }) })), /2 follow-ups are\s*awaiting a draft check/);
 });
 
 test("the inbox page loads quiet venues separately and the copy stays neutral", () => {

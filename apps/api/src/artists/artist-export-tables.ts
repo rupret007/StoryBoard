@@ -103,6 +103,7 @@ export const ARTIST_EXPORT_TABLES = [
 ] as const;
 
 export const ARTIST_EXPORT_REDACTED_FIELDS = new Set([
+  "answerRecord",
   "encryptedSecrets",
   "tokenHash",
   "suffix",

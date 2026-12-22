@@ -1739,6 +1739,15 @@ read) and opt the artist into tracked replies:
   (reviewed, idempotent). Closed opportunities are rejected, idempotent
   re-prepare uses the same approval id, and the preview includes venue/date
   readiness notes plus the current stage for human confirmation.
+- `POST /booking-replies/:id/answer-report` records a member's answer or follow-up, or undoes the latest report.
+  Send the current version from the inbox, the offered action and a channel for a new report.
+  Refresh after a conflict. The timestamp records when the member reported the action.
+  Saving a draft provides no evidence of sending. This endpoint makes no provider calls.
+  After upgrading, record the original answer before reconciling older follow-up drafts in order.
+  Reject pending drafts that lack the message link. For approved, unattempted booking drafts use Return to review,
+  then reject the obsolete revision. Check the latest message in Booking, reopen an archived reply when appropriate,
+  and prepare a new draft. Keep the accepted show intact. Prepare a replacement counter from the open deal.
+  If identity or execution is uncertain, check the original mailbox manually.
 - `POST /booking-replies/:id/prepare-approval` — prepare a threaded Gmail draft through Approvals; never sends.
 
 An offer on a tracked thread with a linked opportunity appears in Booking

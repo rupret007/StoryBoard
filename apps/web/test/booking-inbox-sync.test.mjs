@@ -34,6 +34,7 @@ function load({ onSync, onReplies, onOfferCheck = async () => [], initialReplies
     "../src/app/(app)/booking-inbox/booking-inbox-client.tsx",
     {
       imports: {
+        "next/navigation": { useRouter: () => ({ refresh() {} }) },
         "@storyboard/shared": {
           BOOKING_TERMS_APPLIED_COPY,
           bookingReplyNextAction,
@@ -268,4 +269,20 @@ test("logged notes retain their source without an automatic AI suggestion, track
     }
     assert.deepEqual(requests, []);
   }
+});
+
+test("the message shows the draft warning and uses the displayed version for a manual answer, even if queue data is missing", async () => {
+  const reply = { ...longReply, answer: { version: "v1", state: "test", next: "Test draft. Nothing was sent.", report: "answer" } };
+  const { render, mount, requests } = load({ initialReplies: [reply] });
+  const card = elements(render()).find(node => node.props?.reply === reply);
+  const show = mount(card.type);
+  const tree = show(card.props);
+  assert.match(text(tree), /Test draft. Nothing was sent/);
+  assert.equal(button(tree, "Preview & request approval"), undefined);
+  assert.equal(button(show({ ...card.props, canManage: false }), "Phone"), undefined);
+  button(tree, "Phone").props.onClick();
+  await settle();
+  assert.equal(requests[0].path, "/booking-replies/reply-1/answer-report");
+  assert.equal(JSON.stringify(requests[0].options.json), JSON.stringify({ action: "answer", channel: "phone", version: "v1" }));
+  assert.equal(requests.filter(row => row.options?.method === "POST").length, 1);
 });
