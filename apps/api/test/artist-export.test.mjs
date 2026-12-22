@@ -98,7 +98,7 @@ test("owner export contains only the requesting band across artistId tables", as
   assert.equal(audits[0].action, "artist.exported");
   assert.equal(audits[0].artistId, artistId);
   for (const model of ARTIST_EXPORT_TABLES) {
-    assert.equal(audits[0].metadata.counts[model] ?? 0, ["Venue", "Contact", "Song", "CalendarFeedToken"].includes(model) ? 1 : 0);
+    assert.equal(audits[0].metadata.counts[model] ?? 0, ["Venue", "Contact", "Song", "CalendarFeedToken", "BookingReply"].includes(model) ? 1 : 0);
   }
 });
 

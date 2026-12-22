@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- Count the synthetic reply in the owner export audit even with its report redacted. The artist-export test checks both the row count and absence of private values.
 - Keep report bindings and approval IDs out of patch and analysis results and the owner CSV. Verify public results and export sentinels in reply-triage and artist-export.
 - Stale undo and approved replies could act after a newer inbound. Check both decisions against the latest question and test before any mailbox call in reply-triage.
 - A separate counter could suppress a valid reminder indefinitely. Bind draft checks to the exact inbound or nudge in quiet-venues.test.mjs.
