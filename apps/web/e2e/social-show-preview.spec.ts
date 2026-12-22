@@ -98,3 +98,58 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await snapshot("hold");
   expect(writes).toEqual([api + event + "/promotion/prepare"]);
 });
+
+test("Free members reach a confirmed gig draft from Social through its Shows card", async ({ page }) => {
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId, name: "Velvet Orchard " + Date.now() }
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { artistId } = await created.json();
+  const headers = { origin, "x-artist-id": artistId };
+  const post = (url: string, data: object) => page.request.post(api + url, { headers, data });
+  expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
+  async function event(title: string, type: string, status: string, days: number) {
+    const response = await post("/events", { title, type, status, locationName: "Cedar Theater",
+      startsAt: new Date(Date.now() + days * 86400000).toISOString(), timezone: "America/Denver" });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).id as string;
+  }
+  const gig = await event("Local showcase at Cedar Theater", "gig", "confirmed", 14);
+  const hold = await event("Maybe next month", "gig", "hold", 20);
+  const practice = await event("Rehearsal", "rehearsal", "confirmed", 7);
+  const mutations: string[] = [];
+  page.on("request", request => {
+    if (["GET", "OPTIONS", "HEAD"].includes(request.method())) return;
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/manager/social-weekly-plans/campaign") && request.postDataJSON()?.action === "options") return;
+    if (/\/(events|tasks|approvals|campaigns?|social|publish|schedule|billing)(\/|$)/.test(path)) mutations.push(path);
+  });
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "Start Social Campaign" }).click();
+  const guide = page.getByRole("region", { name: "Show campaign" });
+  await expect(guide).toContainText("requires Pro");
+  await guide.getByRole("link", { name: "Open Shows", exact: true }).click();
+  const card = page.locator("#event-" + gig);
+  await expect(card).toContainText("Local showcase");
+  for (const id of [hold, practice]) {
+    await expect(page.locator("#event-" + id)).toBeAttached();
+    await expect(page.locator("#event-" + id + " a[href$='/promotion']")).toHaveCount(0);
+  }
+  await card.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/preset-shows.png", scale: "css" });
+  const start = card.getByRole("link", { name: "Promote this show", exact: true });
+  await expect(start).toHaveAttribute("href", "/operations/events/" + gig + "/promotion");
+  expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await start.focus();
+  await expect(start).toBeFocused();
+  await page.keyboard.press("Enter");
+  const plan = page.getByRole("region", { name: "Show promotion plan" });
+  await expect(plan).toContainText("Cedar Theater");
+  await expect(plan.getByText("Instagram draft")).toBeInViewport();
+  await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
+  expect(mutations).toEqual([]);
+});
