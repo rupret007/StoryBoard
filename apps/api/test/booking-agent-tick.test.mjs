@@ -124,7 +124,11 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         return reply && { ...reply, action: rows.find((row) => row.artistId === where.artistId && row.id === reply.actionId) };
       },
       findMany: async ({ where, skip = 0, take }) => replies.filter((row) => row.artistId === where.artistId &&
-        (!where.status || row.status === where.status) && (!where.escalationReason ||
+        (!where.status || row.status === where.status) &&
+        (!where.threadId || (row.threadId === where.threadId && row.fromEmail === where.fromEmail &&
+          where.classification.in.includes(row.classification) && rows.some(action => action.id === row.actionId &&
+            Object.entries(where.action).every(([key, value]) => action[key] === value)))) &&
+        (!where.escalationReason ||
           (where.escalationReason.in.includes(row.escalationReason) && rows.some((action) =>
             action.artistId === where.action.artistId && action.id === row.actionId && action.venueKey === where.action.venueKey))))
         .slice(skip, take === undefined ? undefined : skip + take)

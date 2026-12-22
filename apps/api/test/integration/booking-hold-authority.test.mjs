@@ -17,6 +17,7 @@ async function heldShow(t, kind) {
   const artistId = randomUUID();
   const other = randomUUID();
   const operatorId = randomUUID();
+  const extraId = randomUUID();
   const membership = { artistId, operatorId };
   t.after(async () => {
     try {
@@ -24,7 +25,7 @@ async function heldShow(t, kind) {
       await client.auditEvent.deleteMany({ where });
       await client.bandEvent.deleteMany({ where });
       await client.artist.deleteMany({ where: { id: where.artistId } });
-      await client.operator.deleteMany({ where: { id: operatorId } });
+      await client.operator.deleteMany({ where: { id: { in: [operatorId, extraId] } } });
     } finally {
       await client.$disconnect();
     }
@@ -77,7 +78,7 @@ async function heldShow(t, kind) {
       reviews: await client.task.count({ where: { artistId, sourceKey: "booking_agent_reply:" + reply.id } })
     };
   };
-  return { artistId, other, agent, prisma, client, owner, membership, opportunity, event, reply, snapshot,
+  return { artistId, other, extraId, agent, prisma, client, owner, membership, opportunity, event, reply, snapshot,
     run: () => agent.negotiate(artistId, { now }) };
 }
 
@@ -168,8 +169,12 @@ test("the owner's membership stays locked through the calendar write only for th
 
 test("a different operator cannot use an open owner tab after losing access", async t => {
   const f = await heldShow(t, "no");
-  await f.agent.negotiate(f.artistId, { now }, { id: randomUUID(), email: "former@example.test" });
-  assert.deepEqual(await f.snapshot(), review);
+  const actor = await f.client.operator.create({ data: { id: f.extraId, email: f.extraId + "@example.test" } });
+  const membership = { artistId: f.artistId, operatorId: actor.id };
+  await f.client.artistMembership.create({ data: { ...membership, role: "owner" } });
+  await f.client.artistMembership.deleteMany({ where: membership });
+  await assert.rejects(f.agent.negotiate(f.artistId, { now }, actor), { status: 403 });
+  assert.deepEqual(await f.snapshot(), { ...review, reply: "pending_negotiation", reviews: 0 });
 });
 
 test("a fresh membership cannot revive an older permission from the same login", async t => {

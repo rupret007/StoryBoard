@@ -560,6 +560,7 @@ export class BookingAgentService {
         await lockBookingAgentArtist(tx, artistId);
         const settings = await this.settings(artistId, tx);
         if (!settings.enabled || settings.killSwitchEngaged) return;
+        if (actor) await requireBookingPermission(tx, artistId, actor);
         const reply = await tx.bookingAgentReply.findFirst({ where: { artistId, id, status: "pending_negotiation" }, include: { action: true } });
         if (!reply?.action) return;
         const action = reply.action;
@@ -574,8 +575,24 @@ export class BookingAgentService {
         if (isBookingOptedOut(reply.fromEmail, await this.optOuts(artistId, tx))) {
           return { reply: await tx.bookingAgentReply.update({ where: { artistId, id }, data: { status: "ignored" } }) };
         }
-        if (!(await hasBookingAuthority(tx, artistId, actor))) return escalate("booking_owner_review");
+        if (!(await hasBookingAuthority(tx, artistId))) return escalate("booking_owner_review");
         if (reply.classification === "yes" || reply.classification === "no") {
+          // Keep opposite answers that arrived together for a person. Otherwise
+          // whichever ID sorts first wins and the other answer can close a lead.
+          const answers = await tx.bookingAgentReply.findMany({
+            where: { artistId, status: "pending_negotiation", threadId: reply.threadId, fromEmail: reply.fromEmail,
+              classification: { in: ["yes", "no"] }, action: { artistId, venueKey: action.venueKey, targetEmail: action.targetEmail } },
+            orderBy: { id: "asc" }
+          });
+          if (answers.some(answer => answer.classification !== reply.classification)) {
+            const conflicts = [];
+            for (const answer of answers) {
+              const reason = "conflicting_hold_replies";
+              await this.log(tx, artistId, actor, answer.id, "negotiation_escalated", { reason });
+              conflicts.push(await this.escalateReply(tx, answer, reason, at));
+            }
+            return { conflicts };
+          }
           const settled = await this.settleHold(tx, reply, action, settings, at, actor);
           return typeof settled === "string" ? escalate(settled) : { reply: settled };
         }
@@ -596,6 +613,10 @@ export class BookingAgentService {
         return { reply, claim, action };
       });
       if (!result) continue;
+      if ("conflicts" in result) {
+        replies.push(...result.conflicts);
+        continue;
+      }
       replies.push("claim" in result ? await this.dispatchReply(result.reply, result.claim, {
         rfcMessageId: result.reply.rfcMessageId ?? undefined
       }, now, actor, result.action) : result.reply);
