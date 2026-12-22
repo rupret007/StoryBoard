@@ -96,7 +96,8 @@ export async function consoleReplies(db: Prisma.TransactionClient, artistId: str
     })
   ]);
   return { page, limit, hasMore: rows.length > limit, replies: replies.map(({ action, subject, snippet, ...row }) => {
-    const reviewExcerpt = owner && (row.escalationReason === "booking_owner_review" || row.escalationReason === "conflicting_hold_replies")
+    const reviewExcerpt = owner && (row.escalationReason === "booking_owner_review" ||
+      row.escalationReason === "conflicting_hold_replies" || row.escalationReason === "hold_thread_changed")
       ? snippet?.trim().slice(0, 1000) || null : null;
     const task = tasks.find(({ sourceKey }) => sourceKey === taskSource + row.id);
     const opportunityId = recipients.find(({ id }) => id === action?.recipientId)?.opportunityId ??

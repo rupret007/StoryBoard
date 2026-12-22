@@ -577,22 +577,20 @@ export class BookingAgentService {
         }
         if (!(await hasBookingAuthority(tx, artistId))) return escalate("booking_owner_review");
         if (reply.classification === "yes" || reply.classification === "no") {
-          // Keep opposite answers that arrived together for a person. Otherwise
-          // whichever ID sorts first wins and the other answer can close a lead.
-          const answers = await tx.bookingAgentReply.findMany({
-            where: { artistId, status: "pending_negotiation", threadId: reply.threadId, fromEmail: reply.fromEmail,
-              classification: { in: ["yes", "no"] }, action: { artistId, venueKey: action.venueKey, targetEmail: action.targetEmail } },
-            orderBy: { id: "asc" }
+          // Check the entire thread, including earlier conflicts. Handle only the
+          // current reply under this lock so a burst cannot multiply task writes.
+          const [conflict] = await tx.bookingAgentReply.findMany({
+            where: {
+              artistId, threadId: reply.threadId, fromEmail: reply.fromEmail,
+              action: { artistId, venueKey: action.venueKey, targetEmail: action.targetEmail },
+              OR: [
+                { status: "pending_negotiation", classification: reply.classification === "yes" ? "no" : "yes" },
+                { status: "escalated", escalationReason: "conflicting_hold_replies" }
+              ]
+            },
+            take: 1, select: { id: true }
           });
-          if (answers.some(answer => answer.classification !== reply.classification)) {
-            const conflicts = [];
-            for (const answer of answers) {
-              const reason = "conflicting_hold_replies";
-              await this.log(tx, artistId, actor, answer.id, "negotiation_escalated", { reason });
-              conflicts.push(await this.escalateReply(tx, answer, reason, at));
-            }
-            return { conflicts };
-          }
+          if (conflict) return escalate("conflicting_hold_replies");
           const settled = await this.settleHold(tx, reply, action, settings, at, actor);
           return typeof settled === "string" ? escalate(settled) : { reply: settled };
         }
@@ -613,10 +611,6 @@ export class BookingAgentService {
         return { reply, claim, action };
       });
       if (!result) continue;
-      if ("conflicts" in result) {
-        replies.push(...result.conflicts);
-        continue;
-      }
       replies.push("claim" in result ? await this.dispatchReply(result.reply, result.claim, {
         rfcMessageId: result.reply.rfcMessageId ?? undefined
       }, now, actor, result.action) : result.reply);
@@ -633,7 +627,7 @@ export class BookingAgentService {
       where: { artistId, status: "hold", bookingAgentHoldReply: {
         artistId, action: { artistId, venueKey: action.venueKey }
       } },
-      include: { bookingAgentHoldReply: { select: { fromEmail: true } } }
+      include: { bookingAgentHoldReply: { select: { fromEmail: true, threadId: true } } }
     });
     const matching = holds.filter((hold) => hold.startsAt && days.includes(localDay(hold.startsAt, hold.timezone ?? settings.timeZone)));
     const candidates = days.length === 1 ? matching : holds;
@@ -641,6 +635,9 @@ export class BookingAgentService {
     if (holds.length && (!hold?.startsAt || hold.bookingAgentHoldReply?.fromEmail !== reply.fromEmail ||
       !reply.receivedAt || reply.receivedAt <= hold.createdAt)) return "ambiguous_hold_reply";
 
+    if (hold && (!reply.threadId.trim() || hold.bookingAgentHoldReply?.threadId !== reply.threadId)) {
+      return "hold_thread_changed";
+    }
     if (yes && (!hold || !reply.affirmativeLine)) return "yes";
     if (hold?.startsAt) {
       const context = await bookingContext(tx, action);

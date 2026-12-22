@@ -255,7 +255,10 @@ for (const kind of ["yes", "no"]) {
     await f.run();
     assert.deepEqual(await f.snapshot(), review);
     assert.equal((await client.bookingProspect.findUniqueOrThrow({ where: { id: pitch.prospectId } })).status, "qualified");
-    assert.equal((await client.bookingAgentReply.findUniqueOrThrow({ where: { id: reply.id } })).escalationReason, "ambiguous_hold_reply");
+    const item = (await f.agent.replies(artistId, 1, 20, f.owner.id, true)).replies.find(row => row.id === reply.id);
+    assert.equal(item.escalationReason, "hold_thread_changed");
+    assert.equal(item.reviewExcerpt, reply.snippet);
+    assert.ok(item.taskId);
   });
 }
 
