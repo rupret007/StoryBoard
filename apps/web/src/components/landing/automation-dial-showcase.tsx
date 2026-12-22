@@ -7,9 +7,9 @@ import type { ReactNode } from "react";
 type Level = "draft" | "approve" | "auto";
 
 const levels: { id: Level; label: string; summary: string }[] = [
-  { id: "draft", label: "Draft only", summary: "Duder drafts everything. Nothing is queued or sent." },
-  { id: "approve", label: "Approve first", summary: "Duder drafts and queues it. One tap from you sends it. Every band starts here." },
-  { id: "auto", label: "Auto within rules", summary: "Routine work goes out on its own, inside your rules and daily cap." }
+  { id: "draft", label: "Draft only", summary: "Review drafts at your own pace. No automatic delivery." },
+  { id: "approve", label: "Approve first", summary: "Review each item before taking action. Approval alone does not confirm delivery." },
+  { id: "auto", label: "Auto within rules", summary: "The owner approves the rules in advance. Eligible social posts can publish without another approval. Booking email and social comment replies stay simulated." }
 ];
 
 type Example = {
@@ -24,13 +24,13 @@ const examples: Example[] = [
   {
     icon: <Mail className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
     channel: "Booking email replies",
-    scenario: "A venue writes: “Do you have Saturday, June 14 open?”",
+    scenario: "A venue writes: “Do you have the first Saturday in June open?”",
     outcomes: {
-      draft: { status: "Draft saved", body: "Duder checks your calendar and drafts a reply with your open Saturdays. It sits in drafts until you send it." },
-      approve: { status: "Waiting for your tap", body: "Duder drafts the reply and puts it in Approvals. Review the response before sending it yourself." },
-      auto: { status: "Simulated reply", body: "Preview a reply confirming June 14 is open and a tentative calendar hold. No live email goes out." }
+      draft: { status: "Draft saved", body: "Check your calendar before offering a date. This sample reply stays in drafts." },
+      approve: { status: "Waiting for your tap", body: "Review the practice reply in Approvals. The booking agent cannot email the venue." },
+      auto: { status: "Simulated reply", body: "Preview the suggested response and check availability. No live email goes out." }
     },
-    hold: "A fee, a contract, or a dispute always waits for you."
+    hold: "An enabled booking agent can create, confirm or release holds in your band calendar. It has a separate kill switch."
   },
   {
     icon: <Megaphone className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
@@ -38,19 +38,19 @@ const examples: Example[] = [
     scenario: "Friday’s show poster is ready for your connected social pages.",
     outcomes: {
       draft: { status: "Draft saved", body: "Duder writes a caption for each platform in your band’s voice and saves them as drafts." },
-      approve: { status: "Waiting for your tap", body: "The captions land in Approvals. Edit if you like, tap approve, and it posts." },
-      auto: { status: "Posted inside your rules", body: "The post goes out on its own, up to your daily cap and never during quiet hours." }
+      approve: { status: "Waiting for your tap", body: "Review the caption. Check that your connected account supports live publishing. Check each account in Social after approval." },
+      auto: { status: "Eligible for publishing", body: "This post fits the daily limit and falls outside quiet hours. Check each account in Social for the result." }
     },
-    hold: "Pause all blocks new automatic posts in one tap."
+    hold: "Pause channels to stop new automatic posts."
   },
   {
     icon: <MessageCircle className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
     channel: "Social replies",
     scenario: "A fan comments: “Great show last night! When are you back?”",
     outcomes: {
-      draft: { status: "Draft saved", body: "Duder drafts a thank you with your next confirmed date on file." },
-      approve: { status: "Waiting for your tap", body: "The reply waits in your inbox. One tap and it’s approved." },
-      auto: { status: "Simulated reply", body: "Preview a thank-you with your next confirmed date. The comment stays unpublished." }
+      draft: { status: "Draft saved", body: "Review a sample thank-you. Add a date only after your next show is confirmed." },
+      approve: { status: "Waiting for your tap", body: "Review the sample reply in your inbox. Approval does not publish a comment." },
+      auto: { status: "Simulated reply", body: "Preview a thank-you. The comment stays unpublished." }
     },
     hold: "Spam, trolls, complaints, and booking asks still wait for you."
   }
@@ -58,11 +58,11 @@ const examples: Example[] = [
 
 const guardrails = [
   "Confidence scoring against your minimum",
-  "Daily caps and quiet hours on every channel",
-  "Opt-outs are never contacted",
+  "Daily caps and quiet hours for automatic actions",
+  "Opt-out checks for outreach",
   "Money, contract, and dispute holds",
-  "Full audit trail of every action",
-  "Pause everything in one tap"
+  "Activity log for automation decisions",
+  "Pause automatic posts and replies"
 ];
 
 export function AutomationDialShowcase() {
@@ -73,10 +73,10 @@ export function AutomationDialShowcase() {
     <section id="automation-dial" aria-labelledby="automation-dial-title" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
       <span className="sb-kicker">Controlled Automation</span>
       <h2 id="automation-dial-title" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-        You set the dial. Duder does the rest.
+        Try your automation settings
       </h2>
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
-        Pick how hands on you want to be for each channel. Try it below and see what Duder does with the same message at each setting.
+        This is an example. Nothing here sends or publishes. Booking email and social comment replies are simulated. Social posts need a connected account with live publishing enabled for your band.
       </p>
 
       <div className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 shadow-[var(--shadow-md)] sm:p-6">

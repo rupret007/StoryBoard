@@ -10,6 +10,7 @@ import {
   socialApproveBlockReason,
   socialComposerSeeds,
   socialPublishingStatus,
+  socialApprovalNotice,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
   type MetricoolHandoffResult,
@@ -336,14 +337,7 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      const missing = posted.targets.filter((row) => row.enabled && !row.externalPostId);
-      setNotice(
-        missing.length
-          ? "Approval was recorded. Platforms without an ID were not marked posted."
-          : posted.targets.some((row) => row.enabled && row.isDraftOnly)
-            ? "Approval recorded. TikTok is an inbox draft until you finish it in the TikTok app."
-            : "Approval recorded. Each live platform returned an ID."
-      );
+      setNotice(socialApprovalNotice(posted.targets));
     } catch {
       setUncertainPostId(activePost.id);
       setError(SOCIAL_APPROVAL_UNCERTAIN);
@@ -758,7 +752,7 @@ export function SocialClient({
 
       <SurfaceCard>
         <h3 className="text-base font-semibold">Recent sends</h3>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Posts this band sent or simulated. Each send says where it went and links to the live post when the platform gives one.</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
         {workspace.posts.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
         ) : (
@@ -786,7 +780,7 @@ export function SocialClient({
                         {PLATFORM_LABEL[log.platform] ?? log.platform}: {log.outcome}
                         {log.externalPostId ? ` · ${log.externalPostId}` : ""}
                         {log.errorMessage ? ` · ${log.errorMessage}` : ""}
-                        <ProvenanceBadge provenance={socialSendProvenance(log)} />
+                        <ProvenanceBadge provenance={socialSendProvenance(log, workspace.demoLocked)} />
                       </li>
                     ))}
                   </ul>

@@ -60,8 +60,7 @@ test("public pages do not mention 'all in one' or 'all-in-one'", () => {
   }
 });
 
-// No platform is live for outside bands yet (publishing is owner-approved and
-// pilot-only, and Gmail restricted scopes still need Google verification).
+// Connection and live mode checks do not prove general availability.
 // Name a platform here only after it is live; see docs/google-oauth-verification-checklist.md.
 const LIVE_PUBLIC_PLATFORMS = [];
 
@@ -82,4 +81,44 @@ test("public pages do not name social or mail platforms that are not live", () =
 test("the public landing page keeps the waitlist active", () => {
   const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
   assert.match(landing, /<WaitlistInlineForm \/>/);
+});
+
+test("public automation examples distinguish simulations and approval from publication", () => {
+  const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
+  const read = name => readFileSync(join(root, "src/components/landing", name + ".tsx"), "utf8");
+  const dial = read("automation-dial-showcase");
+  for (const copy of [landing, dial, read("pricing-section"), read("faq")]) {
+    assert.match(copy, /booking email and social comment replies (?:are|stay) simulated/i);
+    assert.doesNotMatch(copy, /pilot/i);
+    assert.match(copy, /connected account/i);
+    assert.match(copy, /live publishing (?:enabled|is enabled)/i);
+    assert.doesNotMatch(copy, /one tap from you sends|tap approve, and it posts|posted inside your rules|dial any channel up|routine work goes out/i);
+  }
+  assert.doesNotMatch(read("feature-stories"), /pilot/i);
+  assert.match(dial, /booking agent can create, confirm or release holds/i);
+  assert.match(dial, /nothing here sends or publishes/i);
+  for (const copy of [dial, read("faq")]) {
+    assert.match(copy, /check each account in Social/i);
+    assert.doesNotMatch(copy, /check the receipt/i);
+  }
+});
+
+test("Auto preview explains a hold instead of implying all posts await review", () => {
+  const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
+  assert.match(landing, /channel: "Social posts", level: "Auto within rules", note: "Daily limit reached/i);
+  assert.doesNotMatch(landing, /posts ready for review/i);
+});
+
+test("Terms and Privacy explain the same default, standing approval and connection requirements", () => {
+  for (const page of ["terms", "privacy"]) {
+    const content = readFileSync(join(publicDir, page, "page.tsx"), "utf8");
+    assert.doesNotMatch(content, /does not auto-send or auto-post|Drafts stay drafts until a person/i);
+    assert.match(content, /<SocialPublishingNotice \/>/);
+  }
+  const notice = readFileSync(join(landingDir, "social-publishing-notice.tsx"), "utf8");
+  assert.match(notice, /Approve first is the default/);
+  assert.match(notice, /band owner enables Auto within rules/i);
+  assert.match(notice, /without another approval/i);
+  assert.match(notice, /connected account/i);
+  assert.match(notice, /live publishing/i);
 });

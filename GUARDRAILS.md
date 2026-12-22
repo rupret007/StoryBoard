@@ -651,6 +651,26 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.
 - A saved post reference survives disabling every target, with no platform coverage implied. Resync can leave an older target ID, so show a single mismatch for review instead of two apparent campaigns.
 
+### Public automation and plan claims
+- A simulated reply never reaches a venue or fan. Keep that limitation visible before signup, beside the interactive example and in the plan comparison. Verify all three settings and the public pricing section at 390px.
+- Approval and scheduling cannot prove publication. Name the connection and live publishing requirements, direct people to receipts and exercise the example without a send, signup or purchase.
+- Do not advertise an extra pilot roster check. Describe the actual connected account and live mode requirements on landing and pricing surfaces.
+- An example post held under Auto within rules needs a reason. Show the daily limit and the required human review together.
+- Keep the Terms and Privacy explanations of social publishing together. Test both pages on a phone for the default review step, standing owner approval and the live connection requirement.
+- Settings must distinguish a configured Auto rule from a live delivery. Keep both reply channels labeled as simulated at every level, including pause, caps and quiet hours. Check the owner banner and actual phone screen.
+- Check approval wording in the legal page test as well as the landing page test. Keep the phone capture below the sticky header so the automation label is visible.
+- Count social Auto approvals under the existing daily cap even on failure. Never label an approval as publication. Test the audit record, missing proof, simulated accounts in live bands and mixed targets. Direct owners to Social for each result.
+- Keep the Pro reply cell explicit about simulation even when read alone.
+- Name disposable workspace creation in the browser proof. Only the settings refresh is stubbed. Keep genuine settings changes and provider calls out of the test.
+- Simulated booking email can still lead to persistent hold changes. Disclose creation, confirmation and release on the demo, at the Settings pause control and before running or enabling Booking Agent. Never promise delivery in the autonomy menu.
+- A channel pause and the agent kill switch cover different work. Verify both labels including the Home summary and the agent control. Neither may claim to stop all automation.
+- Terms must distinguish actual pitch approval from a booking simulation. Test the explicit internal hold consequences and the notice that a change of Auto owner alone does not stop the independent agent.
+- The deployment flag can disable a manual run. Never present that flag as live delivery while the booking agent is mock only. Exercise both flag values.
+- A rule approval points to Social for results. A simulation on a real band does not turn it into sample data. Preserve demo labels and withhold public links for simulated, unknown, processing and private results.
+- Check the approval notice alongside the individual Social receipts on a phone. Three simulated posts can all have IDs. The overall result must still describe a simulation, and mixed cases must direct the user to individual platform outcomes.
+- Validate the actual Booking Agent mailbox with a ready sender, full compliance, Auto and the deployment flag on. A generic gate test using a different registry cannot prove the delivery claim.
+- Preserve the TikTok inbox reminder only for enabled draft-only TikTok receipts with a processing or draft outcome and a nonblank ID. A private YouTube result also sets the draft flag. Exercise mixed, failed, disabled and simulated status combinations using the actual notice function.
+
 ## Metricool handoff caption integrity
 
 - Export one shared payload only for exactly equal approved captions. Keep whitespace intact. Different captions receive separate manual copies with titles and no shared post. Verify both paths on a phone.
