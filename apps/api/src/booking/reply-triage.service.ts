@@ -21,7 +21,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertReplyVoice, humanReplyDraft, loadReplyVoice } from "./reply-voice.service";
-import { assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
+import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 /** Rows read per source. Older replies are long settled; the queue stays bounded. */
 const READ_LIMIT = 500;
@@ -98,6 +98,7 @@ export class ReplyTriageService {
         }, read);
         // Uncertain intent must not erase a warning about an existing draft.
         if (view.state === "none" || view.state === "answered" || view.state === "waiting" || reply.processingStatus === "archived") return item;
+        if (view.state === "newer") return { ...item, canPrepareReply: false, nextStep: view.next };
         return { ...item, state: "needs_you" as const, canPrepareReply: false, nextStep: view.next };
       }),
       ...agentReplies.map((reply) => {
@@ -172,6 +173,7 @@ export class ReplyTriageService {
       const to = reply.recipient.contact?.email;
       if (!to) throw new BadRequestException("The venue has no contact email. Add one first.");
       await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
+      await assertNotOptedOut(tx, artistId, [to], "Nothing was prepared.");
       if (reply.opportunityId) {
         const opportunity = await tx.bookingOpportunity.findFirst({ where: { id: reply.opportunityId, artistId }, select: { venueId: true } });
         await assertVenuesContactable(tx, artistId, [opportunity?.venueId]);

@@ -305,6 +305,11 @@ test("an external answer is explicit, reversible, scoped to one message and guar
     receivedAt: new Date(), fromEmail: r.fromEmail, intent: "needs_info"
   } });
   await assert.rejects(submit(before.answer.version), e => e.getStatus() === 409);
+  const latest = await inbox.list(artistId);
+  assert.equal(latest[0].answer.report, "answer");
+  assert.equal(latest[1].answer.report, null);
+  assert.equal(latest[1].answer.state, "newer");
+  await assert.rejects(ctx.triage.prepareReply(artistId, r.id, {}, ctx.operator.email, ctx.operator.id), /conversation changed/);
   const auditRows = await client.auditEvent.findMany({ where: { artistId, aggregateId: r.id } });
   assert.deepEqual(auditRows.map(row => row.action).sort(), ["booking_reply.answer_reported", "booking_reply.report_corrected"]);
   assert.doesNotMatch(JSON.stringify(auditRows.map(row => row.metadata)), /@|First Hall/);

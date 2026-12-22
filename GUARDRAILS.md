@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- Older messages could still offer an answer after a new question arrived. Exercise the stale card, refresh, undo and new question in booking-answer.spec.ts and block the obsolete action server-side in reply-triage.test.mjs.
 - Queue and message loaded independently could offer conflicting actions. Read the draft status on the message itself and test a manual report without queue data in booking-inbox-sync.test.mjs. Never imply receipt in the quiet card. Check the wording in quiet-venues-card.test.mjs.
 - A second draft entry bypassed the inbox lock. Race both routes and require exactly one approval in reply-triage.test.mjs.
 - A person can report an answer and undo it. Reject a stale version, new inbound, or lost access. Exercise both correction and audit in reply-triage.test.mjs.

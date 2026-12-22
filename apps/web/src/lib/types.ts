@@ -239,7 +239,7 @@ export type BookingReplySettings = {
 export type BookingReply = {
   answer?: {
     version: string;
-    state: "none" | "waiting" | "saved" | "test" | "uncertain" | "answered" | "changed";
+    state: "none" | "waiting" | "saved" | "test" | "uncertain" | "answered" | "changed" | "newer";
     next: string;
     last: { channel: "email" | "phone" | "text" | "other"; at: string } | null;
     followUps: number;

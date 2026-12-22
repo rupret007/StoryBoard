@@ -72,18 +72,19 @@ const instructions = {
   saved: "Draft saved in Gmail. Check whether you sent it.",
   test: "Test draft. Nothing was sent.",
   uncertain: "Check the draft status before trying again.",
+  newer: "There is a newer message. Check it before using any earlier draft.",
   changed: "The contact or booking changed. Check the answer record before following up.",
   answered: "Answer recorded by a person. Check the thread for new messages.",
   none: ""
 };
 
-function evidence(r: Reply, rows: Draft[]) {
+function evidence(r: Reply, rows: Draft[], newer: boolean) {
   const stored = reportsOf(r);
   const last = stored.reports.at(-1);
   const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id));
   const draft = remaining[0];
   const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
-  const state = stored.invalid ? "changed" : remaining.length > 1 ? "uncertain"
+  const state = stored.invalid ? "changed" : newer && (!last || draft) ? "newer" : remaining.length > 1 ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
   const canReport = state === "none" || state === "saved" || state === "test";
@@ -114,7 +115,13 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
       byReply.set(id, list);
     }
   }
-  return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [])]));
+  const latest = new Map<string, number>();
+  const keys = (r: Reply) => [JSON.stringify([r.recipientId, r.providerThreadId]), ...(r.opportunityId ? [r.opportunityId] : [])];
+  for (const r of replies) {
+    for (const key of keys(r)) latest.set(key, Math.max(latest.get(key) ?? 0, r.receivedAt.getTime()));
+  }
+  return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [],
+    keys(r).some(key => latest.get(key)! > r.receivedAt.getTime()))]));
 }
 
 export async function lockReply(tx: Db, artistId: string, id: string) {
@@ -122,7 +129,23 @@ export async function lockReply(tx: Db, artistId: string, id: string) {
   if (!locked.length) throw new NotFoundException("Booking reply not found");
 }
 
+function assertScope(artistId: string, r: Reply) {
+  if (r.artistId !== artistId || r.recipient.campaign.artistId !== artistId || r.recipient.prospect.artistId !== artistId ||
+    (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
+}
+
+async function assertLatest(tx: Db, artistId: string, r: Reply) {
+  const newer = await tx.bookingReply.findFirst({ where: {
+    artistId, id: { not: r.id }, receivedAt: { gte: r.receivedAt },
+    OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
+      ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
+  }, select: { id: true } });
+  if (newer) throw new ConflictException("This conversation changed. Refresh the inbox and check the latest message.");
+}
+
 export async function checkReplyDraft(tx: Db, artistId: string, reply: Reply) {
+  assertScope(artistId, reply);
+  await assertLatest(tx, artistId, reply);
   const status = (await answerEvidence(tx, artistId, [reply])).get(reply.id)!.view;
   if (status.state !== "none") throw new ConflictException(status.next);
 }
@@ -133,8 +156,7 @@ export async function saveReport(tx: Db, artistId: string, id: string, input: z.
   const member = await tx.artistMembership.findUnique({ where: { operatorId_artistId: { operatorId, artistId } } });
   if (!member || member.role === "viewer") throw new ForbiddenException("Band access changed.");
   const r = await tx.bookingReply.findFirstOrThrow({ where: { artistId, id }, select: answerSelect });
-  if (r.recipient.campaign.artistId !== artistId || r.recipient.prospect.artistId !== artistId ||
-    (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
+  assertScope(artistId, r);
   const { view, stored, draftId } = (await answerEvidence(tx, artistId, [r])).get(id)!;
   const undo = input.action === "undo";
   const stale = () => new ConflictException("This conversation changed. Refresh the inbox and check it again.");
@@ -142,12 +164,8 @@ export async function saveReport(tx: Db, artistId: string, id: string, input: z.
   const reports = [...stored.reports];
   if (undo) reports.pop();
   else {
-    const newer = await tx.bookingReply.findFirst({ where: {
-      artistId, id: { not: id }, receivedAt: { gte: r.receivedAt },
-      OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
-        ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
-    }, select: { id: true } });
-    if (newer || r.receivedAt >= now || !input.channel) throw stale();
+    await assertLatest(tx, artistId, r);
+    if (r.receivedAt >= now || !input.channel) throw stale();
     reports.push({ at: now.toISOString(), channel: input.channel, draft: draftId });
   }
   const revision = randomUUID();
