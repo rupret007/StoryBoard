@@ -383,3 +383,22 @@ for (const mode of ["one", "two", "other thread", "other contact", "older", "pen
     assert.equal(ctx.mailbox.outbound.size, 0);
   });
 }
+
+test("upgrade: correcting the original answer after two draft steps does not strand either report", async () => {
+  const ctx = await band("recover");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply } = await thread(ctx, "Example Room", { wroteDaysAgo: 30, answeredDaysAgo: 25 });
+  for (const days of [17, 8]) {
+    const { approval } = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
+    await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+    await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+    await record(ctx, reply, daysAgo(days), "follow_up");
+  }
+  for (let i = 0; i < 3; i++) await record(ctx, reply, now, "undo");
+  assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
+  await record(ctx, reply, daysAgo(25));
+  await record(ctx, reply, daysAgo(17), "follow_up");
+  await record(ctx, reply, daysAgo(8), "follow_up");
+  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), /most follow-ups/);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
