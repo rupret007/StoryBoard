@@ -746,7 +746,7 @@ for (const mode of ["phone", "text", "manual", "empty sender"]) {
     let deliveryId = null;
     if (mode === "manual") {
       await client.bookingReply.delete({ where: { id: reply.id } });
-      source = (await log.log(artistId, { recipientId, channel: "phone", text: "Can pay $400.", intent: "offer",
+      source = (await log.log(artistId, { recipientId, channel: "phone", receivedOn: "2026-01-02", text: "Can pay $400.", intent: "offer",
         proposedDate: "2027-03-13", proposedFee: 400 }, ctx.actor)).reply;
     } else {
       const pitch = await client.approvalRequest.create({ data: {
@@ -774,6 +774,7 @@ for (const mode of ["phone", "text", "manual", "empty sender"]) {
       return;
     }
     const { reply: later } = await log.log(artistId, { recipientId, channel: mode === "phone" ? "phone" : "text",
+      ...(mode === "manual" ? { receivedOn: "2026-01-02" } : {}),
       text: mode === "text" ? "Could you do $475?" : "Yes, that works." }, ctx.actor);
     const result = mode === "text"
       ? await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 47500, reviewedReplyId: later.id }, ctx.actor)

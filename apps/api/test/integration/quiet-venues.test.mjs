@@ -505,3 +505,55 @@ for (const nudge of [false, true]) for (const found of [false, true]) {
     assert.equal(ctx.mailbox.realProviderCalls, 0);
   });
 }
+
+test("order review: a superseded draft stays in history and never crowds the action queue", async () => {
+  const ctx = await band("history");
+  const artistId = ctx.artist.id;
+  const { reply, opportunity } = await thread(ctx, "Example Hall", { answeredDaysAgo: null });
+  const { ReplyTriageService } = await load("booking/reply-triage.service.js");
+  const triage = new ReplyTriageService(prisma, ctx.approvals, ctx.registry);
+  const { approval } = await triage.prepareReply(artistId, reply.id,
+    { subject: "Re: Friday", body: "Would March 12 work?" }, ctx.owner.email, ctx.owner.id);
+  const review = afterReview(ctx.approvals, ctx.owner.id);
+  await review.approve(artistId, approval.id, ctx.owner.email);
+  await review.executeApproved(artistId, approval.id, ctx.owner.email);
+  const current = await client.bookingReply.create({ data: {
+    artistId, recipientId: reply.recipientId, opportunityId: opportunity.id, providerMessageId: randomUUID(),
+    providerThreadId: reply.providerThreadId, fromEmail: reply.fromEmail, receivedAt: daysAgo(1),
+    intent: "interested", snippet: "Could you do Saturday?"
+  } });
+  const queue = async () => (await triage.items(artistId)).map(item => [item.id, item.state]);
+  assert.deepEqual(await queue(), [[current.id, "needs_you"]]);
+  await record(ctx, current, now);
+  assert.deepEqual(await queue(), [[current.id, "handled"]]);
+  const history = await client.bookingReply.findMany({ where: { artistId }, select: answerSelect });
+  const older = (await answerEvidence(client, artistId, history)).get(reply.id).view;
+  assert.equal(older.state, "newer");
+  assert.equal(older.last, null);
+  assert.equal(older.report, null);
+  await assert.rejects(record(ctx, reply, now), e => e.getStatus() === 409);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("order review: two date-only entries use logging order for reporting, reminders and undo", async () => {
+  const ctx = await band("backdate");
+  const artistId = ctx.artist.id;
+  const { reply } = await thread(ctx, "Example East", { wroteDaysAgo: 30, answeredDaysAgo: null });
+  const { LoggedRepliesService } = await load("booking/logged-replies.service.js");
+  const log = new LoggedRepliesService(prisma, audit);
+  const add = async (channel, text) => (await log.log(artistId, {
+    recipientId: reply.recipientId, receivedOn: daysAgo(12).toISOString().slice(0, 10), intent: "interested", channel, text
+  }, ctx.actor)).reply;
+  const first = await add("phone", "Do you have dates?");
+  const second = await add("text", "Would Friday work?");
+  const history = await client.bookingReply.findMany({ where: { artistId }, select: answerSelect });
+  const views = await answerEvidence(client, artistId, history);
+  assert.equal(views.get(second.id).view.report, "answer");
+  assert.equal(views.get(first.id).view.state, "newer");
+  await assert.rejects(record(ctx, first, now), e => e.getStatus() === 409);
+  await record(ctx, second, daysAgo(8));
+  assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 1);
+  await record(ctx, second, now, "undo");
+  assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
