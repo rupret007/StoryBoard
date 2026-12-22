@@ -143,6 +143,11 @@ function matches(row, where = {}) {
     if (key === "OR") return value.some((branch) => matches(row, branch));
     if (key === "AND") return value.every((branch) => matches(row, branch));
     if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
+    if ("some" in value) {
+      assert.deepEqual(Object.keys(value), ["some"]);
+      assert.ok(Array.isArray(row[key]), "Expected a list for " + key);
+      return row[key].some((related) => matches(related, value.some));
+    }
     if ("none" in value) return !row[key].some((related) => matches(related, value.none));
     if ("is" in value) return row[key] === null && value.is === null;
     if ("isNot" in value) return row[key] !== null && !matches(row[key], value.isNot);
@@ -432,10 +437,23 @@ test("a viewer can switch their own session to a band they belong to", async () 
 test("booking agent lists only its own actions, reply statuses and suppressions", async () => {
   const actions = bandRows("agent-action", { status: "approval_requested", subject: "Test subject",
     body: "Test body", targetEmail: "venue@example.com", reasons: [], venueKey: "none", prospectId: null });
-  const replies = bandRows("agent-reply", { status: "escalated", subject: "Re: Test", action: null });
+  // This operator also owns B. Both artistId and the current role in A matter.
+  const replies = bandRows("agent-reply", { status: "escalated", subject: "Re: Test", action: null,
+    escalationReason: "booking_owner_review" }).map(row => ({
+    ...row, snippet: "Private " + row.id,
+    artist: { memberships: [{ operatorId: actor.id, role: row.artistId === BAND_A ? "member" : "owner" }] }
+  }));
+  const replyRows = readRows(replies);
+  const bookingAgentReply = {
+    async findMany(query) {
+      // Apply the real relation predicate, then mirror the private projection.
+      const rows = await replyRows.findMany(query);
+      return rows.map(({ artist, snippet, ...row }) => query.select.snippet ? { ...row, snippet } : row);
+    }
+  };
   const optOuts = bandRows("opt-out", { source: "manual", value: "example.com" });
   const prisma = database({
-    ...consoleLookups(), bookingAgentAction: readRows(actions), bookingAgentReply: readRows(replies),
+    ...consoleLookups(), bookingAgentAction: readRows(actions), bookingAgentReply,
     bookingOptOut: readRows(optOuts)
   });
   prisma.client.$queryRaw = async (_query, artistId) => assert.equal(artistId, BAND_A);
@@ -452,6 +470,14 @@ test("booking agent lists only its own actions, reply statuses and suppressions"
   const listedReplies = await read("replies");
   assert.deepEqual([listedReplies.page, listedReplies.limit, listedReplies.hasMore], [1, 1, false]);
   assert.deepEqual(listedReplies.replies.map(({ id }) => id), [replies[0].id]);
+  assert.equal(listedReplies.replies[0].reviewExcerpt, null);
+  assert.ok(!JSON.stringify(listedReplies).includes("Private"));
+  assert.deepEqual((await service.replies(BAND_A, 1, 10, actor.id, true)).replies, []);
+  const owned = await service.replies(BAND_B, 1, 10, actor.id, true);
+  assert.deepEqual(owned.replies.map(row => row.reviewExcerpt), [replies[1].snippet]);
+  assert.ok(!("snippet" in owned.replies[0]));
+  replies[0].artist.memberships = [{ operatorId: other.id, role: "owner" }];
+  assert.deepEqual((await read("replies")).replies, []);
   assert.deepEqual(await service.optOuts(BAND_A), [optOuts[0]]);
   await assert.rejects(() => service.removeOptOut(BAND_A, actor, optOuts[1].id), status(404));
 });
