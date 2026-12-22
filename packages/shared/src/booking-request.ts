@@ -135,7 +135,9 @@ export function parseBookingRequest(input: string): BookingRequest {
   const alternatePlace = notes.some(note => {
     const choice = note.trim().replace(/^(?:or|maybe|alternatively)[, ]+/i, "");
     if (choice.search(monthWord) === 0 || /^\d{4}\b/.test(choice)) return false;
-    return choice !== note.trim() || /\b(?:works? too|also works?|would work|instead|another option|too|also an option|or)\b/i.test(choice);
+    const marketPair = /^[\p{Lu}][\p{L}.'’-]*(?: \p{Lu}[\p{L}.'’-]*)* or \p{Lu}/u.test(choice) &&
+      choice.search(dayWord) === -1 && !/\b(?:open|opening|headline|headlining|support)\b/i.test(choice);
+    return marketPair || choice !== note.trim() || /\b(?:works? too|also works?|would work|instead|another option|too|also an option)\b/i.test(choice);
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
