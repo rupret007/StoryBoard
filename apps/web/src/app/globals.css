@@ -269,7 +269,8 @@ body {
   }
 }
 
-/* Keep setup prompts in full Home so the gig stays visible at large text sizes. */
+/* Keep setup prompts off the gig view and the account-independent draft preview. */
+main:has([data-promotion-preview]) [data-testid="connect-gmail-banner"],
 main:has([data-bandmate-view="true"]) [data-testid="connect-gmail-banner"] {
   display: none;
 }

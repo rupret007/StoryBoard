@@ -1,6 +1,5 @@
 import { ApiHttpError, serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { opsWorkspaceHref, type ShowPromotionWorkspace } from "@storyboard/shared";
-import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { PromotionKit } from "./promotion-kit";
 
@@ -24,9 +23,18 @@ export default async function ShowPromotionPage({ params, searchParams }: {
         : "Promotion could not be loaded. Open the confirmed show in Band Operations and try again."
     }));
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <PageHeader title="Promote this show" description={result.workspace ? [result.workspace.kit.title, result.workspace.kit.startLabel].join(" · ") : "Prepare copy and listing details for this show."}
-        actions={<Link href={eventPath} className="sb-btn-secondary inline-flex min-h-11 items-center">Back to show</Link>} />
+    <div data-promotion-preview className="mx-auto min-w-0 max-w-4xl space-y-4">
+      <header className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Promote this show</h1>
+          <Link href={eventPath} className="inline-flex min-h-11 items-center text-sm underline">Back to show</Link>
+        </div>
+        {result.workspace && (
+          <p className="wrap-anywhere text-sm text-[var(--text-secondary)]">
+            {result.workspace.kit.title} · {result.workspace.kit.startLabel}
+          </p>
+        )}
+      </header>
       {result.workspace ? (
         <PromotionKit key={`${access.artistId}:${id}:${result.workspace.revision}`}
           artistId={access.artistId} endpoint={endpoint} canManage={access.canManage} initial={result.workspace}

@@ -46,6 +46,11 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await expect(plan.locator("#remind")).toContainText("Maple Hall");
   await expect(plan.getByText("Instagram draft")).toBeInViewport();
   await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
+  await expect(page.getByTestId("connect-gmail-banner")).toBeHidden();
+  const prepare = plan.getByRole("button", { name: "Prepare drafts and tasks" });
+  await expect(prepare).toBeInViewport({ ratio: 1 });
+  const button = await prepare.boundingBox();
+  expect(button!.y + button!.height).toBeLessThanOrEqual(844 - 60);
   await snapshot("first");
 
   await plan.getByText(/Customize ·/).click();
@@ -54,14 +59,14 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await plan.getByLabel("Draft channel").selectOption("email");
   await expect(plan.locator("#remind")).toContainText("Subject:");
   await expect(tag).toHaveValue("@maplehall");
-  await tag.scrollIntoViewIfNeeded();
+  await tag.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   await snapshot("custom");
   const initial = await (await page.request.get(api + event + "/promotion", { headers })).json();
   expect(initial.approval).toBeNull();
   expect(initial.tasks).toEqual([]);
   expect(writes).toEqual([]);
 
-  await plan.getByRole("button", { name: "Prepare drafts and tasks" }).click();
+  await prepare.click();
   await expect(plan.getByText("Waiting for approval")).toBeVisible();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   const saved = await (await page.request.get(api + event + "/promotion", { headers })).json();
