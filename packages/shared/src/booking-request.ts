@@ -18,11 +18,21 @@ export type BookingRequest = {
 export type BookingPlan = { request: BookingRequest; today: string; signOff: string };
 
 const monthWord = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
-const trailingMonth = new RegExp("[, ]+(" + bookingMonths.join("|") + ")(?:,? +[0-9]{4})?$", "i");
 const dayWord = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/gi;
 const shortDay = /\b(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b\.?/gi;
-const shortMonth = /\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b\.?(?=,?\s+\d{1,4}\b|$|[.?!;,])/gi;
-const trailingDays = new RegExp("(?:,? (?:or |and )?(?:" + bandWeekdays.join("|") + "|" + shortDay.source + ")s?)+$", "i");
+const shortMonth = /\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b\.?(?=,?\s+(?:\d{1,4}|or|and)\b|$|[.?!;,])/gi;
+// Peel a contiguous calendar suffix as a unit. The original words remain
+// available to detect multiple months, years and weekday limits.
+const dateToken = new RegExp("^(?:" + bookingMonths.join("|") + "|(?:" + bandWeekdays.join("|") + ")s?|" + shortDay.source + "|[0-9]{4})$", "i");
+function withoutDates(candidate: string) {
+  const tokens = candidate.split(" ");
+  const keep = /^(?:Cape|Fort|Port|Mount|Lake|Point|Saint) /i.test(candidate) ? 2 : 1;
+  while (tokens.length > keep && dateToken.test(tokens[tokens.length - 1]!.replace(/,$/, ""))) {
+    tokens.pop();
+    if (tokens.length > keep && /^(?:or|and)$/i.test(tokens[tokens.length - 1]!)) tokens.pop();
+  }
+  return tokens.join(" ").replace(/,$/, "");
+}
 const expandDays = (text: string) => text.replace(shortDay, (_, name: string) =>
   bandWeekdays.find(day => day.toLowerCase().startsWith(name.toLowerCase())) ?? name);
 const expandMonths = (text: string) => text.replace(shortMonth, (_, name: string) =>
@@ -42,7 +52,7 @@ export function isBookingRequest(text: string) {
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
-      /^\s+(?:bags?|recaps?|recordings?|calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
+      /^\s+(?:setlists?|bags?|recaps?|recordings?|calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
       /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(value)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /^(?:shows?|gigs?)$/i.test(noun[0])) {
     return /^(?:me|us|an?|some|more|new)(?: |$)/i.test(prefix);
@@ -52,7 +62,7 @@ export function isBookingRequest(text: string) {
 
 // A date qualifier can follow the city directly or start a separate "in" clause.
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
-const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|where|when|because|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
+const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
@@ -61,9 +71,7 @@ function destination(value: string) {
     const where = period < 0 ? phrase : phrase.slice(0, period).replace(/(?:^| )the $/i, "");
     const candidate = where.split(timeBoundary)[0]?.trim() ?? "";
     if (!candidate || bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
-    // A bare name after a geographic prefix can be a place (Cape May).
-    const place = /^(?:Cape|Fort|Port|Mount|Lake|Point|Saint) \p{L}+$/iu.test(candidate) ? candidate : candidate.replace(trailingMonth, "");
-    return [place.replace(trailingDays, "").replace(/\s*,?\s+\d{4}$/, "").trim()];
+    return [withoutDates(candidate)];
   });
   return cities.length === 1 ? cities[0]! : "";
 }
@@ -130,7 +138,9 @@ type Preview = { question: string; subject?: never; body?: never } | { question?
 /** No recipient, availability claim or delivery action. This text stays editable in the current band. */
 export function bookingRequestPitch(plan: BookingRequest, bandName: string, today: string, signOff: string): Preview {
   const city = pitchCity(plan.city.trim());
-  if (!validCity(city)) return { question: "Which one city should we pitch?" };
+  if (!validCity(city)) return { question: city.includes(",")
+    ? "Enter one city. Use a two-letter code for the state or province."
+    : "Which one city should we pitch?" };
   const month = bookingMonths.findIndex(label => label === plan.month) + 1;
   if (!month) return { question: "Which month should we ask about?" };
   if (!/^20\d{2}$/.test(plan.year)) return { question: "Which year should we ask about?" };
