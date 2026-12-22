@@ -7,6 +7,7 @@ const { outreachStages, planOutreachWaves } = createRequire(import.meta.url)("@s
 function mount(path, name, imports = {}) {
   let mounted;
   const components = loadWebModule("../src/app/(app)/" + path + ".tsx", {
+    globals: { URL },
     imports: {
       react: {
         useState: (initial) => mounted.useState(initial),
@@ -112,7 +113,8 @@ test("low-ranked replies and follow-ups come first and closed conversations neve
   const order = nodes.filter((node) => node.type === "strong").map((node) => node.props.children);
   assert.deepEqual(order.slice(0, 2).sort(), ["Asked for dates", "Due today"]);
   assert.equal(order[2], "Review now");
-  const groups = nodes.filter((node) => node.type === "details");
+  const groups = nodes.filter((node) => node.type === "details" && !node.props["data-testid"]);
+  assert.equal(nodes.filter(node => node.props["data-testid"] === "outreach-profile").length, 10);
   assert.deepEqual(names(groups[0]), ["Review later"]);
   assert.deepEqual(names(groups[1]).sort(), ["Draft ready", "Needs approval", "Waiting Room"]);
   assert.deepEqual(names(groups[2]).sort(), ["Huge hall", "No thanks", "Sold out"]);
@@ -138,4 +140,28 @@ test("activity filters older booking and reply events by their action and orders
   assert.deepEqual(titles(), ["Booking profile saved", "Venue update"]);
   rows().find((node) => node.type === "button" && node.props.children === "Replies").props.onClick();
   assert.deepEqual(titles(), ["Booking reply recorded"]);
+});
+
+test("profile summaries keep links separate from editing, omit private notes and fail closed on bad links", () => {
+  const planner = mount("booking-campaigns/outreach-planner", "OutreachPlanner");
+  const profile = { bandName: "Example Band" };
+  const plan = planOutreachWaves([
+    { id: "staff", kind: "venue", name: "Room contact", venueStaff: true },
+    { id: "fest", kind: "venue", name: "Park weekend", eventKind: "festival" },
+    { id: "private", kind: "venue", name: "Party", eventKind: "private_event" },
+    { id: "corp", kind: "venue", name: "Convention", eventKind: "corporate_event" },
+    { id: "p", kind: "promoter", name: "P", savedLink: "javascript:alert(1)" },
+    { id: "b", kind: "band", name: "B", possibleSource: { style: "Folk", url: "https://musicbrainz.org/artist", checked: "2026-12-21" } },
+    { id: "v", kind: "venue", name: "V", notes: "private profile detail", savedLink: "https://bandcamp.com/" }
+  ], profile, { now: new Date("2026-12-21") });
+  const nodes = planner({ workspace: { plan, profile, counts: {} }, artistId: "sample", canManage: false });
+  assert.equal(nodes.filter(n => n.props["data-testid"] === "outreach-profile").length, 7);
+  for (const label of ["Festival", "Private event", "Corporate event"]) assert.ok(JSON.stringify(nodes).includes(label));
+  assert.match(JSON.stringify(nodes), /Venue staff/);
+  assert.equal(nodes.filter(n => n.type === "p" && n.props.children?.[0] === "Capacity \u00b7 ").length, 1);
+  const links = nodes.filter(n => n.type === "a" && n.props.target === "_blank");
+  assert.deepEqual(links.map(n => n.props.href).sort(), ["https://bandcamp.com/", "https://musicbrainz.org/artist"]);
+  assert.ok(links.every(n => n.props.rel === "noopener noreferrer" && n.props.referrerPolicy === "no-referrer"));
+  assert.ok(!nodes.some(n => n.props.children === "Review pitch draft"));
+  assert.doesNotMatch(JSON.stringify(nodes), /private profile detail|javascript:alert/);
 });
