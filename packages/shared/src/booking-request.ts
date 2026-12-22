@@ -45,14 +45,17 @@ export function isBookingRequest(text: string) {
   const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
   if (!verb) return false;
   const target = value.slice(verb[0].length);
-  const noun = /\b(?:opening slots?|support slots?|opener|shows?|gigs?|headline slots?)\b/i.exec(target);
+  const noun = /\b(?:opening slots?|support slots?|shows?|gigs?|headline slots?)\b/i.exec(target);
   if (!noun) return false;
   const prefix = target.slice(0, noun.index).trim();
-  const tail = target.slice(noun.index + noun[0].length);
+  const tail = expandDays(expandMonths(target.slice(noun.index + noun[0].length).trim()));
+  // "Find us an opener" asks for another act. A booking noun must be the
+  // object itself, never a modifier in "a show promoter" or "gig insurance".
+  const continuation = /^(?:in|on|at|near|around|for|by|with|during|from|before|after|this|next|today|tonight|tomorrow|sometime|anytime|please|and|to|as|where|if|any|early|mid|late|weekends?)\b/i;
+  if (tail && !/^[.,!?;]/.test(tail) && !continuation.test(tail) && tail.search(dayWord) !== 0 && tail.search(monthWord) !== 0) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
-      /^\s+(?:setlists?|bags?|recaps?|recordings?|calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
       /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(value)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /^(?:shows?|gigs?)$/i.test(noun[0])) {
     return /^(?:me|us|an?|some|more|new)(?: |$)/i.test(prefix);
@@ -114,7 +117,7 @@ export function parseBookingRequest(input: string): BookingRequest {
   const roles = [request, ...notes.filter(note =>
     /^(?:(?:we|i) (?:can|could|will|want to|would like to)|(?:an? )?(?:opening|support|headline|headlining) (?:slot|set)|(?:open|headline) (?:or|and) )\b/i.test(note.trim())
   )].join(". ");
-  const opening = /\b(?:(?:opening|support) (?:slots?|shows?|gigs?|acts?|sets?)|opener)\b/i.test(roles) ||
+  const opening = /\b(?:opening|support) (?:slots?|shows?|gigs?|sets?)\b/i.test(roles) ||
     /\b(?:can|could|to|will) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(roles);
   const headline = /\b(?:headline|headlining) (?:slots?|shows?|gigs?|sets?)\b/i.test(roles) ||
     /\b(?:can|could|to|will) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(roles);
@@ -123,8 +126,11 @@ export function parseBookingRequest(input: string): BookingRequest {
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
   const limited = laterNight || (days.size > 0 && !simpleNights) || range.test(dates) || partialPeriod.test(dates) ||
     /\b(?:except\w*|cannot|cant|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
+  // Keep an editable region even when the two-letter code needs correction.
+  // The preview still requires a validated destination.
+  const region = /^([^,]+), [\p{L} ]{3,}$/u.exec(city);
   return {
-    city: validCity(city) ? city : "",
+    city: validCity(city) || (region && city.length <= 80 && validCity(region[1]!)) ? city : "",
     month: months.size === 1 ? bookingMonths.find(name => months.has(name.toLowerCase())) ?? "" : "",
     year: years.length === 1 ? years[0]! : "",
     ...(limited && { limited: true }),
