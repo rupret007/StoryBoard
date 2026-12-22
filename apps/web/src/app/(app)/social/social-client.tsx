@@ -13,6 +13,7 @@ import {
   socialApprovalNotice,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
+  type MetricoolHandoffResult,
   type SocialComposerSeed,
   type SocialWeeklyPlanList,
   type SocialVoiceKey
@@ -147,8 +148,6 @@ export function SocialClient({
   const [localFileName, setLocalFileName] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [handoffText, setHandoffText] = useState("");
-  const [handoffError, setHandoffError] = useState("");
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -160,7 +159,6 @@ export function SocialClient({
   const [notice, setNotice] = useState("");
   const [activePost, setActivePost] = useState<SocialPost | null>(defaultActiveSocialPost());
   const [drafts, setDrafts] = useState<SocialTarget[]>([]);
-
   const approvalAllowed = activePost !== null && canApproveSocialPost({
     isOwner,
     approvalStatus: activePost.approval?.status,
@@ -687,7 +685,10 @@ export function SocialClient({
                   aria-label={`${PLATFORM_LABEL[target.platform]} caption`}
                 />
                 {target.platform === "youtube" ? (
-                  <p className="mt-3 text-xs text-[var(--text-muted)]">YouTube uploads stay private. Publish separately in YouTube Studio.</p>
+                  <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
+                    <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p>
+                    {target.tags.length > 0 && <p className="[overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>}
+                  </div>
                 ) : null}
                 {target.platform === "tiktok" ? (
                   <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -705,35 +706,15 @@ export function SocialClient({
             ))}
           </div>
           <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
-            {isOwner && ["approved", "executed", "simulated", "scheduled_in_metricool", "private_upload", "draft_only"].includes(activePost.approval?.status ?? activePost.status) ? (
-              <button
-                type="button"
-                className="mb-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold sm:mb-0 sm:mr-2 sm:w-auto"
-                data-testid="social-metricool-handoff"
-                onClick={() => void (async () => {
-                  setHandoffError("");
-                  try {
-                    const result = await apiFetch<{ payload: unknown; bundles: Array<{ network: string; text: string }>; notice: string }>("/social/posts/" + activePost.id + "/metricool-handoff", { method: "POST", json: {} });
-                    const lines = [result.notice, "", JSON.stringify(result.payload, null, 2), "", ...result.bundles.map((row) => `${row.network}\n${row.text}`)];
-                    setHandoffText(lines.join("\n"));
-                  } catch (failure) {
-                    setHandoffText("");
-                    setHandoffError(failure instanceof Error ? failure.message : "The Metricool handoff was not created. Nothing was scheduled.");
-                  }
-                })()}
-              >
-                Copy Metricool handoff
-              </button>
-            ) : null}
             <button
               type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 sm:w-auto"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
               onClick={() => void approveAndPost()}
               disabled={!approveEnabled}
               data-testid="social-approve-and-post"
             >
               <ShieldCheck className="h-4 w-4" />
-              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
+              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
             </button>
             <button
               type="button"
@@ -743,8 +724,13 @@ export function SocialClient({
               disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
             />
           </div>
-          {handoffError ? <p className="mt-3 text-sm text-[var(--danger)]" role="alert">{handoffError}</p> : null}
-          {handoffText ? <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap text-xs text-[var(--text-secondary)]" data-testid="social-metricool-handoff-text">{handoffText}</pre> : null}
+          {isOwner && artistId && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
+            <MetricoolCopy
+              key={JSON.stringify([artistId, activePost.id, activePost.approvalRequestId, activePost.reviewFingerprint])}
+              artistId={artistId}
+              postId={activePost.id}
+            />
+          ) : null}
         </SurfaceCard>
       ) : (
         <EmptyState
@@ -853,6 +839,103 @@ export function SocialClient({
           </ul>
         ) : null}
       </SurfaceCard> : null}
+    </div>
+  );
+}
+
+function CopyCaption({ network, text }: { network: string; text: string }) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(network === "shared" ? "Shared caption copied." : network + " caption copied.");
+    } catch {
+      setStatus("Select the caption and copy it manually.");
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="sb-btn-secondary mt-2 min-h-11" aria-label={`Copy ${network} caption`}
+        onClick={() => void copy()}>Copy caption</button>
+      <p role="status" className="text-sm empty:hidden mt-2">{status}</p>
+    </>
+  );
+}
+
+function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string }) {
+  const [copy, setCopy] = useState<MetricoolHandoffResult | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Combine only identical approved copy. Keep titles and YouTube settings tied
+  // to the individual destination even when the caption can be copied once.
+  const shared = copy?.compatible && copy.bundles.length > 1 &&
+    copy.bundles.every(row => row.text === copy.info.text);
+  const groups = !copy ? [] : shared ? [copy.bundles] : copy.bundles.map(row => [row]);
+
+  async function prepare() {
+    if (loading) return;
+    setCopy(null);
+    setError("");
+    setLoading(true);
+    try {
+      const read = scopedApiFetch(artistId);
+      setCopy(await read<MetricoolHandoffResult>("/social/posts/" + postId + "/metricool-handoff", { method: "POST", json: {} }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not prepare the copy. Nothing was scheduled.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 min-w-0">
+      <button
+        type="button"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold sm:w-auto"
+        data-testid="social-metricool-handoff"
+        onClick={() => void prepare()}
+        disabled={loading}
+      >
+        {loading ? "Preparing copy..." : "View Metricool copy"}
+      </button>
+      {error ? <p role="alert" data-testid="social-handoff-error" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
+      {copy ? (
+        <div data-testid="social-metricool-handoff-text" className="mt-3 space-y-3 text-sm text-[var(--text-secondary)]">
+          <p role="status">{copy.notice}</p>
+          {groups.map(group => {
+            const first = group[0]!;
+            const names = group.map(row => row.network).join(", ");
+            return (
+              <section key={names} className="rounded-lg border border-[var(--border)] p-3 [overflow-wrap:anywhere]">
+                <h3 className="font-semibold text-[var(--text-primary)]">{names}</h3>
+                <p className="mt-2 whitespace-pre-wrap select-text">{first.text}</p>
+                {group.map(row => row.title || row.youtubeData ? (
+                  <div key={row.network} className="mt-2 space-y-1">
+                    {row.title ? <p className="whitespace-pre-wrap select-text">{shared ? row.network + " title" : "Title"}: {row.title}</p> : null}
+                    {row.youtubeData && (
+                      <>
+                        <p>Keep the upload private in YouTube.</p>
+                        {row.youtubeData.tags.length > 0 && (
+                          <p className="whitespace-pre-wrap select-text">Tags: {row.youtubeData.tags.join(", ")}</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : null)}
+                <CopyCaption network={shared ? "shared" : first.network} text={first.text} />
+              </section>
+            );
+          })}
+          {copy.compatible && (
+            <details>
+              <summary className="min-h-11 cursor-pointer content-center font-semibold">Metricool details</summary>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{JSON.stringify(copy.payload, null, 2)}</pre>
+            </details>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
