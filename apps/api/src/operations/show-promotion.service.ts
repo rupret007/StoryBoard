@@ -71,9 +71,10 @@ export class ShowPromotionService {
     const payload = latest?.payload;
     const stored = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : null;
     const priorKit = stored?.kit;
-    const priorSteps = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) && Array.isArray(priorKit.steps)
-      ? priorKit.steps
-      : [];
+    const snapshot = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) ? priorKit : null;
+    const priorSteps = Array.isArray(snapshot?.steps) ? snapshot.steps : [];
+    // Only carry the generated public time across drafts, never the old copy or notes.
+    const priorTime = snapshot?.startLabel;
     const priorDeadlines = new Map(priorSteps.flatMap((step) =>
       step && typeof step === "object" && !Array.isArray(step) && typeof step.key === "string" && typeof step.dueOn === "string"
         ? [[step.key, step.dueOn] as const]
@@ -102,7 +103,10 @@ export class ShowPromotionService {
     const workspace: ShowPromotionWorkspace = {
       kit, details, approval, tasks, timing,
       revision: fingerprint([factsRevision, latest?.id, latest?.status, timing.remaining]),
-      needsRefresh: Boolean(latest && !current)
+      needsRefresh: Boolean(latest && !current),
+      ...(!current && typeof priorTime === "string" && priorTime !== kit.startLabel &&
+        /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M [A-Z0-9:+-]{2,12}$/.test(priorTime)
+        ? { previousStartLabel: priorTime } : {})
     };
     return { event, facts, factsRevision, workspace, priorDeadlines };
   }

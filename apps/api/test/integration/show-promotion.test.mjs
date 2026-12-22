@@ -60,11 +60,14 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   const stale = await promotion.get(artistId, event.id, now);
   assert.equal(stale.approval, null);
   assert.equal(stale.needsRefresh, true);
+  assert.equal(stale.previousStartLabel, first.kit.startLabel);
+  assert.notEqual(stale.previousStartLabel, stale.kit.startLabel);
   await assert.rejects(promotion.prepare(artistId, event.id, input, actor, now), { status: 409 });
   const updated = await promotion.prepare(artistId, event.id, { ...input, expectedRevision: stale.revision }, actor, now);
   assert.notEqual(updated.approval.id, first.approval.id);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: first.approval.id } })).status, "expired");
   assert.equal(updated.tasks.length, 4);
+  assert.equal(updated.previousStartLabel, undefined);
   assert.equal(updated.tasks.find(({ key }) => key === "announce").status, "done");
   assert.equal(updated.tasks.find(({ key }) => key === "remind").dueOn, "2030-06-11");
   assert.equal(updated.tasks.find(({ key }) => key === "day-of").dueOn, "2030-06-22");

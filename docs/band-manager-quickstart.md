@@ -76,7 +76,7 @@ approval to act.
 4. Choose **Promote this show** on a confirmed gig. Preview a draft for
    Instagram, Facebook, X or your fan newsletter without connecting an account.
    Check the next step and open **Customize** for ticket details or a venue tag.
-   **Prepare drafts and tasks** requests review in Approvals. Nothing posts or
+   **Request approval** saves drafts and creates tasks. Nothing posts or
    sends. After the gig, confirm completion before copying a thank-you.
 5. Subscribe your phone calendar from **Calendar**. The `.ics` link is
    private to you and this band. Do not forward it.

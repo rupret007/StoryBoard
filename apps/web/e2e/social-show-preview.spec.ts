@@ -47,7 +47,8 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await expect(plan.getByText("Instagram draft")).toBeInViewport();
   await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   await expect(page.getByTestId("connect-gmail-banner")).toBeHidden();
-  const prepare = plan.getByRole("button", { name: "Prepare drafts and tasks" });
+  await expect(plan).toContainText("Saves all channel drafts and sets up tasks. Nothing posts or sends.");
+  const prepare = plan.getByRole("button", { name: "Request approval", exact: true });
   await expect(prepare).toBeInViewport({ ratio: 1 });
   const button = await prepare.boundingBox();
   expect(button!.y + button!.height).toBeLessThanOrEqual(844 - 60);
@@ -78,7 +79,11 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   const change = await move(30);
   expect(change.ok(), await change.text()).toBeTruthy();
   await page.reload();
-  await expect(plan).toContainText("Show details changed");
+  const moved = await (await page.request.get(api + event + "/promotion", { headers })).json();
+  expect(moved.kit.startLabel).not.toBe(saved.kit.startLabel);
+  await expect(plan).toContainText("Show time changed. Last draft used " + saved.kit.startLabel);
+  await expect(plan.locator("#announce")).toContainText(moved.kit.startLabel);
+  await expect(plan.getByLabel("Venue handle")).toHaveValue("@maplehall");
   await expect(plan.locator("#announce")).toBeVisible();
   await expect(plan.getByRole("link", { name: "Review in Approvals" })).toHaveCount(0);
   await page.evaluate(() => scrollTo(0, 0));
@@ -87,7 +92,9 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   expect((await move(-3)).ok()).toBeTruthy();
   await page.reload();
   await expect(plan.getByText("Did the show happen?")).toBeVisible();
-  await expect(plan.getByRole("button", { name: /Prepare/ })).toHaveCount(0);
+  await expect(plan.getByRole("button", { name: /Request.*approval/i })).toHaveCount(0);
+  await expect(page.locator("#announce summary, #remind summary, #day-of summary")).toContainText(["Past step", "Past step", "Past step"]);
+  await expect(page.locator("#thank summary")).toContainText("On hold");
   await snapshot("hold");
   expect(writes).toEqual([api + event + "/promotion/prepare"]);
 });

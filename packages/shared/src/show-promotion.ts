@@ -228,7 +228,7 @@ export function showPromotionWindow(kit: ShowPromotion, startsAt: Date, complete
     if (today < kit.showOn) remaining.push("remind");
     remaining.push("day-of", "thank");
   }
-  return { today, remaining };
+  return { today, remaining, started: startsAt <= now };
 }
 
 export const showPromotionPrepareSchema = z.object({
@@ -245,5 +245,6 @@ export type ShowPromotionWorkspace = {
   revision: string;
   approval: { id: string; status: "pending" | "approved" | "rejected" } | null;
   needsRefresh: boolean;
+  previousStartLabel?: string;
   tasks: { key: ShowPromotionStepKey; id: string; dueOn: string | null; status: string }[];
 };

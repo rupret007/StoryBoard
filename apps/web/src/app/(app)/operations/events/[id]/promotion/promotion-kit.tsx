@@ -28,6 +28,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const [channel, setChannel] = useState<keyof typeof draftLabels>("instagram");
   const { approval, kit, needsRefresh, tasks, timing } = workspace;
   const awaitingShow = !timing.remaining.length;
+  const inconsistent = awaitingShow && timing.started === false;
   const afterShow = timing.remaining[0] === "thank";
   const next = timing.remaining.find((key) => !tasks.some((task) => task.key === key && task.status === "done"));
   const selected = kit.steps.find(({ key }) => key === activeStep)?.key ?? next;
@@ -57,7 +58,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         method: "POST", json: { expectedRevision: workspace.revision, details: parsed.data }
       });
       setWorkspace(result);
-      setNotice("Promotion drafts saved for review.");
+      setNotice("Drafts saved. Check Approvals for the review status.");
     } catch (cause) {
       setError(operatorActionErrorMessage(cause, "Could not save the promotion draft. Reload the kit to check its review status.", [
         [/^Check the show status/, "Check the show status and reload before preparing a thank-you."],
@@ -101,7 +102,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         <summary className="min-h-11 cursor-pointer font-semibold">
           {step.title}
           <span className="mt-1 block text-sm font-normal text-[var(--text-secondary)]">
-            {done ? "Task done" : blocked ? "Task blocked" : !current ? awaitingShow ? "On hold" : "Past step" : conditional ? "After the show" :
+            {done ? "Task done" : blocked ? "Task blocked" : !current ? inconsistent || (awaitingShow && conditional) ? "On hold" : "Past step" : conditional ? "After the show" :
               step.key === next && due <= timing.today ? "Review today" : step.key === next ? "Up next" : "Planned"} · {date}
           </span>
         </summary>
@@ -128,13 +129,19 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
       <section aria-label="Show promotion plan" className="min-w-0 space-y-3">
         {awaitingShow ? (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
-            <h2 className="font-semibold">Did the show happen?</h2>
-            <p className="mt-1 text-sm">Check the date and mark the show completed before using a thank-you.</p>
+            <h2 className="font-semibold">{inconsistent ? "Check the show date" : "Did the show happen?"}</h2>
+            <p className="mt-1 text-sm">{inconsistent ? "This show is marked completed but the start time is still ahead." :
+              "Check the date and mark the show completed before using a thank-you."}</p>
             <Link href={showHref} className="inline-flex min-h-11 items-center underline">Check show status</Link>
           </div>
         ) : !next ? <p role="status">All remaining tasks are done. Check each channel for publication.</p> : null}
-        {needsRefresh && !awaitingShow ? <p className="mt-2 text-sm text-amber-100">Show details changed. Prepare a fresh draft for review.</p> : null}
-        {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Review the details before preparing it again.</p> : null}
+        {needsRefresh && !awaitingShow ? (
+          <p className="text-sm text-amber-100">
+            {workspace.previousStartLabel ? <>Show time changed. Last draft used {workspace.previousStartLabel}.</> :
+              "Show details changed. Check the new draft before review."}
+          </p>
+        ) : null}
+        {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
         {!awaitingShow ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>
@@ -156,8 +163,8 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           </div>
         ) : null}
         {!awaitingShow ? <p className="text-sm text-[var(--text-secondary)]">
-          {hasEdited ? "Preview shows saved details. Prepare again to review your changes." :
-            !approval ? canManage ? "Prepare tasks and request approval. Nothing posts or sends." : "Read-only preview. Nothing posts or sends." :
+          {hasEdited ? "Preview shows saved details. Request approval to save your changes and update tasks. Nothing posts or sends." :
+            !approval || approval.status === "rejected" ? canManage ? "Saves all channel drafts and sets up tasks. Nothing posts or sends." : "Read-only preview. Nothing posts or sends." :
             "Marking a task done never publishes a post."}
         </p> : null}
         {canManage && !awaitingShow ? (
@@ -186,7 +193,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
             </details>
             {(!approval || approval.status === "rejected" || hasEdited) && (
               <button type="submit" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busy}>
-                {approval ? "Prepare updated draft" : "Prepare drafts and tasks"}
+                {approval ? "Request a new approval" : "Request approval"}
               </button>
             )}
           </form>

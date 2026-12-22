@@ -55,3 +55,11 @@ test("one preview opens, completed tasks are skipped, and a changed or blocked d
     assert.deepEqual(copy(rows), []);
   }
 });
+
+test("future completed shows stay on hold without calling an upcoming date a past step", () => {
+  const rows = render(null, { workspace: { timing: { today: "2030-06-12", remaining: [], started: false } } });
+  assert.equal(rows.find(row => row.type === "h2").props.children, "Check the show date");
+  assert.equal(rows.some(row => row.type === "form"), false);
+  const labels = rows.filter(row => row.type === "span" && Array.isArray(row.props.children));
+  assert.equal(labels.filter(row => row.props.children.includes("On hold")).length, 4);
+});
