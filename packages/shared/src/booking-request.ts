@@ -57,7 +57,7 @@ export function isBookingRequest(text: string) {
   // conflicts is a separate instruction and does not change the first intent.
   const object = tail.split(/[.,!?;]|\s+(?:and|then)\s+/i)[0] ?? "";
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
-  if (/^(?:find|look for) $/i.test(verb[0]) && /^from\b/i.test(object)) return false;
+  if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
@@ -130,14 +130,21 @@ export function parseBookingRequest(input: string): BookingRequest {
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const alternateYear = years.length === 1 && notes.some(note =>
     (note.match(/\b\d{4}\b/g) ?? []).some(year => year !== years[0]));
-  // The same year or month can accompany an alternate city. Only a note
-  // beginning with a calendar choice can skip the place clarification.
-  const alternatePlace = notes.some(note => {
-    const choice = note.trim().replace(/^(?:or|maybe|alternatively)[, ]+/i, "");
-    if (choice.search(monthWord) === 0 || /^\d{4}\b/.test(choice)) return false;
-    const marketPair = /^[\p{Lu}][\p{L}.'’-]*(?: \p{Lu}[\p{L}.'’-]*)* or \p{Lu}/u.test(choice) &&
-      choice.search(dayWord) === -1 && !/\b(?:open|opening|headline|headlining|support)\b/i.test(choice);
-    return marketPair || choice !== note.trim() || /\b(?:works? too|also works?|would work|instead|another option|too|also an option)\b/i.test(choice);
+  // Unknown alternatives need a choice. Only skip a market clarification
+  // for a calendar choice, a performance role or a separate instruction.
+  const otherOption = request.split(/\bor\b/i).slice(1).some(part => {
+    const option = part.trim().replace(/^(?:an?|on|in) /i, "");
+    return option.search(dayWord) !== 0 && option.search(monthWord) !== 0 &&
+      !/^(?:\d{4}|weekends?|weekdays?|open(?:ing)?|support|headlin(?:e|ing))\b/i.test(option);
+  });
+  const alternatePlace = otherOption || notes.some(note => {
+    const choice = note.trim();
+    if (!choice) return false;
+    const date = choice.replace(/^(?:or|maybe|alternatively)[, ]+/i, "");
+    if (date.search(monthWord) === 0 || /^\d{4}\b/.test(date)) return false;
+    if (/^(?:or|maybe|alternatively)\b|\b(?:also|too|as well|instead|another option|would consider)\b/i.test(choice)) return true;
+    if (choice.search(dayWord) !== -1 || /\b(?:open|opening|opener|headline|headlining|support)\b/i.test(choice)) return false;
+    return !/^(?:please|check|find|look|plan|prepare|draft|reach out|help|make sure|we may|may we|write|our)\b/i.test(choice);
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
