@@ -81,3 +81,16 @@ test("booking request telemetry is optional, records the private outline only an
     [...prefix,"booking_request_outcome",{outcome:"failed"}]
   ]);
 });
+
+test("Home and the assistant share a booking request allowance for the resolved band and actor", async () => {
+  const { AskStoryBoardController } = (await import("../dist/manager/ask-storyboard.controller.js")).default;
+  const calls = [];
+  const controller = new AskStoryBoardController(
+    { resolveArtistId: async () => "resolved" },
+    { assertCanMutateWorkflow: async (op, band) => calls.push([op,band]) },
+    { ask: async () => assert.fail("rate limit must run before work") },
+    { allow: async key => { calls.push(JSON.parse(key)); return false; } }
+  );
+  await assert.rejects(controller.ask({question}, { id:"op" }, {}, "untrusted"), err => err.getStatus?.() === 429);
+  assert.deepEqual(calls,[["op","resolved"],["resolved","op"]]);
+});
