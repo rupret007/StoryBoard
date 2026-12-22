@@ -77,7 +77,7 @@ async function heldShow(t, kind) {
       reviews: await client.task.count({ where: { artistId, sourceKey: "booking_agent_reply:" + reply.id } })
     };
   };
-  return { artistId, agent, client, owner, membership, opportunity, event, reply, snapshot,
+  return { artistId, other, agent, prisma, client, owner, membership, opportunity, event, reply, snapshot,
     run: () => agent.negotiate(artistId, { now }) };
 }
 
@@ -144,4 +144,67 @@ test("the disabled agent never acts on the pending reply", async t => {
   await f.agent.changeSettings(f.artistId, f.owner, { enabled: false });
   await f.run();
   assert.deepEqual(await f.snapshot(), { gig: "hold", booking: "hold", reply: "pending_negotiation", reviews: 0 });
+});
+
+test("the owner's membership stays locked through the calendar write only for the selected band", async t => {
+  const f = await heldShow(t, "yes");
+  const { client, artistId, other, membership } = f;
+  const lock = id => client.$queryRaw`SELECT id FROM "ArtistMembership"
+    WHERE "artistId" = ${id} AND "operatorId" = ${membership.operatorId} FOR UPDATE NOWAIT`;
+  let checked = false;
+  f.prisma.client = client.$extends({ query: { bandEvent: {
+    async update({ args, query }) {
+      await assert.rejects(async () => lock(artistId), /55P03|could not obtain lock/i);
+      assert.equal((await lock(other)).length, 1);
+      checked = true;
+      return query(args);
+    }
+  } } });
+  await f.run();
+  assert.equal(checked, true);
+  assert.equal((await lock(artistId)).length, 1);
+  assert.equal((await f.snapshot()).gig, "confirmed");
+});
+
+test("a different operator cannot use an open owner tab after losing access", async t => {
+  const f = await heldShow(t, "no");
+  await f.agent.negotiate(f.artistId, { now }, { id: randomUUID(), email: "former@example.test" });
+  assert.deepEqual(await f.snapshot(), review);
+});
+
+test("a fresh membership cannot revive an older permission from the same login", async t => {
+  const f = await heldShow(t, "yes");
+  await f.client.artistMembership.deleteMany({ where: f.membership });
+  await f.client.artistMembership.create({ data: { ...f.membership, role: "owner", createdAt: new Date("2031-06-01") } });
+  await f.run();
+  assert.deepEqual(await f.snapshot(), review);
+});
+
+for (const change of ["sender", "date", "suppression", "ambiguous"]) {
+  test("preserve the date after a change in " + change, async t => {
+    const f = await heldShow(t, "yes");
+    const { client, artistId, reply } = f;
+    if (change === "sender" || change === "ambiguous") await client.bookingAgentReply.update({
+      where: { id: reply.id }, data: change === "sender" ? { fromEmail: "other@example.test" } : { affirmativeLine: null }
+    });
+    if (change === "date") await client.bookingOpportunity.update({
+      where: { id: f.opportunity.id }, data: { targetDate: new Date("2031-06-22") }
+    });
+    if (change === "suppression") await client.bookingOptOut.create({ data: { artistId, value: address, kind: "email", source: "manual" } });
+    await f.run();
+    assert.deepEqual(await f.snapshot(), change === "suppression" ? { ...review, reply: "ignored", reviews: 0 } : review);
+  });
+}
+
+test("contradictory pending answers on the same thread require review before changing the date", async t => {
+  const f = await heldShow(t, "yes");
+  const { client, artistId, reply } = f;
+  await client.bookingAgentReply.create({ data: {
+    artistId, providerMessageId: "conflicting-answer", threadId: reply.threadId, actionId: reply.actionId,
+    fromEmail: address, subject: reply.subject, snippet: "No.", receivedAt: now, classification: "no",
+    confidence: 1, extractedDates: [day], status: "pending_negotiation"
+  } });
+  await Promise.all([f.run(), f.run()]);
+  assert.deepEqual(await f.snapshot(), review);
+  assert.equal(await client.bookingAgentReply.count({ where: { artistId, status: "escalated" } }), 2);
 });
