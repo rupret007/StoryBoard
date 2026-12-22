@@ -249,6 +249,11 @@ test("social posts: auto-publish runs once through the approval executor, inside
   assert.equal(logs[0].adapterMode, "mock");
   assert.equal(await autoRuns(a.artistId, "automation.social_post.auto_published"), 1);
 
+  const claim = await client.auditEvent.findFirstOrThrow({ where: { artistId: a.artistId, action: "automation.social_post.auto_published" } });
+  assert.equal(claim.metadata.summary, "Approved by the Auto rule for facebook.");
+  assert.equal(claim.metadata.adapterMode, "mock");
+  assert.equal(claim.metadata.delivery, undefined);
+
   // Retries never double-post.
   const retry = await social.publishIfAutoAllowed(a.artistId, first);
   assert.deepEqual([retry.reason, retry.executed], ["already_reviewed", false]);

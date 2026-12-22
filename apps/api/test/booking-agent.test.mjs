@@ -149,6 +149,13 @@ test("send gate requires a fresh ready health check, complete compliance and a s
       autonomyLevel === "auto_within_limits" ? "real" : "mock");
   }
   const outbound = { ...input, settings: { ...input.settings, autonomyLevel: "auto_within_limits" } };
+  // The real registry above tests the generic gate. The agent only receives a simulated inbox.
+  const { BookingAgentModule } = require("../dist/booking-agent/booking-agent.module.js");
+  const { BOOKING_AGENT_MOCK_GMAIL } = require("../dist/booking-agent/booking-agent.service.js");
+  const { useValue: gmail } = Reflect.getMetadata("providers", BookingAgentModule)
+    .find((provider) => provider.provide === BOOKING_AGENT_MOCK_GMAIL);
+  assert.equal(gmail.mode, "mock");
+  assert.equal(agentGate("true", true).gmail({ gmail }, outbound, gmail, sending).mode, "mock");
   assert.equal(agentGate("true", false).gmail(registry, outbound, undefined, sending).mode, "mock");
   assert.equal(agentGate("true", true).gmail(registry, outbound, undefined, { ...sending, complianceComplete: false }).mode, "mock");
   assert.equal(agentGate("true", true).gmail(registry, outbound).mode, "mock");
