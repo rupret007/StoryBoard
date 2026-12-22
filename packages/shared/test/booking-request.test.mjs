@@ -325,3 +325,24 @@ test("an opening act requested for a show does not choose this band's role", () 
     assert.equal(request.slot,"",who);
   }
 });
+
+test("direct requests to book stay distinct from other things needed before a show", () => {
+  assert.equal(shared.isBookingRequest("We need to book a Friday show in Tulsa"),true);
+  assert.equal(shared.isBookingRequest("I need to book a hotel before our show"),false);
+});
+
+test("broad weekend choices cannot be lost alongside a named night", () => {
+  for (const extra of ["Friday or weekend","Saturday or weekdays","Friday and weekends"]) {
+    const result = parse("Find us " + extra + " opening slots in Tulsa in March 2027");
+    assert.deepEqual(result.days, [], extra);
+    assert.equal(render(result).body,undefined,extra);
+  }
+});
+
+test("a nearby place never becomes part of the requested destination", () => {
+  const request = parse("Find us a Friday opening slot in Tulsa near Oklahoma City in March 2027");
+  assert.equal(request.city,"Tulsa");
+  assert.equal(render(request).body,undefined);
+  // Keep the user's spelling for names that are not known aliases.
+  assert.equal(parse("Find us a Friday opening slot in McAllen in March 2027").city, "McAllen");
+});
