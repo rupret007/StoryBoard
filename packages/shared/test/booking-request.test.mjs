@@ -80,3 +80,34 @@ test("relative dates never become an unrestricted month of gigs", () => {
   assert.equal(shared.isBookingRequest("Find shows"),false);
   assert.equal(shared.isBookingRequest("Get us a show in Tulsa"),true);
 });
+
+test("weekday shorthand does not become part of the destination", () => {
+  for (const phrase of ["Tulsa Thursday", "Tulsa Thursdays", "Tulsa, Thursday", "Tulsa Thursday or Friday", "Tulsa on Thursday"]) {
+    const result = parse("Find us an opening slot in " + phrase + " in April 2027");
+    assert.equal(result.city, "Tulsa", phrase);
+    assert.match(render(result).body,/in Tulsa on a Thursday/);
+  }
+  assert.equal(parse("Find us an opening slot in Thursday Island on Friday in April 2027").city, "Thursday Island");
+  assert.equal(parse("Find an opening slot in Tulsa, OK Thursday in April 2027").city,"Tulsa, OK");
+  assert.equal(parse("Find us an opening slot in Tulsa Thursday or Austin in April 2027").city,"");
+});
+
+test("a partial month only asks about nights still ahead", () => {
+  assert.match(pitch(goal, "Example", "2027-03-11", "").body, /remaining Friday or Saturday in March 2027/);
+  const last = pitch(goal, "Example", "2027-03-27", "");
+  assert.match(last.body,/Saturday, March 27, 2027/);
+  assert.doesNotMatch(last.body,/Friday|those nights/);
+  assert.equal(pitch(goal, "Example", "2027-03-28", "").body,undefined);
+});
+
+test("searching existing shows and calendars stays outside the private planner", () => {
+  for (const phrase of ["Find our shows","Find our upcoming gigs","Find my show","Find the show calendar",
+    "Look for shows in Tulsa","Find a show calendar","Find me the show contract","Find a venue for our show",
+    "Find us the show poster","Find a gig on Ticketmaster","Find the opening slot on our schedule"]) {
+    assert.equal(shared.isBookingRequest(phrase),false,phrase);
+  }
+  for (const phrase of ["Find us shows in Tulsa","Find us a Friday gig","Find an opening slot","Look for a headline show",
+    "Can you find us a support slot?","Find a show in Tulsa","Find us a gig in St. Louis"]) {
+    assert.equal(shared.isBookingRequest(phrase),true,phrase);
+  }
+});

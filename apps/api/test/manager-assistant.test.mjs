@@ -198,3 +198,9 @@ test("the drawer keeps a private booking plan, including the verified band, with
     assert.equal(reply.suggestGrokBot,false);
   }
 });
+
+test("show calendar requests keep the booking research command", () => {
+  for (const text of ["Find the show calendar","Find a show calendar","Find a gig on Ticketmaster"]) {
+    assert.equal(route.classifyManagerAssistant(text).commandIntent, "research_booking_intel", text);
+  }
+});

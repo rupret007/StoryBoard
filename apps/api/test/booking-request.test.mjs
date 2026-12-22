@@ -89,8 +89,10 @@ test("Home and the assistant share a booking request allowance for the resolved 
     { resolveArtistId: async () => "resolved" },
     { assertCanMutateWorkflow: async (op, band) => calls.push([op,band]) },
     { ask: async () => assert.fail("rate limit must run before work") },
-    { allow: async key => { calls.push(JSON.parse(key)); return false; } }
+    { allow: async key => { calls.push(JSON.parse(key)); return false; }, retryAfterSeconds: async () => 31 }
   );
-  await assert.rejects(controller.ask({question}, { id:"op" }, {}, "untrusted"), err => err.getStatus?.() === 429);
+  const headers = {};
+  await assert.rejects(controller.ask({question}, { id:"op" }, {}, "untrusted", {header: (k,v) => {headers[k]=v;}}), err => err.getStatus?.() === 429);
   assert.deepEqual(calls,[["op","resolved"],["resolved","op"]]);
+  assert.equal(headers["Retry-After"],"31");
 });
