@@ -648,6 +648,7 @@ for (const reason of ["newer", "archived", "legacy phone"]) {
     if (phone) {
       const payload = structuredClone(approval.payload);
       payload.drafts[0].message.threadId = logged;
+      payload.drafts[0].message.body = "a".repeat(20000);
       const old = boundFixture({ ...approval, payload, status: "approved" });
       await client.approvalRequest.update({ where: { id: approval.id }, data: {
         payload, status: "approved", contentHash: old.contentHash, approvedSnapshot: old.approvedSnapshot, executionState: "pending"
@@ -662,9 +663,13 @@ for (const reason of ["newer", "archived", "legacy phone"]) {
     if (reason === "archived") await inbox.patch(artistId, reply.id, { processingStatus: "archived" }, email, ctx.operator.id);
     await assert.rejects(review.executeApproved(artistId, approval.id, email), /conversation changed|Check this email/);
     assert.equal(ctx.mailbox.outbound.size, 0);
-    const reset = await ctx.approvals.decisions.edit(artistId, approval.id, ctx.operator, {
-      expectedRevision: 1, body: approval.payload.drafts[0].message.body, idempotencyKey: randomUUID()
-    });
+    const saved = await ctx.approvals.get(artistId, approval.id);
+    const returnDraft = input => ctx.approvals.decisions.returnToReview(artistId, approval.id, ctx.operator, input);
+    const key = { expectedRevision: 1, contentHash: saved.contentHash, idempotencyKey: randomUUID() };
+    assert.equal((await returnDraft({ ...key, contentHash: "b".repeat(64), idempotencyKey: randomUUID() })).outcome, "content_mismatch");
+    const reset = await returnDraft(key);
+    assert.equal((await returnDraft(key)).outcome, "duplicate");
+    assert.deepEqual(reset.approval.payload.drafts, saved.payload.drafts);
     assert.equal(reset.outcome, "applied");
     assert.equal(reset.approval.status, "pending");
     assert.equal(reset.approval.revision, 2);

@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- Booking allows 20,000 characters but editing allows 10,000. Return the stored draft by revision and hash without resubmitting a body. Check long text, stale content and replay in deal-flow and approvals-one-tap.
 - A stale acceptance or legacy phone draft can already be approved. Use the revision reset before rejecting, then draft from the current reply without booking again. Test approval recovery in deal-flow, approvals-one-tap and booking-answer.
 - Multiple drafts before a report could strand an answer. Allow explicit reports without attributing a particular draft, preserve unknown execution stops and refuse duplicates. Hide report and undo on simultaneous questions. Check both cases in quiet-venues.
 - Undoing a full sequence must leave the original answer report available again. Exercise three undos and re-report both follow-ups in order without preparing another draft in quiet-venues.

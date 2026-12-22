@@ -600,7 +600,7 @@ test("lost response retries reuse a key scoped to the action, binding and batch"
 test("booking draft recovery: return one approved draft to review without execution or a recipient change", async () => {
   const row = approval({ status: "approved", lifecycleStage: "ready_to_execute", executionState: "pending",
     actionType: "outbound_email_batch", capabilities: { canExecute: true },
-    payload: { bookingReplyId: "message", drafts: approval().payload.drafts } });
+    payload: { bookingReplyId: "message", drafts: [{ message: { to: "example@example.test", subject: "Show", body: "y".repeat(20000) } }] } });
   const { component, calls, refreshes } = load({ respond: async () => ({
     outcome: "applied", approval: { status: "pending", revision: 2, id: row.id }
   }) });
@@ -615,6 +615,6 @@ test("booking draft recovery: return one approved draft to review without execut
   await settle();
   assert.deepEqual(calls.map(([path, init]) => [path, init.method]), [["/approvals/a1/content", "PATCH"]]);
   assert.ok(calls[0][1].headers["Idempotency-Key"]);
-  assert.deepEqual({ ...calls[0][1].json }, { expectedRevision: 1, body: "Hello" });
+  assert.deepEqual({ ...calls[0][1].json }, { expectedRevision: 1, contentHash: row.contentHash, returnToReview: true });
   assert.equal(refreshes.length, 1);
 });
