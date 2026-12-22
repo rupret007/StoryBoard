@@ -194,22 +194,28 @@ export class MarketPitchDeskService {
       .sort((left, right) => left.sentAt!.getTime() - right.sentAt!.getTime()).at(-1) ?? null;
     const draft = deliveries.filter((row) => row.status === "drafted").sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime()).at(-1) ?? null;
     const pending = deliveries.find((row) => row.status === "pending" && row.approval.artistId === artistId && OPEN_APPROVAL.has(row.approval.status) && !row.approval.executionAttemptedAt) ?? null;
-    const manualOn = recipients.map((row) => row.manualSendReportedAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime()).at(-1) ?? null;
-    const followUpOn = recipients.map((row) => row.followUpDueAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+    const reported = recipients.filter(row => row.manualSendReportedAt)
+      .sort((a, b) => b.manualSendReportedAt!.getTime() - a.manualSendReportedAt!.getTime() || a.id.localeCompare(b.id))[0];
+    const manualOn = reported?.manualSendReportedAt ?? null;
+    const preferReport = manualOn && (!providerSent?.sentAt || manualOn >= providerSent.sentAt);
+    const lastSentAt = preferReport ? manualOn : providerSent?.sentAt;
+    const lastRecipient = preferReport ? reported : recipients.find(row => row.id === providerSent?.recipientId);
+    const followUpOn = lastRecipient?.followUpDueAt ?? null;
     const ready = recipients.find((row) => row.status === "ready");
     const currentMailbox = mailbox ? normalizeMailbox(mailbox) : "";
     const draftedTo = deliveries.flatMap((row) => payloadAddresses(row.approval.payload));
     const contactChanged = Boolean(currentMailbox && draftedTo.some((address) => normalizeMailbox(address) !== currentMailbox));
-    const unconfirmed = deliveries.some((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
-    const sendFailed = deliveries.some((row) => row.status === "failed");
-    const recipient = recipients.find((row) => row.manualSendReportedAt) ?? recipients.find((row) => row.id === providerSent?.recipientId) ?? recipients[0] ?? null;
+    const unconfirmed = deliveries.find((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
+    const sendFailed = deliveries.find((row) => row.status === "failed");
+    const failedAttempt = unconfirmed ?? sendFailed;
+    const recipientId = failedAttempt?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ?? ready?.id ?? recipients[0]?.id;
     return {
       artistId,
       recordId: prospect.id,
       href: `/prospects#prospect-${encodeURIComponent(prospect.id)}`,
       replyHref: reply ? `/booking-inbox#reply-${encodeURIComponent(reply.id)}` : null,
       approvalHref: pending ? `/approvals#approval-${encodeURIComponent(pending.approval.id)}` : null,
-      recipientHref: recipient ? `/booking-campaigns#campaign-recipient-${encodeURIComponent(recipient.id)}` : null,
+      recipientHref: recipientId ? `/booking-campaigns#campaign-recipient-${encodeURIComponent(recipientId)}` : null,
       opportunityHref: opportunity ? `/booking?opportunity=${encodeURIComponent(opportunity.id)}#opportunity-${encodeURIComponent(opportunity.id)}` : null,
       venueId: prospect.venueId,
       name: prospect.name,
@@ -220,7 +226,8 @@ export class MarketPitchDeskService {
       hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
-      evidenceOn: bandInstantDay(manualOn ?? providerSent?.sentAt ?? reply?.receivedAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.createdAt ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      lastSentAt: lastSentAt?.toISOString() ?? null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
       manualReportOn: bandInstantDay(manualOn, zone),
       providerSentOn: bandInstantDay(providerSent?.sentAt ?? null, zone),
@@ -237,8 +244,8 @@ export class MarketPitchDeskService {
       doNotContact: Boolean(prospect.venue?.artistId === artistId && prospect.venue.doNotContact),
       contactChanged,
       crossBandOverlap: Boolean(currentMailbox && overlaps.has(currentMailbox)),
-      deliveryUnconfirmed: unconfirmed,
-      sendFailed,
+      deliveryUnconfirmed: Boolean(unconfirmed),
+      sendFailed: Boolean(sendFailed),
       campaignClosed: recipients.length > 0 && recipients.every((row) => row.campaign.status === "closed"),
       followUpsComplete: recipients.some((row) => row.followUpCount >= BOOKING_MAX_FOLLOW_UPS)
     };

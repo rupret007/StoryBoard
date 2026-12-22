@@ -81,6 +81,7 @@ export type MarketPitchRecord = {
   replyOn: string | null;
   /** Ordering only. Public results keep the band's calendar day. */
   replyReceivedAt?: string | null;
+  lastSentAt?: string | null;
   holdExpiresOn: string | null;
   onHold: boolean;
   confirmedBooking: boolean;
@@ -270,7 +271,7 @@ function primaryRecord(records: readonly MarketPitchRecord[]) {
 
 // Once the venue replies, the lead under review is the one that owns the
 // latest reply. A better documented alias is useful only for a new pitch.
-function sourceForAction(records: readonly MarketPitchRecord[]) {
+function sourceForAction(records: readonly MarketPitchRecord[], window: MarketPitchScope["dateWindow"]) {
   const replies = records.filter(row => row.replyOn);
   if (replies.length) return replies.sort((a, b) =>
     b.replyOn!.localeCompare(a.replyOn!) ||
@@ -283,22 +284,42 @@ function sourceForAction(records: readonly MarketPitchRecord[]) {
   if (held.length) return held.sort((a, b) =>
     (b.holdExpiresOn ?? "").localeCompare(a.holdExpiresOn ?? "") || a.recordId.localeCompare(b.recordId)
   )[0]!;
-  return primaryRecord(records);
+  // A stop on any alias applies to the whole group. Keep the record that
+  // caused it, even when another alias has a stronger public reference.
+  for (const key of ["optedOut", "doNotContact", "contactChanged", "deliveryUnconfirmed", "sendFailed", "crossBandOverlap"] as const) {
+    const blocked = records.filter(row => row[key]);
+    if (blocked.length) return primaryRecord(blocked);
+  }
+  const closed = records.filter(row => row.campaignClosed);
+  if (closed.length && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
+    return primaryRecord(closed);
+  }
+  const finished = records.filter(row => row.followUpsComplete);
+  if (finished.length) return primaryRecord(finished);
+  const pending = records.filter(row => row.pendingApprovalId);
+  if (pending.length) return primaryRecord(pending);
+
+  // Never take the earliest due day across different attempts. A later
+  // report can have a different follow-up date or no date at all.
+  const sent = records.filter(row => row.providerSentOn || row.manualReportOn);
+  if (sent.length) return sent.sort((a, b) =>
+    lastSendDay(b).localeCompare(lastSendDay(a)) ||
+    (b.lastSentAt ?? "").localeCompare(a.lastSentAt ?? "") ||
+    (b.manualReportOn ?? "").localeCompare(a.manualReportOn ?? "") ||
+    a.recordId.localeCompare(b.recordId)
+  )[0]!;
+  for (const key of ["gmailDraftOn", "preparedPitchOn"] as const) {
+    const dated = records.filter(row => row[key]);
+    if (dated.length) return dated.sort((a, b) =>
+      b[key]!.localeCompare(a[key]!) || a.recordId.localeCompare(b.recordId)
+    )[0]!;
+  }
+  const outside = records.filter(row => outsideWindow(row.targetOn, window));
+  return primaryRecord(outside.length ? outside : records);
 }
 
-function hrefFor(records: readonly MarketPitchRecord[], kind: "approval" | "recipient" | "prospect") {
-  const ranked = [...records].sort((left, right) => left.recordId.localeCompare(right.recordId));
-  if (kind === "approval") return ranked.find((row) => row.approvalHref)?.approvalHref ?? primaryRecord(records).href;
-  if (kind === "recipient") return ranked.find((row) => row.recipientHref)?.recipientHref ?? primaryRecord(records).href;
-  return primaryRecord(records).href;
-}
-
-function latest(records: readonly MarketPitchRecord[], pick: (row: MarketPitchRecord) => string | null) {
-  return records.map(pick).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
-}
-
-function anyFlag(records: readonly MarketPitchRecord[], pick: (row: MarketPitchRecord) => boolean) {
-  return records.some(pick);
+function lastSendDay(row: MarketPitchRecord) {
+  return [row.providerSentOn ?? "", row.manualReportOn ?? ""].sort()[1]!;
 }
 
 type Decision = {
@@ -333,85 +354,85 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     const expires = main.holdExpiresOn;
     return base("blocked", "Open the hold and confirm or release it.", `A hold is recorded${expires ? ` through ${expires}` : ""}. A hold is not a confirmed booking and is not a reason to pitch again.`, "hold", expires ?? main.evidenceOn, main.opportunityHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.optedOut)) {
-    return base("blocked", "Do not pitch this room.", "This mailbox is on the opt-out list. An opt-out is not a green light.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  if (main.optedOut) {
+    return base("blocked", "Do not pitch this room.", "This mailbox is on the opt-out list. An opt-out is not a green light.", "qualified_prospect", main.evidenceOn, main.href);
   }
-  if (anyFlag(records, (row) => row.doNotContact)) {
-    return base("blocked", "Do not pitch this room.", "This venue is marked do not contact.", states.includes("qualified_prospect") ? "qualified_prospect" : "prepared_pitch", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  if (main.doNotContact) {
+    return base("blocked", "Do not pitch this room.", "This venue is marked do not contact.", states.includes("qualified_prospect") ? "qualified_prospect" : "prepared_pitch", main.evidenceOn, main.href);
   }
-  if (anyFlag(records, (row) => row.contactChanged)) {
-    return base("blocked", "Open the pitch and review the contact before any send.", "The contact on a prepared draft no longer matches the contact on file. Execution must recheck this even if the draft was already approved.", "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+  if (main.contactChanged) {
+    return base("blocked", "Open the pitch and review the contact before any send.", "The contact on a prepared draft no longer matches the contact on file. Execution must recheck this even if the draft was already approved.", "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.deliveryUnconfirmed)) {
-    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", latest(records, (row) => row.providerSentOn) ?? latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  if (main.deliveryUnconfirmed) {
+    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", main.providerSentOn ?? main.evidenceOn, main.recipientHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.sendFailed)) {
-    return base("blocked", "Open the pitch and review the failed attempt.", "The last provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  if (main.sendFailed) {
+    return base("blocked", "Open the pitch and review the failed attempt.", "The last provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", main.evidenceOn, main.recipientHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.crossBandOverlap)) {
-    return base("blocked", "Resolve the overlap before pitching this mailbox.", "This mailbox matches open or recent outreach in another band you own. That workspace's name and history stay private.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  if (main.crossBandOverlap) {
+    return base("blocked", "Resolve the overlap before pitching this mailbox.", "This mailbox matches open or recent outreach in another band you own. That workspace's name and history stay private.", "qualified_prospect", main.evidenceOn, main.href);
   }
-  if (anyFlag(records, (row) => row.campaignClosed) && !anyFlag(records, (row) => Boolean(row.providerSentOn || row.manualReportOn || row.pendingApprovalId))) {
-    return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  if (main.campaignClosed && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
+    return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", main.evidenceOn, main.recipientHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.followUpsComplete) && !replyOn) {
-    return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", latest(records, (row) => row.providerSentOn) ?? latest(records, (row) => row.manualReportOn), hrefFor(records, "recipient"));
+  if (main.followUpsComplete && !replyOn) {
+    return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", main.providerSentOn ?? main.manualReportOn, main.recipientHref ?? main.href);
   }
 
   const mailbox = records.some(hasAddress);
-  const providerSentOn = latest(records, (row) => row.providerSentOn);
-  const manualReportOn = latest(records, (row) => row.manualReportOn);
-  const draftOn = latest(records, (row) => row.gmailDraftOn);
-  const preparedOn = latest(records, (row) => row.preparedPitchOn);
-  const followUpDueOn = records.map((row) => row.followUpDueOn).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
-  const pending = records.find((row) => row.pendingApprovalId);
+  const providerSentOn = main.providerSentOn;
+  const manualReportOn = main.manualReportOn;
+  const draftOn = main.gmailDraftOn;
+  const preparedOn = main.preparedPitchOn;
+  const followUpDueOn = main.followUpDueOn;
+  const pending = main.pendingApprovalId ? main : null;
   const outreach = Boolean(providerSentOn || manualReportOn || draftOn || pending || preparedOn);
   if (!mailbox && !outreach) {
-    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", main.evidenceOn, main.href);
   }
-  const targetOn = latest(records, (row) => row.targetOn);
+  const targetOn = main.targetOn;
   if (!outreach && outsideWindow(targetOn, scope.dateWindow)) {
-    return base("blocked", "Leave this room out of today's pitches.", `The recorded target date ${targetOn} is outside this market's date window. A date outside the window is not cleared by silence.`, "qualified_prospect", targetOn, hrefFor(records, "prospect"));
+    return base("blocked", "Leave this room out of today's pitches.", `The recorded target date ${targetOn} is outside this market's date window. A date outside the window is not cleared by silence.`, "qualified_prospect", targetOn, main.href);
   }
   if (pending) {
     if (pending.pendingApprovalStatus === "approved" && scope.sender.state === "disconnected") {
-      return base("blocked", "Reconnect Gmail before anyone executes this draft.", "An approved draft is waiting, but the sender is disconnected. Approval is not a send, and a missing mailbox is not a green light.", "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+      return base("blocked", "Reconnect Gmail before anyone executes this draft.", "An approved draft is waiting, but the sender is disconnected. Approval is not a send, and a missing mailbox is not a green light.", "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
     }
-    return base("ready_for_review", "Open the approval and decide it.", `A pitch is in Approvals (${pending.pendingApprovalStatus ?? "pending"}). Approval is not a send. Execution rechecks eligibility again, including a reply or opt-out that arrived after approval.`, "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+    return base("ready_for_review", "Open the approval and decide it.", `A pitch is in Approvals (${pending.pendingApprovalStatus ?? "pending"}). Approval is not a send. Execution rechecks eligibility again, including a reply or opt-out that arrived after approval.`, "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
   }
   const due = Boolean(followUpDueOn && followUpDueOn <= today);
   if ((providerSentOn || manualReportOn) && due) {
     if (manualReportOn && (!providerSentOn || manualReportOn >= providerSentOn)) {
       const olderDraft = draftOn && draftOn < manualReportOn ? " An older Gmail draft is not a send." : "";
-      return base("follow_up_due", "Check the original mailbox, then record what you find on the pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} The follow-up day has arrived on the band's calendar. This list did not prepare or send a follow-up.`, "manual_report", manualReportOn, hrefFor(records, "recipient"));
+      return base("follow_up_due", "Check the original mailbox, then record what you find on the pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} The follow-up day has arrived on the band's calendar. This list did not prepare or send a follow-up.`, "manual_report", manualReportOn, main.recipientHref ?? main.href);
     }
     if (scope.sender.state === "disconnected") {
-      return base("blocked", "Reconnect Gmail before preparing a follow-up.", "A provider-confirmed send is due for follow-up, but the sender is disconnected. A missing mailbox is not a green light.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+      return base("blocked", "Reconnect Gmail before preparing a follow-up.", "A provider-confirmed send is due for follow-up, but the sender is disconnected. A missing mailbox is not a green light.", "provider_send", providerSentOn, main.recipientHref ?? main.href);
     }
     if (scope.sender.state === "manual") {
-      return base("follow_up_due", "Check the original mailbox by hand.", "A provider-confirmed send is due for follow-up. The selected sender is a personal mailbox, so BandDuder will not prepare the follow-up. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+      return base("follow_up_due", "Check the original mailbox by hand.", "A provider-confirmed send is due for follow-up. The selected sender is a personal mailbox, so BandDuder will not prepare the follow-up. This list did not prepare or send it.", "provider_send", providerSentOn, main.recipientHref ?? main.href);
     }
-    return base("follow_up_due", "Prepare a follow-up for human review.", "A provider-confirmed send is recorded and the follow-up day has arrived on the band's calendar. The next step is human review. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+    return base("follow_up_due", "Prepare a follow-up for human review.", "A provider-confirmed send is recorded and the follow-up day has arrived on the band's calendar. The next step is human review. This list did not prepare or send it.", "provider_send", providerSentOn, main.recipientHref ?? main.href);
   }
   if (draftOn && !providerSentOn && !manualReportOn) {
     const dueNote = due ? " The follow-up date does not mean the draft was sent." : "";
-    return base("ready_for_review", "Open the Gmail draft and decide whether a person should send it.", `A Gmail draft exists from ${draftOn}. Creating the draft did not send it.${dueNote}`, "gmail_draft", draftOn, hrefFor(records, "recipient"));
+    return base("ready_for_review", "Open the Gmail draft and decide whether a person should send it.", `A Gmail draft exists from ${draftOn}. Creating the draft did not send it.${dueNote}`, "gmail_draft", draftOn, main.recipientHref ?? main.href);
   }
-  if (providerSentOn && !due) {
+  if (providerSentOn && !due && (!manualReportOn || providerSentOn > manualReportOn)) {
     const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
     const age = stale(providerSentOn, today) ? " The last provider send is stale and needs a mailbox check." : "";
-    return base("awaiting_reply", "Wait for a reply or the follow-up day.", `A provider-confirmed send is recorded on ${providerSentOn}. Silence is not a reply.${when}${age}`, "provider_send", providerSentOn, hrefFor(records, "recipient"));
+    return base("awaiting_reply", "Wait for a reply or the follow-up day.", `A provider-confirmed send is recorded on ${providerSentOn}. Silence is not a reply.${when}${age}`, "provider_send", providerSentOn, main.recipientHref ?? main.href);
   }
   if (manualReportOn && !due) {
       const olderDraft = draftOn ? ` The older draft did not send (recorded ${draftOn}). It is not provider delivery.` : "";
     const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
-    return base("awaiting_reply", "Check the original mailbox before any further pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} Silence is not a reply.${when}`, "manual_report", manualReportOn, hrefFor(records, "recipient"));
+    return base("awaiting_reply", "Check the original mailbox before any further pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} Silence is not a reply.${when}`, "manual_report", manualReportOn, main.recipientHref ?? main.href);
   }
   if (preparedOn) {
-    return base("ready_for_review", "Review the prepared pitch before it becomes an approval.", `A pitch was prepared on ${preparedOn}. A prepared pitch is not an approval, a Gmail draft, or a send.`, "prepared_pitch", preparedOn, hrefFor(records, "recipient"));
+    return base("ready_for_review", "Review the prepared pitch before it becomes an approval.", `A pitch was prepared on ${preparedOn}. A prepared pitch is not an approval, a Gmail draft, or a send.`, "prepared_pitch", preparedOn, main.recipientHref ?? main.href);
   }
   if (!mailbox) {
-    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", main.evidenceOn, main.href);
   }
   // Never borrow an address from an unqualified alias, or a date from a different lead.
   if (!qualified(main) || !hasAddress(main)) {
@@ -495,7 +516,7 @@ export function buildMarketPitchDesk(input: MarketPitchDeskInput): MarketPitchDe
   const own = input.records.filter((record) => record.artistId === scope.artistId);
   if (!own.length) return blank("empty");
   const actions = groupRecords(own).map((records) => {
-    const source = sourceForAction(records);
+    const source = sourceForAction(records, scope.dateWindow);
     const decision = decide(records, scope, source);
     const evidenceDate = decision.evidenceDate;
     const action: MarketPitchAction = {
