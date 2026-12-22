@@ -40,13 +40,13 @@ function leadProfile(row: Lead, genres: string[] = []) {
   // Show one useful distinction without mixing candidate research into saved facts.
   const clue = row.sample ? null :
     row.providerThreadId ? "Gmail conversation" :
-    sharedGenre ? "Both tagged " + sharedGenre :
+    sharedGenre ? "Shared genre · " + sharedGenre :
     isRoom && row.capacity != null ? "Capacity " + row.capacity :
     row.networkHistory?.[0] ?? row.genres?.[0] ?? (source && href ? "Possible match" :
-      saved ? "Link saved" : row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "Check details");
+      saved ? "Link saved" : row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file");
   const factors: [number, string][] = [
     [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
-    [roomFit, roomFit === 15 ? (isRoom ? "Capacity or target unknown" : "Default room points") : roomFit === 30 ? "Room size fits" : "Outside target size"],
+    [roomFit, roomFit === 15 ? (isRoom ? "Capacity or target unknown" : "Room size not set (default)") : roomFit === 30 ? "Room size fits" : "Outside target size"],
     [contactQuality, row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file"],
     [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Band lead, no trade confirmed" : "No show swap signal"]
   ];
@@ -58,7 +58,7 @@ function leadProfile(row: Lead, genres: string[] = []) {
         <span className="sr-only">Profile for </span>
         <strong className="font-semibold">{row.name}</strong>
         {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
-        <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
+        <span className="mt-1 block text-sm font-normal text-[var(--text-secondary)]">
           {[label, row.city || "Location unknown", clue].filter(Boolean).join(" \u00b7 ")}
         </span>
       </summary>
@@ -94,12 +94,17 @@ function leadProfile(row: Lead, genres: string[] = []) {
           </div>
         )}
         <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
-          <details data-testid="profile-ranking">
+          <details data-testid="profile-ranking" className="text-sm">
             <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
-            {factors.map(([points, label]) => (
-              <p key={label} className="flex justify-between gap-2"><span>{label}</span><span>{points} pts</span></p>
-            ))}
-            <p>Based on saved details. Missing details earn partial credit. This score does not predict interest or availability.</p>
+            <dl className="space-y-2 pb-3">
+              {factors.map(([points, label]) => (
+                <div key={label} className="flex justify-between gap-3">
+                  <dt>{label}</dt>
+                  <dd className="shrink-0 tabular-nums text-[var(--text-primary)]">{points} pts</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="border-t border-[var(--border)] pt-2">Missing details earn partial credit. The score does not predict interest or availability.</p>
           </details>
         </div>
       </div>

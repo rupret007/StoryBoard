@@ -45,7 +45,7 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   await expect(first).toBeVisible();
   await expect(pitch).toBeVisible();
   const firstName = first.locator("summary").first();
-  await expect(firstName).toContainText("Both tagged soul");
+  await expect(firstName).toContainText("Shared genre · soul");
   await expect(firstName).not.toContainText("/100");
   await expect(first.getByText("Played at Oak Stage")).toBeHidden();
   await first.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
@@ -71,6 +71,14 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await lead.locator("summary").filter({ hasText: "Why this rank" }).click();
   await expect(lead).toContainText("Missing details earn partial credit");
+  const rank = lead.getByTestId("profile-ranking");
+  await expect(rank.locator("dt")).toHaveCount(4);
+  await expect(rank.locator("dd")).toHaveCount(4);
+  await expect(rank).toContainText("Room size not set (default)");
+  const rows = await rank.locator("dt").evaluateAll(terms => terms.map(term => term.getBoundingClientRect()));
+  for (let i = 1; i < rows.length; i++) {
+    expect(rows[i]!.top - rows[i - 1]!.bottom).toBeGreaterThanOrEqual(7);
+  }
   await lead.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-band.png" });
