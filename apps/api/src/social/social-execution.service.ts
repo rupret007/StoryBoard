@@ -22,7 +22,8 @@ import {
   type SocialCredentialEnv,
   type SocialStoredSecrets
 } from "./social-credentials";
-import { parseSocialPostPayload, sendSocialTarget, type SocialPublisherPort } from "./social-publisher";
+import { parseSocialPostPayload } from "./social-post-payload";
+import { sendSocialTarget, type SocialPublisherPort } from "./social-publisher";
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
 import { assertSocialOwner } from "./social-owner";
 import { mediaDigest, verifiedMedia, socialMediaAbsolutePath, socialMediaRoot } from "./social-media.store";

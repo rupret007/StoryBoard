@@ -27,7 +27,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { socialAdapterMode } from "./social-credentials";
 import { SocialExecutionService } from "./social-execution.service";
 import { SocialMediaService } from "./social-media.service";
-import { parseSocialPostPayload } from "./social-publisher";
+import { parseSocialPostPayload } from "./social-post-payload";
 import { assertSocialOwner } from "./social-owner";
 import { META_CONNECTION_PROVIDER } from "./social.constants";
 
