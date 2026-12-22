@@ -2,6 +2,11 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking reply evidence
+
+- A completed draft approval hid the venue question. Keep it visible for a person to check, identify a simulated draft and prevent duplicate preparation. Exercise the full approval path in `reply-triage.test.mjs`.
+- A draft started the follow-up clock. Check both the list and direct preparation nine days after a simulated draft in `quiet-venues.test.mjs`. Draft IDs, message IDs and execution timestamps alone never prove an answer.
+
 ## Guided social campaigns (roadmap 40)
 - Bind media to the band open in this tab. The phone spec changes the shared session, proves the original preview still loads and rejects conflicting, repeated or unauthorized band identifiers.
 

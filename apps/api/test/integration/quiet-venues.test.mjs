@@ -84,6 +84,28 @@ async function thread(ctx, name, { stage = "conversation", wroteDaysAgo = 12, an
   return { venue, opportunity, contact, reply };
 }
 
+test("saving a reply draft never starts the quiet clock or enables a follow-up", async () => {
+  const ctx = await band("unsent");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply, contact } = await thread(ctx, "Example Studio", { answeredDaysAgo: null });
+  const { ReplyTriageService } = await load("booking/reply-triage.service.js");
+  const triage = new ReplyTriageService(prisma, ctx.approvals, ctx.registry);
+  const { approval } = await triage.prepareReply(artistId, reply.id, {
+    subject: "Re: Friday nights", body: "Hi Casey, would March 12 work for you?\n\nThanks,\nJeff"
+  }, ctx.owner.email, ctx.owner.id);
+  const later = new Date(now.getTime() + 9 * DAY);
+  assert.deepEqual((await ctx.quiet.list(artistId, later)).quiet, []);
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+  const result = await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+  assert.equal(result.status, "executed");
+  assert.deepEqual(ctx.mailbox.messagesFor(contact.email).map(item => [item.kind, item.threadId]), [["draft", reply.providerThreadId]]);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+  assert.deepEqual((await ctx.quiet.list(artistId, later)).quiet, [], "the band still owes the venue an answer");
+  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, later),
+    error => [400, 409].includes(error?.getStatus?.()));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+});
+
 test("only venues that went quiet after our answer are listed, with no addresses", async () => {
   const ctx = await band("list");
   const other = await band("list-other");

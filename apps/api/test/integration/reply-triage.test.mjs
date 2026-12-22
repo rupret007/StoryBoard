@@ -157,10 +157,14 @@ test("an answer is prepared as one Gmail-draft approval in the thread and nothin
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 
   queue = await ctx.triage.queue(artistId);
-  assert.equal(queue.handledCount, 1, "an answered reply leaves the queue");
+  assert.equal(queue.handledCount, 0, "saving a draft does not answer the venue");
+  assert.equal(queue.waiting.length, 0, "the approval itself is finished");
+  assert.deepEqual(queue.needsYou.map(item => [item.id, item.canPrepareReply]), [[reply.id, false]]);
+  assert.match(queue.needsYou[0].nextStep, /draft/i);
+  assert.match(queue.needsYou[0].nextStep, /test|simulated/i);
   await assert.rejects(
     () => ctx.triage.prepareReply(artistId, reply.id, {}, ctx.operator.email, ctx.operator.id),
-    (error) => error?.getStatus?.() === 400 && /already handled/.test(error.message)
+    (error) => error?.getStatus?.() === 409 && /draft/i.test(error.message)
   );
 });
 
