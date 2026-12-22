@@ -828,3 +828,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Unlisted connectors after a year could drop a market. Inspect all remaining words and test conjunctions, punctuation and uncommon phrases before allowing a preview.
 - Completed actions such as “a show that we did” must stay in search. Assert Home and drawer behavior across past actions in both API routing suites.
 - Checking unknown date suffixes must keep a known city for “but not Saturdays”, parenthesized availability and “if possible”. Keep the explicit date, unavailable night and polite ending tests in the shared suite.
+- A missing year let a second city get dropped. Inspect the window beginning with the month or the year, whichever comes first. Exercise every connector with and without the year in packages/shared/test/booking-request.test.mjs.
+- A trailing May separated by a comma could disappear. Match months consistently across commas, conjunctions and notes and test trailing May in the shared suite.
+- A sold-out show lookup or missing lyric request could open a new pitch. Preserve record and lyric intents in the Home and drawer API tests.

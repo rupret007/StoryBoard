@@ -68,6 +68,8 @@ export function isBookingRequest(text: string) {
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
   if (/\b(?:that |which |where )?(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|(?!need\b)\w+ed)\b/i.test(object)) return false;
+  if (/\b(?:that|which|where) (?:sold|was|were|had|got|went|took|ran|won|lost|\w+ed)\b/i.test(object)) return false;
+  if (/\b(?:lyrics?|setlists?|recordings?|posters?|summaries|recaps?)\b/i.test(object)) return false;
   const previous = /\blast\s+(.+)/i.exec(object)?.[1] ?? "";
   if (previous && (previous.search(monthWord) === 0 || previous.search(dayWord) === 0 ||
     /^(?:summer|spring|fall|autumn|winter|weekend)\b/i.test(previous))) return false;
@@ -133,28 +135,16 @@ export function parseBookingRequest(input: string): BookingRequest {
   // Recognize only a simple, affirmative date request. A weekday in another
   // sentence or mixed with free prose may be a conflict, rehearsal or deadline.
   const [request = "", ...notes] = dates.split(/[.!?;]+/);
-  // Distinguish a month from the verb in "we may be free" or "may we bring a guest?"
-  const months = new Set([...request.matchAll(monthWord)].flatMap(match => {
+  // Use the same rule on either side of a separator. Only the main
+  // request can supply a month, but a later option can make it ambiguous.
+  const namedMonths = (part: string) => [...part.matchAll(monthWord)].flatMap(match => {
     const name = match[0].toLowerCase();
-    if (name !== "may") return [name];
-    const before = request.slice(0, match.index);
-    const after = request.slice(match.index + name.length);
-    const dateContext = /\b(?:in|on|for|of|during|from|until|through|to|or|and|early|late|mid|around)[ -]$/i;
-    const pairedMonth = after.replace(/^\s*(?:(?:or|and)\b|[,/-])\s*/i, "");
-    return pairedMonth.search(monthWord) === 0 || dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
-  }));
-  // A later month cannot supply a missing window, but a second option
-  // must not be silently discarded. Avoid treating modal "may" as a date.
-  if (months.size) {
-    for (const note of notes) {
-      for (const match of note.matchAll(monthWord)) {
-        const name = match[0].toLowerCase();
-        const modal = /\b(?:we|i|they|you|he|she|it|venue|band) $/i.test(note.slice(0, match.index)) ||
-          /^ (?:we|i|they|you|he|she|it|be|have|need|want|bring)\b/i.test(note.slice(match.index + name.length));
-        if (name !== "may" || !modal) months.add(name);
-      }
-    }
-  }
+    const modal = /\b(?:we|i|they|you|he|she|it|venue|band) $/i.test(part.slice(0, match.index)) ||
+      /^ (?:we|i|they|you|he|she|it|be|have|need|want|bring)\b/i.test(part.slice(match.index + name.length));
+    return name === "may" && modal ? [] : [name];
+  });
+  const months = new Set(namedMonths(request));
+  if (months.size) for (const name of notes.flatMap(namedMonths)) months.add(name);
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const alternateYear = years.length === 1 && notes.some(note =>
     (note.match(/\b\d{4}\b/g) ?? []).some(year => year !== years[0]));
@@ -163,8 +153,8 @@ export function parseBookingRequest(input: string): BookingRequest {
   const choices = [...request.split(/\b(?:and|or|plus|maybe|possibly|also|perhaps|alternatively)\b|[,/]/i).slice(1), ...notes];
   // Inspect the entire remainder of a dated request, even without a
   // recognized connector. The destination itself has already been removed.
-  const afterYear = /\b\d{4}\b(.*)/.exec(request)?.[1];
-  if (afterYear) choices.push(afterYear);
+  const calendarStart = [request.search(monthWord), request.search(/\b\d{4}\b/)].filter(index => index >= 0);
+  if (calendarStart.length) choices.push(request.slice(Math.min(...calendarStart)));
   const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
   const alternatePlace = backup.test(dates) || choices.some(note => {
     const choice = note.trim().replaceAll("’", "'").replace(/\s+/g, " ").replace(/^(?:please )?(?:also )?/i, "");
