@@ -72,10 +72,14 @@ export async function consoleActions(db: Prisma.TransactionClient, artistId: str
   }) };
 }
 
-export async function consoleReplies(db: Prisma.TransactionClient, artistId: string, page: number, limit: number, owner: boolean) {
+export async function consoleReplies(db: Prisma.TransactionClient, artistId: string, page: number, limit: number,
+  operatorId: string, owner: boolean) {
+  if (!operatorId) return { page, limit, hasMore: false, replies: [] };
   const rows = await db.bookingAgentReply.findMany({
-    where: { artistId }, orderBy: latestFirst, skip: (page - 1) * limit, take: limit + 1,
-    select: { id: true, subject: true, classification: true, status: true, escalationReason: true, receivedAt: true, createdAt: true,
+    // Keep a stale role from authorizing a private excerpt during the read.
+    where: { artistId, artist: { memberships: { some: { operatorId, ...(owner && { role: "owner" as const }) } } } },
+    orderBy: latestFirst, skip: (page - 1) * limit, take: limit + 1,
+    select: { id: true, subject: true, snippet: owner, classification: true, status: true, escalationReason: true, receivedAt: true, createdAt: true,
       action: { select: { prospectId: true, recipientId: true } } }
   });
   const replies = rows.slice(0, limit);
@@ -91,11 +95,14 @@ export async function consoleReplies(db: Prisma.TransactionClient, artistId: str
       select: { id: true, opportunityId: true }
     })
   ]);
-  return { page, limit, hasMore: rows.length > limit, replies: replies.map(({ action, subject, ...row }) => {
+  return { page, limit, hasMore: rows.length > limit, replies: replies.map(({ action, subject, snippet, ...row }) => {
+    const reviewExcerpt = owner && (row.escalationReason === "booking_owner_review" ||
+      row.escalationReason === "conflicting_hold_replies" || row.escalationReason === "hold_thread_changed")
+      ? snippet?.trim().slice(0, 1000) || null : null;
     const task = tasks.find(({ sourceKey }) => sourceKey === taskSource + row.id);
     const opportunityId = recipients.find(({ id }) => id === action?.recipientId)?.opportunityId ??
       prospects.find(({ id }) => id === action?.prospectId)?.opportunityId ?? null;
-    return { ...row, subject: redact(subject, owner), taskId: task?.id ?? null, taskDone: task?.status === "done", opportunityId };
+    return { ...row, reviewExcerpt, subject: redact(subject, owner), taskId: task?.id ?? null, taskDone: task?.status === "done", opportunityId };
   }) };
 }
 
