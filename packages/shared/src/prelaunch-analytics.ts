@@ -415,8 +415,8 @@ export function buildPrelaunchAnalyticsReport(input: {
   const snapshots = (input.snapshots ?? []).filter((row) => row && typeof row.platform === "string" && typeof row.capturedAt === "string");
   const readiness = band
     ? readinessFor(band, input.metricool ?? null)
-    : [item("voice", "Band voice", "pending_verification", "This workspace has no Stalemate or Rad Dad voice, so pre-launch checks stay off this band.")];
-  const checklist = checklistFor(band, snapshots);
+    : [item("voice", "Band voice", "pending_verification", "No launch profile is configured for this band.")];
+  const checklist = band ? checklistFor(band, snapshots) : [];
   const launchBlocking = [...readiness, ...checklist].some((row) => row.status === "launch_blocking");
   return {
     version: PRELAUNCH_ANALYTICS_VERSION,
@@ -424,7 +424,7 @@ export function buildPrelaunchAnalyticsReport(input: {
     voiceKey,
     bandLabel: band?.label ?? "This band",
     marketingPriority: band?.marketingPriority ?? null,
-    priorityNote: "Stalemate and Rad Dad have equal marketing priority.",
+    priorityNote: band ? "Stalemate and Rad Dad have equal marketing priority." : "No launch profile is configured for this band.",
     goatcounter: band ? { siteCode: band.siteCode, canonicalUrl: band.canonicalUrl } : null,
     utmParameters: [...PRELAUNCH_UTM_PARAMETERS],
     utmConvention: utmConventionFor(band),
@@ -432,12 +432,12 @@ export function buildPrelaunchAnalyticsReport(input: {
     launchBaselines: band ? launchBaselinesFor(snapshots) : [],
     readiness,
     checklist,
-    otherBands: BANDS.filter((row) => row.voiceKey !== voiceKey).map(summarizeBand),
+    otherBands: band ? BANDS.filter((row) => row.voiceKey !== voiceKey).map(summarizeBand) : [],
     launchReady: Boolean(band) && !launchBlocking,
     externalReads: false,
     externalWrites: false,
     publishes: false,
-    notice: NOTICE
+    notice: band ? NOTICE : "No launch baseline is available for this band."
   };
 }
 

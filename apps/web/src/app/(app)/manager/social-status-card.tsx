@@ -29,7 +29,8 @@ export function SocialStatusLinkCard({ artistId }: { artistId: string }) {
         <h2 id="social-status-heading" className="text-lg font-semibold">Social status</h2>
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{panel?.scheduleNote ?? "Checking recorded posts for this band."}</p>
-        <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline" href="/social">Open Social</a>
+        {panel?.truncated ? <p className="text-sm">Only the 100 most recently updated posts are shown.</p> : null}
+        <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline" href="/social?tab=analytics">Open Social</a>
       </SurfaceCard>
     </section>
   );
@@ -70,6 +71,7 @@ export function SocialStatusView({
   const approvals = panel?.pendingApprovals.items.slice(0, LIST_CAP) ?? [];
   const kits = panel?.promotionKit.items.slice(0, LIST_CAP) ?? [];
   const stuck = panel?.stuckReceipts.items.slice(0, LIST_CAP) ?? [];
+  const savedReferences = panel?.savedReferences?.items.slice(0, LIST_CAP) ?? [];
 
   return (
     <section className="min-w-0" aria-labelledby="social-status-heading" data-testid="social-status">
@@ -147,6 +149,20 @@ export function SocialStatusView({
                   ))}
                 </ul>
               </div>
+            ) : null}
+            {savedReferences.length ? (
+              <div data-testid="social-status-saved-references">
+                <p className="text-sm font-semibold text-[var(--text-primary)]">Saved references awaiting verification</p>
+                <ul className="mt-2 space-y-2">
+                  {savedReferences.map((item) => (
+                    <li key={item.id} className="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.summary}</li>
+                  ))}
+                </ul>
+                {panel.savedReferences.count > LIST_CAP ? <p>Showing {LIST_CAP} of {panel.savedReferences.count} references.</p> : null}
+              </div>
+            ) : null}
+            {panel.truncated ? (
+              <p className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]" data-testid="social-status-truncated">Showing the 100 most recently updated posts. Older posts are not included.</p>
             ) : null}
             <p className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">{panel.scheduleNote} This card does not post.</p>
           </div>

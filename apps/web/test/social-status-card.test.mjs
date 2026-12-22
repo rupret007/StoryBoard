@@ -43,9 +43,20 @@ const panel = {
       timing: "today"
     }]
   },
+  savedReferences: {
+    count: 1,
+    href: "/social",
+    items: [{
+      id: "post-legacy",
+      summary: "Acoustic teaser - saved Metricool reference awaiting verification. Open Social to check the date, platform, and caption before relying on it.",
+      reason: "legacy_reference",
+      href: "/social"
+    }]
+  },
   empty: false,
-  emptyDetail: "No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded for this band.",
-  scheduleNote: "Metricool and native platform schedules aren't visible yet."
+  emptyDetail: "No confirmed public post, pending social approval, stuck receipt, promotion-kit task, or saved reference is recorded for this band.",
+  scheduleNote: "Metricool and native platform schedules aren't visible yet.",
+  truncated: false
 };
 
 function view(props) {
@@ -70,13 +81,17 @@ test("the card shows days dark, approvals, stuck receipts, and the venue kit dat
   assert.match(text(tree), /Mon, Jun 15, 2026 \(today\)/);
   assert.match(text(tree), /America\/Chicago/);
   assert.match(text(tree), /Late show/);
+  assert.match(text(tree), /Saved references awaiting verification/);
+  assert.match(text(tree), /Acoustic teaser - saved Metricool reference awaiting verification/);
   assert.match(text(tree), /Metricool and native platform schedules aren't visible yet/);
   assert.match(text(tree), /This card does not post/);
+  assert.equal(elements(tree).some((node) => node.props?.["data-testid"] === "social-status-truncated"), false);
   assert.doesNotMatch(text(tree), /band-b|Other band|Simulated/);
   const links = elements(tree).filter((node) => node.type === "a");
   assert.ok(links.some((node) => node.props.href === "/social"));
   assert.ok(links.some((node) => node.props.href === "/approvals#approval-approval-1"));
   assert.ok(links.some((node) => node.props.href === "/operations/events/show-1/promotion"));
+  assert.doesNotMatch(text(tree), /Open Social to verify/);
   const longLink = links.find((node) => String(node.props.href).includes("approval-2"));
   assert.match(longLink.props.className, /overflow-wrap|break-words/);
   assert.match(longLink.props.className, /min-h-11/);
@@ -95,13 +110,15 @@ test("loading, error, empty, and dark states stay explicit", () => {
       lastConfirmedPost: null,
       pendingApprovals: { count: 0, href: "/approvals", items: [] },
       stuckReceipts: { count: 0, href: "/social", items: [] },
-      promotionKit: { count: 0, items: [] }
+      promotionKit: { count: 0, items: [] },
+      savedReferences: { count: 0, href: "/social", items: [] }
     },
     error: null
   });
-  assert.match(text(empty), /No confirmed public post, pending social approval/);
+  assert.match(text(empty), /No confirmed public post, pending social approval, stuck receipt, promotion-kit task, or saved reference is recorded/);
   assert.match(text(empty), /Days dark - No confirmed public post is recorded/);
   assert.equal(elements(empty).some((node) => node.props?.["data-testid"] === "social-status-stuck"), false);
+  assert.equal(elements(empty).some((node) => node.props?.["data-testid"] === "social-status-saved-references"), false);
   const dark = view({
     panel: {
       ...panel,
@@ -116,4 +133,12 @@ test("loading, error, empty, and dark states stay explicit", () => {
   assert.match(text(dark), /No confirmed public post is recorded/);
   assert.match(text(dark), /Review the Manic clip/);
   assert.doesNotMatch(text(dark), /0 days dark/);
+});
+
+test("a truncated 100-row read says older posts are not included", () => {
+  const truncated = view({
+    panel: { ...panel, truncated: true },
+    error: null
+  });
+  assert.match(text(truncated), /Showing the 100 most recently updated posts\. Older posts are not included\./);
 });

@@ -643,6 +643,14 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - A scheduled draft must still identify a changed original pitch recipient. Keep that explanation covered by the scheduled replacement case alongside manual address changes.
 - A contact edit could commit between the address check and the claim. Lock scoped recipient links in order and their contact rows through commit. A separate database connection verifies both locks, foreign-band access and release after commit.
 
+### Social calendar evidence
+- Pending targets can have a saved Metricool reference. Show it for verification without publishing the owner's note, external IDs, caption or any claim of live calendar access. Check Ask, Manager and the 390px Analytics view.
+- Ignore blank identifiers and disabled schedule targets. Group matching references across posts, flag conflicting accounts and keep each historical success or failure independent. Never count another band's records.
+- Read one extra post to detect truncation. Only the first 100 contribute to the answer. Mark partial results even when no schedule references are visible.
+- Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.
+- Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.
+- A saved post reference survives disabling every target, with no platform coverage implied. Resync can leave an older target ID, so show a single mismatch for review instead of two apparent campaigns.
+
 ### Public automation and plan claims
 - A simulated reply never reaches a venue or fan. Keep that limitation visible before signup, beside the interactive example and in the plan comparison. Verify all three settings and the public pricing section at 390px.
 - Approval and scheduling cannot prove publication. Name the connection and live publishing requirements, direct people to receipts and exercise the example without a send, signup or purchase.
