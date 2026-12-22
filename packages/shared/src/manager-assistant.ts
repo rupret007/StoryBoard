@@ -173,6 +173,7 @@ export type ManagerAssistantProposal =
 export type ManagerAssistantMode = "deterministic" | "openai" | "command" | "chat";
 
 export type ManagerAssistantResponse = {
+  bookingPlan?: import("./booking-request").BookingPlan & { bandName: string };
   answer: string;
   mode: ManagerAssistantMode;
   records: ManagerAssistantRecord[];

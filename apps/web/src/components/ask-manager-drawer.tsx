@@ -1,5 +1,6 @@
 "use client";
 
+import { BookingRequestEditor } from "@/app/(app)/manager/booking-request-editor";
 import { finishReview, reviewKey } from "@/lib/approval-review";
 
 import {
@@ -73,6 +74,7 @@ export function AskManagerDrawer({
   const inputId = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [booking, setBooking] = useState<{ plan: NonNullable<ManagerAssistantResponse["bookingPlan"]>; original: string } | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +117,12 @@ export function AskManagerDrawer({
         signal: AbortSignal.timeout(25_000)
       });
       if (text === draft) setDraft("");
+      if (reply.bookingPlan) {
+        // Keep private plan text out of chat history and external handoffs.
+        setTurns((current) => current.slice(0, -1));
+        setBooking({ plan: reply.bookingPlan, original: message });
+        return;
+      }
       setTurns((current) => [...current, {
         id: `manager-${current.length}`,
         role: "manager",
@@ -322,6 +330,12 @@ export function AskManagerDrawer({
               Read only. You can look through this band. An owner or member asks the manager and confirms any change.
             </p>
           ) : null}
+          {booking && asking ? (
+            <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-2">
+              <BookingRequestEditor plan={booking.plan} bandName={booking.plan.bandName} original={booking.original}
+                close={() => { setDraft(booking.original); setBooking(null); }} />
+            </div>
+          ) : <>
           <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2" aria-live="polite">
             {asking ? (
               <div className="flex min-w-0 flex-wrap gap-2" data-testid="ask-manager-starters">
@@ -485,6 +499,7 @@ export function AskManagerDrawer({
               </button>
             </form>
           ) : null}
+          </>}
         </div>
       </dialog>
     </>

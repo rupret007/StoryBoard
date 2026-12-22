@@ -107,11 +107,22 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await wholeMonth.check();
     await button("Preview pitch").click();
     await expect(body).toHaveValue(new RegExp("in Tulsa on a Friday in April " + year));
+    await page.evaluate((message) => {
+      window.dispatchEvent(new CustomEvent("storyboard:open-ask-manager", { detail: message }));
+    }, goal);
+    const drawer = page.getByRole("dialog").filter({ hasText: "Questions and directions" });
+    await drawer.getByRole("button", { name: "Send to the manager" }).click();
+    await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveValue(text);
+    await expect(drawer.getByRole("button", { name: "Send to Grok Bot" })).toHaveCount(0);
+    await expect(drawer.getByRole("heading", { name: /Book a show · Lantern Parade/ })).toBeVisible();
+    expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-drawer.png" });
+    await page.keyboard.press("Escape");
     await select(sourceArtistId);
     await page.reload();
     await expect(input).toHaveValue("");
     await expect(body).toHaveCount(0);
-    expect(calls).toEqual(Array(4).fill("/manager/ask"));
+    expect(calls).toEqual([...Array(4).fill("/manager/ask"), "/manager/assistant"]);
   } finally {
     await select(sourceArtistId);
   }

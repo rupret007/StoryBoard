@@ -25,13 +25,14 @@ const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
   const value = text.trim().replace(/^(?:please\s+)?(?:(?:can|could|would) you (?:please )?)?/i, "");
-  return /^(?:find|book|look for|(?:we |I )?need|help (?:me|us) (?:find|book)|we(?:'re| are) looking for)\b/i.test(value) &&
+  if (/^(?:find|look for)\s+(?:shows?|gigs?)$/i.test(value)) return false;
+  return /^(?:find|get (?:me|us)|book|look for|(?:we |I )?need|help (?:me|us) (?:find|book)|we(?:'re| are) looking for)\b/i.test(value) &&
     /\b(?:opening slots?|support slots?|opener|shows?|gigs?|headline slots?)\b/i.test(value);
 }
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
-    const candidate = part.split(/\s+(?:on|for|during|this|next|with|from|by|before|after|starting)\s+|[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
+    const candidate = part.split(/\s+(?:on|for|during|this|next|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\s+|[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
     if (bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
     return [candidate.replace(trailingMonth, "").replace(/\s*,?\s+\d{4}$/, "").trim()];
   });
@@ -53,7 +54,7 @@ export function parseBookingRequest(input: string): BookingRequest {
   const opening = /\b(?:opening|opener|support)\b/i.test(text);
   const headline = /\bheadlin(?:e|ing)\b/i.test(text);
   // A specific date, exception or range must not silently become every named night in that month.
-  const limited = /\b(?:except|not|no|avoid|excluding|through|until|never|without|skip|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)\b/i.test(text);
+  const limited = /\b(?:except|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|excluding|through|until|never|without|skip|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)\b/i.test(text);
   return {
     city: validCity(city) ? city : "",
     month: months.length === 1 ? bookingMonths.find(name => name.toLowerCase() === months[0]) ?? "" : "",
