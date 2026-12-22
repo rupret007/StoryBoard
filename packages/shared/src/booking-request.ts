@@ -100,8 +100,21 @@ function validCity(value: string) {
     !/\b(?:or|and|not|except|then|also|but|email|send|post|contact|pitch|prepare|book|check|promote|unless)\b/i.test(value.replace(/, [A-Z]{2}$/, ""));
 }
 
+// Only set aside complete background statements. Any following condition,
+// even one in the same sentence, must still reach the ambiguity checks.
+// This affects field inference only. The original question stays intact.
+function contextOnly(note: string) {
+  const text = note.trim().replaceAll("’", "'").replace(/^please /i, "");
+  return /^we(?:'re| are) (?:a )?(?:\d+|two|three|four|five|six|seven|eight)[ -]piece(?: band)?$/i.test(text) ||
+    /^we (?:played|performed) there (?:last (?:year|month|week|season|night)|in \d{4})$/i.test(text) ||
+    /^our (?:last|previous) (?:gig|show) (?:was (?:great|sold out|a success)|went well|sold out)$/i.test(text) ||
+    /^(?:also )?check (?:for conflicts with )?(?:our |the )?next (?:confirmed )?(?:show|gig|rehearsal)$/i.test(text);
+}
+
 export function parseBookingRequest(input: string): BookingRequest {
-  const text = expandMonths(input.trim().replace(/\s+/g, " "));
+  const normalized = expandMonths(input.trim().replace(/\s+/g, " "));
+  const text = normalized.replace(/([.!?;]) ([^.!?;]+)/g, (clause, separator: string, note: string) =>
+    contextOnly(note) ? separator : clause);
   const place = destination(text);
   // A weekday in the place name is not an instruction. Remove the entered spelling before expanding aliases.
   const at = place ? text.toLowerCase().indexOf(" in " + place.toLowerCase()) : -1;
@@ -140,7 +153,6 @@ export function parseBookingRequest(input: string): BookingRequest {
   const alternatePlace = backup.test(dates) || choices.some(note => {
     const choice = note.trim().replace(/^(?:please\s+)?(?:also\s+)?/i, "");
     if (!choice || /^(?:thanks|thank you)(?: (?:so|very) much)?$/i.test(choice)) return false;
-    if (/^we(?:'re| are) (?:a )?(?:\d+|two|three|four|five|six|seven|eight)[ -]piece(?: band)?$/i.test(choice)) return false;
     if (/^(?:we(?:['’]re| are) from|we (?:played|performed) there|see if it fits our schedule)\b/i.test(choice)) return false;
     const date = choice.replace(/^(?:or|maybe|alternatively|on|in)[, ]+/i, "");
     if (date.search(monthWord) === 0 || /^\d{1,4}\b/.test(date)) return false;
