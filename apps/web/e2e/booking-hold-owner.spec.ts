@@ -31,8 +31,8 @@ test("a blocked hold keeps the original excerpt private and opens a review task 
     await db.query('INSERT INTO "ArtistMembership" (id,"artistId","operatorId",role) VALUES ($1,$1,$2,$3)', [id, me.operator.id, "owner"]);
     await db.query(`INSERT INTO "BookingAgentReply"
       (id, "artistId", "providerMessageId", "threadId", "fromEmail", subject, snippet, classification, confidence,
-       "extractedDates", status, escalated, "escalationReason", "receivedAt", "updatedAt")
-      VALUES ($1,$1,$1,$1,'buyer@example.test','Tulsa opening slot',$2,'yes',1,'[]','escalated',true,'booking_owner_review',NOW(),NOW())`,
+       "extractedDates", status, escalated, "escalationReason", "receivedAt")
+      VALUES ($1,$1,$1,$1,'buyer@example.test','Tulsa opening slot',$2,'yes',1,'[]','escalated',true,'booking_owner_review',NOW())`,
       [id, saved]);
     await db.query(`INSERT INTO "Task" (id,"artistId",title,"sourceKey","updatedAt")
       VALUES ($1,$1,'Review Tulsa opening slot',$2,NOW())`, [id, "booking_agent_reply:" + id]);
