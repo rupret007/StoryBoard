@@ -50,6 +50,13 @@ const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
 const analysisSchema = z.object({ intent: z.nativeEnum(BookingReplyIntent), summary: z.string().min(1).max(2000), proposedDate: z.string().datetime({ offset: true }).nullable(), proposedFeeMinor: z.number().int().nonnegative().max(2_147_483_647).nullable(), proposedCurrency: z.string().trim().min(3).max(3).nullable(), proposedVenue: z.string().max(500).nullable(), materialConditions: z.string().max(5000).nullable(), questions: z.array(z.string().max(1000)).max(10), recommendedNextAction: z.string().min(1).max(2000), suggestedReplySubject: z.string().min(1).max(200), suggestedReplyBody: z.string().min(1).max(20000), confidence: z.number().min(0).max(1), evidence: z.array(z.string().max(500)).max(5) }).strict();
 
+/** Never return the internal binding or approval IDs with a message. */
+function publicReply<T extends { answerRecord: unknown }>(row: T) {
+  const { answerRecord, ...reply } = row;
+  void answerRecord;
+  return reply;
+}
+
 function prismaErrorCode(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && typeof (error as { code: unknown }).code === "string"
     ? (error as { code: string }).code
@@ -247,7 +254,7 @@ export class BookingRepliesService {
   async list(artistId: string) {
     const replies = await this.prisma.client.bookingReply.findMany({ where: replyScope(artistId), include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
     const evidence = await answerEvidence(this.prisma.client, artistId, replies);
-    return replies.map(({ answerRecord: _private, ...reply }) => ({ ...reply, answer: evidence.get(reply.id)!.view }));
+    return replies.map(reply => ({ ...publicReply(reply), answer: evidence.get(reply.id)!.view }));
   }
 
   recordAnswer(artistId: string, id: string, input: z.infer<typeof reportInput>, actor: string, operatorId: string) {
@@ -257,8 +264,7 @@ export class BookingRepliesService {
   async get(artistId: string, id: string) {
     const row = await this.prisma.client.bookingReply.findFirst({ where: { ...replyScope(artistId), id }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } }, delivery: true } });
     if (!row) throw new NotFoundException("Booking reply not found");
-    const { answerRecord: _private, ...reply } = row;
-    return reply;
+    return publicReply(row);
   }
 
   async sync(artistId: string, actorLabel = "booking reply sync", actorOperatorId: string | null = null, checked?: (pitch: CheckedCampaignPitch) => void) {

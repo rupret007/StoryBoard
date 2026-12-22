@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Prisma } from "../generated/prisma/client";
+import type { ApprovalRequest, Prisma } from "../generated/prisma/client";
 
 type Db = Prisma.TransactionClient;
 const hash = (values: unknown[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
@@ -64,10 +64,7 @@ const envelope = z.object({
   bookingReplyId: z.string().optional(), quietReplyId: z.string().optional(),
   executionResult: z.unknown().optional()
 });
-const draftSelect = {
-  id: true, status: true, executionState: true, updatedAt: true, payload: true, opportunityId: true
-} as const;
-type Draft = Prisma.ApprovalRequestGetPayload<{ select: typeof draftSelect }>;
+type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId">;
 
 export function draftState(row: Pick<Draft, "executionState" | "status" | "payload">) {
   if (row.executionState === "unknown" || row.executionState === "attempted") return "uncertain";

@@ -1,7 +1,7 @@
 import { answerEvidence, answerSelect, checkReplyDraft, lockReply, replyScope } from "./reply-evidence";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft } from "@storyboard/shared";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import {
   isLoggedReplyThread,

@@ -283,6 +283,7 @@ test("an external answer is explicit, reversible, scoped to one message and guar
   const [first] = await inbox.list(artistId);
   assert.equal(first.answer.state, "none");
   assert.equal(first.answerRecord, undefined);
+  assert.equal((await inbox.get(artistId, r.id)).answerRecord, undefined);
   const submit = (version, action = "answer") => inbox.recordAnswer(artistId, r.id,
     { version, action, ...(action === "undo" ? {} : { channel: "text" }) }, ctx.operator.email, ctx.operator.id);
   const version = first.answer.version;
