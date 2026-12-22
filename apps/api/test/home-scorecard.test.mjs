@@ -175,3 +175,12 @@ test("GET /dashboard/home retains automation, stats and tasks when scorecards re
   assert.equal(result.stats.pendingApprovals, 2);
   assert.deepEqual(result.tasks, []);
 });
+
+test("a plausible message identifier without an actual provider receipt does not increase the Home total", async () => {
+  const simulated = { ...delivery, providerMessageId: "19a00888", approval: approvalFor("buyer@club.live") };
+  simulated.approval.payload.executionResult = { gmailMode: "mock",
+    sent: [{ status: "sent", recipientId: recipient.id, messageId: simulated.providerMessageId }] };
+  const missing = { ...delivery, providerMessageId: "19a00999", approval: { payload: {} } };
+  const service = new HomeScorecardService({ client: database({ bookingCampaignDelivery: [simulated, missing] }) });
+  assert.equal((await service.read(artistId)).pitchesSent.value, 0);
+});

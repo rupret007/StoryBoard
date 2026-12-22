@@ -425,3 +425,29 @@ test("missing delivery timestamps stay undated instead of borrowing another pitc
   const confirmed = await reviewHistory([pitched()]);
   assert.equal(confirmed.evidenceDate, "2026-06-14");
 });
+
+test("campaign list and detail return the same receipt label without exposing delivery data", async () => {
+  const { BookingCampaignsService } = require("../dist/booking/booking-campaigns.service.js");
+  const rows = [pitched(), pitched("test", "15", "mock"), pitched("unknown"), pitched("foreign")];
+  for (const row of rows) row.deliveries[0].artistId = "band-a";
+  rows[2].deliveries[0].providerMessageId = "mismatch";
+  rows[3].deliveries[0].approval.artistId = "band-b";
+  const campaign = { id: "push", artistId: "band-a", recipients: rows, approvalRequest: null };
+  const { client: db, writes, reads } = client((model, method, args) => {
+    assert.equal(model, "bookingCampaign");
+    assert.equal(args.where.artistId, "band-a");
+    return method === "findMany" ? [campaign] : campaign;
+  });
+  const service = new BookingCampaignsService({ client: db });
+  for (const result of [...await service.list("band-a"), await service.get("band-a", "push")]) {
+    assert.deepEqual(result.recipients.map(r => r.sendEvidence), ["verified", "simulation", "unconfirmed", "unconfirmed"]);
+    assert.doesNotMatch(JSON.stringify(result), /deliveries|approvalRequest|executionResult|secret-|mailboxId/);
+  }
+  assert.equal(reads.length, 2);
+  for (const { args } of reads) {
+    const deliveries = args.include.recipients.include.deliveries;
+    assert.equal(deliveries.where.artistId, "band-a");
+    assert.ok(deliveries.take > 0 && deliveries.take <= 8);
+  }
+  assert.deepEqual(writes, []);
+});
