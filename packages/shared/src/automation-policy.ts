@@ -29,11 +29,11 @@ export const automationLevelCopy: Record<AutomationLevel, { label: string; summa
   },
   APPROVE_FIRST: {
     label: "Approve first",
-    summary: "Duder drafts and queues each item in Approvals. One tap from you sends it."
+    summary: "Review each item in Approvals. Approval alone does not confirm delivery."
   },
   AUTO_WITHIN_RULES: {
     label: "Auto within rules",
-    summary: "Routine items go out on their own inside your rules and daily cap. Anything unusual still waits for you."
+    summary: "Eligible items can run within your rules and daily cap. Booking email and social comment replies are simulated."
   }
 };
 
@@ -366,14 +366,19 @@ export function formatAutomationRiskReason(reason: string): string {
 
 /** Plain-English summary of which channels can send on their own right now. */
 export function automationTopBannerCopy(state: Pick<ReturnType<typeof describeAutomationState>, "top" | "autoChannels" | "channels">) {
-  if (state.top === "paused") return { title: "All automation paused", detail: "Automatic runs are suspended on every channel. After you resume, eligible items can run on their own again." };
-  if (state.top === "human_only") return { title: "Human approval on all channels", detail: "Nothing sends on its own. Pause all locks automation if you need it off for sure." };
+  if (state.top === "paused") return { title: "Channel automation paused", detail: "Automatic posts and replies are paused." };
+  if (state.top === "human_only") return { title: "Human approval on all channels", detail: "No automatic posts or replies are enabled." };
   const total = state.channels.length;
-  const sending = state.channels.filter((channel) => channel.autoSending).length;
-  if (sending === 0) return { title: `Auto set on ${state.autoChannels} of ${total} channels, none sending right now`, detail: "Every Auto channel is held by the daily cap or quiet hours, so items wait for a person right now. Pause stops every auto run right away." };
-  const title = `Auto active on ${state.autoChannels} of ${total} channels`;
-  if (sending === state.autoChannels) return { title, detail: "Routine items on Auto channels send on their own. Pause stops every auto run right away." };
-  return { title, detail: `${sending} of ${state.autoChannels} Auto channels can send on their own right now. The rest are held by the daily cap or quiet hours. Pause stops every auto run right away.` };
+  const active = state.channels.filter(row => row.state === "auto_active").length;
+  const limits = "Booking email and social comment replies are simulated. Social posts need a connected account with live publishing enabled.";
+  if (active === 0) return {
+    title: `Auto set on ${state.autoChannels} of ${total} channels, none sending right now`,
+    detail: "Every Auto channel is held by the daily cap or quiet hours. " + limits
+  };
+  return {
+    title: `Auto active on ${state.autoChannels} of ${total} channels`,
+    detail: (active < state.autoChannels ? `${active} of ${state.autoChannels} Auto channels are within their limits. ` : "") + limits
+  };
 }
 
 export type AutomationChannelStateKind = "paused" | "draft_only" | "approve_first" | "cap_reached" | "quiet_hours" | "auto_active";
@@ -389,7 +394,7 @@ export type AutomationChannelState = {
   used: number;
   cap: number;
   remaining: number;
-  /** True only when this channel can send on its own right now. */
+  /** Eligible for social posting under the local rules. Connection and live mode are checked separately. */
   autoSending: boolean;
 };
 
@@ -410,30 +415,33 @@ export function describeAutomationChannelState(input: {
   const countValid = Number.isSafeInteger(input.todayAutoCount) && input.todayAutoCount >= 0;
   const used = countValid ? input.todayAutoCount : 0;
   const remaining = countValid ? Math.max(0, cap - used) : 0;
-  const routine = automationChannelCopy[channel].routine.replace(/\.$/, "").toLowerCase();
+  const simulated = channel !== "social_posts";
+  const limit = simulated ? " Replies are simulated." : "";
   const base = { channel, level, used, cap, remaining };
   if (level === "DRAFT_ONLY") {
     return { ...base, state: "draft_only", label: "Draft only", autoSending: false,
-      explanation: "Duder drafts here. Nothing is queued or sent, not even after a tap." };
+      explanation: "Duder drafts here. Nothing is queued or sent." + limit };
   }
   if (settings.pausedAll) {
     return { ...base, state: "paused", label: "Paused", autoSending: false,
-      explanation: "Pause all is on. Nothing sends on its own. Drafts wait in Approvals for you." };
+      explanation: "Automatic posts and replies are paused." + limit };
   }
   if (level === "APPROVE_FIRST") {
     return { ...base, state: "approve_first", label: "Approve first", autoSending: false,
-      explanation: "Nothing sends on its own. Each draft waits in Approvals until you tap send." };
+      explanation: "Each draft waits for your review in Approvals." + limit };
   }
   if (remaining === 0) {
     return { ...base, state: "cap_reached", label: "Cap reached", autoSending: false,
-      explanation: "Daily cap reached. New items today wait for a person to review. Nothing sends on its own until the cap resets tomorrow." };
+      explanation: "Daily cap reached. New items today wait for a person to review. Automatic runs resume after the cap resets." + limit };
   }
   if (input.inQuietHours) {
     return { ...base, state: "quiet_hours", label: "Quiet hours", autoSending: false,
-      explanation: "Quiet hours are on. Items wait for a person to review instead of sending on their own." };
+      explanation: "Quiet hours are on. Items wait for your review." + limit };
   }
-  return { ...base, state: "auto_active", label: "Auto within rules", autoSending: true,
-    explanation: `Sends on its own: ${routine}. Never on its own: money, contracts, disputes, opt-outs, or anything unclear.` };
+  return { ...base, state: "auto_active", label: "Auto within rules", autoSending: !simulated,
+    explanation: simulated
+      ? "Replies are simulated. No message reaches a venue or fan."
+      : "The owner approves eligible posts in advance. Automatic posting requires a connected account with live publishing enabled for the service and this band." };
 }
 
 /** Per-channel states plus whether any channel can send on its own right now. */

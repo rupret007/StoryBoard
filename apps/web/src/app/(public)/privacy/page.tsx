@@ -1,3 +1,4 @@
+import { SocialPublishingNotice } from "@/components/landing/social-publishing-notice";
 import type { Metadata } from "next";
 import { BRAND_NAME } from "@/lib/public-brand";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
@@ -37,8 +38,9 @@ export default function PrivacyPage() {
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Connected services</h2>
             <p>
               If an owner connects Google, social accounts, or Telegram, {BRAND_NAME} stores the tokens needed for the permissions that owner granted.
-              Those connections stay on that band. Drafts stay drafts until a person approves and sends them.
+              Those connections stay on that band. Connecting an account alone does not authorize automatic posting.
             </p>
+            <SocialPublishingNotice />
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Analytics</h2>

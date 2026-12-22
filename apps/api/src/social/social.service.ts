@@ -46,6 +46,19 @@ function publishModeFor(artist: BandModeSource, globalMode: SocialAdapterMode): 
   });
 }
 
+/** An Auto claim counts against the daily limit before any account has a delivery result. */
+export function socialApprovalReceipt(mode: SocialAdapterMode,
+  targets: ReadonlyArray<{ platform: string; account: { adapterMode: unknown } | null }>) {
+  const platforms = targets.map(target => target.platform);
+  // mode already includes the server, band and demo restrictions. Execution also requires account opt-in.
+  const live = mode === "real" ? targets.filter(target => storedAdapterMode(target.account?.adapterMode) === "real").length : 0;
+  const adapterMode = !live ? "mock" : live === targets.length ? "real" : "mixed";
+  return {
+    platforms, adapterMode,
+    summary: `Approved by the Auto rule for ${platforms.join(", ")}.` + (adapterMode === "mixed" ? " Some accounts are simulated." : "")
+  };
+}
+
 function parseOptionalDate(value?: string | null): Date | null {
   if (!value) return null;
   const parsed = new Date(value);
@@ -125,8 +138,8 @@ export class SocialService {
       }, tx);
       // Recorded in the locked claim so the daily cap counts this post even if delivery is slow.
       await automation.recordAuto(tx, artistId, "social_posts", {
-        ...decision.score, postId, approvalId: post.approval.id, adapterMode: mode, platforms: enabled.map((target) => target.platform),
-        todayAutoCount: decision.todayAutoCount + 1, summary: `Auto posted "${post.note.slice(0, 60)}" to ${enabled.map((target) => target.platform).join(", ")}.`
+        ...decision.score, postId, approvalId: post.approval.id, todayAutoCount: decision.todayAutoCount + 1,
+        ...socialApprovalReceipt(mode, enabled)
       }, decision.ruleOwnerId);
       return { decision: "auto_execute" as const, reason: decision.reason, approvalId: post.approval.id, revision, contentHash, ruleOwnerId: decision.ruleOwnerId };
     });

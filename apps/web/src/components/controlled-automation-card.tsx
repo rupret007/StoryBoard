@@ -55,7 +55,7 @@ export function quietHoursLabel(settings: Pick<BandAutomationSettings, "quietHou
 function actionLabel(action: string) {
   switch (action) {
     case "automation.booking_reply.auto_sent": return "Auto reply";
-    case "automation.social_post.auto_published": return "Auto post";
+    case "automation.social_post.auto_published": return "Rule approval";
     case "automation.social_reply.auto_sent": return "Auto social reply";
     case "automation.held": return "Held for a person";
     case "automation.paused": return "Paused";
@@ -67,6 +67,9 @@ function actionLabel(action: string) {
 /** Status badge for one receipt: live or simulated delivery, or why it held. */
 export function receiptStatus(row: Pick<AutomationRecentAction, "action" | "delivery" | "reason">):
   { label: string; variant: "neutral" | "accent" | "warning" | "success" } | null {
+  if (row.action === "automation.social_post.auto_published" && row.delivery !== "sent") {
+    return { label: row.delivery === "simulated" ? "Simulation only" : "Check Social for results", variant: "warning" };
+  }
   if (row.delivery === "simulated") return { label: "Simulated delivery", variant: "warning" };
   if (row.delivery === "sent") return { label: "Sent", variant: "success" };
   // A held receipt never shows the green "Ran automatically" badge, even for older rows.
@@ -312,7 +315,7 @@ export function ControlledAutomationCard({
           <span className="sb-kicker">Controlled Automation</span>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">How much Duder does on its own</h2>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            Set each channel to Draft only, Approve first, or Auto within rules. Every band starts on Approve first.
+            Every band starts on Approve first. Booking email and social comment replies are simulated. Only eligible social posts can publish automatically.
           </p>
         </div>
 
@@ -333,17 +336,21 @@ export function ControlledAutomationCard({
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               {automationTopBannerCopy(state).detail}
             </p>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              The booking agent can create, confirm or release holds on your calendar. It can update existing holds
+              even if you pause these channels or the owner who set Auto loses access. Use the separate kill switch in Booking Agent.
+            </p>
           </div>
           {canEdit ? (
             paused ? (
               <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busy}
-                onClick={() => send("/automation/resume", { method: "POST" }, "Automation resumed.")}>
-                <Play className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Resume automation"}
+                onClick={() => send("/automation/resume", { method: "POST" }, "Channel automation resumed.")}>
+                <Play className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Resume channels"}
               </button>
             ) : (
               <button type="button" className="sb-btn-secondary min-h-11 w-full sm:w-auto" disabled={busy}
-                onClick={() => send("/automation/pause", { method: "POST" }, "All automation paused.")}>
-                <Pause className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Pause all automation"}
+                onClick={() => send("/automation/pause", { method: "POST" }, "Channel automation paused.")}>
+                <Pause className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Pause channels"}
               </button>
             )
           ) : null}
@@ -353,7 +360,7 @@ export function ControlledAutomationCard({
           <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-2">
             <dt className="text-xs text-[var(--text-muted)]">Auto channels</dt>
             <dd className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-              {paused ? "Paused" : `${state.channels.filter((c) => c.autoSending).length} of ${automationChannels.length}`}
+              {paused ? "Paused" : `${state.autoChannels} of ${automationChannels.length}`}
             </dd>
           </div>
           <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-2">
