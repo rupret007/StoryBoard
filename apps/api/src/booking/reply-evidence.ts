@@ -69,7 +69,7 @@ const envelope = z.object({
   bookingReplyId: z.string().optional(), quietReplyId: z.string().optional(),
   executionResult: z.unknown().optional()
 });
-type Legacy = { sourceKey: string; createdAt: Date; booking: string; to: string | null; thread: string | null; step: number };
+type Legacy = { sourceKey: string | null; createdAt: Date; booking: string | null; to: string | null; thread: string | null; step: number };
 type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId"> & { earlier?: number; mismatch?: boolean };
 
 export function draftState(row: Pick<Draft, "executionState" | "status" | "payload">) {
@@ -99,11 +99,11 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
   const last = stored.reports.at(-1);
   // Once answered, only a follow-up to this question can advance its reminder clock.
   const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id) &&
-    (!last || envelope.safeParse(row.payload).data?.quietReplyId === r.id));
+    (Boolean(last) === (envelope.safeParse(row.payload).data?.quietReplyId === r.id)));
   const draft = remaining[0];
   const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
   // Two older drafts can be reconciled sequentially, never through a single report.
-  const pair = remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
+  const pair = followUp && remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
   const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
   const state = stored.invalid ? "changed" : newer ? "newer" : ambiguous ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
@@ -121,7 +121,7 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
 }
 
 /** A legacy approval has no reply ID. Only reconcile against an already reported answer.
- * Never persist an inferred link. saveReport locks the row and rejects superseded or tied replies.
+ * Only a manual report records a link. saveReport locks the row and rejects superseded or tied replies.
  */
 function earlierDraft(row: Draft & Legacy, reply: Reply): Draft | null {
   if (row.createdAt < reply.receivedAt) return null;
@@ -154,7 +154,8 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
           jsonb_typeof(payload->'drafts') = 'array' THEN
           CASE WHEN jsonb_array_length(payload->'drafts') = 1 THEN payload#>>'{drafts,0,message,to}' END
         END AS "to",
-        payload#>>'{drafts,0,message,threadId}' AS thread, payload->'step' AS step,
+        CASE WHEN "sourceKey" LIKE 'quiet-nudge:%' AND NOT (payload ? 'quietReplyId')
+          THEN payload#>>'{drafts,0,message,threadId}' END AS thread, payload->'step' AS step,
         jsonb_strip_nulls(jsonb_build_object(
           'bookingReplyId', payload->'bookingReplyId', 'quietReplyId', payload->'quietReplyId',
           'executionResult', jsonb_build_object(
@@ -183,7 +184,8 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
         list.push(item);
         byReply.set(key, list);
       };
-      if (id) append(id, row);
+      if (id) append(id, data?.quietReplyId && (row.step === 1 || row.step === 2)
+        ? { ...row, earlier: row.step } : row);
       else {
         const nudge = parseQuietNudgeSourceKey(row.sourceKey);
         if (!nudge) continue;
