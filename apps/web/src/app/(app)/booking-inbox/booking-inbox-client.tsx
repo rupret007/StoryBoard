@@ -6,6 +6,7 @@ import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, bookingReplySyncNot
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
@@ -39,7 +40,10 @@ export function BookingInboxClient({
   initialOfferChecks?: OfferCheckView[] | null;
 }) {
   const apiFetch = scopedApiFetch(artistId);
-  const [replies, setReplies] = useState(initialReplies);
+  const router = useRouter();
+  const [localReplies, setLocalReplies] = useState<{ initial: BookingReply[]; rows: BookingReply[] } | null>(null);
+  const replies = localReplies?.initial === initialReplies ? localReplies.rows : initialReplies;
+  const [answerNotice, setAnswerNotice] = useState<{ id: string; text: string } | null>(null);
   const [settings, setSettings] = useState(initialSettings);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -49,16 +53,18 @@ export function BookingInboxClient({
   const checksStale = Boolean(refreshed?.stale && checks);
   const checksByReply = new Map((checks ?? []).map((check) => [check.id, check]));
 
-  async function reload(message: string) {
+  async function reload(message: string, reportId?: string) {
     const [nextReplies, nextSettings] = await Promise.allSettled([
       apiFetch<BookingReply[]>("/booking-replies"),
       apiFetch<BookingReplySettings>("/booking-replies/settings")
     ]);
-    if (nextReplies.status === "fulfilled") setReplies(nextReplies.value);
+    if (nextReplies.status === "fulfilled") setLocalReplies({ initial: initialReplies, rows: nextReplies.value });
     if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
-    setNotice(nextReplies.status === "rejected" || nextSettings.status === "rejected"
+    const result = nextReplies.status === "rejected" || nextSettings.status === "rejected"
       ? `${message} Some inbox details could not be refreshed. Reload the page before repeating this action.`
-      : message);
+      : message;
+    if (reportId) setAnswerNotice({ id: reportId, text: result });
+    else setNotice(result);
     if (initialOfferChecks !== undefined) {
       const fresh = await apiFetch<OfferCheckView[]>("/offer-check").catch(() => null);
       setLocalChecks((current) => fresh
@@ -107,6 +113,7 @@ export function BookingInboxClient({
   async function action(id: string, path: string, json?: unknown) {
     if (!canManage) return;
     setBusy(`${path}-${id}`);
+    setAnswerNotice(null);
     setNotice(null);
     try {
       await apiFetch(`/booking-replies/${id}/${path}`, {
@@ -114,7 +121,10 @@ export function BookingInboxClient({
         ...(json ? { json } : {})
       });
       let message = "Reply updated.";
-      if (path === "apply-terms") {
+      if (path === "answer-report") {
+        message = (json as { action: string }).action === "undo"
+          ? "Record corrected. No messages changed." : "Recorded for this band. Nothing was sent.";
+      } else if (path === "apply-terms") {
         message = BOOKING_TERMS_APPLIED_COPY;
       } else if (path === "prepare-approval") {
         message = "Reply draft is waiting in Approvals.";
@@ -127,9 +137,12 @@ export function BookingInboxClient({
           ? `Date held on ${new Date(`${date}T12:00:00.000Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}. Nothing was sent and no calendar was changed.`
           : "Date held. Nothing was sent and no calendar was changed.";
       }
-      await reload(message);
+      await reload(message, path === "answer-report" ? id : undefined);
+      if (path === "answer-report" || path === "prepare-approval") router.refresh();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Action failed");
+      const text = error instanceof Error ? error.message : "Action failed";
+      if (path === "answer-report") setAnswerNotice({ id, text });
+      else setNotice(text);
     } finally {
       setBusy(null);
     }
@@ -238,6 +251,7 @@ export function BookingInboxClient({
               canManage={canManage}
               busy={busy}
               aiEnabled={settings.aiAnalysisEnabled}
+              answerNotice={answerNotice?.id === reply.id ? answerNotice.text : null}
               onAction={action}
             />
           ))}
@@ -255,6 +269,7 @@ function ReplyCard({
   canManage,
   busy,
   aiEnabled,
+  answerNotice,
   onAction
 }: {
   artistId: string | null;
@@ -264,6 +279,7 @@ function ReplyCard({
   canManage: boolean;
   busy: string | null;
   aiEnabled: boolean;
+  answerNotice: string | null;
   onAction: (id: string, path: string, json?: unknown) => Promise<void>;
 }) {
   const [subject, setSubject] = useState(
@@ -277,6 +293,9 @@ function ReplyCard({
   const reviewOnly = Boolean(reply.analyzedAt && !reply.suggestedReplyBody &&
     (reply.intent === "unknown" || reply.intent === "decline" || reply.intent === "out_of_office"));
   const provenance = replyProvenance(reply, artistSlug);
+  const answer = reply.answer;
+  const needsDraft = !answer || answer.state === "none";
+  const hasBookingDecision = next.code === "apply_terms" || next.code === "confirm_booking";
   const controls = (
     <>
       <AskGrokBot
@@ -313,7 +332,7 @@ function ReplyCard({
         </>
       ) : null}
 
-      <div className="mt-4 grid gap-2">
+      {needsDraft ? <div className="mt-4 grid gap-2">
         <input
           disabled={!canManage}
           aria-label="Reply subject"
@@ -337,7 +356,7 @@ function ReplyCard({
         >
           Preview & request approval
         </button>
-      </div>
+      </div> : null}
     </>
   );
 
@@ -379,6 +398,44 @@ function ReplyCard({
         </p>
       ) : null}
 
+      {answer ? (
+        <div className="mt-3 space-y-2 text-sm wrap-anywhere" data-testid="answer-status">
+          {answer.next ? <p className="font-semibold">{answer.next}</p> : null}
+          {answer.state === "waiting" ? <a href="/approvals" className="sb-btn-secondary inline-flex min-h-11">Open Approvals</a> : null}
+          {answer.last ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-0)] px-3 py-2">
+              <p className="text-[var(--text-secondary)]">
+                {answer.followUps ? "Follow-up" : "Answer"} reported · {answer.last.channel === "other" ? "other channel" : answer.last.channel}
+                <br /><time dateTime={answer.last.at}>{new Date(answer.last.at).toLocaleString("en-US", {
+                  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short"
+                })}</time>
+              </p>
+              {canManage ? <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
+                onClick={() => void onAction(reply.id, "answer-report", { action: "undo", version: answer.version })}>
+                Undo report
+              </button> : null}
+            </div>
+          ) : null}
+          {answer.report && canManage ? (
+            <details key={answer.version}>
+              <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--accent)]">
+                {answer.report === "follow_up" ? "I already followed up" : "I already answered"}
+              </summary>
+              <p className="mb-2 text-[var(--text-secondary)]">How did you reply? Choose one to record it for the band. Nothing will be sent.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["email", "phone", "text", "other"] as const).map(channel => (
+                  <button key={channel} type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
+                    onClick={() => void onAction(reply.id, "answer-report", { action: answer.report, channel, version: answer.version })}>
+                    {{ email: "Email", phone: "Phone", text: "Text", other: "Other" }[channel]}
+                  </button>
+                ))}
+              </div>
+            </details>
+          ) : null}
+          {answerNotice ? <p role="status">{answerNotice}</p> : null}
+        </div>
+      ) : null}
+
       {offerCheck ? <OfferCheckCard key={offerCheck.version} check={offerCheck} artistId={artistId} canManage={canManage} /> : null}
 
       <ReplyReadFacts
@@ -389,12 +446,12 @@ function ReplyCard({
         onHold={(date, expiresOn) => void onAction(reply.id, "place-hold", { date, expiresOn })}
       />
 
-      <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
+      {needsDraft || hasBookingDecision ? <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
         Next: {next.nextAction}
-      </p>
+      </p> : null}
       {reviewOnly ? (
         <details className="mt-3">
-          <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">More options and reply draft</summary>
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{needsDraft ? "More options and reply draft" : "More options"}</summary>
           {controls}
         </details>
       ) : controls}
