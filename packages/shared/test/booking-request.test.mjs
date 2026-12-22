@@ -524,3 +524,21 @@ test("unknown text after a year cannot silently select the first city", () => {
     assert.equal(render({...plan,days:[5],limited:false}).body,undefined,connector);
   }
 });
+
+test("choosing a year later cannot hide a second destination", () => {
+  for (const join of ["as well as", "&", "+", "along with", "then", "vs", "barring that", "failing that"]) {
+    for (const when of ["March", "March 2027", "May", "July 2027"]) {
+      const plan = parse("Find us an opening slot in Tulsa in " + when + " " + join + " Austin.");
+      assert.equal(plan.city,"",when + join);
+      assert.equal(render({...plan,year:"2027",days:[5],limited:false}).body,undefined);
+    }
+  }
+});
+
+test("May at the end of a list stays a calendar option", () => {
+  for (const separator of [", ", " / ", " & ", " or ", " and ", ". Or ", "; "]) {
+    const plan = parse("Find us a Friday opening slot in Tulsa in March 2027" + separator + "May.");
+    assert.equal(plan.month,"",separator);
+    assert.equal(render(plan).body,undefined);
+  }
+});

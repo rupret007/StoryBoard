@@ -276,3 +276,9 @@ test("past actions keep the original chat route", () => {
     assert.equal(route.classifyManagerAssistant("Find a show that we " + action + " in Tulsa in 2025").route,"chat",action);
   }
 });
+
+test("passive history queries in the drawer stay in chat", () => {
+  for (const detail of ["that sold out in Tulsa in 2025","that was cancelled"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show " + detail).route,"chat",detail);
+  }
+});

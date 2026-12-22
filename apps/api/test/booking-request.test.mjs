@@ -201,3 +201,10 @@ test("lookups with a completed action stay out of the private planner", () => {
     assert.equal(answerModule.askIntent("Find a show that we " + action + " in Tulsa in 2025").kind,"overview",action);
   }
 });
+
+test("searches for show records and missing lyrics keep their prior intent", () => {
+  for (const detail of ["that sold out in Tulsa in 2025","that was cancelled","that got postponed","which went well"]) {
+    assert.equal(answerModule.askIntent("Find a show " + detail).kind,"overview",detail);
+  }
+  assert.equal(answerModule.askIntent("Find a show with missing lyrics").kind,"missing_lyrics");
+});
