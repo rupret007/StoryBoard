@@ -31,7 +31,9 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.getByLabel("Note", { exact: true }).fill("Friday at the room");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   for (const platform of ["Facebook", "Instagram", "YouTube"]) {
-    await expect(page.getByRole("textbox", { name: `${platform} caption`, exact: true })).toBeVisible();
+    const field = page.getByRole("textbox", { name: `${platform} caption`, exact: true });
+    await expect(field).toBeVisible();
+    await field.fill("Friday at the room.");
   }
   await expect(page.getByRole("textbox", { name: "TikTok caption" })).toHaveCount(0);
   const sent = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
@@ -54,8 +56,107 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-social.png" });
 
   await page.getByTestId("social-metricool-handoff").click();
-  await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("7600605");
-  await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("autoPublish");
+  const sharedCopy = page.getByTestId("social-metricool-handoff-text");
+  await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
+  await expect(page.getByTestId("social-approve-and-post")).toHaveText("Simulation complete");
+  await expect(sharedCopy.getByRole("button")).toHaveCount(1);
+  const sharedNames = sharedCopy.getByRole("heading");
+  for (const label of ["Facebook", "Instagram", "YouTube"]) await expect(sharedNames).toContainText(label);
+  await expect(sharedCopy).toContainText("YouTube title: Friday at the room");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => { document.body.dataset.sharedCaption = text; }
+    } });
+  });
+  await sharedCopy.getByRole("button", { name: "Copy shared caption" }).click();
+  await expect(sharedCopy).toContainText("Shared caption copied.");
+  expect(await page.evaluate(() => document.body.dataset.sharedCaption)).toBe("Friday at the room.");
+  await expect(sharedCopy.locator("pre")).toBeHidden();
+  await expect(sharedCopy).toContainText("Keep the upload private in YouTube.");
+  await sharedCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-shared.png" });
+  await sharedCopy.getByText("Metricool details").click();
+  await expect(sharedCopy.locator("pre")).toBeVisible();
+  const payload = JSON.parse(await sharedCopy.locator("pre").innerText());
+  expect(payload.blogId).toBe("7600605");
+  expect(JSON.parse(payload.info)).toMatchObject({ autoPublish: false, youtubeData: { privacy: "private" } });
+
+  // Distinct approved captions per network must never collapse into one ambiguous Metricool
+  // payload: no single JSON payload is offered, and the manual per-network copy is explained.
+  // Supply tags on the synthetic draft before review. Approval, persistence and handoff use the real API.
+  let taggedDrafts = 0;
+  await page.route(api + "/social/drops", async route => {
+    const request = route.request();
+    if (request.method() !== "POST" || request.postDataJSON()?.note !== "Saturday matinee") {
+      return route.continue();
+    }
+    taggedDrafts++;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const json = await response.json();
+    for (const target of json.targets) if (target.platform === "youtube") target.tags = ["live", "rock band"];
+    await route.fulfill({ response, json });
+  });
+  await page.getByLabel("Note", { exact: true }).fill("Saturday matinee");
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Facebook caption", exact: true }).fill("Doors open at noon.");
+  await page.getByRole("textbox", { name: "Instagram caption", exact: true }).fill("See you at the matinee.");
+  await page.getByRole("textbox", { name: "YouTube caption", exact: true }).fill("Watch the set.");
+  await page.getByLabel("YouTube title").fill("Saturday matinee");
+  await expect(page.getByText("Tags: live, rock band", { exact: true })).toBeVisible();
+  expect(taggedDrafts).toBe(1);
+  const sentDistinct = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
+  await page.getByTestId("social-approve-and-post").click();
+  expect((await sentDistinct).ok()).toBe(true);
+  await page.getByTestId("social-metricool-handoff").click();
+  const manualCopy = page.getByTestId("social-metricool-handoff-text");
+  await expect(manualCopy).toContainText("different approved captions");
+  await expect(manualCopy).toContainText("by hand");
+  await expect(manualCopy.getByRole("button")).toHaveCount(3);
+  await expect(manualCopy.getByRole("button", { name: "Copy shared caption" })).toHaveCount(0);
+  await expect(manualCopy).toContainText("Doors open at noon.");
+  await expect(manualCopy).toContainText("See you at the matinee.");
+  await expect(manualCopy).toContainText("Title: Saturday matinee");
+  await expect(manualCopy).toContainText("Watch the set.");
+  await expect(manualCopy.locator("pre")).toHaveCount(0);
+  await expect(manualCopy.getByText("Tags: live, rock band", { exact: true })).toBeVisible();
+  await expect(manualCopy.getByText("Keep the upload private in YouTube.")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => {
+        if (text !== "Watch the set.") throw new Error("Unavailable");
+        document.body.dataset.copiedCaption = text;
+      }
+    } });
+  });
+  const copyYoutube = manualCopy.getByRole("button", { name: "Copy YouTube caption" });
+  expect((await copyYoutube.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await copyYoutube.click();
+  await expect(manualCopy).toContainText("YouTube caption copied.");
+  expect(await page.evaluate(() => document.body.dataset.copiedCaption)).toBe("Watch the set.");
+  await manualCopy.getByRole("button", { name: "Copy Instagram caption" }).click();
+  await expect(manualCopy).toContainText("Select the caption and copy it manually.");
+  await manualCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-handoff.png" });
+
+  // Failure case: an oversize caption is refused with an actionable error, never silently truncated.
+  await page.getByLabel("Note", { exact: true }).fill("Oversize caption check");
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await expect(page.getByText("Tags: live, rock band", { exact: true })).toHaveCount(0);
+  expect(taggedDrafts).toBe(1);
+  await page.getByRole("textbox", { name: "Facebook caption", exact: true }).fill("x".repeat(5001));
+  const sentOversize = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
+  await page.getByTestId("social-approve-and-post").click();
+  expect((await sentOversize).ok()).toBe(true);
+  await page.getByTestId("social-metricool-handoff").click();
+  const error = page.getByTestId("social-handoff-error");
+  await expect(error).toContainText("5000 character limit");
+  await error.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-error.png" });
+  await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
+
   const reread = await (await page.request.get(`${api}/social/posts/${posted.id}`, { headers })).json();
   expect(reread.status).toBe("simulated");
   expect(reread.metricoolPostId ?? null).toBeNull();

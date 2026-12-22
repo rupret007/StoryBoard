@@ -686,6 +686,19 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Measure the enabled follow-up approval control after the draft appears. In booking-workspace.spec.ts allow the drawer to settle, retaining the exact 44px threshold and the no-send assertions on phone and desktop.
 - At 390px keep each rank factor paired with its own points and space between rows. Explicitly identify the room default. Assert four visible terms, four values, separation and no horizontal overflow in outreach-profile.spec.ts.
 
+## Metricool handoff caption integrity
+
+- Export one shared payload only for exactly equal approved captions. Keep whitespace intact. Different captions receive separate manual copies with titles and no shared post. Verify both paths on a phone.
+- Blank, oversized and duplicate targets require correction. Never use a private note as a caption or title. Preserve YouTube metadata or ask for an edit before export.
+- Match the approved snapshot before preparing copy. Reject changed or missing target details before the audit write. Display only safe validation errors.
+- Keep output bound to the owner, band, post and revision. A different post must discard the prior copy and ignore late responses.
+- Keep YouTube private in the serialized Metricool payload and in per-network copies. Assert private visibility, unchanged title and exact tag order in shared and distinct-caption cases. Never put YouTube tags on other networks.
+- Show the approved copy before technical details. The phone test supplies synthetic tags before approval and a local clipboard stub. Verify exact copying, the blocked clipboard fallback and the absence of a combined payload when captions differ.
+- Keep Metricool handoff validation free of the publishing adapter. Use the same pure approved-payload parser for preview and execution. lint:deps enforces the send gate. social-band-metricool.test.mjs covers known execution metadata, unknown fields and input preservation.
+- In social-hub.spec.ts tag only the intended synthetic draft POST. Pass other methods through. Verify one tagged response and its absence on the next draft before checking the oversize error.
+- Show one labeled copy control only for exact shared captions. Keep each title, YouTube tags and visibility with its destination. Assert clipboard text, one vs three buttons, no shared action for divergent text and a disabled simulation-complete status in social-hub.spec.ts.
+- Confirm the shared clipboard result in a complete status message. Assert both the announcement and exact clipboard text on a phone in social-hub.spec.ts.
+
 ## Booking reply eligibility
 - Keep named dates as evidence. Only eligible invitations may supply a date for a hold. Recheck cancellations, revised times, fees, negation, quoted offers, opt-outs and automated replies in campaign-reply-read.test.mjs and logged-reply.test.mjs.
 - A vacancy created by another act is actionable only with a clear invitation and one eligible date. Reject ambiguous or mixed changes, including unrelated requests to take photos.
