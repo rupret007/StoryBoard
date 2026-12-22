@@ -446,9 +446,14 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     return base("needs_research", "Check which address takes bookings.", "Saved contacts disagree. Confirm the right inbox before drafting.", "qualified_prospect", main.evidenceOn, main.href);
   }
   const market = scope.market;
-  if ((market.city.trim() && main.city.trim().toLowerCase() !== market.city.trim().toLowerCase()) ||
-      (market.region?.trim() && main.region?.trim() && main.region.trim().toLowerCase() !== market.region.trim().toLowerCase())) {
-    return base("needs_research", "Check the destination.", "The saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
+  const city = market.city.trim().toLowerCase();
+  const region = market.region?.trim().toLowerCase();
+  const differentMarket = records.some(row =>
+    (city && row.city.trim().toLowerCase() !== city) ||
+    (region && row.region?.trim() && row.region.trim().toLowerCase() !== region)
+  );
+  if (differentMarket) {
+    return base("needs_research", "Check the destination.", "A saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
   }
   if (scope.sender.state === "disconnected") {
     return base("blocked", "Review the saved booking contact.", "Gmail is disconnected. You can check the venue and buyer here. A saved address is not a green light to send.", "qualified_prospect", main.evidenceOn, main.href);

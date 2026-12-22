@@ -1,5 +1,7 @@
 "use client";
 
+import { BookingRecordFocus } from "../booking/booking-record-focus";
+
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { CheckCircle2, MailCheck, Plus, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -264,6 +266,7 @@ export function BookingCampaignsClient({
       {!firstRunPitch && campaignsLoaded && initialCampaigns.length > 0 && (
         <div className="space-y-5">
           <h2 className="text-2xl font-semibold tracking-tight">Saved campaigns</h2>
+          <BookingRecordFocus prefix="campaign-recipient-" />
           {initialCampaigns.map((campaign) => (
             <CampaignCard
               key={campaign.id}

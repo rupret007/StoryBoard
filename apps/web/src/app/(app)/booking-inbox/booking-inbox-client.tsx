@@ -1,5 +1,7 @@
 "use client";
 
+import { BookingRecordFocus } from "../booking/booking-record-focus";
+
 import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, bookingReplySyncNotice, type OfferCheckView } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
@@ -225,6 +227,7 @@ export function BookingInboxClient({
         />
       ) : (
         <div className="space-y-3">
+          <BookingRecordFocus prefix="reply-" />
           {replies.map((reply) => (
             <ReplyCard
               key={`${reply.id}-${reply.analyzedAt ?? "unread"}`}
