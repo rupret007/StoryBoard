@@ -66,22 +66,27 @@ export function parseBookingRequest(input: string): BookingRequest {
   // A weekday in the place name is not an instruction. Remove the entered spelling before expanding aliases.
   const at = place ? text.toLowerCase().indexOf(" in " + place.toLowerCase()) : -1;
   const dates = at < 0 ? text : text.slice(0, at) + " " + text.slice(at + 4 + place.length);
-  const months = [...dates.matchAll(monthWord)].map(m => m[0].toLowerCase());
-  const years = text.match(/\b\d{4}\b/g) ?? [];
+  const months = new Set([...dates.matchAll(monthWord)].map(m => m[0].toLowerCase()));
+  const years = [...new Set(text.match(/\b\d{4}\b/g) ?? [])];
   const days = new Set([...dates.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
-  const opening = /\b(?:opening|opener|support)\b/i.test(text);
-  const headline = /\bheadlin(?:e|ing)\b/i.test(text);
+  // Request a performance role explicitly. Support with a draft, an open calendar
+  // and a poster headline are unrelated. Mixed roles need a choice before drafting.
+  const opening = /\b(?:(?:opening|support) (?:slots?|shows?|gigs?|acts?|sets?)|opener)\b/i.test(text) ||
+    /\b(?:can|could|to|will) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(text);
+  const headline = /\b(?:headline|headlining) (?:slots?|shows?|gigs?|sets?)\b/i.test(text) ||
+    /\b(?:can|could|to|will) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(text);
+  const either = /\b(?:open(?:ing)?|opener|support|headlin(?:e|ing))\s*(?:\bor\b|\band\b|\/)\s*(?:open(?:ing)?|opener|support|headlin(?:e|ing))\b/i.test(text);
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
   const limited = range.test(text) ||
     /\b(?:except\w*|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
   return {
     city: validCity(city) ? city : "",
-    month: months.length === 1 ? bookingMonths.find(name => name.toLowerCase() === months[0]) ?? "" : "",
+    month: months.size === 1 ? bookingMonths.find(name => months.has(name.toLowerCase())) ?? "" : "",
     year: years.length === 1 ? years[0]! : "",
     ...(limited && { limited: true }),
     days: limited ? [] : bandWeekdays.flatMap((name, i) => days.has(name.toLowerCase()) ? [i] : []),
-    slot: opening === headline ? "" : opening ? "opening" : "headline"
+    slot: either || opening === headline ? "" : opening ? "opening" : "headline"
   };
 }
 

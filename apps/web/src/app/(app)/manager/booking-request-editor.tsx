@@ -27,6 +27,12 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const change = (patch: Partial<BookingRequest>) => setFields({ ...fields, ...patch });
   const text = { subject: edits.subject ?? draft.subject ?? "", body: edits.body ?? draft.body ?? "" };
 
+  const closeControl = confirmClose ? <div className="flex flex-wrap items-center gap-2">
+      <p className="w-full">Discard this private plan and its edits?</p>
+      <button type="button" ref={keep} className="sb-btn-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button>
+      <button type="button" className="sb-btn-ghost" onClick={close}>Discard plan</button>
+    </div> : <button type="button" className="sb-btn-ghost" onClick={() => setConfirmClose(true)}>Close plan</button>;
+
   return <div className="min-w-0 space-y-3 wrap-anywhere text-sm">
     <div role="status">
       <h3 ref={heading} tabIndex={-1} className="font-semibold">Book a show · {bandName}</h3>
@@ -87,7 +93,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       {hasEdits && <p>Your current edits will appear under Previous draft.</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="sb-btn-primary" disabled={!preview.body}>Preview pitch</button>
-        {draft.body && <button type="button" className="sb-btn-secondary" onClick={() => setEditing(false)}>Cancel</button>}
+        {draft.body ? <button type="button" className="sb-btn-secondary" onClick={() => setEditing(false)}>Cancel</button> : closeControl}
       </div>
     </form> : <>
       <button type="button" className="sb-btn-secondary w-full whitespace-normal" onClick={() => {
@@ -106,10 +112,6 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       </details>}
       <p className="text-[var(--text-secondary)]">Still to check · Calendar conflicts, introductions and the right booking contact. Get permission before announcing a show.</p>
     </>}
-    {confirmClose ? <div className="flex flex-wrap items-center gap-2">
-      <p className="w-full">Discard this private plan and its edits?</p>
-      <button type="button" ref={keep} className="sb-btn-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button>
-      <button type="button" className="sb-btn-ghost" onClick={close}>Discard plan</button>
-    </div> : <button type="button" className="sb-btn-ghost" onClick={() => setConfirmClose(true)}>Close plan</button>}
+    {(!editing || draft.body) && closeControl}
   </div>;
 }
