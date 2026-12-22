@@ -668,3 +668,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - The deployment flag can disable a manual run. Never present that flag as live delivery while the booking agent is mock only. Exercise both flag values.
 - A rule approval points to Social for results. A simulation on a real band does not turn it into sample data. Preserve demo labels and withhold public links for simulated, unknown, processing and private results.
 - Check the approval notice alongside the individual Social receipts on a phone. Three simulated posts can all have IDs. The overall result must still describe a simulation, and mixed cases must direct the user to individual platform outcomes.
+- Validate the actual Booking Agent mailbox with a ready sender, full compliance, Auto and the deployment flag on. A generic gate test using a different registry cannot prove the delivery claim.
