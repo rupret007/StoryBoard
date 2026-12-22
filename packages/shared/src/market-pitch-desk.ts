@@ -396,7 +396,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   if (main.campaignClosed && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
     return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", main.evidenceOn, main.recipientHref ?? main.href);
   }
-  if (main.simulationOn && !main.providerSentOn && !main.manualReportOn && !main.gmailDraftOn && !main.pendingApprovalId) {
+  if (main.simulationOn && !main.providerSentOn && !main.manualReportOn && !main.gmailDraftOn && !main.preparedPitchOn && !main.pendingApprovalId) {
     return base("blocked", "Review the test pitch.", "This was a simulation. No email went out from this test.", "simulation", main.simulationOn, main.recipientHref ?? main.href);
   }
   if (main.followUpsComplete && !main.providerSentOn && !main.manualReportOn) {

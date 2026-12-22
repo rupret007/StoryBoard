@@ -230,7 +230,7 @@ export class MarketPitchDeskService {
     const evidenceTime = uncertainId || sendFailed ? blockedTime :
       pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? simulation?.sentAt ?? ready?.updatedAt;
     const recipientId = uncertainId ?? sendFailed?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ??
-      simulation?.recipientId ?? ready?.id ?? recipients[0]?.id;
+      ready?.id ?? simulation?.recipientId ?? recipients[0]?.id;
     return {
       artistId,
       recordId: prospect.id,

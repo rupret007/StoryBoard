@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking pitch receipts
+- An earlier simulation could hide the real pitch waiting for a decision. Prefer the prepared pitch and its link. The market desk test checks both recipient orders and retains the simulation in the evidence list.
 - Home and campaign rows labeled test sends as real. Only disclose the receipt classification for that recipient and link directly to the matching row. Exercise the real list and detail projection in market-pitch-desk, the simulated transport in pitch-send-retry and the labels in who-we-pitched.
 - A realistic-looking message ID inflated the Home total. Require a verified send and preserve sample filters on the original destination, including follow-ups. See home-scorecard.test.mjs.
 - A missing attempt time broke the summary. Keep an undated claim separate from a dated receipt and allow both to render, as checked by the missing delivery timestamps test.
