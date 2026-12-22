@@ -312,7 +312,7 @@ export function ControlledAutomationCard({
           <span className="sb-kicker">Controlled Automation</span>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">How much Duder does on its own</h2>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            Set each channel to Draft only, Approve first, or Auto within rules. Every band starts on Approve first.
+            Every band starts on Approve first. Booking email and social comment replies are simulated. Only eligible social posts can publish automatically.
           </p>
         </div>
 
@@ -353,7 +353,7 @@ export function ControlledAutomationCard({
           <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-2">
             <dt className="text-xs text-[var(--text-muted)]">Auto channels</dt>
             <dd className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-              {paused ? "Paused" : `${state.channels.filter((c) => c.autoSending).length} of ${automationChannels.length}`}
+              {paused ? "Paused" : `${state.autoChannels} of ${automationChannels.length}`}
             </dd>
           </div>
           <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-2">

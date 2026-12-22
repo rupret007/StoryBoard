@@ -51,3 +51,46 @@ test("visitors see delivery limits before joining, at each setting and beside Pr
   }
   expect(writes).toEqual([]);
 });
+
+test("owners see simulated replies at the default and after a read-only Auto refresh", async ({ page }) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Automation fixture " + Date.now() }
+  });
+  expect(created.ok()).toBe(true);
+  const { artistId } = await created.json();
+  expect((await page.request.post(api + "/auth/session/artist", {
+    headers: { origin: web }, data: { artistId }
+  })).ok()).toBe(true);
+  await page.goto("/settings#controlled-automation");
+  const card = page.getByTestId("controlled-automation");
+  const booking = card.getByTestId("automation-explain-booking_email_replies");
+  await expect(booking).toContainText("simulated");
+  await expect(card.getByTestId("automation-explain-social_replies")).toContainText("simulated");
+  await expect(card.getByTestId("automation-mode-social_posts")).toContainText("Approve first");
+
+  // Change the browser's view of the read only. No saved dial or real provider is used.
+  await page.route("**/automation", async route => {
+    if (route.request().method() !== "GET") return route.abort();
+    const response = await route.fetch();
+    const view = await response.json();
+    await route.fulfill({ response, json: {
+      ...view, inQuietHours: false,
+      settings: { ...view.settings, bookingEmailRepliesLevel: "AUTO_WITHIN_RULES", socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES" }
+    } });
+  });
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(card.getByTestId("automation-kill-switch")).toContainText("replies are simulated", { timeout: 1200 });
+  }).toPass({ timeout: 12000 });
+  await expect(booking).toContainText("No message reaches");
+  await expect(card.getByTestId("automation-explain-social_posts")).toContainText("live publishing");
+  await expect(card.getByTestId("automation-explain-social_replies")).toContainText("No message reaches");
+  await booking.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-settings.png" });
+});

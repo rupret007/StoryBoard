@@ -216,7 +216,7 @@ test("channel state follows the evaluator: draft, paused, approve, cap, quiet, a
   const today = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
   assert.equal(describeAutomationState({ settings: defaults, today, inQuietHours: false }).top, "human_only");
   const one = describeAutomationState({ settings: { ...defaults, socialRepliesLevel: "AUTO_WITHIN_RULES" }, today: { ...today, social_replies: 4 }, inQuietHours: false });
-  assert.deepEqual([one.top, one.autoChannels, one.anyAutoSending, one.usedToday], ["auto_active", 1, true, 4]);
+  assert.deepEqual([one.top, one.autoChannels, one.anyAutoSending, one.usedToday], ["auto_active", 1, false, 4]);
   const paused = describeAutomationState({ settings: { ...auto, pausedAll: true }, today, inQuietHours: false });
   assert.deepEqual([paused.top, paused.anyAutoSending], ["paused", false]);
 });
@@ -233,12 +233,14 @@ test("top banner copy separates paused, human only, and Auto channels held by ca
   const today = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
   const all = { ...defaultBandAutomationSettings, bookingEmailRepliesLevel: "AUTO_WITHIN_RULES", socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES" };
   const live = automationTopBannerCopy(describeAutomationState({ settings: all, today, inQuietHours: false }));
-  assert.deepEqual(live, { title: "Auto active on 3 of 3 channels", detail: "Routine items on Auto channels send on their own. Pause stops every auto run right away." });
+  assert.equal(live.title, "Auto active on 3 of 3 channels");
+  assert.match(live.detail, /replies are simulated/i);
+  assert.match(live.detail, /connected account with live publishing enabled/);
   const quiet = automationTopBannerCopy(describeAutomationState({ settings: all, today, inQuietHours: true }));
   assert.equal(quiet.title, "Auto set on 3 of 3 channels, none sending right now", "never says Auto active when nothing can send");
   assert.match(quiet.detail, /Every Auto channel is held by the daily cap or quiet hours/);
   const capped = automationTopBannerCopy(describeAutomationState({ settings: all, today: { ...today, social_posts: 5 }, inQuietHours: false }));
-  assert.match(capped.detail, /^2 of 3 Auto channels can send/);
+  assert.match(capped.detail, /^2 of 3 Auto channels are within their limits/);
   assert.equal(automationTopBannerCopy(describeAutomationState({ settings: { ...all, pausedAll: true }, today, inQuietHours: false })).title, "All automation paused");
   assert.equal(automationTopBannerCopy(describeAutomationState({ settings: defaultBandAutomationSettings, today, inQuietHours: false })).title, "Human approval on all channels");
   for (const copy of [live, quiet, capped]) assert.doesNotMatch(copy.title + copy.detail, /[\u2013\u2014]/);
@@ -250,5 +252,29 @@ test("an invalid usage count fails closed like the evaluator", () => {
   for (const bad of [-1, Number.NaN, 1.5]) {
     const s = describeAutomationChannelState({ settings: auto, channel: "social_posts", todayAutoCount: bad, inQuietHours: false });
     assert.deepEqual([s.state, s.autoSending, s.remaining], ["cap_reached", false, 0]);
+  }
+});
+
+test("all reply settings disclose simulation and social posts require live publishing", () => {
+  const today = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
+  for (const level of shared.automationLevels) {
+    const settings = { ...defaults, bookingEmailRepliesLevel: level, socialRepliesLevel: level, socialPostsLevel: level };
+    for (const input of [{}, { pausedAll: true }, { inQuietHours: true }, { count: 101 }]) {
+      const state = shared.describeAutomationState({
+        settings: { ...settings, pausedAll: !!input.pausedAll },
+        today: input.count ? { booking_email_replies: input.count, social_posts: input.count, social_replies: input.count } : today,
+        inQuietHours: !!input.inQuietHours
+      });
+      for (const row of state.channels) {
+        assert.doesNotMatch(row.explanation, /until you tap send|^Sends on its own/i);
+        if (row.channel === "social_posts") {
+          if (row.state === "auto_active") assert.match(row.explanation, /connected account.*live publishing/i);
+        } else {
+          assert.match(row.explanation, /simulated/i);
+          assert.equal(row.autoSending, false);
+        }
+      }
+      assert.doesNotMatch(shared.automationTopBannerCopy(state).detail, /send on their own/i);
+    }
   }
 });
