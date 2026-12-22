@@ -28,6 +28,9 @@ function guardedPitch(artistId, venueId) {
 
 async function removeArtists(db, artists) {
   const where = { artistId: { in: artists } };
+  // Campaign recipients restrict deletion of the band's prospects.
+  await db.bookingCampaign.deleteMany({ where });
+  assert.equal(await db.bookingCampaign.count({ where }), 0, "fixture campaigns survived teardown");
   await db.auditEvent.deleteMany({ where });
   await db.artist.deleteMany({ where: { id: { in: artists } } });
   assert.equal(await db.auditEvent.count({ where }), 0, "fixture audit events survived teardown");
@@ -171,7 +174,6 @@ test("an A-only owner cannot select band B or access B records inside band A", a
   const artists = [], operators = [];
   t.after(async () => {
     try {
-      await db.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
       await db.memberLedgerEntry.deleteMany({ where: { artistId: { in: artists } } });
       await removeArtists(db, artists);
       await db.operator.deleteMany({ where: { id: { in: operators } } });
