@@ -1,0 +1,101 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+
+test("Book a show and Ask keep the same destination and dates in a private phone draft", async ({ page }) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const added = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId, name: "Lantern Parade " + Date.now() }
+  });
+  expect(added.ok()).toBe(true);
+  const { artistId } = await added.json();
+  const select = async (id: string) => {
+    expect((await page.request.post(api + "/auth/session/artist", { headers: { origin }, data: { artistId: id } })).ok()).toBe(true);
+  };
+  await select(artistId);
+  const calls: string[] = [];
+  page.on("request", r => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() === "POST" && /manager|approv|calendar|social|book|publish|send|draft/.test(path)) calls.push(path);
+  });
+  const year = String(new Date().getUTCFullYear() + 1);
+  const input = page.locator("#storyboard-question");
+  const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const body = panel.getByLabel("Pitch draft", { exact: true });
+  const shot = async (name: string) => {
+    await panel.evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-" + name + ".png" });
+  };
+  try {
+    await page.goto("/dashboard");
+    const goal = "Find us a Friday or Saturday opening slot in Oklahoma City in March " + year +
+      ". Check who we know, prepare a pitch and help us promote the show if we get booked.";
+    await input.fill(goal);
+    await button("Ask").click();
+    await expect(body).toHaveValue(new RegExp("opening slot in Oklahoma City on a Friday or Saturday in March " + year));
+    const text = await body.inputValue();
+    await expect(panel.getByLabel("Subject", { exact: true })).toHaveValue("Opening slot in Oklahoma City for March " + year);
+    await shot("opening");
+    const summary = panel.locator("summary").filter({ hasText: "Your original request" });
+    await summary.press("Enter");
+    await expect(panel.getByText(goal, { exact: true })).toBeVisible();
+    await summary.press("Enter");
+    await body.fill(text + "\nCustom private edit");
+    await button("Edit city, dates or slot").click();
+    await panel.getByLabel("Destination city").fill("Tulsa");
+    await button("Cancel").click();
+    await expect(body).toHaveValue(text + "\nCustom private edit");
+    await button("Edit city, dates or slot").click();
+    await panel.getByLabel("Destination city").fill("Tulsa");
+    await button("Preview pitch").click();
+    await expect(body).toHaveValue(/in Tulsa on a Friday or Saturday/);
+    await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
+    await expect(panel.getByText(/Custom private edit/)).toBeVisible();
+    await button("Close plan").click();
+    await button("Keep editing").click();
+    await expect(body).toHaveValue(/in Tulsa/);
+    await button("Close plan").click();
+    await button("Discard plan").click();
+    await expect(input).toHaveValue(goal);
+    await input.clear();
+    await button("Book a show").click();
+    await panel.getByLabel("Destination city").fill("Oklahoma City");
+    await panel.getByLabel("Month").selectOption("March");
+    await panel.getByLabel("Year").fill(year);
+    await panel.getByLabel("What do you want to play?").selectOption("opening");
+    for (const name of ["Friday", "Saturday"]) {
+      const night = button(name);
+      await night.click();
+      await expect(night).toHaveAttribute("aria-pressed", "true");
+      const box = await night.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    await shot("preset");
+    await button("Preview pitch").click();
+    await expect(body).toHaveValue(text);
+    await page.goto("/duder");
+    await input.fill("Find us an opening slot in Tulsa on Thursdays in April.");
+    await button("Ask").click();
+    await expect(panel).toContainText("Which year");
+    await expect(button("Preview pitch")).toBeDisabled();
+    await shot("year");
+    await panel.getByLabel("Year").fill(year);
+    await button("Preview pitch").click();
+    await expect(body).toHaveValue(new RegExp("in Tulsa on a Thursday in April " + year));
+    await shot("thursday");
+    await select(sourceArtistId);
+    await page.reload();
+    await expect(input).toHaveValue("");
+    await expect(body).toHaveCount(0);
+    expect(calls).toEqual(["/manager/ask", "/manager/ask", "/manager/ask"]);
+  } finally {
+    await select(sourceArtistId);
+  }
+});
