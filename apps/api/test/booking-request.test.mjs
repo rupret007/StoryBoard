@@ -115,3 +115,11 @@ test("a primary booking request keeps a secondary hold or social check in the or
   assert.equal(answerModule.askIntent("Check any holds").kind,"holds");
   assert.equal(answerModule.askIntent("Help with Instagram posts").kind,"social_status");
 });
+
+test("the primary request remains in front of secondary lookups", () => {
+  const first = "Find us a Friday opening slot in Tulsa in March 2027. ";
+  for (const extra of ["Check for conflicts with our next show.", "Check our next rehearsal.", "Find missing lyrics for the next show.", "Check average show pay."]) {
+    assert.equal(answerModule.askIntent(first + extra).kind, "booking_request", extra);
+  }
+  assert.equal(answerModule.askIntent("Find a show from March 2025").kind,"overview");
+});

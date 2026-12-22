@@ -222,3 +222,7 @@ test("the manager drawer preserves the original chat route for schedule lookups"
     assert.equal(route.classifyManagerAssistant(text).route, "chat", text);
   }
 });
+
+test("a search for a show from a date stays out of the booking editor", () => {
+  assert.equal(route.classifyManagerAssistant("Find a show from March 2025").route,"chat");
+});

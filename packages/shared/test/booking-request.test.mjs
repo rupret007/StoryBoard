@@ -381,3 +381,12 @@ test("searches for a previous performance do not start a pitch", () => {
   assert.equal(shared.isBookingRequest("Find a show from last year"),false);
   assert.equal(shared.isBookingRequest("Find us a show where we played Jolene"),false);
 });
+
+test("repeating the original dates does not hide a different city", () => {
+  const query = "Find us a Friday opening slot in Tulsa in March 2027. ";
+  for (const extra of ["Or Austin in March 2027.", "Austin is fine too.", "Dallas is also an option.", "Austin or Dallas."]) {
+    const request = parse(query + extra);
+    assert.equal(request.city, "", extra);
+    assert.equal(render(request).body, undefined, extra);
+  }
+});
