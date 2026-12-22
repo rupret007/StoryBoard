@@ -108,14 +108,9 @@ test("a band-local day before the follow-up calendar day is not due", async () =
       updatedAt: new Date("2026-06-01T18:00:00.000Z"),
       contact: { artistId: "band-a", email: "booker@example.test" },
       opportunity: null,
-      campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+      campaign: { id: "push", artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
       replies: [],
-      deliveries: [{
-        status: "sent",
-        sentAt: new Date("2026-06-01T18:00:00.000Z"),
-        createdAt: new Date("2026-06-01T18:00:00.000Z"),
-        approval: { id: "approval-1", artistId: "band-a", status: "executed", payload: {}, executionAttemptedAt: new Date("2026-06-01T18:00:00.000Z") }
-      }]
+      deliveries: [sentDelivery("recipient-1", new Date("2026-06-01T18:00:00.000Z"))]
     }]
   });
   const { client: db, writes } = client(fixturesFor([sent], { gmail: { status: "active", accountLabel: "band@example.test" } }));
@@ -229,14 +224,11 @@ test("two methods on one band day keep the time, recipient and evidence kind tog
     campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
     replies: [], deliveries: []
   };
-  const provider = { ...recipient, id: "provider", manualSendReportedAt: null, updatedAt: at("18:00"), deliveries: [{
-    status: "sent", sentAt: at("18:00"), createdAt: at("17:00"),
-    approval: { id: "ap", artistId: "band-a", status: "executed", payload: {}, executionAttemptedAt: at("18:00") }
-  }] };
+  const provider = pitched("provider", "18");
   for (const [time, expected, label] of [["14:00", "provider", "provider_send"], ["20:00", "manual", "manual_report"]]) {
     const manual = { ...recipient, manualSendReportedAt: at(time) };
     for (const campaignRecipients of [[manual, provider], [provider, manual]]) {
-      const { client: db } = client(fixturesFor([prospect({ campaignRecipients })]));
+      const { client: db } = client(fixturesFor([prospect({ campaignRecipients })], { gmail: bandGmail }));
       const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
       const [action] = desk.venues;
       assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-" + expected);

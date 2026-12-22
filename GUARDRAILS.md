@@ -2,6 +2,11 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking pitch receipts
+- Test sends, a missing receipt or a receipt for someone else could displace a real pitch. Require a matching campaign, recipient, provider message and real send result. Keep simulations, manual reports, failures and unconfirmed attempts distinct in the desk and copied brief. Exercise both show orders in market-pitch-desk.test.mjs.
+- A partial batch compared every address with one buyer. Match each draft by the recipient's position in the campaign or follow-up. Keep the successful recipient's evidence when a different email fails. The partial batch test also checks an actual contact change.
+- Changing senders could turn an earlier pitch into a fresh recommendation. Preserve a verified historical send and require a manual mailbox check when the original sender cannot be verified. The old or private sender test checks the action and hides the unrelated mailbox.
+
 ## Booking reply evidence
 - In CI an early scroll left the draft outside the phone viewport. In booking-answer load the saved reply link, require focus and visibility before repositioning for the image, and check the viewport again. Only the framing step can repeat.
 - A consistent alternate sender could strand a deal. In deal-flow check the same sender or a member-logged call in the original conversation. Allow a reviewed booking without a new draft. Reject an unrelated sender and stale decisions.
