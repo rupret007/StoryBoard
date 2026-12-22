@@ -191,3 +191,18 @@ test("a plausible message identifier without an actual provider receipt does not
   const service = new HomeScorecardService({ client: database({ bookingCampaignDelivery: [simulated, missing] }) });
   assert.equal((await service.read(artistId)).pitchesSent.value, 0);
 });
+
+test("reserved test addresses cannot count as live pitches, including a follow-up", async () => {
+  const deliveries = ["buyer@example.test", "buyer@venue.example.test", "buyer@room.test", "buyer@invalid.invalid",
+    "buyer@example.org", "buyer@club.live"].map((to, i) => {
+    const providerMessageId = "19a003" + i;
+    const approval = approvalFor(to, providerMessageId);
+    if (i % 2 === 0) {
+      approval.payload.followUp = { ...approval.payload.campaign, step: 1 };
+      delete approval.payload.campaign;
+    }
+    return { ...delivery, providerMessageId, approval };
+  });
+  const service = new HomeScorecardService({ client: database({ bookingCampaignDelivery: deliveries }) });
+  assert.deepEqual((await service.read(artistId)).pitchesSent, { state: "available", value: 1 });
+});
