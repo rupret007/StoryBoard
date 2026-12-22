@@ -16,7 +16,7 @@ export type MetricoolBandRecord = z.infer<typeof metricoolBandRecordSchema>;
 export const metricoolYoutubeDataSchema = z.object({
   title: z.string().min(1).max(100),
   type: z.enum(["video", "short"]),
-  privacy: z.enum(["public", "unlisted", "private"]),
+  privacy: z.literal("private"),
   madeForKids: z.boolean(),
   tags: z.array(z.string().min(1).max(40)).max(8)
 });
@@ -48,7 +48,8 @@ export type MetricoolCreateScheduledPost = z.infer<typeof metricoolCreateSchedul
 export const metricoolCopyBundleSchema = z.object({
   network: z.enum(["Facebook", "Instagram", "YouTube"]),
   text: z.string(),
-  title: z.string().nullable()
+  title: z.string().nullable(),
+  youtubeData: metricoolYoutubeDataSchema.optional()
 });
 export type MetricoolCopyBundle = z.infer<typeof metricoolCopyBundleSchema>;
 
@@ -274,17 +275,17 @@ export function buildMetricoolHandoff(input: {
     if (network === "instagram") instagramData = { type: video ? "REEL" : "POST" };
     if (network === "youtube") {
       const title = requireYoutubeTitle(caption, target.title);
-      bundles.push({ network: NETWORK_LABEL[network], text: caption, title });
       if ((target.tags?.length ?? 0) > 8 || target.tags?.some(tag => !tag.trim() || tag.length > 40)) {
         throw new HandoffInputError("Review the YouTube tags. Use up to eight tags of up to 40 characters each.");
       }
       youtubeData = {
         title,
         type: "video",
-        privacy: "public",
+        privacy: "private",
         madeForKids: false,
         tags: [...(target.tags ?? [])]
       };
+      bundles.push({ network: NETWORK_LABEL[network], text: caption, title, youtubeData });
     } else {
       bundles.push({ network: NETWORK_LABEL[network], text: caption, title: target.title ?? null });
     }
@@ -332,6 +333,6 @@ export function buildMetricoolHandoff(input: {
     payload,
     info,
     bundles,
-    notice: "This is a copy for Metricool. autoPublish is off, so Metricool will not publish it by itself. BandDuder has not marked this drop as posted."
+    notice: "Copy the approved captions into Metricool. Automatic publishing is off in this copy. Nothing was scheduled."
   });
 }

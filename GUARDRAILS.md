@@ -657,3 +657,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Blank, oversized and duplicate targets require correction. Never use a private note as a caption or title. Preserve YouTube metadata or ask for an edit before export.
 - Match the approved snapshot before preparing copy. Reject changed or missing target details before the audit write. Display only safe validation errors.
 - Keep output bound to the owner, band, post and revision. A different post must discard the prior copy and ignore late responses.
+- Keep YouTube private in the serialized Metricool payload and in per-network copies. Assert private visibility, unchanged title and exact tag order in shared and distinct-caption cases. Never put YouTube tags on other networks.
+- Show the approved copy before technical details. The phone test supplies synthetic tags before approval and a local clipboard stub. Verify exact copying, the blocked clipboard fallback and the absence of a combined payload when captions differ.

@@ -691,7 +691,10 @@ export function SocialClient({
                   aria-label={`${PLATFORM_LABEL[target.platform]} caption`}
                 />
                 {target.platform === "youtube" ? (
-                  <p className="mt-3 text-xs text-[var(--text-muted)]">YouTube uploads stay private. Publish separately in YouTube Studio.</p>
+                  <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
+                    <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p>
+                    {target.tags.length > 0 && <p className="[overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>}
+                  </div>
                 ) : null}
                 {target.platform === "tiktok" ? (
                   <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -846,6 +849,26 @@ export function SocialClient({
   );
 }
 
+function CopyCaption({ network, text }: { network: string; text: string }) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(network + " caption copied.");
+    } catch {
+      setStatus("Select the caption and copy it manually.");
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="sb-btn-secondary mt-2 min-h-11" aria-label={`Copy ${network} caption`}
+        onClick={() => void copy()}>Copy caption</button>
+      <p role="status" className="text-xs">{status}</p>
+    </>
+  );
+}
+
 function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string }) {
   const [copy, setCopy] = useState<MetricoolHandoffResult | null>(null);
   const [error, setError] = useState("");
@@ -875,22 +898,34 @@ function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string 
         onClick={() => void prepare()}
         disabled={loading}
       >
-        {loading ? "Preparing copy..." : "Copy Metricool handoff"}
+        {loading ? "Preparing copy..." : "View Metricool copy"}
       </button>
       {error ? <p role="alert" data-testid="social-handoff-error" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
       {copy ? (
         <div data-testid="social-metricool-handoff-text" className="mt-3 space-y-3 text-sm text-[var(--text-secondary)]">
           <p role="status">{copy.notice}</p>
-          {copy.compatible ? (
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{JSON.stringify(copy.payload, null, 2)}</pre>
-          ) : null}
           {copy.bundles.map(row => (
             <div key={row.network} className="rounded-lg border border-[var(--border)] p-3 [overflow-wrap:anywhere]">
               <p className="font-semibold text-[var(--text-primary)]">{row.network}</p>
               {row.title ? <p className="mt-1 whitespace-pre-wrap">Title: {row.title}</p> : null}
               <p className="mt-1 whitespace-pre-wrap select-text">{row.text}</p>
+              {row.youtubeData && (
+                <div className="mt-1 space-y-1">
+                  <p>Keep the upload private in YouTube.</p>
+                  {row.youtubeData.tags.length > 0 && (
+                    <p className="whitespace-pre-wrap select-text">Tags: {row.youtubeData.tags.join(", ")}</p>
+                  )}
+                </div>
+              )}
+              <CopyCaption network={row.network} text={row.text} />
             </div>
           ))}
+          {copy.compatible && (
+            <details>
+              <summary className="min-h-11 cursor-pointer content-center font-semibold">Metricool details</summary>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{JSON.stringify(copy.payload, null, 2)}</pre>
+            </details>
+          )}
         </div>
       ) : null}
     </div>

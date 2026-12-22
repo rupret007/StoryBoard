@@ -93,6 +93,14 @@ test("an approved drop with one shared caption becomes a single Metricool MCP pa
   assert.deepEqual(handoff.info.providers.map((row) => row.network), ["facebook", "instagram", "youtube"]);
   assert.equal(handoff.info.youtubeData.madeForKids, false);
   assert.equal(handoff.info.youtubeData.title, "Friday");
+  const youtube = handoff.bundles.find(row => row.network === "YouTube");
+  assert.equal(youtube.youtubeData.privacy, "private");
+  assert.deepEqual(youtube.youtubeData.tags, ["live"]);
+  assert.deepEqual(handoff.info.youtubeData, youtube.youtubeData);
+  assert.deepEqual(JSON.parse(handoff.payload.info).youtubeData, youtube.youtubeData);
+  for (const privacy of ["unlisted", "public"]) {
+    assert.equal(shared.metricoolYoutubeDataSchema.safeParse({ ...youtube.youtubeData, privacy }).success, false);
+  }
   assert.equal(handoff.bundles.length, 3);
   assert.deepEqual(handoff.info.media, ["https://api.example/social/media/asset/public/token"], "http and invalid media URLs are dropped, https media is kept");
   assert.equal(shared.metricoolCreateScheduledPostSchema.parse(handoff.payload).blogId, "7600605");
@@ -111,7 +119,7 @@ test("distinct approved captions per network never collapse into one shared payl
     targets: [
       { platform: "facebook", enabled: true, caption: "Friday at the room.", mediaKind: "photo" },
       { platform: "instagram", enabled: true, caption: "Friday. Nine-ish.", mediaKind: "photo" },
-      { platform: "youtube", enabled: true, caption: "Watch Friday's set.", title: "Friday", mediaKind: "video" }
+      { platform: "youtube", enabled: true, caption: "Watch Friday's set.", title: "Friday", tags: ["live", "rock band"], mediaKind: "video" }
     ]
   });
   assert.equal(handoff.compatible, false);
@@ -124,6 +132,12 @@ test("distinct approved captions per network never collapse into one shared payl
     ["Instagram", "Friday. Nine-ish."],
     ["YouTube", "Watch Friday's set."]
   ]);
+  const [fb, ig, yt] = handoff.bundles;
+  assert.equal(fb.youtubeData, undefined);
+  assert.equal(ig.youtubeData, undefined);
+  assert.equal(yt.youtubeData.privacy, "private");
+  assert.equal(yt.youtubeData.title, yt.title);
+  assert.deepEqual(yt.youtubeData.tags, ["live", "rock band"]);
   assert.match(handoff.notice, /different approved captions/);
   assert.match(handoff.notice, /by hand/);
 });

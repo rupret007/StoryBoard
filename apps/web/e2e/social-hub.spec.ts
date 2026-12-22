@@ -46,11 +46,26 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated - nothing sent");
 
   await page.getByTestId("social-metricool-handoff").click();
-  await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("7600605");
-  await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("autoPublish");
+  const sharedCopy = page.getByTestId("social-metricool-handoff-text");
+  await expect(sharedCopy.locator("pre")).toBeHidden();
+  await expect(sharedCopy).toContainText("Keep the upload private in YouTube.");
+  await sharedCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-shared.png" });
+  await sharedCopy.getByText("Metricool details").click();
+  await expect(sharedCopy.locator("pre")).toBeVisible();
+  const payload = JSON.parse(await sharedCopy.locator("pre").innerText());
+  expect(payload.blogId).toBe("7600605");
+  expect(JSON.parse(payload.info)).toMatchObject({ autoPublish: false, youtubeData: { privacy: "private" } });
 
   // Distinct approved captions per network must never collapse into one ambiguous Metricool
   // payload: no single JSON payload is offered, and the manual per-network copy is explained.
+  // Supply tags on the synthetic draft before review. Approval, persistence and handoff use the real API.
+  await page.route(api + "/social/drops", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const target of json.targets) if (target.platform === "youtube") target.tags = ["live", "rock band"];
+    await route.fulfill({ response, json });
+  }, { times: 1 });
   await page.getByLabel("Note", { exact: true }).fill("Saturday matinee");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
@@ -58,6 +73,7 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.getByRole("textbox", { name: "Instagram caption", exact: true }).fill("See you at the matinee.");
   await page.getByRole("textbox", { name: "YouTube caption", exact: true }).fill("Watch the set.");
   await page.getByLabel("YouTube title").fill("Saturday matinee");
+  await expect(page.getByText("Tags: live, rock band", { exact: true })).toBeVisible();
   const sentDistinct = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
   await page.getByTestId("social-approve-and-post").click();
   expect((await sentDistinct).ok()).toBe(true);
@@ -70,6 +86,23 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await expect(manualCopy).toContainText("Title: Saturday matinee");
   await expect(manualCopy).toContainText("Watch the set.");
   await expect(manualCopy.locator("pre")).toHaveCount(0);
+  await expect(manualCopy.getByText("Tags: live, rock band", { exact: true })).toBeVisible();
+  await expect(manualCopy.getByText("Keep the upload private in YouTube.")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => {
+        if (text !== "Watch the set.") throw new Error("Unavailable");
+        document.body.dataset.copiedCaption = text;
+      }
+    } });
+  });
+  const copyYoutube = manualCopy.getByRole("button", { name: "Copy YouTube caption" });
+  expect((await copyYoutube.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await copyYoutube.click();
+  await expect(manualCopy).toContainText("YouTube caption copied.");
+  expect(await page.evaluate(() => document.body.dataset.copiedCaption)).toBe("Watch the set.");
+  await manualCopy.getByRole("button", { name: "Copy Instagram caption" }).click();
+  await expect(manualCopy).toContainText("Select the caption and copy it manually.");
   await manualCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-handoff.png" });
