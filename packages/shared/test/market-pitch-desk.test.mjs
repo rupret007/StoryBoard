@@ -377,3 +377,26 @@ test("a second city or state in the group needs review even when the documented 
     }
   }
 });
+
+test("a conflict discovered after drafting prevents a recommendation to approve or follow up", () => {
+  for (const patch of [{ city: "Different City" }, { mailbox: "second@example.test" }]) {
+    const alias = room({ recordId: "alias", href: "/prospects#prospect-alias", ...patch });
+    for (const work of [
+      { preparedPitchOn: "2026-06-12" }, { gmailDraftOn: "2026-06-12" },
+      { pendingApprovalId: "approval", pendingApprovalStatus: "approved" },
+      { providerSentOn: "2026-06-01", followUpDueOn: "2026-06-14" },
+      { manualReportOn: "2026-06-01", followUpDueOn: "2026-06-14" }
+    ]) {
+      const active = room({ ...work, recipientHref: "/booking?tab=campaigns#campaign-recipient-active" });
+      for (const pair of [[active, alias], [alias, active]]) {
+        const action = only(pair);
+        assert.equal(action.bucket, "needs_research");
+        assert.match(action.action, patch.city ? /destination/ : /address/);
+        assert.equal(action.href, active.href);
+        assert.equal(only([...pair, room({ replyOn: "2026-06-14" })]).evidenceKind, "reply");
+        assert.equal(only([...pair, room({ optedOut: true })]).bucket, "blocked");
+      }
+    }
+    assert.equal(only([alias, room({ providerSentOn: "2026-06-01", followUpDueOn: "2026-06-25" })]).bucket, "awaiting_reply");
+  }
+});

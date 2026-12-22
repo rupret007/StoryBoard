@@ -148,7 +148,7 @@ test("asking the market question does not call a model", async () => {
       externalWrites: false,
       brief: "Example Room is qualified. This read did not call a model, send mail, or write a calendar event.",
       venues: [{
-        recordId: "room-1", venueName: "Example Room", href: "/prospects#prospect-room-1",
+        recordId: "room-1", venueName: "Example Room", href: "/booking?tab=venues#prospect-room-1",
         action: "Prepare a pitch for human review.", bucket: "ready_for_review", evidenceKind: "qualified_prospect"
       }],
       state: "ready", stateDetail: "Example City", counts: {}, scope: {}, incomplete: false
@@ -170,28 +170,31 @@ test("asking the market question does not call a model", async () => {
   assert.equal(models, 0);
   assert.equal(result.mode, "deterministic");
   assert.equal(result.proposal, null);
-  assert.equal(result.citations[0].href, "/prospects#prospect-room-1");
+  assert.equal(result.citations[0].href, "/booking?tab=venues#prospect-room-1");
   assert.match(result.answer, /did not call a model/);
 });
 
 test("a public reference distinguishes saved aliases without leaking a private link or calling it verified", async () => {
   const publicUrl = "https://musicbrainz.org/artist";
   for (const url of [publicUrl, publicUrl + "?key=private", "https://example.test/booking"]) {
-    const { client: db, writes, reads } = client(fixturesFor([
+    const prospects = [
       prospect({ id: "first", name: "A duplicate" }),
       prospect({ id: "last", name: "Z room", websiteUrl: url }),
       prospect({ id: "other", artistId: "band-b", name: "Another band", websiteUrl: "https://example.test/other" })
-    ], { gmail: { status: "active", accountLabel: "band@example.test" } }));
-    const service = new MarketPitchDeskService({ client: db });
-    const desk = await service.read("band-a", "operator-a", new Date("2026-06-15T16:00:00Z"));
-    assert.equal(desk.venues.length, 1);
-    const row = desk.venues[0];
-    assert.equal(row.recordId, url === publicUrl ? "last" : "first");
-    assert.equal(row.href, "/booking?tab=venues#prospect-" + row.recordId);
-    assert.equal(row.evidenceDate, null);
-    assert.doesNotMatch(JSON.stringify(desk), /https:|private|Another band|verified contact/i);
-    assert.equal(reads.filter(read => read.name === "bookingProspect.findMany").length, 1);
-    assert.deepEqual(writes, []);
+    ];
+    for (const ordered of [prospects, [...prospects].reverse()]) {
+      const { client: db, writes, reads } = client(fixturesFor(ordered, { gmail: { status: "active", accountLabel: "band@example.test" } }));
+      const service = new MarketPitchDeskService({ client: db });
+      const desk = await service.read("band-a", "operator-a", new Date("2026-06-15T16:00:00Z"));
+      assert.equal(desk.venues.length, 1);
+      const row = desk.venues[0];
+      assert.equal(row.recordId, url === publicUrl ? "last" : "first");
+      assert.equal(row.href, "/booking?tab=venues#prospect-" + row.recordId);
+      assert.equal(row.evidenceDate, null);
+      assert.doesNotMatch(JSON.stringify(desk), /https:|private|Another band|verified contact/i);
+      assert.equal(reads.filter(read => read.name === "bookingProspect.findMany").length, 1);
+      assert.deepEqual(writes, []);
+    }
   }
 });
 
@@ -232,12 +235,15 @@ test("two methods on one band day keep the time, recipient and evidence kind tog
   }] };
   for (const [time, expected, label] of [["14:00", "provider", "provider_send"], ["20:00", "manual", "manual_report"]]) {
     const manual = { ...recipient, manualSendReportedAt: at(time) };
-    const { client: db } = client(fixturesFor([prospect({ campaignRecipients: [manual, provider] })]));
-    const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
-    const [action] = desk.venues;
-    assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-" + expected);
-    assert.equal(action.evidenceKind, label);
-    assert.ok(action.states.includes("manual_report") && action.states.includes("provider_send"));
-    assert.equal(action.bucket, "awaiting_reply");
+    for (const campaignRecipients of [[manual, provider], [provider, manual]]) {
+      const { client: db } = client(fixturesFor([prospect({ campaignRecipients })]));
+      const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+      const [action] = desk.venues;
+      assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-" + expected);
+      assert.equal(action.evidenceKind, label);
+      assert.doesNotMatch(JSON.stringify(action), /T(?:14|18|20):00|lastSentAt/);
+      assert.ok(action.states.includes("manual_report") && action.states.includes("provider_send"));
+      assert.equal(action.bucket, "awaiting_reply");
+    }
   }
 });
