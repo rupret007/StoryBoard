@@ -46,7 +46,7 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
       artistId, actionType: "outbound_email_batch",
       sourceKey: { startsWith: QUIET_NUDGE_PREFIX }
     },
-    select: { id: true, status: true, executionState: true, payload: true, sourceKey: true }
+    select: { id: true, createdAt: true, status: true, executionState: true, payload: true, sourceKey: true }
   });
   const blocked = await doNotContactVenues(db, artistId, opportunities.map((row) => row.venueId));
   return opportunities.map((opportunity) => {
@@ -66,9 +66,9 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
       if (nudge?.opportunityId !== opportunity.id) continue;
       nudgeAttempts = Math.max(nudgeAttempts, nudge.step);
       const payload = approval.payload;
-      // Legacy attempts without a reply ID still need review before retrying.
-      if (payload && typeof payload === "object" && !Array.isArray(payload) &&
-          payload.quietReplyId && payload.quietReplyId !== latest?.id) continue;
+      const replyId = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.quietReplyId : null;
+      // Older versions saved no message link. A question received later starts its own clock.
+      if (replyId ? replyId !== latest?.id : latest && approval.createdAt < latest.receivedAt) continue;
       if (approval.id === excludeApproval || counted.has(approval.id)) continue;
       if (draftState(approval)) openNudge = true;
     }

@@ -1,4 +1,4 @@
-import { isLoggedReplyThread } from "@storyboard/shared";
+import { isLoggedReplyThread, parseQuietNudgeSourceKey } from "@storyboard/shared";
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -69,7 +69,8 @@ const envelope = z.object({
   bookingReplyId: z.string().optional(), quietReplyId: z.string().optional(),
   executionResult: z.unknown().optional()
 });
-type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId">;
+type Legacy = { sourceKey: string; createdAt: Date; booking: string; to: string | null; thread: string | null; step: number };
+type Draft = Pick<ApprovalRequest, "id" | "status" | "executionState" | "updatedAt" | "payload" | "opportunityId"> & { earlier?: number; mismatch?: boolean };
 
 export function draftState(row: Pick<Draft, "executionState" | "status" | "payload">) {
   if (row.executionState === "unknown" || row.executionState === "attempted") return "uncertain";
@@ -101,12 +102,17 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
     (!last || envelope.safeParse(row.payload).data?.quietReplyId === r.id));
   const draft = remaining[0];
   const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
-  const state = stored.invalid ? "changed" : newer ? "newer" : remaining.length > 1 ? "uncertain"
+  // Two older drafts can be reconciled sequentially, never through a single report.
+  const pair = remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
+  const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
+  const state = stored.invalid ? "changed" : newer ? "newer" : ambiguous ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
   const canReport = state === "none" || state === "saved" || state === "test";
   const view = {
-    state, version, canUndo: Boolean(last && !newer), next: instructions[state], last: last ? { channel: last.channel, at: last.at } : null,
+    state, version, canUndo: Boolean(last && !newer), next: draft?.earlier && canReport
+      ? `Earlier follow-up draft ${draft.earlier}. ${instructions[state]}` : instructions[state],
+    last: last ? { channel: last.channel, at: last.at } : null,
     followUps: Math.max(0, stored.reports.length - 1),
     report: canReport && !last && !followUp ? "answer" as const
       : canReport && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
@@ -114,15 +120,41 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
   return { view, stored, draftId: draft?.id ?? null };
 }
 
+/** A legacy approval has no reply ID. Only reconcile against an already reported answer.
+ * Never persist an inferred link. saveReport locks the row and rejects superseded or tied replies.
+ */
+function earlierDraft(row: Draft & Legacy, reply: Reply): Draft | null {
+  if (row.createdAt < reply.receivedAt) return null;
+  const thread = isLoggedReplyThread(reply.providerThreadId) ? null : reply.providerThreadId;
+  const mismatch = row.booking !== reply.opportunityId || row.opportunityId !== reply.opportunityId ||
+    row.createdAt.getTime() === reply.receivedAt.getTime() || !contactAddress(row.to) ||
+    contactAddress(row.to) !== contactAddress(reply.recipient.contact?.email) || row.thread !== thread ||
+    (row.step !== 1 && row.step !== 2);
+  return { ...row, earlier: row.step, mismatch, payload: { ...(row.payload as object), quietReplyId: reply.id } };
+}
+
 /** Fetch only approvals linked to this page of this band's replies. Never expose a payload. */
 export async function answerEvidence(db: Db, artistId: string, replies: Reply[]) {
   const byReply = new Map<string, Draft[]>();
   if (replies.length) {
     // A single array predicate avoids two JSON comparisons per visible message per approval.
-    // Keep subject, address, body and provider previews out of this lookup.
+    // For older drafts compare destination and thread in memory. No bodies or previews.
+    const reported = new Map<string, Reply[]>();
+    for (const reply of replies) {
+      if (!reply.opportunityId || !reportsOf(reply).reports.length) continue;
+      const group = reported.get(reply.opportunityId) ?? [];
+      group.push(reply);
+      reported.set(reply.opportunityId, group);
+    }
     const ids = replies.map(r => r.id);
-    const rows = await db.$queryRaw<Draft[]>`
-      SELECT id, status::text, "executionState"::text, "updatedAt", "opportunityId",
+    const rows = await db.$queryRaw<(Draft & Legacy)[]>`
+      SELECT id, status::text, "executionState"::text, "updatedAt", "opportunityId", "sourceKey", "createdAt",
+        payload->>'quietNudgeFor' AS booking,
+        CASE WHEN "sourceKey" LIKE 'quiet-nudge:%' AND NOT (payload ? 'quietReplyId') AND
+          jsonb_typeof(payload->'drafts') = 'array' THEN
+          CASE WHEN jsonb_array_length(payload->'drafts') = 1 THEN payload#>>'{drafts,0,message,to}' END
+        END AS "to",
+        payload#>>'{drafts,0,message,threadId}' AS thread, payload->'step' AS step,
         jsonb_strip_nulls(jsonb_build_object(
           'bookingReplyId', payload->'bookingReplyId', 'quietReplyId', payload->'quietReplyId',
           'executionResult', jsonb_build_object(
@@ -138,15 +170,28 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
         )) AS payload
       FROM "ApprovalRequest"
       WHERE "artistId" = ${artistId} AND "actionType" = 'outbound_email_batch'
-        AND (payload->>'bookingReplyId' = ANY(${ids}::text[]) OR payload->>'quietReplyId' = ANY(${ids}::text[]))
-      ORDER BY id`;
+        AND (payload->>'bookingReplyId' = ANY(${ids}::text[]) OR payload->>'quietReplyId' = ANY(${ids}::text[])
+          OR ("sourceKey" LIKE 'quiet-nudge:%' AND NOT (payload ? 'quietReplyId') AND
+              "opportunityId" = ANY(${[...reported.keys()]}::text[])))
+      ORDER BY "createdAt", id`;
     for (const row of rows) {
       const data = envelope.safeParse(row.payload).data;
       const id = data?.bookingReplyId ?? data?.quietReplyId;
-      if (!id || !draftState(row)) continue;
-      const list = byReply.get(id) ?? [];
-      list.push(row);
-      byReply.set(id, list);
+      if (!draftState(row)) continue;
+      const append = (key: string, item: Draft) => {
+        const list = byReply.get(key) ?? [];
+        list.push(item);
+        byReply.set(key, list);
+      };
+      if (id) append(id, row);
+      else {
+        const nudge = parseQuietNudgeSourceKey(row.sourceKey);
+        if (!nudge) continue;
+        for (const reply of reported.get(nudge.opportunityId) ?? []) {
+          const item = earlierDraft(row, reply);
+          if (item) append(reply.id, item);
+        }
+      }
     }
   }
   const latest = new Map<string, number>();
