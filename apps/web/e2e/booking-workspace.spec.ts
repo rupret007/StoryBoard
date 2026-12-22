@@ -96,9 +96,12 @@ for (const width of [390, 1440]) {
     expect(id).toBeTruthy();
     await expect(sheet).toContainText(draft.preview.body);
     await fits(page);
-    await page.screenshot({ path: testInfo.outputPath("approval.png") });
     const confirm = sheet.getByRole("button", { name: "Confirm approval" });
-    expect((await confirm.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    // The phone drawer can still be moving when the draft text appears.
+    // Check the actionable control without rounding down the size requirement.
+    await expect(confirm).toBeEnabled();
+    await expect.poll(async () => (await confirm.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: testInfo.outputPath("approval.png") });
     await confirm.click();
     await expect(queue.getByRole("status")).toContainText("Follow-up approved. Nothing was sent.");
     await expect(open).toHaveCount(0);

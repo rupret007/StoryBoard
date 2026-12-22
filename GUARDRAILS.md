@@ -663,3 +663,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Keep the shortlist useful when scores tie. Check one saved comparison clue, hide detailed ranking until requested, and never present a possible public match's style as a saved genre. See outreach-profile.spec.ts.
 - Discovery aggregates room dates across artists. A suggested band or a saved discovery record does not prove a performance. Test the same source after acceptance and omit raw metadata and dates. Preserve festival, corporate and private event labels independently of pitch routing.
 - The first-wave phone test captures the collapsed and expanded states once each. Reuse the same summary to close the disclosure and check that Review pitch draft stays available.
+- Measure the enabled follow-up approval control after the draft appears. In booking-workspace.spec.ts allow the drawer to settle, retaining the exact 44px threshold and the no-send assertions on phone and desktop.
