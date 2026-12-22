@@ -96,3 +96,13 @@ test("Home and the assistant share a booking request allowance for the resolved 
   assert.deepEqual(calls,[["op","resolved"],["resolved","op"]]);
   assert.equal(headers["Retry-After"],"31");
 });
+
+test("calendar searches keep the existing route while a bare need still starts a plan", () => {
+  for (const query of ["Find a show on our schedule","Find a gig on our calendar","Find our shows",
+    "Find a show in the band calendar","Look for a show in our records","Find a show on my itinerary"]) {
+    assert.notEqual(answerModule.askIntent(query).kind, "booking_request", query);
+  }
+  for (const query of ["Need a show", "Find a gig on Friday", "Find us a Friday opening slot in Tulsa in March 2027. Check our calendar."]) {
+    assert.equal(answerModule.askIntent(query).kind, "booking_request", query);
+  }
+});

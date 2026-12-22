@@ -303,3 +303,9 @@ test("a spelled-out region stays editable and gets format guidance", () => {
   assert.match(render(result).question, /two-letter/);
   assert.match(render({...result, city:"Austin, TX"}).body,/Austin, TX/);
 });
+
+test("a lookup in an existing source is not an invitation to pitch", () => {
+  for (const source of ["our schedule","our calendar","my calendar","the band schedule","the tour itinerary","our records"]) {
+    assert.equal(shared.isBookingRequest("Find a gig on " + source),false,source);
+  }
+});

@@ -216,3 +216,9 @@ test("finding someone else to open for the band stays in chat", () => {
     assert.equal(route.classifyManagerAssistant(message).route,"chat",message);
   }
 });
+
+test("the manager drawer preserves the original chat route for schedule lookups", () => {
+  for (const text of ["Find a show on our schedule", "Find a gig on our calendar"]) {
+    assert.equal(route.classifyManagerAssistant(text).route, "chat", text);
+  }
+});
