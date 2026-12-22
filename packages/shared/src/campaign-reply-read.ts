@@ -162,8 +162,10 @@ const FILL_IN = /\b(?:(?:can|could|would) you|are you (?:available|free) to) (?:
 const SLOT = /^(?:(?:the|that|this|our|an?) )?(?:(?:opening|support|headline|headlining) )?(?:slot|spot|set|show|gig|bill|night|date)\b/i;
 // A venue declining new acts can still have a hold on the books.
 const NEW_ACT_PASS = /\b(?:not|aren't|isn't|no longer)\s+(?:currently\s+)?(?:booking|taking|accepting)\s+(?:any\s+)?new\s+(?:acts|bands|artists)\b/i;
-const HOLD_WITHDRAWAL = /\b(?:(?:no longer|cannot|can't|can not|won't)\s+(?:offer|give|keep|extend|place|hold)(?:\s+(?:you|your|the|a|that|this|our|first|1st|second|2nd)){0,4}\s+hold|(?:withdrawn?|withdrew|released?|revoked?)(?:\s+(?:you|your|the|a|that|this|our|first|1st|second|2nd)){0,4}\s+hold|hold (?:is |has been |was )?(?:withdrawn|released|revoked|no longer available))\b/i;
-const OFFER_HOLD = /\b(?:can|could|might|may|would)\s+(?:still\s+)?(?:offer|give)\s+you\s+(?:a\s+)?(?:(first|1st|second|2nd)[ -]+)?hold\b/i;
+// The date may separate the hold from the withdrawal. Stay in one sentence
+// and don't confuse a record release with releasing a hold.
+const HOLD_WITHDRAWAL = /\b(?:no longer|cannot|can't|can not|won't)\s+(?:be\s+)?(?:able to\s+)?(?:hold\b|(?:offer|give|keep|extend|place|honou?r)[^.!?\n]{0,64}\bhold\b)|\b(?:withdrawn?|withdrew|released?|revoked?)\s+(?:your|the|our|that|this|a|first|second)\b[^.!?\n]{0,48}\bhold\b|\bhold\b[^.!?\n]{0,48}\b(?:withdrawn|released|revoked|no longer available)\b/i;
+const OFFER_HOLD = /\b(?:can|could|might|may|would)\s+(?:(?:we|i)\s+)?(?:still\s+)?(?:(?:offer|give)\s+you|put\s+you\s+on)\s+(?:a\s+)?(?:(first|1st|second|2nd)[ -]+)?hold\b/i;
 const PASS_THIS_TIME = /(?:^|[.!]\s+)(?:thanks(?:,? but)?[ ,]+)?(?:(?:we're|we are|i'm|i am) passing (?:on (?:this|it)|this time|for now)|(?:we|i)(?:'ve| have)? (?:decided to go|went) with (?:a |an )?(?:local|different|another) (?:band|act|opener)(?: this time)?|(?:that|this) (?:weekend|night|date) no longer works for (?:us|me))\s*(?:[.!]|$)/i;
 
 function scheduleSignal(text: string, days: string[], receivedAt: Date | string) {
