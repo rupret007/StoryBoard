@@ -233,3 +233,18 @@ test("looking for a gig bag or a show recap is not a booking request", () => {
     assert.equal(shared.isBookingRequest(query),false,query);
   }
 });
+
+test("background facts in another sentence never supply the missing market, month or year", () => {
+  for (const [text,key] of [
+    ["Find us a Friday opening slot in Tulsa. Our next record comes out March 2027.", "month"],
+    ["Find us an opening slot in Tulsa on Fridays in March. Our tour wraps in 2027.", "year"],
+    ["Find us an opening slot on a Friday in March 2027. We live in Dallas.", "city"],
+    ["Find us a gig in Tulsa on Fridays in March 2027. Our last headline show sold out.", "slot"]
+  ]) {
+    const request = parse(text);
+    assert.equal(request[key], "", text);
+    assert.equal(render(request).body, undefined);
+  }
+  assert.deepEqual(parse(example), goal);
+  assert.equal(parse("Find us an opening slot in St. Louis on a Friday in March 2027. Check our contacts.").city, "St. Louis");
+});
