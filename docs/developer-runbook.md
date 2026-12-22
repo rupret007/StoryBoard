@@ -1744,7 +1744,9 @@ read) and opt the artist into tracked replies:
   Refresh after a conflict. The timestamp records when the member reported the action.
   Saving a draft provides no evidence of sending. This endpoint makes no provider calls.
   After upgrading, record the original answer before reconciling older follow-up drafts in order.
-  Reject pending drafts that lack the message link and prepare again only after rechecking the conversation.
+  Reject pending drafts that lack the message link. For approved, unattempted booking drafts use Return to review,
+  then reject the obsolete revision. Check the latest message in Booking, reopen an archived reply when appropriate,
+  and prepare a new draft. Keep the accepted show intact. Prepare a replacement counter from the open deal.
   If identity or execution is uncertain, check the original mailbox manually.
 - `POST /booking-replies/:id/prepare-approval` — prepare a threaded Gmail draft through Approvals; never sends.
 

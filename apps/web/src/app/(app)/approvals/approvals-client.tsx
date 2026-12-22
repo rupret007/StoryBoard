@@ -38,6 +38,16 @@ type ReconciliationSubmission = {
   idempotencyKey: string;
 };
 
+function reviewableReply(row: ApprovalLifecycleItem) {
+  const data = row.payload;
+  if (row.status !== "approved" || row.actionType !== "outbound_email_batch" || row.executionAttemptedAt ||
+      !["none", "pending"].includes(row.executionState) || !isRecord(data) || data.bookingAgentCompliance ||
+      !(data.bookingReplyId || data.quietNudgeFor) || data.campaign || !Array.isArray(data.drafts) || data.drafts.length !== 1) return null;
+  const draft = data.drafts[0];
+  const message = isRecord(draft) ? draft.message : null;
+  return isRecord(message) && typeof message.body === "string" && message.body.length <= 10000 ? message.body : null;
+}
+
 export function ApprovalsClient({
   artistId,
   initialQueue,
@@ -131,6 +141,20 @@ export function ApprovalsClient({
       setBusyId(null);
       router.refresh();
     }
+  }
+
+  async function returnToReview(row: ApprovalLifecycleItem) {
+    const body = reviewableReply(row);
+    if (!body) return;
+    const failure = "Refresh Approvals to check this draft before trying again.";
+    await runAction(row.id, "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.", async () => {
+      const result = await apiFetch<{ outcome: string; approval?: ApprovalRequest }>(`/approvals/${row.id}/content`, {
+        method: "PATCH", headers: reviewedAction(row, "return-to-review").headers,
+        json: { expectedRevision: row.revision, body }
+      });
+      if (!["applied", "duplicate"].includes(result.outcome) || result.approval?.id !== row.id ||
+          result.approval?.revision !== row.revision + 1 || result.approval?.status !== "pending") throw new Error(failure);
+    }, failure);
   }
 
   async function reject(id: string) {
@@ -449,6 +473,12 @@ export function ApprovalsClient({
                   >
                     Preview only
                   </button>
+                  {artistId && !viewer && queue.capabilities.canDecide && reviewableReply(approval) ? (
+                    <button type="button" disabled={busy} className="sb-btn-secondary min-h-11 text-xs"
+                      onClick={() => void returnToReview(approval)}>
+                      Return to review
+                    </button>
+                  ) : null}
                 </div>
               ) : viewer ? null : (
                 <ReadOnlyNote />

@@ -94,6 +94,25 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await expect(queue).toContainText("0 handled");
     await expect(answer).toContainText("newer message");
     await expect(prompt).toHaveCount(0);
+    const previous = id + "-approval";
+    await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"executionState","approvedAt","updatedAt")
+      VALUES ($1,$2,'Confirm the earlier date','approved','outbound_email_batch',$3,'pending',NOW(),NOW())`,
+      [previous, id, JSON.stringify({ bookingReplyId: id, drafts: [{ message: {
+        to: "casey@example.test", threadId: id, subject: "Re: Open in OKC", body: "Can we confirm March 12?"
+      } }] })]);
+    await page.goto("/approvals");
+    const reset = page.getByRole("button", { name: "Return to review" });
+    await expect(reset).toBeVisible();
+    await reset.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    expect((await reset.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-recovery.png" });
+    await reset.press("Enter");
+    await expect(page.getByText(/Back in review/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reject", exact: true })).toBeVisible();
+    const result = await db.query('SELECT status, revision, "executionAttemptedAt" FROM "ApprovalRequest" WHERE id=$1 AND "artistId"=$2', [previous, id]);
+    expect(result.rows).toEqual([{ status: "pending", revision: 2, executionAttemptedAt: null }]);
+    await page.goto("/booking?tab=replies");
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2 AND "artistId"=$2', ["viewer", id]);
     await page.reload();
     await expect(queue).toContainText("March 19");
