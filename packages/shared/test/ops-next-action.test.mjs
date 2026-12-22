@@ -109,6 +109,7 @@ test("settlement next action distinguishes draft finalize from a missing complet
 
 test("booking reply next action keeps apply-then-confirm order without pitching", () => {
   const apply = shared.bookingReplyNextAction({
+    intent: "offer",
     analyzedAt: "2026-09-03T00:00:00.000Z",
     termsAppliedAt: null,
     recommendedNextAction: "Send the hold confirmation after Travis reviews the fee.",
@@ -118,6 +119,7 @@ test("booking reply next action keeps apply-then-confirm order without pitching"
   assert.match(apply.nextAction, /Travis reviews the fee/);
 
   const confirm = shared.bookingReplyNextAction({
+    intent: "offer",
     analyzedAt: "2026-09-03T00:00:00.000Z",
     termsAppliedAt: "2026-09-03T00:01:00.000Z",
     recommendedNextAction: "Confirm it",

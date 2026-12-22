@@ -2,7 +2,9 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { assertVenueHoldCanConfirm } = await import("../dist/booking/venue-hold-review.js");
+import review from "../dist/booking/venue-hold-review.js";
+
+const { assertVenueHoldCanConfirm, assertBookingReplyCanAdvance } = review;
 
 function tx(timezone) {
   return {
@@ -35,4 +37,18 @@ test("the band timezone is asked for only when the deadline timing is the one th
       (error) => /challenge deadline/.test(error.message) && !/timezone/.test(error.message)
     );
   }
+});
+
+test("an equally recent decline prevents advancing the original offer but a different opportunity does not", async () => {
+  const offer = { id: "reply", opportunityId: opportunity.id, intent: "offer", receivedAt: now };
+  const decline = { id: "pass", opportunityId: opportunity.id, artistId: "band", intent: "decline", receivedAt: now };
+  const db = { bookingReply: { findFirst: async ({ where, select }) => {
+    assert.deepEqual(select, { id: true });
+    return where.artistId === decline.artistId && where.opportunityId === decline.opportunityId &&
+      where.id.not !== decline.id && where.receivedAt.gte <= decline.receivedAt && where.intent.in.includes(decline.intent)
+      ? { id: decline.id } : null;
+  } } };
+  await assert.rejects(assertBookingReplyCanAdvance(db, "band", offer), /latest replies/);
+  await assertBookingReplyCanAdvance(db, "band", { ...offer, opportunityId: "other" });
+  await assertBookingReplyCanAdvance(db, "other-band", offer);
 });

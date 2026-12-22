@@ -112,3 +112,58 @@ for (const width of [390, 1440]) {
     await fits(page);
   });
 }
+
+test("a logged cancellation is one clear review task on a phone, with no confirmation shortcut", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { request, artistId } = await setup(page);
+  await request("/auth/session/artist", "POST", { artistId });
+  await request("/booking-profile", "PUT", {
+    homeCity: "Tulsa", homeRegion: "OK", homeCountry: "US", genres: ["rock"],
+    targetCapacityMin: 100, targetCapacityMax: 500, bookingPitch: "A live rock set."
+  });
+  const prospect = await request("/booking-prospects", "POST", {
+    kind: "venue", status: "qualified", name: "Example Hall", city: "Oklahoma City"
+  });
+  const contact = { fullName: "Example Booker", email: "booker@hall.example.test" };
+  await request("/booking-prospects/" + prospect.id + "/contact", "PUT", { contact });
+  const opportunity = await request("/booking-opportunities", "POST", { title: "Example Hall booking", stage: "outreach" });
+  const campaign = await request("/booking-campaigns", "POST", {
+    name: "Oklahoma City shows", subjectTemplate: "Booking inquiry", bodyTemplate: "Hi {{contactName}}",
+    defaultFollowUpDays: 7, deliveryMode: "draft_only"
+  });
+  const path = "/booking-campaigns/" + campaign.id;
+  const recipient = await request(path + "/recipients", "POST", { prospectId: prospect.id, opportunityId: opportunity.id });
+  await request(path + "/prepare-approval", "POST", {});
+  const text = "We have to cancel your March 19 show. The $300 is a cancellation fee.";
+  const { reply } = await request("/logged-replies", "POST", { recipientId: recipient.id, channel: "phone", text });
+  const writes: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && /booking-replies|approvals|place-hold/.test(req.url())) writes.push(req.url());
+  });
+  await page.goto("/booking-inbox");
+  const card = page.locator("#reply-" + reply.id);
+  await expect(card).toBeVisible();
+  await expect(card.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(card.getByTestId("booking-reply-next-" + reply.id)).toContainText("Review the booking and planned promotion");
+  await expect(card.getByRole("button", { name: /Apply reviewed terms|Confirm booking|Place hold/, includeHidden: true })).toHaveCount(0);
+  await expect(card.getByLabel("Reply body")).toBeHidden();
+  await expect(card).toContainText("Needs review");
+  await expect(card).toContainText("No original link saved");
+  await expect(card.getByTestId("reply-hold-" + reply.id)).toHaveCount(0);
+  const rows = await request("/booking-replies");
+  expect(rows.find((row: { id: string }) => row.id === reply.id).recipient.opportunity.id).toEqual(opportunity.id);
+  await card.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.evaluate(() => window.scrollBy({ top: -78, behavior: "instant" }));
+  await fits(page);
+  await expect(card.getByTestId("booking-reply-next-" + reply.id)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-review-change.png", scale: "css" });
+  const options = card.getByText("More options and reply draft");
+  expect((await options.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await options.press("Enter");
+  await expect(card.getByLabel("Reply body")).toBeVisible();
+  await card.getByLabel("Reply body").fill("Check the venue first.");
+  await options.press("Space");
+  await options.press("Enter");
+  await expect(card.getByLabel("Reply body")).toHaveValue("Check the venue first.");
+  expect(writes).toEqual([]);
+});
