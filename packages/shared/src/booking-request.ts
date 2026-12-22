@@ -57,6 +57,7 @@ export function isBookingRequest(text: string) {
   // conflicts is a separate instruction and does not change the first intent.
   const object = tail.split(/[.,!?;]|\s+(?:and|then)\s+/i)[0] ?? "";
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
+  if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
@@ -126,6 +127,11 @@ export function parseBookingRequest(input: string): BookingRequest {
     }
   }
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
+  const alternateYear = years.length === 1 && notes.some(note =>
+    (note.match(/\b\d{4}\b/g) ?? []).some(year => year !== years[0]));
+  const alternatePlace = notes.some(note =>
+    !/\b\d{4}\b/.test(note) && note.search(monthWord) === -1 &&
+    /(?:^\s*(?:or|maybe|alternatively)\b|\b(?:works? too|also works?|would work|instead|another option)\b)/i.test(note));
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
   const laterNight = notes.some(note => note.search(dayWord) !== -1);
@@ -146,14 +152,14 @@ export function parseBookingRequest(input: string): BookingRequest {
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
   const limited = laterNight || (days.size > 0 && !simpleNights) || range.test(dates) || partialPeriod.test(dates) ||
-    /\b(?:except\w*|cannot|cant|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text);
+    /\b(?:except\w*|cannot|cant|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(text.replace(/\breach(?:ing)? out\b/gi, ""));
   // Keep an editable region even when the two-letter code needs correction.
   // The preview still requires a validated destination.
   const region = /^([^,]+), [\p{L} ]{3,}$/u.exec(city);
   return {
-    city: validCity(city) || (region && city.length <= 80 && validCity(region[1]!)) ? city : "",
+    city: !alternatePlace && (validCity(city) || (region && city.length <= 80 && validCity(region[1]!))) ? city : "",
     month: months.size === 1 ? bookingMonths.find(name => months.has(name.toLowerCase())) ?? "" : "",
-    year: years.length === 1 ? years[0]! : "",
+    year: years.length === 1 && !alternateYear ? years[0]! : "",
     ...(limited && { limited: true }),
     days: limited || broadDays ? [] : bandWeekdays.flatMap((name, i) => days.has(name.toLowerCase()) ? [i] : []),
     slot: either || opening === headline ? "" : opening ? "opening" : "headline"

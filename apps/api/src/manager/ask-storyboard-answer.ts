@@ -83,6 +83,8 @@ export function askIntent(question: string): AskIntent {
   if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
   // Booking and hold reads stay after every write guard inside their matchers.
   if (asksAboutMarketPitch(value)) return { kind: "market_pitch" };
+  // A secondary request to check holds or plan promotion stays in the original booking brief.
+  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
   if (asksAboutHolds(value)) return { kind: "holds" };
   if (asksAboutBookingPipeline(value)) return { kind: "booking_pipeline" };
   if (asksAboutSocialStatus(value)) return { kind: "social_status" };
@@ -92,7 +94,6 @@ export function askIntent(question: string): AskIntent {
     if (/^(?:okc|oklahoma city)$/i.test(search)) return { kind: "pending", search: "Oklahoma City", alias: "OKC" };
     return { kind: "pending", search };
   }
-  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
   return { kind: "overview" };
 }
 
