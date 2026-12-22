@@ -451,3 +451,16 @@ test("campaign list and detail return the same receipt label without exposing de
   }
   assert.deepEqual(writes, []);
 });
+
+test("a new pitch prepared for review outranks a previous simulation for the same buyer", async () => {
+  const simulation = pitched("test", "11", "mock");
+  const ready = { ...pitched("fall", "17"), status: "ready", deliveries: [] };
+  for (const rows of [[simulation, ready], [ready, simulation]]) {
+    const action = await reviewHistory(rows);
+    assert.equal(action.bucket, "ready_for_review");
+    assert.equal(action.evidenceKind, "prepared_pitch");
+    assert.match(action.href, /-fall$/);
+    assert.ok(action.states.includes("simulation"));
+    assert.ok(!action.states.includes("provider_send"));
+  }
+});
