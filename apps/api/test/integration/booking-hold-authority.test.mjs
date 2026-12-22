@@ -213,3 +213,28 @@ test("contradictory pending answers on the same thread require review before cha
   assert.deepEqual(await f.snapshot(), review);
   assert.equal(await client.bookingAgentReply.count({ where: { artistId, status: "escalated" } }), 2);
 });
+
+test("the hold excerpt is only available to the current owner of this band for these reviews", async t => {
+  const f = await heldShow(t, "yes");
+  const { client, artistId, membership, owner, agent } = f;
+  await client.bookingAgentSettings.update({ where: { artistId }, data: { updatedByOperatorId: null } });
+  await f.run();
+  const read = operatorId => agent.replies(artistId, 1, 20, operatorId);
+  const own = await read(owner.id);
+  const answer = own.replies.find(r => r.id === f.reply.id);
+  assert.equal(answer.reviewExcerpt, f.reply.snippet);
+  assert.equal(answer.opportunityId, f.opportunity.id);
+  assert.ok(answer.taskId);
+  assert.ok(own.replies.every(r => !("snippet" in r) && (r.id === answer.id || !r.reviewExcerpt)));
+  for (const role of ["member", "viewer"]) {
+    await client.artistMembership.updateMany({ where: membership, data: { role } });
+    for (const id of [null, owner.id]) {
+      const response = await read(id);
+      assert.ok(!JSON.stringify(response).includes(f.reply.snippet));
+      assert.ok(response.replies.every(r => !r.reviewExcerpt));
+    }
+  }
+  await client.artistMembership.deleteMany({ where: membership });
+  assert.equal((await read(owner.id)).replies.length, 0);
+  assert.deepEqual(await f.snapshot(), review);
+});
