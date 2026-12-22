@@ -46,6 +46,7 @@ export type LoggedReplyReading = {
   repitch: RepitchLater | null;
   /** True when the same opt-out classifier a Gmail reply uses matched. The address is blocked; try-again does not nurture. */
   optOut: boolean;
+  reviewAction?: string;
 };
 
 function isRealDay(value: string) {
@@ -158,8 +159,12 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
     return { intent: "decline", proposedDate: null, proposedFeeMinor: null, questions, repitch: null, optOut: true };
   }
   const campaign = readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt: today + "T12:00:00Z" });
-  if (campaign.needsScheduleReview || campaign.kind === "out_of_office" || campaign.kind === "auto_reply") {
-    return { intent: campaign.needsScheduleReview ? "unknown" : "out_of_office", proposedDate: null,
+  if (campaign.needsScheduleReview || campaign.reviewBeforeClosing) {
+    return { intent: campaign.needsScheduleReview ? "unknown" : "decline", proposedDate: null,
+      proposedFeeMinor: null, questions, repitch: null, optOut: false, reviewAction: campaign.recommendedNextAction };
+  }
+  if (campaign.kind === "out_of_office" || campaign.kind === "auto_reply") {
+    return { intent: "out_of_office", proposedDate: null,
       proposedFeeMinor: null, questions, repitch: null, optOut: false };
   }
   if (campaign.kind === "wrong_contact" || campaign.kind === "bounce") {

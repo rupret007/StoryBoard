@@ -302,9 +302,11 @@ function ReplyCard({
         ) : null}
       </div>
 
-      <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
-        {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
-      </p>
+      {reply.analysisMode !== "logged" || !reply.summary ? (
+        <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
+          {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
+        </p>
+      ) : null}
 
       {offerCheck ? <OfferCheckCard key={offerCheck.version} check={offerCheck} artistId={artistId} canManage={canManage} /> : null}
 
