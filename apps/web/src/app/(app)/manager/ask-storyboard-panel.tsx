@@ -3,12 +3,13 @@
 import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
 import { InlineApprovalCard } from "@/components/approval-card/inline-approval-card";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { BookingRequestEditor } from "./booking-request-editor";
 import { scopedApiFetch } from "@/lib/api";
 
 export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId: string; variant?: "default" | "home" }) {
+  const input = useRef<HTMLInputElement>(null);
   const home = variant === "home";
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AskStoryBoardAnswer | null>(null);
@@ -70,11 +71,11 @@ export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId
       </div>
       {result?.bookingPlan ? (
         <BookingRequestEditor key={artistId} plan={result.bookingPlan} bandName={result.bandName} original={question}
-          close={() => setResult(null)} />
+          close={() => { setResult(null); requestAnimationFrame(() => input.current?.focus()); }} />
       ) : <form onSubmit={event => { event.preventDefault(); void ask(question.trim()); }} className="space-y-2">
         <label htmlFor="storyboard-question" className={home ? "sr-only" : "block text-sm font-medium"}>Question for this band</label>
         <div className="flex flex-wrap gap-2">
-          <input id="storyboard-question" className="sb-input min-h-11 min-w-0 flex-1" type="text" required maxLength={400}
+          <input ref={input} id="storyboard-question" className="sb-input min-h-11 min-w-0 flex-1" type="text" required maxLength={400}
             placeholder={home ? "What needs my attention?" : "What’s pending for OKC?"} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={Boolean(busy)} />
           <button className="sb-btn-primary min-h-11 min-w-11" type="submit" disabled={Boolean(busy) || !question.trim()}>
             {busy === "ask" ? "Checking…" : "Ask"}

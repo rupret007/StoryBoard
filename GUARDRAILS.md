@@ -776,3 +776,8 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - A partial month could ask for weekdays that already elapsed. Use the remaining nights on the band clock, name the exact last choice, and block an exhausted window. Cover all three in packages/shared/test/booking-request.test.mjs.
 - The Home limit lacked the assistant retry delay. Return the shared Retry-After value and check it on the resolved bucket in apps/api/test/booking-request.test.mjs.
 - The date exception checkbox icon is smaller than a tap target. Measure and activate the entire 44px label in booking-request.spec.ts and verify the explicit change.
+- Canceling a show and booking a hotel opened an unrelated pitch. Accept only booking modifiers between the verb and object. Check both chat routing and parser decisions in manager-assistant.test.mjs and booking-request.test.mjs.
+- Thursday to Saturday dropped Friday and any night but Friday chose the excluded day. Keep ranges, exclusions and relative dates behind the explicit whole-month choice even after a weekday edit. Exercise word and punctuation variants in packages/shared/test/booking-request.test.mjs.
+- Reopening Ask Manager with another question could hide or overwrite that question behind the outline. Keep the unsent question visible, preserve the draft and restore the question after an explicit discard in booking-request.spec.ts.
+- Opening, previewing and discarding replaced the focused control. Check heading focus and return to the originating input in booking-request.spec.ts.
+- The controller integration fixture missed the private request path. Exercise scoped rate limiting, viewer, foreign band, revocation and private audit data in integration/ask-storyboard.test.mjs.

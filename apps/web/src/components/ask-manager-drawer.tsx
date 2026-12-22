@@ -72,6 +72,7 @@ export function AskManagerDrawer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const inputId = useId();
+  const messageInput = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [booking, setBooking] = useState<{ plan: NonNullable<ManagerAssistantResponse["bookingPlan"]>; original: string } | null>(null);
@@ -116,7 +117,7 @@ export function AskManagerDrawer({
         json: { message, ...(conversationId ? { conversationId } : {}) },
         signal: AbortSignal.timeout(25_000)
       });
-      if (text === draft) setDraft("");
+      setDraft((current) => current === text ? "" : current);
       if (reply.bookingPlan) {
         // Keep private plan text out of chat history and external handoffs.
         setTurns((current) => current.slice(0, -1));
@@ -332,8 +333,17 @@ export function AskManagerDrawer({
           ) : null}
           {booking && asking ? (
             <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-2">
+              {draft && <div role="status" className="mb-3 rounded-lg border border-[var(--border)] p-3 text-sm wrap-anywhere">
+                <p className="font-semibold">Next question</p>
+                <p>{draft}</p>
+                <p className="text-[var(--text-secondary)]">Close the plan to return to this question.</p>
+              </div>}
               <BookingRequestEditor plan={booking.plan} bandName={booking.plan.bandName} original={booking.original}
-                close={() => { setDraft(booking.original); setBooking(null); }} />
+                close={() => {
+                  setDraft(current => current || booking.original);
+                  setBooking(null);
+                  requestAnimationFrame(() => messageInput.current?.focus());
+                }} />
             </div>
           ) : <>
           <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2" aria-live="polite">
@@ -492,7 +502,7 @@ export function AskManagerDrawer({
           {asking ? (
             <form className="mt-3 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
               <label className="sr-only" htmlFor={inputId}>Message the manager</label>
-              <textarea id={inputId} className="sb-input min-h-12 flex-1 resize-y" rows={2} maxLength={4000} value={draft} disabled={busy} placeholder="Ask about the next show, a reply, or a rehearsal…" onChange={(event) => setDraft(event.target.value)} />
+              <textarea ref={messageInput} id={inputId} className="sb-input min-h-12 flex-1 resize-y" rows={2} maxLength={4000} value={draft} disabled={busy} placeholder="Ask about the next show, a reply, or a rehearsal…" onChange={(event) => setDraft(event.target.value)} />
               <button type="submit" className="sb-btn-primary min-h-11 shrink-0" disabled={busy || !draft.trim()} aria-label="Send to the manager">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
                 Send

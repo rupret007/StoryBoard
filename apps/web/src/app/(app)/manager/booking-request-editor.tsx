@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bandWeekdays, bookingMonths, bookingRequestPitch, type BookingPlan, type BookingRequest } from "@storyboard/shared";
 
 type Pitch = { subject: string; body: string };
@@ -15,6 +15,12 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const [edits, setEdits] = useState<Partial<Pitch>>({});
   const [previous, setPrevious] = useState<Pitch | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmClose) keep.current?.focus();
+    else heading.current?.focus();
+  }, [editing, confirmClose]);
   const draft = render(request);
   const preview = render(fields);
   const hasEdits = edits.body !== undefined || edits.subject !== undefined;
@@ -23,7 +29,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
 
   return <div className="min-w-0 space-y-3 wrap-anywhere text-sm">
     <div role="status">
-      <h3 className="font-semibold">Book a show · {bandName}</h3>
+      <h3 ref={heading} tabIndex={-1} className="font-semibold">Book a show · {bandName}</h3>
       <p className="text-[var(--text-secondary)]">Private draft on this page. Nothing booked or sent.</p>
     </div>
     {original && !(editing && plan.request.limited) && <details>
@@ -102,7 +108,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
     </>}
     {confirmClose ? <div className="flex flex-wrap items-center gap-2">
       <p className="w-full">Discard this private plan and its edits?</p>
-      <button type="button" className="sb-btn-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button>
+      <button type="button" ref={keep} className="sb-btn-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button>
       <button type="button" className="sb-btn-ghost" onClick={close}>Discard plan</button>
     </div> : <button type="button" className="sb-btn-ghost" onClick={() => setConfirmClose(true)}>Close plan</button>}
   </div>;

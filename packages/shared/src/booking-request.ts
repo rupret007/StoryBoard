@@ -33,8 +33,9 @@ export function isBookingRequest(text: string) {
   if (!noun) return false;
   const prefix = target.slice(0, noun.index).trim();
   const tail = target.slice(noun.index + noun[0].length);
-  // Searches for an existing record, an event calendar or research keep their previous route.
-  if (/\b(?:the|our|my|existing|scheduled|past|for|of|from)\b/i.test(prefix) ||
+  // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
+  const modifiers = prefix.replace(dayWord, " ").replace(monthWord, " ").split(/[\s,–—-]+/);
+  if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
       /^\s+(?:calendar|dates?|details?|contracts?|posters?|tickets?|times?|fees?|history|schedule|flyers?|post|email|notes?|revenue|pay|list|info)\b/i.test(tail) ||
       /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(value)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /^(?:shows?|gigs?)$/i.test(noun[0])) {
@@ -49,7 +50,7 @@ function destination(value: string) {
     if (bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
     return [candidate.replace(trailingMonth, "").replace(trailingDays, "").replace(/\s*,?\s+\d{4}$/, "").trim()];
   });
-  return cities.length === 1 ? pitchCity(cities[0]!) : "";
+  return cities.length === 1 ? cities[0]! : "";
 }
 
 /** Never accept two cities as one destination or paste instructions into the pitch. */
@@ -60,16 +61,20 @@ function validCity(value: string) {
 
 export function parseBookingRequest(input: string): BookingRequest {
   const text = input.trim().replace(/\s+/g, " ");
-  const city = destination(text);
-  // A city such as Thursday Island is a place, not a requested weekday.
-  const dates = city ? text.replace(" in " + city, " ") : text;
+  const place = destination(text);
+  const city = pitchCity(place);
+  // A weekday in the place name is not an instruction. Remove the entered spelling before expanding aliases.
+  const at = place ? text.toLowerCase().indexOf(" in " + place.toLowerCase()) : -1;
+  const dates = at < 0 ? text : text.slice(0, at) + " " + text.slice(at + 4 + place.length);
   const months = [...dates.matchAll(monthWord)].map(m => m[0].toLowerCase());
   const years = text.match(/\b\d{4}\b/g) ?? [];
   const days = new Set([...dates.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const opening = /\b(?:opening|opener|support)\b/i.test(text);
   const headline = /\bheadlin(?:e|ing)\b/i.test(text);
-  // A specific date, exception or range must not silently become every named night in that month.
-  const limited = /\b(?:except|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|excluding|through|until|never|without|skip|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)\b/i.test(text);
+  // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
+  const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
+  const limited = range.test(dates) ||
+    /\b(?:except\w*|not|no|avoid|this|next|upcoming|coming|today|tomorrow|tonight|early|late|before|after|exclud\w*|through|until|never|without|skip|first|last|second|third|fourth|fifth|but|besides|other|apart|minus|unavailable|out|blocked|between|only if|instead|off|\d{1,2}(?:st|nd|rd|th)?)\b|n['’]t\b/i.test(dates);
   return {
     city: validCity(city) ? city : "",
     month: months.length === 1 ? bookingMonths.find(name => name.toLowerCase() === months[0]) ?? "" : "",
