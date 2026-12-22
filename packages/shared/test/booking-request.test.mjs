@@ -390,3 +390,11 @@ test("repeating the original dates does not hide a different city", () => {
     assert.equal(render(request).body, undefined, extra);
   }
 });
+
+test("additional markets stay unresolved with or without a second preposition", () => {
+  for (const extra of [". We could also play Austin.", " or Austin", ". We would consider Dallas as well.", ". Dallas could work too."]) {
+    const plan = parse("Find us an opening slot in Tulsa in March 2027" + extra);
+    assert.equal(plan.city, "",extra);
+    assert.equal(render({...plan,days:[5]}).body,undefined);
+  }
+});

@@ -123,3 +123,13 @@ test("the primary request remains in front of secondary lookups", () => {
   }
   assert.equal(answerModule.askIntent("Find a show from March 2025").kind,"overview");
 });
+
+test("a city before a historical date does not change a lookup into a request", () => {
+  assert.equal(answerModule.askIntent("Find a show in Tulsa from 2025").kind,"overview");
+});
+
+test("a secondary conflict check cannot take over the first request", () => {
+  const pitch = "Find us a Friday opening slot in Tulsa in March 2027";
+  assert.equal(answerModule.askIntent(pitch + " and make sure it doesn't clash with our next show.").kind,"booking_request");
+  assert.equal(answerModule.askIntent("Find our next show").kind,"next_show");
+});
