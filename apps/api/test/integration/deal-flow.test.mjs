@@ -734,7 +734,7 @@ for (const action of ["accept", "counter", "different sender", "late", "wrong th
 }
 
 for (const mode of ["phone", "text", "manual", "empty sender", "alternate email", "alternate phone", "alternate stranger"]) {
-  test(`reported deal reply: ${mode} after a counter`, async () => {
+  test(`reported deal reply: ${mode} ${mode.startsWith("alternate") ? "on their offer" : "after a counter"}`, async () => {
     const { reviewed } = await import("../helpers/approval-review.mjs");
     const { LoggedRepliesService } = await load("booking/logged-replies.service.js");
     const ctx = await band("mixed");
@@ -782,7 +782,7 @@ for (const mode of ["phone", "text", "manual", "empty sender", "alternate email"
           providerMessageId: randomUUID(), fromEmail: mode === "alternate stranger" ? "elsewhere@example.test" : "casey@example.test",
           receivedAt: new Date(), intent: "interested", snippet: "Yes, that works."
         } });
-      const accept = reviewedReplyId => ctx.deals.accept(artistId, deal.id, { basis: "our_counter", reviewedReplyId }, ctx.actor);
+      const accept = reviewedReplyId => ctx.deals.accept(artistId, deal.id, { basis: "their_offer", reviewedReplyId }, ctx.actor);
       await assert.rejects(accept(source.id), e => e.getStatus() === 409);
       await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 48000, reviewedReplyId: later.id }, ctx.actor),
         e => e.getStatus() === 409);
@@ -795,10 +795,11 @@ for (const mode of ["phone", "text", "manual", "empty sender", "alternate email"
         assert.equal(booked.approval, null);
         assert.match(booked.draftSkipped, /sender/i);
       }
-      assert.deepEqual(ctx.mailbox.messagesFor(contact.email).map(m => m.kind), ["draft"]);
+      assert.deepEqual(ctx.mailbox.messagesFor(contact.email).map(m => m.kind), []);
       assert.equal(ctx.mailbox.realProviderCalls, 0);
       return;
     }
+    await execute(await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor));
     const { reply: later } = await log.log(artistId, { recipientId, channel: mode === "phone" ? "phone" : "text",
       ...(mode === "manual" ? { receivedOn: "2026-01-02" } : {}),
       text: mode === "text" ? "Could you do $475?" : "Yes, that works." }, ctx.actor);
