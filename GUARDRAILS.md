@@ -671,6 +671,21 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Validate the actual Booking Agent mailbox with a ready sender, full compliance, Auto and the deployment flag on. A generic gate test using a different registry cannot prove the delivery claim.
 - Preserve the TikTok inbox reminder only for enabled draft-only TikTok receipts with a processing or draft outcome and a nonblank ID. A private YouTube result also sets the draft flag. Exercise mixed, failed, disabled and simulated status combinations using the actual notice function.
 
+## Outreach profiles
+- A fit score reflects saved tags, contact fields, capacity defaults and preferences. Show the breakdown and partial credit for unknowns. Never present it as a booking probability or actual availability.
+- Expand a lead without requesting a draft or leaving the wave. Keep profile reads separate from editor actions, show missing links and sample labels, and test phone and keyboard behavior.
+- Keep saved links and possible public matches separate. Require exact name and city for a dated artist suggestion, respect the saved source, and omit ambiguous, stale or sample matches. No contact inference, profile write, pitch personalization or score change.
+- Exclude unsafe profile URLs on output and again before rendering. Never embed third-party content or send the referring page. Retain the existing membership checks and reject unrelated venue details.
+- Profile disclosures add nested details. Count all lead names once and check the original wave ordering separately from profile and ranking disclosures, including closed conversations.
+- Keep venue staff distinct from rooms in a profile. A person does not have venue capacity. Preserve the sample label, kind and city in the accessible name.
+- Profile history is display only. Scope introductions, venues and touches to the selected artist and relationship. Use the band calendar day for activity and separate drafts from manually marked sends. Verify one batched connection read for one and 100 rows.
+- Remove links from sample profile responses before serialization, including records flagged on the attached venue. Reject localhost subdomains in the saved link check.
+- Keep the shortlist useful when scores tie. Check one saved comparison clue, hide detailed ranking until requested, and never present a possible public match's style as a saved genre. See outreach-profile.spec.ts.
+- Discovery aggregates room dates across artists. A suggested band or a saved discovery record does not prove a performance. Test the same source after acceptance and omit raw metadata and dates. Preserve festival, corporate and private event labels independently of pitch routing.
+- The first-wave phone test captures the collapsed and expanded states once each. Reuse the same summary to close the disclosure and check that Review pitch draft stays available.
+- Measure the enabled follow-up approval control after the draft appears. In booking-workspace.spec.ts allow the drawer to settle, retaining the exact 44px threshold and the no-send assertions on phone and desktop.
+- At 390px keep each rank factor paired with its own points and space between rows. Explicitly identify the room default. Assert four visible terms, four values, separation and no horizontal overflow in outreach-profile.spec.ts.
+
 ## Booking reply eligibility
 - Keep named dates as evidence. Only eligible invitations may supply a date for a hold. Recheck cancellations, revised times, fees, negation, quoted offers, opt-outs and automated replies in campaign-reply-read.test.mjs and logged-reply.test.mjs.
 - A vacancy created by another act is actionable only with a clear invitation and one eligible date. Reject ambiguous or mixed changes, including unrelated requests to take photos.
