@@ -90,7 +90,7 @@ test("the read path does not write and drops another workspace", async () => {
   assert.equal(desk.venues.length, 1);
   assert.equal(desk.venues[0].recordId, "room-1");
   assert.equal(desk.venues[0].bucket, "ready_for_review");
-  assert.equal(desk.venues[0].href, "/prospects#prospect-room-1");
+  assert.equal(desk.venues[0].href, "/booking?tab=venues#prospect-room-1");
   assert.doesNotMatch(desk.brief, /Secret Other Band Hall|band-b|secret@other/);
   const prospectRead = reads.find((row) => row.name === "bookingProspect.findMany");
   assert.equal(prospectRead.args.where.artistId, "band-a");
@@ -148,7 +148,7 @@ test("asking the market question does not call a model", async () => {
       externalWrites: false,
       brief: "Example Room is qualified. This read did not call a model, send mail, or write a calendar event.",
       venues: [{
-        recordId: "room-1", venueName: "Example Room", href: "/prospects#prospect-room-1",
+        recordId: "room-1", venueName: "Example Room", href: "/booking?tab=venues#prospect-room-1",
         action: "Prepare a pitch for human review.", bucket: "ready_for_review", evidenceKind: "qualified_prospect"
       }],
       state: "ready", stateDetail: "Example City", counts: {}, scope: {}, incomplete: false
@@ -170,6 +170,121 @@ test("asking the market question does not call a model", async () => {
   assert.equal(models, 0);
   assert.equal(result.mode, "deterministic");
   assert.equal(result.proposal, null);
-  assert.equal(result.citations[0].href, "/prospects#prospect-room-1");
+  assert.equal(result.citations[0].href, "/booking?tab=venues#prospect-room-1");
   assert.match(result.answer, /did not call a model/);
 });
+
+test("a public reference distinguishes saved aliases without leaking a private link or calling it verified", async () => {
+  const publicUrl = "https://musicbrainz.org/artist";
+  for (const url of [publicUrl, publicUrl + "?key=private", "https://example.test/booking"]) {
+    const prospects = [
+      prospect({ id: "first", name: "A duplicate" }),
+      prospect({ id: "last", name: "Z room", websiteUrl: url }),
+      prospect({ id: "other", artistId: "band-b", name: "Another band", websiteUrl: "https://example.test/other" })
+    ];
+    for (const ordered of [prospects, [...prospects].reverse()]) {
+      const { client: db, writes, reads } = client(fixturesFor(ordered, { gmail: { status: "active", accountLabel: "band@example.test" } }));
+      const service = new MarketPitchDeskService({ client: db });
+      const desk = await service.read("band-a", "operator-a", new Date("2026-06-15T16:00:00Z"));
+      assert.equal(desk.venues.length, 1);
+      const row = desk.venues[0];
+      assert.equal(row.recordId, url === publicUrl ? "last" : "first");
+      assert.equal(row.href, "/booking?tab=venues#prospect-" + row.recordId);
+      assert.equal(row.evidenceDate, null);
+      assert.doesNotMatch(JSON.stringify(desk), /https:|private|Another band|verified contact/i);
+      assert.equal(reads.filter(read => read.name === "bookingProspect.findMany").length, 1);
+      assert.deepEqual(writes, []);
+    }
+  }
+});
+
+test("two campaigns on a single prospect keep follow-up timing paired to the latest report", async () => {
+  const row = (id, reported, due) => ({
+    id, status: "sent", followUpDueAt: new Date(due), followUpCount: 0,
+    manualSendReportedAt: new Date(reported), updatedAt: new Date(reported),
+    contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+    campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+    replies: [], deliveries: []
+  });
+  const prior = row("old", "2026-06-10T14:00Z", "2026-06-12T14:00Z");
+  const latest = row("new", "2026-06-14T21:00Z", "2026-06-21T14:00Z");
+  for (const campaignRecipients of [[prior, latest], [latest, prior]]) {
+    const { client: db, writes } = client(fixturesFor([prospect({ campaignRecipients })]));
+    const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+    assert.equal(desk.venues.length, 1);
+    const [result] = desk.venues;
+    assert.equal(result.bucket, "awaiting_reply");
+    assert.equal(result.href, "/booking?tab=campaigns#campaign-recipient-new");
+    assert.equal(result.evidenceDate, "2026-06-14");
+    assert.match(result.reason, /2026-06-21/);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("two methods on one band day keep the time, recipient and evidence kind together", async () => {
+  const at = time => new Date("2026-06-14T" + time + ":00Z");
+  const recipient = {
+    id: "manual", status: "sent", followUpDueAt: null, followUpCount: 0, updatedAt: at("14:00"),
+    contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+    campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+    replies: [], deliveries: []
+  };
+  const provider = { ...recipient, id: "provider", manualSendReportedAt: null, updatedAt: at("18:00"), deliveries: [{
+    status: "sent", sentAt: at("18:00"), createdAt: at("17:00"),
+    approval: { id: "ap", artistId: "band-a", status: "executed", payload: {}, executionAttemptedAt: at("18:00") }
+  }] };
+  for (const [time, expected, label] of [["14:00", "provider", "provider_send"], ["20:00", "manual", "manual_report"]]) {
+    const manual = { ...recipient, manualSendReportedAt: at(time) };
+    for (const campaignRecipients of [[manual, provider], [provider, manual]]) {
+      const { client: db } = client(fixturesFor([prospect({ campaignRecipients })]));
+      const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+      const [action] = desk.venues;
+      assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-" + expected);
+      assert.equal(action.evidenceKind, label);
+      assert.doesNotMatch(JSON.stringify(action), /T(?:14|18|20):00|lastSentAt/);
+      assert.ok(action.states.includes("manual_report") && action.states.includes("provider_send"));
+      assert.equal(action.bucket, "awaiting_reply");
+    }
+  }
+});
+
+for (const uncertain of [false, true]) {
+  test("the latest " + (uncertain ? "uncertain" : "failed") + " attempt stays paired with its campaign", async () => {
+    const attempt = (id, iso, unknown) => {
+      const createdAt = new Date(iso);
+      return {
+        id, status: "ready", followUpDueAt: null, followUpCount: 0, manualSendReportedAt: null, updatedAt: createdAt,
+        contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+        campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+        replies: [], deliveries: [{ status: unknown ? "pending" : "failed", sentAt: null, createdAt,
+          approval: { id: "ap-" + id, artistId: "band-a", status: unknown ? "approved" : "executed",
+            payload: {}, executionAttemptedAt: createdAt } }]
+      };
+    };
+    const latest = attempt("current", "2026-06-14T22:00Z", uncertain);
+    const old = attempt("prior", "2026-06-10T22:00Z", uncertain);
+    old.updatedAt = new Date("2026-06-15T00:00Z");
+    // The newest attempt was queued first. Provider attempt time wins over approval and queue order.
+    latest.deliveries[0].attemptedAt = latest.deliveries[0].createdAt;
+    latest.deliveries[0].createdAt = new Date("2026-06-09T22:00Z");
+    latest.deliveries[0].approval.executionAttemptedAt = latest.deliveries[0].createdAt;
+    const other = attempt("older-today", "2026-06-14T17:00Z", uncertain);
+    const extra = uncertain ? [attempt("known", "2026-06-15T06:00Z", false)] : [];
+    const alias = prospect({ id: "alias", name: "A duplicate", campaignRecipients: [other], websiteUrl: "https://musicbrainz.org/artist" });
+    for (const campaignRecipients of [[old, latest, ...extra], [...extra, latest, old]]) {
+      const venue = prospect({ campaignRecipients });
+      for (const rows of [[venue], [venue, alias], [alias, venue]]) {
+        const { client: db, writes } = client(fixturesFor(rows));
+        const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+        const [action] = desk.venues;
+        assert.equal(action.bucket, "blocked");
+        assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-current");
+        assert.equal(action.venueName, venue.name);
+        assert.equal(action.evidenceDate, "2026-06-14");
+        assert.match(action.reason, uncertain ? /unconfirmed/ : /failed/);
+        assert.doesNotMatch(JSON.stringify(desk), /T22:00|blockedAttemptAt/);
+        assert.deepEqual(writes, []);
+      }
+    }
+  });
+}

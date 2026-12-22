@@ -1,10 +1,13 @@
 "use client";
 
+import { BookingRecordFocus } from "../booking/booking-record-focus";
+
 import { FestivalSearch } from "./festival-search";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { Compass, ExternalLink, Plus, Search, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { outreachProfileLink, safeExternalUrl } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import { BookingProfileSummary } from "@/components/booking-profile-summary";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
@@ -218,6 +221,7 @@ export function ProspectsClient({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <SurfaceCard>
+          <BookingRecordFocus prefix="prospect-" />
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">Booking leads</h2>
           <p className="mt-1 text-xs text-[var(--text-muted)]">Mark a lead as a good fit before adding it to a pitch.</p>
           {!loadError && !prospectsAvailable ? <p role="alert" className="mt-5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">Prospects could not be loaded. An unavailable list does not mean this band has no leads.</p> : !loadError && initialProspects.length === 0 ? <div className="mt-5"><EmptyState title="No booking leads yet" description={canManage ? "Add a venue or event you’d like to play." : "An owner or member can add venues and events."} icon={<Sparkles className="h-6 w-6" />} action={canManage ? <a href="#add-lead" className="sb-btn-secondary">Add a lead</a> : null} /></div> : <div className="mt-4 space-y-3">{initialProspects.map((prospect) => <ProspectRow key={prospect.id} artistId={canManage ? artistId : null} prospect={prospect} contacts={contacts} busy={busy} onStatus={updateStatus} onConvert={convert} onLinked={() => router.refresh()} />)}</div>}
@@ -245,8 +249,24 @@ export function ProspectsClient({
   );
 }
 
+// A saved HTTP website can still be inspected intentionally. It never earns
+// the HTTPS reference preference in the desk. Do not silently change protocol.
+function savedVenueWebsite(value: string | null | undefined) {
+  const profile = outreachProfileLink(value);
+  if (profile || !value || !value.toLowerCase().startsWith("http://")) return profile;
+  const href = safeExternalUrl(value);
+  if (!href || new URL(href).port || !outreachProfileLink(value.replace(/^http:/i, "https:"))) return null;
+  return href;
+}
+
 function ProspectRow({ artistId, prospect, contacts, busy, onStatus, onConvert, onLinked }: { artistId: string | null; prospect: BookingProspect; contacts: Contact[]; busy: string | null; onStatus: (id: string, status: (typeof statuses)[number]) => Promise<void>; onConvert: (id: string) => Promise<void>; onLinked: () => void }) {
-  return <div id={`prospect-${prospect.id}`} className="scroll-mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><p className="font-medium text-[var(--text-primary)]">{prospect.name}</p><Badge variant={prospect.status === "qualified" ? "success" : prospect.status === "disqualified" ? "neutral" : prospect.status === "converted" ? "violet" : "accent"}>{prospectStatusLabel(prospect.status)}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{prospect.kind.replace("_", " ")} · {[prospect.city, prospect.region, prospect.country].filter(Boolean).join(", ")}{prospect.capacity ? ` · ${prospect.capacity.toLocaleString()} cap` : ""}</p>{prospect.notes ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{prospect.notes}</p> : null}</div>{prospect.websiteUrl ? <a className="text-xs text-[var(--accent)] hover:underline" href={prospect.websiteUrl} aria-label={`Research ${prospect.name} (opens in a new tab)`} target="_blank" rel="noreferrer">Research <ExternalLink className="ml-1 inline h-3 w-3" /></a> : null}</div><div className="mt-3 flex flex-wrap items-center gap-2"><select aria-label={`Status for ${prospect.name}`} className="sb-select py-2 text-xs" value={prospect.status === "converted" ? "converted" : prospect.status} disabled={prospect.status === "converted" || busy === `status-${prospect.id}`} onChange={(event) => void onStatus(prospect.id, event.target.value as (typeof statuses)[number])}>{prospect.status === "converted" ? <option value="converted">In booking</option> : statuses.map((status) => <option key={status} value={status}>{prospectStatusLabel(status)}</option>)}</select>{prospect.status !== "converted" ? <BuyerContactLinker artistId={artistId} prospectId={prospect.id} contacts={contacts} onLinked={onLinked} /> : null}{prospect.contact ? <span className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">Buyer: {prospect.contact.fullName}{prospect.contact.email ? ` · ${prospect.contact.email}` : " · no email"}</span> : null}{prospect.status === "qualified" ? <button type="button" className="sb-btn-primary py-2 text-xs" disabled={busy === `convert-${prospect.id}`} onClick={() => void onConvert(prospect.id)}>Convert to booking</button> : null}{prospect.opportunity ? <a className="sb-btn-secondary py-2 text-xs" href="/booking">Open pipeline</a> : null}</div></div>;
+  const website = savedVenueWebsite(prospect.websiteUrl);
+  return <div id={`prospect-${prospect.id}`} tabIndex={-1} role="group" aria-label={prospect.name} className="scroll-mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{prospect.name}</p><Badge variant={prospect.status === "qualified" ? "success" : prospect.status === "disqualified" ? "neutral" : prospect.status === "converted" ? "violet" : "accent"}>{prospectStatusLabel(prospect.status)}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{prospect.kind.replace("_", " ")} · {[prospect.city, prospect.region, prospect.country].filter(Boolean).join(", ")}{prospect.capacity ? ` · ${prospect.capacity.toLocaleString()} cap` : ""}</p>{prospect.notes ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{prospect.notes}</p> : null}</div>{website ? (
+      <a className="inline-flex min-h-11 items-center gap-1 text-sm text-[var(--accent)] underline"
+        href={website} aria-label={`Research ${prospect.name}${website.startsWith("http:") ? " via HTTP" : ""} (opens in a new tab)`} target="_blank" rel="noopener noreferrer">
+        Research{website.startsWith("http:") ? " (HTTP)" : ""} <ExternalLink aria-hidden="true" className="h-4 w-4" />
+      </a>
+    ) : prospect.websiteUrl ? <span className="text-sm text-[var(--text-muted)]">Check the saved website before using it.</span> : null}</div><div className="mt-3 flex flex-wrap items-center gap-2"><select aria-label={`Status for ${prospect.name}`} className="sb-select py-2 text-xs" value={prospect.status === "converted" ? "converted" : prospect.status} disabled={prospect.status === "converted" || busy === `status-${prospect.id}`} onChange={(event) => void onStatus(prospect.id, event.target.value as (typeof statuses)[number])}>{prospect.status === "converted" ? <option value="converted">In booking</option> : statuses.map((status) => <option key={status} value={status}>{prospectStatusLabel(status)}</option>)}</select>{prospect.status !== "converted" ? <BuyerContactLinker artistId={artistId} prospectId={prospect.id} contacts={contacts} onLinked={onLinked} /> : null}{prospect.contact ? <span className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">Buyer: {prospect.contact.fullName}{prospect.contact.email ? ` · ${prospect.contact.email}` : " · no email"}</span> : null}{prospect.status === "qualified" ? <button type="button" className="sb-btn-primary py-2 text-xs" disabled={busy === `convert-${prospect.id}`} onClick={() => void onConvert(prospect.id)}>Convert to booking</button> : null}{prospect.opportunity ? <a className="sb-btn-secondary py-2 text-xs" href="/booking">Open pipeline</a> : null}</div></div>;
 }
 
 function FormInput({ label, value, onChange, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean }) {

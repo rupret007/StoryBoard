@@ -156,6 +156,7 @@ test("a disconnected sender blocks a qualified room", () => {
   const action = only([room({})], { ...scope, sender: { state: "disconnected", label: "band@example.test" } });
   assert.equal(action.bucket, "blocked");
   assert.equal(action.sender, "Disconnected");
+  assert.equal(action.action, "Review the saved booking contact.");
   assert.match(action.reason, /disconnected/i);
   assert.match(action.reason, /not a green light/i);
 });
@@ -263,4 +264,139 @@ test("cross-band overlap is a generic block with no other workspace identity", (
   assert.equal(action.bucket, "blocked");
   assert.match(action.reason, /another band you own/);
   assert.doesNotMatch(action.reason, /band-b|Secret|history of/);
+});
+
+test("a grouped pitch opens the qualified record with its own contact and evidence in either order", () => {
+  const alias = room({ name: "A second record", venueId: "alias", recordId: "alias", href: "/prospects#prospect-alias" });
+  const chosen = room({ name: "Right room", evidenceOn: "2026-06-01" });
+  for (const records of [[alias, chosen], [chosen, alias]]) {
+    const action = only(records);
+    assert.equal(action.bucket, "ready_for_review");
+    assert.equal(action.recordId, chosen.recordId);
+    assert.equal(action.venueName, chosen.name);
+    assert.equal(action.href, chosen.href);
+    assert.equal(action.evidenceDate, chosen.evidenceOn);
+  }
+  const noMail = { ...chosen, venueId: alias.venueId, mailbox: null, hasReference: true };
+  const unqualified = { ...alias, prospectStatus: "discovered" };
+  assert.equal(only([unqualified, noMail]).bucket, "needs_research");
+  const linked = only([noMail, alias]);
+  assert.equal(linked.recordId, "alias");
+  assert.equal(linked.evidenceDate, null);
+  assert.equal(linked.href, alias.href);
+  assert.equal(only([{ ...chosen, mailbox: "not@an address" }]).bucket, "needs_research");
+});
+
+test("conflicting contacts and destinations need a decision, and a group veto still wins", () => {
+  const other = room({ recordId: "other", mailbox: "elsewhere@example.test", href: "/prospects#prospect-other" });
+  assert.equal(only([room({}), other]).bucket, "needs_research");
+  for (const patch of [{ city: "Another City" }, { region: "NE" }]) {
+    assert.equal(only([room(patch)]).bucket, "needs_research");
+  }
+  for (const patch of [{ optedOut: true }, { doNotContact: true }, { replyOn: "2026-06-02" },
+    { confirmedBooking: true }, { onHold: true }, { deliveryUnconfirmed: true }, { sendFailed: true }]) {
+    const row = only([room({ hasReference: true }), { ...other, ...patch }]);
+    assert.equal(row.bucket, "blocked");
+  }
+});
+
+test("returning to a grouped room follows the latest reply, including two on one day", () => {
+  const older = room({ name: "A saved link", recordId: "a", hasReference: true, replyOn: "2026-06-15",
+    replyReceivedAt: "2026-06-15T10:00:00.000Z", replyHref: "/booking-inbox#reply-older" });
+  const newest = room({ name: "Latest contact", recordId: "z", replyOn: "2026-06-15",
+    replyReceivedAt: "2026-06-15T20:00:00.000Z", replyHref: "/booking-inbox#reply-newest", href: "/prospects#prospect-z" });
+  for (const rows of [[older, newest], [newest, older]]) {
+    const result = only(rows);
+    assert.equal(result.evidenceKind, "reply");
+    assert.equal(result.venueName, newest.name);
+    assert.equal(result.recordId, newest.recordId);
+    assert.equal(result.href, newest.replyHref);
+    assert.equal(result.evidenceDate, newest.replyOn);
+    assert.equal(result.bucket, "blocked");
+  }
+  assert.equal(only([older, { ...newest, replyHref: null }]).href, newest.href);
+});
+
+test("a grouped confirmed booking or hold links to its own opportunity and uses its own evidence", () => {
+  const alias = room({ name: "A website", recordId: "a", hasReference: true, opportunityHref: "/booking?opportunity=wrong", evidenceOn: "2026-06-15" });
+  for (const flag of [{ onHold: true }, { confirmedBooking: true }]) {
+    const chosen = room({ ...flag, recordId: "z", name: "Current room", evidenceOn: "2026-06-09", opportunityHref: "/booking?opportunity=right" });
+    const result = only([alias, chosen]);
+    assert.equal(result.bucket, "blocked");
+    assert.equal(result.venueName, chosen.name);
+    assert.equal(result.recordId, chosen.recordId);
+    assert.equal(result.href, chosen.opportunityHref);
+    assert.equal(result.evidenceDate, chosen.evidenceOn);
+  }
+});
+
+test("an old follow-up deadline cannot make a newer attempt due or select its sibling's link", () => {
+  const prior = room({ recordId: "a", name: "Old alias", hasReference: true, providerSentOn: "2026-06-01",
+    followUpDueOn: "2026-06-12", recipientHref: "/booking-campaigns#campaign-recipient-old" });
+  const last = room({ recordId: "z", name: "Latest room", providerSentOn: "2026-06-14",
+    followUpDueOn: "2026-06-21", recipientHref: "/booking-campaigns#campaign-recipient-current" });
+  for (const rows of [[prior, last], [last, prior]]) {
+    const action = only(rows);
+    assert.equal(action.bucket, "awaiting_reply");
+    assert.equal(action.href, last.recipientHref);
+    assert.equal(action.venueName, last.name);
+    assert.equal(action.evidenceDate, last.providerSentOn);
+    assert.match(action.reason, /2026-06-21/);
+  }
+  const manual = { ...last, manualReportOn: "2026-06-15", providerSentOn: null, followUpDueOn: null };
+  assert.equal(only([prior, manual]).evidenceKind, "manual_report");
+  assert.equal(only([prior, manual]).bucket, "awaiting_reply");
+});
+
+test("a blocker or approval must open the record behind that decision, even without its deep link", () => {
+  const alias = room({ recordId: "a", name: "Reference", hasReference: true, evidenceOn: "2026-06-15",
+    href: "/prospects#prospect-a", recipientHref: "/booking-campaigns#campaign-recipient-old" });
+  for (const patch of [{ sendFailed: true }, { deliveryUnconfirmed: true }, { optedOut: true }, { doNotContact: true },
+    { pendingApprovalId: "review", pendingApprovalStatus: "pending", approvalHref: "/approvals#approval-review" }]) {
+    const source = room({ recordId: "z", name: "Current", evidenceOn: "2026-06-12", href: "/prospects#prospect-z", ...patch });
+    for (const rows of [[alias, source], [source, alias]]) {
+      const action = only(rows);
+      assert.equal(action.href, source.approvalHref ?? source.href);
+      assert.equal(action.recordId, source.recordId);
+      assert.equal(action.venueName, source.name);
+      assert.equal(action.evidenceDate, source.evidenceOn);
+      assert.equal(action.bucket, source.pendingApprovalId ? "ready_for_review" : "blocked");
+    }
+  }
+});
+
+test("a second city or state in the group needs review even when the documented room sorts first", () => {
+  const preferred = room({ name: "Alpha Hall", hasReference: true });
+  for (const patch of [{ city: "Different City" }, { region: "NE" }]) {
+    const other = room({ name: "Beta Hall", recordId: "beta", href: "/prospects#prospect-beta", ...patch });
+    for (const pair of [[preferred, other], [other, preferred]]) {
+      const result = only(pair);
+      assert.equal(result.bucket, "needs_research");
+      assert.match(result.action, /destination/);
+      assert.equal(only([...pair, room({ optedOut: true })]).bucket, "blocked");
+    }
+  }
+});
+
+test("a conflict discovered after drafting prevents a recommendation to approve or follow up", () => {
+  for (const patch of [{ city: "Different City" }, { mailbox: "second@example.test" }]) {
+    const alias = room({ recordId: "alias", href: "/prospects#prospect-alias", ...patch });
+    for (const work of [
+      { preparedPitchOn: "2026-06-12" }, { gmailDraftOn: "2026-06-12" },
+      { pendingApprovalId: "approval", pendingApprovalStatus: "approved" },
+      { providerSentOn: "2026-06-01", followUpDueOn: "2026-06-14" },
+      { manualReportOn: "2026-06-01", followUpDueOn: "2026-06-14" }
+    ]) {
+      const active = room({ ...work, recipientHref: "/booking?tab=campaigns#campaign-recipient-active" });
+      for (const pair of [[active, alias], [alias, active]]) {
+        const action = only(pair);
+        assert.equal(action.bucket, "needs_research");
+        assert.match(action.action, patch.city ? /destination/ : /address/);
+        assert.equal(action.href, active.href);
+        assert.equal(only([...pair, room({ replyOn: "2026-06-14" })]).evidenceKind, "reply");
+        assert.equal(only([...pair, room({ optedOut: true })]).bucket, "blocked");
+      }
+    }
+    assert.equal(only([alias, room({ providerSentOn: "2026-06-01", followUpDueOn: "2026-06-25" })]).bucket, "awaiting_reply");
+  }
 });
