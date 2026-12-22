@@ -1806,3 +1806,26 @@ test("a newer review or pass for this opportunity blocks actions on the old offe
     assert.ok((await service.applyTerms(...args)).termsAppliedAt);
   }
 });
+
+test("new-act passes and withdrawn or unaccepted holds cannot populate actionable booking facts", () => {
+  for (const [text, intent, reason] of [
+    ["We are not booking any new acts this year.", "decline", /passed/i],
+    ["Sorry, we aren't booking new artists this season.", "decline", /passed/i],
+    ["We're not booking new acts. You still have the March 19 hold.", "unknown", /before closing/i],
+    ["We aren't taking new bands, but could offer you $500 on March 19.", "unknown", /before closing/i],
+    ["We can no longer offer you a hold on March 12.", "unknown", /hold/i],
+    ["We have withdrawn your first hold on March 12.", "unknown", /hold/i],
+    ["We can give you a first hold on March 12.", "unknown", /proposed first hold/i],
+    ["We could offer you second hold on March 12 if interested.", "unknown", /proposed second hold/i],
+    ["We can offer you first hold on March 12 at $400.", "unknown", /check.*terms/i]
+  ]) {
+    const { data } = repliesMod.rulesReplyAnalysis({ bodyText: text, fromEmail: "buyer@example.test",
+      subject: "Opening slot", receivedAt: "2027-01-11T16:00:00Z" }, { bandName: "Example Band" });
+    assert.equal(data.intent, intent, text);
+    assert.match(data.recommendedNextAction, reason, text);
+    assert.deepEqual(repliesMod.replyOfferedDates(data), [], text);
+    assert.equal(data.proposedFeeMinor, null, text);
+    assert.equal(data.suggestedReplyBody, null, text);
+    assert.equal(data.evidence.some(f => f?.venueHolds || f?.confirmedVenueDates), false, text);
+  }
+});

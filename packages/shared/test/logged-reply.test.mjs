@@ -161,3 +161,22 @@ test("a new invitation in a call note cannot revive a past show or canceled slot
   assert.equal(day("We canceled your Nov 2 show, want Dec 18?"), null);
   assert.equal(day("Nov 2 was great, want Dec 18? Maybe."), null);
 });
+
+test("a hand-entered hold proposal or withdrawal requires review, including conflicting terms", () => {
+  for (const text of [
+    "We can no longer offer you a hold on March 12.",
+    "We're not booking new acts. You still have the March 19 hold.",
+    "We could offer you second hold on March 12 for $500.",
+    "We aren't booking new acts, but could you play March 19?"
+  ]) {
+    const note = readLoggedReply(text, today);
+    assert.equal(note.intent, "unknown", text);
+    assert.equal(note.proposedDate, null, text);
+    assert.equal(note.proposedFeeMinor, null, text);
+    assert.ok(note.reviewAction, text);
+    assert.equal(note.optOut, false, text);
+  }
+  assert.equal(readLoggedReply("We're not booking new acts yet. Please check back in April.", today).repitch?.repitchOn, "2027-04-01");
+  assert.equal(readLoggedReply("Remove us from your mailing list. We're not taking new artists.", today).optOut, true);
+  assert.equal(readLoggedReply("Can you open on March 19?", today).proposedDate, "2027-03-19");
+});
