@@ -613,14 +613,15 @@ export class DealFlowService {
           throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
         }
       }
-      // Validate the member's decision even when a draft will be skipped.
-      const to = deal.buyerEmail ?? deal.contact?.email;
-      const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to, "book");
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
         date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
         acknowledgeConflicts: input.acknowledgeConflicts
       }, actor, onConfirmed);
 
+      // Show the venue's date refusal first. A stale decision still rolls back
+      // this whole transaction even when no email would be prepared.
+      const to = deal.buyerEmail ?? deal.contact?.email;
+      const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to, "book");
       const accepted = await tx.dealOffer.update({
         where: { id: deal.id },
         data: {
