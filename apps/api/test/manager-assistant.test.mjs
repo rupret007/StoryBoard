@@ -210,3 +210,9 @@ test("transport and cancellation requests stay in chat", () => {
     assert.equal(route.classifyManagerAssistant(message).route, "chat", message);
   }
 });
+
+test("finding someone else to open for the band stays in chat", () => {
+  for (const message of ["Find us an opener in Tulsa on a Friday in March 2027", "We need an opener for our Friday show"]) {
+    assert.equal(route.classifyManagerAssistant(message).route,"chat",message);
+  }
+});

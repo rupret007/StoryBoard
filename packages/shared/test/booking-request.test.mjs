@@ -277,3 +277,29 @@ test("polite endings stay outside the city and an invalid region has actionable 
   assert.match(render({...goal,city:"Tulsa, Oklahoma"}).question,/two-letter/i);
   assert.equal(shared.isBookingRequest("I need a show setlist"),false);
 });
+
+test("looking for another act never pitches this band as the opener", () => {
+  for (const text of ["Find us an opener in Tulsa on a Friday in March 2027", "We need an opener for our Friday show",
+    "Book an opening act for our show", "We need a support band for our gig"]) {
+    assert.equal(shared.isBookingRequest(text),false,text);
+    assert.equal(parse(text).slot,"",text);
+    assert.equal(render(parse(text)).body,undefined,text);
+  }
+  assert.equal(parse("Find us a Friday opening slot in Tulsa in March 2027").slot,"opening");
+});
+
+test("unrelated objects after show or gig stay out of the booking editor", () => {
+  for (const text of ["Get me a show summary", "I need gig insurance", "We need a show promoter", "I need show merch"]) {
+    assert.equal(shared.isBookingRequest(text), false, text);
+  }
+  for (const text of ["Book a show", "Find us a show this weekend", "Get us a gig next month", "I need a gig on Friday"]) {
+    assert.equal(shared.isBookingRequest(text),true,text);
+  }
+});
+
+test("a spelled-out region stays editable and gets format guidance", () => {
+  const result = parse("Find us a Friday opening slot in Austin, Texas in March 2027");
+  assert.equal(result.city, "Austin, Texas");
+  assert.match(render(result).question, /two-letter/);
+  assert.match(render({...result, city:"Austin, TX"}).body,/Austin, TX/);
+});
