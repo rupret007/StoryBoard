@@ -454,3 +454,52 @@ test("draft history: tied questions show no report or undo controls", async () =
   }
   assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
 });
+
+for (const nudge of [false, true]) for (const found of [false, true]) {
+  test(`mailbox check: ${nudge ? "follow-up" : "reply"} timeout, draft ${found ? "found" : "absent"}`, async () => {
+    const ctx = await band("receipt");
+    const artistId = ctx.artist.id;
+    const { reply, opportunity } = await thread(ctx, "Example Room", { answeredDaysAgo: nudge ? 9 : null });
+    const { ReplyTriageService } = await load("booking/reply-triage.service.js");
+    const triage = new ReplyTriageService(prisma, ctx.approvals, ctx.registry);
+    const prepare = () => nudge ? ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now)
+      : triage.prepareReply(artistId, reply.id, { subject: "Re: Friday", body: "Would March 12 work?" }, ctx.owner.email, ctx.owner.id);
+    const view = async () => {
+      const row = await client.bookingReply.findFirstOrThrow({ where: { artistId, id: reply.id }, select: answerSelect });
+      return (await answerEvidence(client, artistId, [row])).get(reply.id).view;
+    };
+    const { approval } = await prepare();
+    let attempts = 0;
+    ctx.mailbox.draftMessage = async () => { attempts++; throw new Error("timeout"); };
+    const review = afterReview(ctx.approvals, ctx.owner.id);
+    await review.approve(artistId, approval.id, ctx.owner.email);
+    await assert.rejects(review.executeApproved(artistId, approval.id, ctx.owner.email));
+    const receipt = outcome => ctx.approvals.recordReconciliation(artistId, approval.id, {
+      outcome, observedAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+      note: "Reviewed the simulated folder", checkedLocation: "Test folder",
+      providerReference: found ? "private-example-reference" : null
+    }, ctx.owner.email, ctx.owner.id);
+    await receipt("still_unknown");
+    const blocked = await view();
+    assert.equal(blocked.state, "uncertain");
+    assert.equal(blocked.report, null);
+    await assert.rejects(prepare(), e => e.getStatus() === 409);
+    await receipt(found ? "external_effect_observed" : "no_external_effect_observed");
+    const checked = await view();
+    assert.equal(checked.state, found ? "saved" : nudge ? "answered" : "none");
+    assert.notEqual(checked.version, blocked.version);
+    assert.doesNotMatch(JSON.stringify(checked), /private-example-reference|Test folder/);
+    if (found) {
+      assert.match(checked.next, /reported a draft/i);
+      await assert.rejects(prepare(), e => e.getStatus() === 409);
+      assert.equal(checked.report, nudge ? "follow_up" : "answer");
+      await record(ctx, reply, new Date(), checked.report);
+    } else {
+      const next = await prepare();
+      assert.notEqual(next.approval.id, approval.id);
+      if (nudge) assert.equal(next.step, 1);
+    }
+    assert.equal(attempts, 1);
+    assert.equal(ctx.mailbox.realProviderCalls, 0);
+  });
+}
