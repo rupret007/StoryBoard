@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Copy } from "lucide-react";
-import { describeTaskDueDate, outreachStages, type OutreachWorkspace } from "@storyboard/shared";
+import { describeTaskDueDate, outreachProfileLink, outreachStages, type OutreachWorkspace } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { scopedApiFetch } from "@/lib/api";
 
@@ -11,6 +11,7 @@ type Draft = { subject: string; body: string };
 type Lead = OutreachWorkspace["plan"]["wave1"][number];
 
 const kinds = { venue: "Venue", promoter: "Promoter", band: "Band" };
+const eventKinds = { festival: "Festival", corporate_event: "Corporate event", private_event: "Private event" };
 const summaryClass = "min-h-11 cursor-pointer content-center py-2 font-semibold";
 
 const existingDrafts = new Set(["drafted", "starter_drafted", "nudge_drafted"]);
@@ -25,6 +26,90 @@ function statusLabel(row: Lead) {
     if (row.status === "approval_requested") return "Waiting for approval";
   }
   return outreachStages[row.stage];
+}
+
+/** Keep the user's place in the wave. Opening a profile never calls the draft endpoint. */
+function leadProfile(row: Lead, genres: string[] = []) {
+  const saved = row.sample ? null : outreachProfileLink(row.savedLink);
+  const source = !saved && !row.sample && row.kind === "band" ? row.possibleSource : null;
+  const href = saved ?? outreachProfileLink(source?.url);
+  const { genreFit, roomFit, contactQuality, swapPotential } = row.breakdown;
+  const isRoom = row.kind === "venue" && !row.venueStaff && !row.eventKind;
+  const label = row.eventKind ? eventKinds[row.eventKind] : row.venueStaff ? "Venue staff" : kinds[row.kind];
+  const sharedGenre = row.genres?.find(g => genres.some(tag => tag.trim().toLowerCase() === g.trim().toLowerCase()));
+  // Show one useful distinction without mixing candidate research into saved facts.
+  const clue = row.sample ? null :
+    row.providerThreadId ? "Gmail conversation" :
+    sharedGenre ? "Shared genre · " + sharedGenre :
+    isRoom && row.capacity != null ? "Capacity " + row.capacity :
+    row.networkHistory?.[0] ?? row.genres?.[0] ?? (source && href ? "Possible match" :
+      saved ? "Link saved" : row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file");
+  const factors: [number, string][] = [
+    [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
+    [roomFit, roomFit === 15 ? (isRoom ? "Capacity or target unknown" : "Room size not set (default)") : roomFit === 30 ? "Room size fits" : "Outside target size"],
+    [contactQuality, row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file"],
+    [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Band lead, no trade confirmed" : "No show swap signal"]
+  ];
+  return (
+    <details className="min-w-0 [overflow-wrap:anywhere]" data-testid="outreach-profile">
+      <summary
+        className="min-h-11 cursor-pointer content-center py-2 font-semibold text-[var(--accent)]"
+      >
+        <span className="sr-only">Profile for </span>
+        <strong className="font-semibold">{row.name}</strong>
+        {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
+        <span className="mt-1 block text-sm font-normal text-[var(--text-secondary)]">
+          {[label, row.city || "Location unknown", clue].filter(Boolean).join(" \u00b7 ")}
+        </span>
+      </summary>
+      <div className="mb-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-sm">
+        {source && href && (
+          <div>
+            <p className="font-semibold">Possible match · {source.style}</p>
+            <p className="text-xs text-[var(--text-secondary)]">Same name and city. Check the artist before pitching. Page checked {source.checked}.</p>
+          </div>
+        )}
+        {href ? (
+          <a
+            className="inline-flex min-h-11 max-w-full items-center text-[var(--accent)] underline"
+            href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+          >
+            <span>{saved ? "Saved link" : "Artist page"} · {new URL(href).hostname} <span aria-hidden>↗</span>
+              <span className="sr-only"> (opens in a new tab)</span>
+            </span>
+          </a>
+        ) : (
+          <p>
+            No verified public link available.{" "}
+            {!row.sample && (row.kind === "band" ? "Check the artist and city before pitching." :
+              isRoom ? "Check the room's booking instructions." : "Check who handles booking.")}
+          </p>
+        )}
+        {Boolean(row.genres?.length) && <p>Saved genres · {row.genres?.join(", ")}</p>}
+        {isRoom && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
+        {Boolean(row.networkHistory?.length) && (
+          <div className="space-y-1 border-t border-[var(--border)] pt-2">
+            <p className="font-semibold">From your network</p>
+            {row.networkHistory?.map((line, index) => <p key={index}>{line}</p>)}
+          </div>
+        )}
+        <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
+          <details data-testid="profile-ranking" className="text-sm">
+            <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
+            <dl className="space-y-2 pb-3">
+              {factors.map(([points, label]) => (
+                <div key={label} className="flex justify-between gap-3">
+                  <dt>{label}</dt>
+                  <dd className="shrink-0 tabular-nums text-[var(--text-primary)]">{points} pts</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="border-t border-[var(--border)] pt-2">Missing details earn partial credit. The score does not predict interest or availability.</p>
+          </details>
+        </div>
+      </div>
+    </details>
+  );
 }
 
 export function OutreachPlanner({
@@ -119,13 +204,8 @@ export function OutreachPlanner({
           return (
             <li key={row.id} className="flex min-w-0 flex-col gap-3 py-4 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="font-semibold">{row.name}</strong>
-                  {!pitch && <Badge variant={row.stage === "follow_up_due" ? "warning" : "neutral"}>{statusLabel(row)}</Badge>}
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {[kinds[row.kind], row.city, pitch && `Fit ${row.score}/100`, row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" · ")}
-                </p>
+                {leadProfile(row, profile.genres ?? [])}
+                {!pitch && <Badge variant={row.stage === "follow_up_due" ? "warning" : "neutral"}>{statusLabel(row)}</Badge>}
                 {row.replySummary && <p>{row.replySummary}</p>}
                 {row.reason && <p className="text-[var(--text-secondary)]">{row.reason}</p>}
                 {!closed && due && (
@@ -182,7 +262,7 @@ export function OutreachPlanner({
         {ready.length > 0 ? (
           <>
             <p className="mt-1 text-[var(--text-secondary)]">
-              Best matches first. {canManage ? "Review a draft and copy it to your email." : "A band member or owner can review drafts."}
+              Tap a name for details. {canManage ? "Review a draft when you’re ready." : "A band member or owner can review drafts."}
             </p>
             {list(ready.slice(0, 3), true)}
             {ready.length > 3 && (

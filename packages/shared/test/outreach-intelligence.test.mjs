@@ -121,3 +121,20 @@ test("drafts clean punctuation even with the general sanitizer disabled in prefe
     else assert.match(draft.body, /35 minute set/);
   }
 });
+
+test("outreach profiles omit private, credentialed and unsupported links", () => {
+  const { outreachProfileLink } = createRequire(import.meta.url)("../dist/index.js");
+  assert.equal(outreachProfileLink("https://musicbrainz.org/artist"), "https://musicbrainz.org/artist");
+  for (const url of [null, "", "https://127.0.0.1/", "https://[::1]", "https://192.168.1.1",
+    "https://localhost", "javascript:alert(1)", "http://musicbrainz.org", "https://name:secret@musicbrainz.org",
+    "https://musicbrainz.org/?token=private", "https://musicbrainz.org/#secret", "https://a.local", "https://a.localhost", "https://a.test"]) {
+    assert.equal(outreachProfileLink(url), null, String(url));
+  }
+});
+
+test("the same rank can contain unknowns and preferences, never a confidence estimate", () => {
+  const row = { kind: "band", genres: ["rock"], hasEmail: true };
+  const scored = scoreOutreachTarget(row, { genres: ["rock"], showSwapMarket: "Lake City" });
+  assert.equal(scored.score, 85);
+  assert.deepEqual(scored.breakdown, { genreFit: 30, roomFit: 15, contactQuality: 20, swapPotential: 20 });
+});
