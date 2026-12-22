@@ -28,11 +28,19 @@ function statusLabel(row: Lead) {
 }
 
 /** Keep the user's place in the wave. Opening a profile never calls the draft endpoint. */
-function leadProfile(row: Lead) {
+function leadProfile(row: Lead, genres: string[] = []) {
   const saved = row.sample ? null : outreachProfileLink(row.savedLink);
   const source = !saved && !row.sample && row.kind === "band" ? row.possibleSource : null;
   const href = saved ?? outreachProfileLink(source?.url);
   const { genreFit, roomFit, contactQuality, swapPotential } = row.breakdown;
+  const sharedGenre = row.genres?.find(g => genres.some(tag => tag.trim().toLowerCase() === g.trim().toLowerCase()));
+  // Show one useful distinction without mixing candidate research into saved facts.
+  const clue = row.sample ? null :
+    row.providerThreadId ? "Gmail conversation" :
+    sharedGenre ? "Both tagged " + sharedGenre :
+    row.kind === "venue" && !row.venueStaff && row.capacity != null ? "Capacity " + row.capacity :
+    row.networkHistory?.[0] ?? row.genres?.[0] ?? (source && href ? "Possible match" :
+      saved ? "Link saved" : row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "Check details");
   const factors: [number, string][] = [
     [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
     [roomFit, roomFit === 15 ? (row.kind === "venue" && !row.venueStaff ? "Capacity or target unknown" : "Default room points") : roomFit === 30 ? "Room size fits" : "Outside target size"],
@@ -40,7 +48,7 @@ function leadProfile(row: Lead) {
     [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Band lead, no trade confirmed" : "No show swap signal"]
   ];
   return (
-    <details className="min-w-0" data-testid="outreach-profile">
+    <details className="min-w-0 [overflow-wrap:anywhere]" data-testid="outreach-profile">
       <summary
         className="min-h-11 cursor-pointer content-center py-2 font-semibold text-[var(--accent)]"
       >
@@ -48,14 +56,14 @@ function leadProfile(row: Lead) {
         <strong className="font-semibold">{row.name}</strong>
         {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
         <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
-          {[row.venueStaff ? "Venue staff" : kinds[row.kind], row.city || "Location unknown", row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" \u00b7 ")}
+          {[row.venueStaff ? "Venue staff" : kinds[row.kind], row.city || "Location unknown", clue].filter(Boolean).join(" \u00b7 ")}
         </span>
       </summary>
       <div className="mb-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-sm">
         {source && href && (
           <div>
-            <p className="font-semibold">{source.style}</p>
-            <p className="text-xs text-[var(--text-secondary)]">Possible match by name and city. Artist page checked {source.checked}. Verify before pitching.</p>
+            <p className="font-semibold">Possible match · {source.style}</p>
+            <p className="text-xs text-[var(--text-secondary)]">Same name and city. Check the artist before pitching. Page checked {source.checked}.</p>
           </div>
         )}
         {href ? (
@@ -188,7 +196,7 @@ export function OutreachPlanner({
           return (
             <li key={row.id} className="flex min-w-0 flex-col gap-3 py-4 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
-                {leadProfile(row)}
+                {leadProfile(row, profile.genres ?? [])}
                 {!pitch && <Badge variant={row.stage === "follow_up_due" ? "warning" : "neutral"}>{statusLabel(row)}</Badge>}
                 {row.replySummary && <p>{row.replySummary}</p>}
                 {row.reason && <p className="text-[var(--text-secondary)]">{row.reason}</p>}

@@ -660,3 +660,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Keep venue staff distinct from rooms in a profile. A person does not have venue capacity. Preserve the sample label, kind and city in the accessible name.
 - Profile history is display only. Scope introductions, venues and touches to the selected artist and relationship. Use the band calendar day for activity and separate drafts from manually marked sends. Verify one batched connection read for one and 100 rows.
 - Remove links from sample profile responses before serialization, including records flagged on the attached venue. Reject localhost subdomains in the saved link check.
+- Keep the shortlist useful when scores tie. Check one saved comparison clue, hide detailed ranking until requested, and never present a possible public match's style as a saved genre. See outreach-profile.spec.ts.
