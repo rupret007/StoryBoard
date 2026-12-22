@@ -177,16 +177,27 @@ export class DealFlowService {
     if (changed && purpose === "draft") {
       throw new ConflictException("The contact changed. Check the buyer email on this deal before drafting.");
     }
-    // Only a member-logged record has a local message ID and no email sender.
-    const sameSender = (row: typeof source) => (!!contactAddress(to) && contactAddress(row.fromEmail) === contactAddress(to)) ||
-      (row.analysisMode === "logged" && row.fromEmail === "" && row.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX));
+    // Agreement and email routing are different decisions. A consistent alternate
+    // sender can support a member's booking decision without changing the address.
+    const logged = (row: typeof source) => row.analysisMode === "logged" && row.fromEmail === "" &&
+      row.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX);
+    const toAddress = contactAddress(to);
+    const from = contactAddress(source.fromEmail);
+    const latest = contactAddress(current.fromEmail);
+    const matchesContact = (logged(source) || (!!from && from === toAddress)) &&
+      (logged(current) || (!!latest && latest === toAddress));
+    const alternate = purpose === "book" && !!from && (from === latest || logged(current));
+    if (purpose === "draft" && !matchesContact) {
+      throw new ConflictException("Check the sender against the deal buyer and venue contact before drafting.");
+    }
     if (source.id !== current.id && (!replyAfter(current, source) ||
         current.recipientId !== source.recipientId || current.deliveryId !== source.deliveryId ||
-        current.providerThreadId !== source.providerThreadId || !sameSender(current) || !sameSender(source))) {
+        current.providerThreadId !== source.providerThreadId || (!matchesContact && !alternate))) {
       throw new ConflictException("Check who replied and which conversation it belongs to. Open the latest message in Booking before replying manually.");
     }
     const { automatic } = await assertLatest(tx, artistId, current, purpose);
-    const skip = changed ? "contact_changed" : automatic ? "automatic_reply" : null;
+    const skip = changed ? "contact_changed" : automatic ? "automatic_reply"
+      : !matchesContact && purpose === "book" ? "different_address" : null;
     return { ...current, skip };
   }
 
@@ -661,6 +672,7 @@ export class DealFlowService {
       const blocked = await doNotContactVenues(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
       const draftSkipped = blocked.size ? venueDoNotContactRefusal([...blocked.values()], "Nothing was prepared.")
         : thread?.skip === "automatic_reply" ? "An automatic reply paused email. No draft was prepared."
+        : thread?.skip === "different_address" ? "The sender differs from the saved contact. Verify the address before replying. No draft was prepared."
         : thread?.skip === "contact_changed" ? "The contact changed. Check the buyer email on this deal. No draft was prepared."
         : null;
       if (to && !draftSkipped) {

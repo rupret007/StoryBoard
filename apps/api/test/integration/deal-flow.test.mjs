@@ -775,6 +775,8 @@ for (const mode of ["phone", "text", "manual", "empty sender", "alternate email"
       return;
     }
     if (alternate) {
+      await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor),
+        e => e.getStatus() === 409 && /sender/i.test(e.message));
       const later = mode === "alternate phone"
         ? (await log.log(artistId, { recipientId, channel: "phone", text: "Yes, that works." }, ctx.actor)).reply
         : await client.bookingReply.create({ data: {
