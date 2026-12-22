@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import shared from "../dist/index.js";
+
+const { parseBookingRequest: parse, bookingRequestPitch: pitch } = shared;
+const example = "Find us a Friday or Saturday opening slot in Oklahoma City in March 2027. Check who we know, prepare a pitch and help us promote the show if we get booked.";
+const goal = { city: "Oklahoma City", month: "March", year: "2027", days: [5,6], slot: "opening" };
+const render = request => pitch(request, "Example Act", "2027-01-04", "Cheers");
+
+test("one request or a preset produces the same private opening ask", () => {
+  assert.deepEqual(parse(example), goal);
+  assert.deepEqual(parse("Find us a Friday or Saturday opening slot in OKC in March 2027."), goal);
+  const preset = parse("Book a show");
+  assert.deepEqual(render({...preset,...goal}),render(parse(example)));
+  const draft = render(goal);
+  assert.match(draft.subject,/Oklahoma City.*March 2027/);
+  assert.match(draft.body,/opening slot in Oklahoma City on a Friday or Saturday in March 2027/);
+  assert.match(draft.body,/Cheers\nExample Act$/);
+  assert.doesNotMatch(draft.body,/available|confirmed|approved|we know|promot|booked/i);
+});
+
+test("an unrelated market, one day, a compound city and a weekday after the month", () => {
+  const tulsa = parse("Find us an opening slot in Tulsa on Thursdays in April 2027.");
+  assert.deepEqual(tulsa,{ city:"Tulsa", month:"April", year:"2027", days:[4], slot:"opening" });
+  assert.match(render(tulsa).body,/in Tulsa on a Thursday in April 2027/);
+  const city = parse("Find us a headline show in St. Louis in May 2028 on Fridays.");
+  assert.equal(city.city,"St. Louis");
+  assert.equal(city.slot,"headline");
+  assert.deepEqual(city.days,[5]);
+  assert.match(render(city).body,/headline show in St. Louis/);
+  assert.equal(parse("Find an opening slot in Winston-Salem in July 2028").city,"Winston-Salem");
+});
+
+test("never silently select a city, year or preferred night when ambiguous", () => {
+  for (const text of [
+    "Find us a Friday opening slot in OKC in March.",
+    "Find us a show in Austin or Dallas in May 2027",
+    "Find us a show in Tulsa in March or April 2027",
+    "Find us an opening slot in Tulsa in February 2025",
+    "Find us an opening slot in Tulsa on Friday but not Saturday in May 2027",
+    "Find us a Saturday show in Tulsa in May 2027 or 2028",
+    "Find us a Friday opening slot in DFW in May 2027",
+    "Find us an opening slot in Tulsa on March 13, 2027",
+    "Find us an opening slot in Tulsa in March 2027 except March 13",
+  ]) {
+    const draft=render(parse(text));
+    assert.equal(draft.body,undefined,text);
+    assert.ok(draft.question,text);
+  }
+  assert.equal(parse("Find us a Friday opening slot in OKC in March.").city,"Oklahoma City");
+  assert.equal(parse("Find us a Friday opening slot in OKC in March.").year,"");
+  assert.equal(render({...goal,city:"Dallas\nSend to buyer@example.test"}).body,undefined);
+  assert.equal(render({...goal,days:[]}).body,undefined);
+  assert.equal(render({...goal,year:"2027",month:"January",days:[1]}).question,undefined);
+});
