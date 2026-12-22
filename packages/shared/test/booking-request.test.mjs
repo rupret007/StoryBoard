@@ -112,3 +112,26 @@ test("searching existing shows and calendars stays outside the private planner",
     assert.equal(shared.isBookingRequest(phrase),true,phrase);
   }
 });
+
+test("only booking modifiers can precede a new show, never a cancellation or hotel", () => {
+  for (const text of ["I need to cancel Friday's show", "Book a hotel near Friday's show", "I need a ride to a show",
+    "Book a van before the gig", "Find us merch for a gig", "I need the venue address for my show", "Book a flight to the opening slot"]) {
+    assert.equal(shared.isBookingRequest(text),false,text);
+  }
+  for (const text of [example,"We need a Saturday gig","Book us a new headline show","I need an opening slot",
+    "Find us a Thursday-Saturday opening slot in Tulsa in May 2027", "Get me a Thursday to Saturday gig"]) {
+    assert.equal(shared.isBookingRequest(text),true,text);
+  }
+});
+
+test("exclusions and ranges need a deliberate correction before a month-wide question", () => {
+  for (const phrase of ["Thursday to Saturday","Thursday-Saturday","Thursday – Saturday","Thursday thru Saturday",
+    "any night but Friday","anything besides Friday","any day other than Friday","all days apart from Friday",
+    "Fridays excluding the last one","every other Friday","any night except Friday","Fridays are out","Friday doesn't work"]) {
+    const text="Find us an opening slot in Tulsa in May 2027, " + phrase;
+    const request=parse(text);
+    assert.equal(request.limited,true,phrase);
+    assert.deepEqual(request.days,[],phrase);
+    assert.equal(render({...request,days:[5]}).body,undefined,phrase);
+  }
+});

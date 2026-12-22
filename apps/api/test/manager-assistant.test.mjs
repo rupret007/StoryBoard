@@ -204,3 +204,9 @@ test("show calendar requests keep the booking research command", () => {
     assert.equal(route.classifyManagerAssistant(text).commandIntent, "research_booking_intel", text);
   }
 });
+
+test("transport and cancellation requests stay in chat", () => {
+  for (const message of ["I need to cancel Friday's show", "Book a hotel near Friday's show"]) {
+    assert.equal(route.classifyManagerAssistant(message).route, "chat", message);
+  }
+});

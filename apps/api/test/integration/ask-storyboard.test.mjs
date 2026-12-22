@@ -387,3 +387,32 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   assert.equal(writeAudit.metadata.mode, "deterministic");
   assert.match(writeAudit.metadata.answer, /Nothing was posted/);
 });
+
+test("private booking requests recheck band access before sharing an operator rate bucket", async () => {
+  const first = await band("First example");
+  const second = await band("Second example");
+  const member = await operator(first, "member");
+  const viewer = await operator(first, "viewer");
+  const keys = [];
+  const service = new AskStoryBoardService(prisma, audit, { answerRecordedQuestion: async () => assert.fail("no model") }, followUps, quiet);
+  const ctrl = new AskStoryBoardController(new MembershipService(prisma), new RolePolicyService(prisma), service, {
+    allow: async key => keys.push(JSON.parse(key)) === 1, retryAfterSeconds: async () => 19
+  });
+  const headers = {};
+  const ask = (person, id) => ctrl.ask({question:"Find an opening slot in Tulsa Thursdays in April 2031"}, person,
+    {storyboardSession:{currentArtistId:first}}, id, {header:(key,value) => {headers[key]=value;}});
+  const result = await ask(member,first);
+  assert.equal(result.bandName,"First example");
+  assert.equal(result.bookingPlan.request.city,"Tulsa");
+  await assert.rejects(ask(member,second),error=>error.status===403);
+  await assert.rejects(ask(viewer,first),error=>error.status===403);
+  await assert.rejects(ask(member,first),error=>error.status===429);
+  assert.equal(headers["Retry-After"],"19");
+  await client.artistMembership.deleteMany({where:{artistId:first,operatorId:member.id}});
+  await assert.rejects(ask(member,first),error=>error.status===403);
+  assert.deepEqual(keys,[[first,member.id],[first,member.id]]);
+  const audits=await client.auditEvent.findMany({where:{artistId:first,aggregateType:"StoryBoardQuestion"}});
+  assert.equal(audits.length,1);
+  assert.doesNotMatch(JSON.stringify(audits[0].metadata),/Tulsa|Thursday|2031/);
+  assert.equal(await client.approvalRequest.count({where:{artistId:first}}),0);
+});

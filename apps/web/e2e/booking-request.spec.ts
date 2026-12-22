@@ -39,6 +39,8 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await input.fill(goal);
     await button("Ask").click();
     await expect(body).toHaveValue(new RegExp("opening slot in Oklahoma City on a Friday or Saturday in March " + year));
+    const heading = panel.getByRole("heading", { name: /Book a show/ });
+    await expect(heading).toBeFocused();
     const text = await body.inputValue();
     await expect(panel.getByRole("textbox", { name: "Subject", exact: true })).toHaveValue("Opening slot in Oklahoma City for March " + year);
     await shot("opening");
@@ -54,6 +56,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await button("Edit city, dates or slot").click();
     await panel.getByRole("textbox", { name: "Destination city", exact: true }).fill("Tulsa");
     await button("Preview pitch").click();
+    await expect(heading).toBeFocused();
     await expect(body).toHaveValue(/in Tulsa on a Friday or Saturday/);
     await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
     await expect(panel.getByText(/Custom private edit/)).toBeVisible();
@@ -62,6 +65,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(body).toHaveValue(/in Tulsa/);
     await button("Close plan").click();
     await button("Discard plan").click();
+    await expect(input).toBeFocused();
     await expect(input).toHaveValue(goal);
     await input.clear();
     await button("Book a show").click();
@@ -125,6 +129,19 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(drawer.getByRole("heading", { name: /Book a show · Lantern Parade/ })).toBeVisible();
     expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-drawer.png" });
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    const nextQuestion = "What is our next show?";
+    await page.evaluate(message => {
+      window.dispatchEvent(new CustomEvent("storyboard:open-ask-manager", { detail: message }));
+    }, nextQuestion);
+    await expect(drawer.getByText(nextQuestion, { exact: true })).toBeVisible();
+    await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveValue(text);
+    await drawer.getByRole("button", { name: "Close plan" }).click();
+    await drawer.getByRole("button", { name: "Discard plan" }).click();
+    const nextInput = drawer.getByRole("textbox", { name: "Message the manager" });
+    await expect(nextInput).toHaveValue(nextQuestion);
+    await expect(nextInput).toBeFocused();
     await page.keyboard.press("Escape");
     await select(sourceArtistId);
     await page.reload();
