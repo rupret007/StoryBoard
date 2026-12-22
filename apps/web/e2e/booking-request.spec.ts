@@ -107,7 +107,12 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     const preview = await button("Preview pitch").boundingBox();
     const navigation = await page.getByTestId("band-tab-bar").boundingBox();
     expect(preview!.y + preview!.height).toBeLessThanOrEqual(navigation!.y);
-    await wholeMonth.check();
+    const choice = wholeMonth.locator("..");
+    const hitArea = await choice.boundingBox();
+    expect(hitArea!.height).toBeGreaterThanOrEqual(44);
+    expect(hitArea!.width).toBeGreaterThanOrEqual(44);
+    await choice.click();
+    await expect(wholeMonth).toBeChecked();
     await button("Preview pitch").click();
     await expect(body).toHaveValue(new RegExp("in Tulsa on a Friday in April " + year));
     await page.evaluate((message) => {

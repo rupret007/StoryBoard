@@ -88,6 +88,7 @@ test("weekday shorthand does not become part of the destination", () => {
     assert.match(render(result).body,/in Tulsa on a Thursday/);
   }
   assert.equal(parse("Find us an opening slot in Thursday Island on Friday in April 2027").city, "Thursday Island");
+  assert.deepEqual(parse("Find us an opening slot in Thursday Island on Friday in April 2027").days,[5]);
   assert.equal(parse("Find an opening slot in Tulsa, OK Thursday in April 2027").city,"Tulsa, OK");
   assert.equal(parse("Find us an opening slot in Tulsa Thursday or Austin in April 2027").city,"");
 });
