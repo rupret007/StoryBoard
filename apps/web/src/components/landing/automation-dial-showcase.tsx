@@ -38,8 +38,8 @@ const examples: Example[] = [
     scenario: "Friday’s show poster is ready for your connected social pages.",
     outcomes: {
       draft: { status: "Draft saved", body: "Duder writes a caption for each platform in your band’s voice and saves them as drafts." },
-      approve: { status: "Waiting for your tap", body: "Review the caption. Check that your connected account supports live publishing. Check the receipt after approval." },
-      auto: { status: "Eligible for publishing", body: "This post fits the daily limit and falls outside quiet hours. Check the receipt for the result." }
+      approve: { status: "Waiting for your tap", body: "Review the caption. Check that your connected account supports live publishing. Check each account in Social after approval." },
+      auto: { status: "Eligible for publishing", body: "This post fits the daily limit and falls outside quiet hours. Check each account in Social for the result." }
     },
     hold: "Pause all blocks new automatic posts in one tap."
   },

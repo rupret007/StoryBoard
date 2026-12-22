@@ -659,3 +659,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Keep the Terms and Privacy explanations of social publishing together. Test both pages on a phone for the default review step, standing owner approval and the live connection requirement.
 - Settings must distinguish a configured Auto rule from a live delivery. Keep both reply channels labeled as simulated at every level, including pause, caps and quiet hours. Check the owner banner and actual phone screen.
 - Check approval wording in the legal page test as well as the landing page test. Keep the phone capture below the sticky header so the automation label is visible.
+- Count social Auto approvals under the existing daily cap even on failure. Never label an approval as publication. Test the audit record, missing proof, simulated accounts in live bands and mixed targets. Direct owners to Social for each result.
+- Keep the Pro reply cell explicit about simulation even when read alone.
+- Name disposable workspace creation in the browser proof. Only the settings refresh is stubbed. Keep genuine settings changes and provider calls out of the test.

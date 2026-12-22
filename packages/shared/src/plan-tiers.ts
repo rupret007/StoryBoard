@@ -84,7 +84,7 @@ export const PLAN_COMPARISON_ROWS = [
   ["Duder calls per month", PLAN_TIERS.FREE.limits.managerCalls.monthly, PLAN_TIERS.PRO.limits.managerCalls.monthly],
   ["Caption calls per month", PLAN_TIERS.FREE.limits.captionCalls.monthly, PLAN_TIERS.PRO.limits.captionCalls.monthly],
   ["Auto within rules", "No", "Eligible social posts with live publishing enabled"],
-  ["Simulated booking email and social comment replies", "Review drafts", "Preview automatic replies"],
+  ["Simulated booking email and social comment replies", "Review drafts", "Preview simulated replies"],
   ["Batch weekly plans", "No", "Included"],
   ["Settlement splits", "No", "Included"],
   ["Team roles", "No", "Included"],

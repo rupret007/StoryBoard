@@ -96,7 +96,10 @@ test("public automation examples distinguish simulations and approval from publi
   }
   assert.doesNotMatch(read("feature-stories"), /pilot/i);
   assert.match(dial, /nothing here sends or publishes/i);
-  assert.match(dial, /check the receipt/i);
+  for (const copy of [dial, read("faq")]) {
+    assert.match(copy, /check each account in Social/i);
+    assert.doesNotMatch(copy, /check the receipt/i);
+  }
 });
 
 test("Auto preview explains a hold instead of implying all posts await review", () => {

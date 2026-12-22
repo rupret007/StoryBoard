@@ -30,7 +30,7 @@ test("visitors see delivery limits before joining, at each setting and beside Pr
     await expect(dial).not.toContainText(/one tap from you sends|tap approve, and it posts|posted inside your rules/i);
   }
   await expect(dial.getByText("Simulated reply", { exact: true })).toHaveCount(2);
-  await expect(dial).toContainText("Check the receipt");
+  await expect(dial).toContainText("Check each account in Social");
   await dial.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
   await page.evaluate(() => window.scrollBy({ top: -64, behavior: "instant" }));
   expect((await dial.getByText("Controlled Automation", { exact: true }).boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(70);
@@ -54,7 +54,7 @@ test("visitors see delivery limits before joining, at each setting and beside Pr
   expect(writes).toEqual([]);
 });
 
-test("owners see simulated replies at the default and after a read-only Auto refresh", async ({ page }) => {
+test("a disposable owner workspace shows reply limits and distinguishes approval from publication", async ({ page }) => {
   const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
   const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
   await page.goto(api + "/auth/dev/login");
@@ -75,13 +75,22 @@ test("owners see simulated replies at the default and after a read-only Auto ref
   await expect(card.getByTestId("automation-explain-social_replies")).toContainText("simulated");
   await expect(card.getByTestId("automation-mode-social_posts")).toContainText("Approve first");
 
-  // Change the browser's view of the read only. No saved dial or real provider is used.
+  // The setup creates and selects an isolated artist. Stub only the settings read after setup.
+  const claim = {
+    action: "automation.social_post.auto_published", channel: "social_posts",
+    createdAt: new Date().toISOString(), actorLabel: null,
+    provenance: { sourceLabel: "Social planner", actionHref: "/social", actionLabel: "Open social planner", isExternal: false }
+  };
   await page.route("**/automation", async route => {
     if (route.request().method() !== "GET") return route.abort();
     const response = await route.fetch();
     const view = await response.json();
     await route.fulfill({ response, json: {
       ...view, inQuietHours: false,
+      recent: [
+        { ...claim, id: "unverified", delivery: null, summary: "Approved by the Auto rule for facebook, instagram. Some accounts are simulated." },
+        { ...claim, id: "simulated", delivery: "simulated", summary: "Approved by the Auto rule for facebook." }
+      ],
       settings: { ...view.settings, bookingEmailRepliesLevel: "AUTO_WITHIN_RULES", socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES" }
     } });
   });
@@ -95,4 +104,12 @@ test("owners see simulated replies at the default and after a read-only Auto ref
   await booking.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-settings.png" });
+  const recent = card.getByTestId("automation-recent");
+  await expect(recent.getByRole("listitem").filter({ hasText: "Rule approval" })).toHaveCount(2);
+  await expect(recent.getByTestId("automation-receipt-status")).toHaveText(["Publication unverified", "Simulation only"]);
+  await expect(recent).not.toContainText(/Auto post|posted|sent|ran automatically/i);
+  await expect(recent.getByRole("link", { name: "Open social planner" }).first()).toHaveAttribute("href", "/social");
+  await recent.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-receipt.png" });
 });

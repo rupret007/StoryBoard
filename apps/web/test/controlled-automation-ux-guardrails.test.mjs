@@ -95,3 +95,15 @@ test("automation audit summaries never print raw camelCase setting keys", () => 
   assert.match(service, /provenance: automationReceiptProvenance\(/);
   assert.match(service, /lockAutomationArtist\(tx, artistId\)/, "settings writes keep the band lock");
 });
+
+test("an Auto post claim is an approval even if execution later fails", () => {
+  const action = "automation.social_post.auto_published";
+  assert.match(card, /case "automation.social_post.auto_published": return "Rule approval"/);
+  for (const reason of [undefined, null, "within_rules"]) {
+    const status = receiptStatus({ action, reason });
+    assert.equal(status.label, "Publication unverified");
+    assert.equal(status.variant, "warning");
+  }
+  assert.equal(receiptStatus({ action, delivery: "simulated" }).label, "Simulation only");
+  assert.equal(receiptStatus({ action, delivery: "sent" }).label, "Sent");
+});

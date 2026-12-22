@@ -57,3 +57,8 @@ test("Pro highlights and comparisons disclose simulated replies and conditional 
     assert.doesNotMatch(text, /Auto within rules for booking email replies/);
   }
 });
+
+test("the Pro reply cell still says simulated when read alone", () => {
+  const row = PLAN_COMPARISON_ROWS.find(([label]) => label.startsWith("Simulated booking"));
+  assert.equal(row[2], "Preview simulated replies");
+});

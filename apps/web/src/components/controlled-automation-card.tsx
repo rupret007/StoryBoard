@@ -55,7 +55,7 @@ export function quietHoursLabel(settings: Pick<BandAutomationSettings, "quietHou
 function actionLabel(action: string) {
   switch (action) {
     case "automation.booking_reply.auto_sent": return "Auto reply";
-    case "automation.social_post.auto_published": return "Auto post";
+    case "automation.social_post.auto_published": return "Rule approval";
     case "automation.social_reply.auto_sent": return "Auto social reply";
     case "automation.held": return "Held for a person";
     case "automation.paused": return "Paused";
@@ -67,6 +67,9 @@ function actionLabel(action: string) {
 /** Status badge for one receipt: live or simulated delivery, or why it held. */
 export function receiptStatus(row: Pick<AutomationRecentAction, "action" | "delivery" | "reason">):
   { label: string; variant: "neutral" | "accent" | "warning" | "success" } | null {
+  if (row.action === "automation.social_post.auto_published" && row.delivery !== "sent") {
+    return { label: row.delivery === "simulated" ? "Simulation only" : "Publication unverified", variant: "warning" };
+  }
   if (row.delivery === "simulated") return { label: "Simulated delivery", variant: "warning" };
   if (row.delivery === "sent") return { label: "Sent", variant: "success" };
   // A held receipt never shows the green "Ran automatically" badge, even for older rows.
