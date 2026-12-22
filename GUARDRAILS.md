@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking pitch receipts
+- The follow-up limit could show an unconfirmed outcome without including it in the evidence list. The shared market-pitch-desk draft-limit test requires matching evidence and no provider claim in the brief.
 - The phone screenshot showed two pitches in What’s working beside one receipt and a test. Use the same verified destination before counting provider mail for venue learning, preserve person-reported drafts and check both cards in market-pitch-source. The whats-working test covers unconfirmed and simulated outcomes.
 - An incomplete test profile stopped the two-show phone replay before reaching the campaign. In market-pitch-source create a complete fictional booking profile and require each setup response to succeed before checking the visible labels.
 - The browser suite required a real send label for simulated approvals. Both immediateSendFlow paths in booking-flow now require Test only, the no-email explanation and no Sent badge. Keep the separate positive receipt check in market-pitch-source.

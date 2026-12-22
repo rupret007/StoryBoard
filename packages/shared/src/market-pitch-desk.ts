@@ -201,7 +201,8 @@ function evidenceStates(records: readonly MarketPitchRecord[]): MarketPitchEvide
     if (record.onHold || record.holdExpiresOn) states.add("hold");
     if (record.manualReportOn) states.add("manual_report");
     if (record.simulationOn) states.add("simulation");
-    if (record.deliveryUnconfirmed) states.add("unconfirmed_send");
+    if (record.deliveryUnconfirmed || (record.followUpsComplete && !record.providerSentOn && !record.manualReportOn &&
+        (!record.simulationOn || record.gmailDraftOn || record.preparedPitchOn || record.pendingApprovalId))) states.add("unconfirmed_send");
     if (record.sendFailed) states.add("failed_send");
     if (record.providerSentOn) states.add("provider_send");
     if (record.gmailDraftOn) states.add("gmail_draft");
