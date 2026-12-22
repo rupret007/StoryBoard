@@ -298,3 +298,33 @@ test("conflicting contacts and destinations need a decision, and a group veto st
     assert.equal(row.bucket, "blocked");
   }
 });
+
+test("returning to a grouped room follows the latest reply, including two on one day", () => {
+  const older = room({ name: "A saved link", recordId: "a", hasReference: true, replyOn: "2026-06-15",
+    replyReceivedAt: "2026-06-15T10:00:00.000Z", replyHref: "/booking-inbox#reply-older" });
+  const newest = room({ name: "Latest contact", recordId: "z", replyOn: "2026-06-15",
+    replyReceivedAt: "2026-06-15T20:00:00.000Z", replyHref: "/booking-inbox#reply-newest", href: "/prospects#prospect-z" });
+  for (const rows of [[older, newest], [newest, older]]) {
+    const result = only(rows);
+    assert.equal(result.evidenceKind, "reply");
+    assert.equal(result.venueName, newest.name);
+    assert.equal(result.recordId, newest.recordId);
+    assert.equal(result.href, newest.replyHref);
+    assert.equal(result.evidenceDate, newest.replyOn);
+    assert.equal(result.bucket, "blocked");
+  }
+  assert.equal(only([older, { ...newest, replyHref: null }]).href, newest.href);
+});
+
+test("a grouped confirmed booking or hold links to its own opportunity and uses its own evidence", () => {
+  const alias = room({ name: "A website", recordId: "a", hasReference: true, opportunityHref: "/booking?opportunity=wrong", evidenceOn: "2026-06-15" });
+  for (const flag of [{ onHold: true }, { confirmedBooking: true }]) {
+    const chosen = room({ ...flag, recordId: "z", name: "Current room", evidenceOn: "2026-06-09", opportunityHref: "/booking?opportunity=right" });
+    const result = only([alias, chosen]);
+    assert.equal(result.bucket, "blocked");
+    assert.equal(result.venueName, chosen.name);
+    assert.equal(result.recordId, chosen.recordId);
+    assert.equal(result.href, chosen.opportunityHref);
+    assert.equal(result.evidenceDate, chosen.evidenceOn);
+  }
+});
