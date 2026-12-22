@@ -43,7 +43,7 @@ const prospect = (id, overrides = {}) => ({
 });
 
 function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {}, automation = undefined) {
-  const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
+  const settings = { ...defaults, enabled: true, killSwitchEngaged: false, updatedByOperatorId: actor.id, updatedAt: now, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
   const replies = [], tasks = [], opportunities = [], events = [], calendarHolds = [], venues = [];
@@ -67,7 +67,14 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     managerSettings: { findUnique: async ({ where }) => { forArtist(where.artistId); return null; } },
     memberUnavailability: { findMany: async ({ where }) => { forArtist(where.artistId); return []; } },
     memberUnavailabilityRule: { findMany: async ({ where }) => { forArtist(where.artistId); return []; } },
-    $queryRaw: async (sql, id) => { forArtist(id); assert.match(sql.join(""), /FOR NO KEY UPDATE/); },
+    $queryRaw: async (sql, id, operatorId) => {
+      forArtist(id);
+      if (sql.join("").includes("ArtistMembership")) {
+        assert.match(sql.join(""), /FOR SHARE/);
+        return operatorId === actor.id ? [{ role: "owner", createdAt: now }] : [];
+      }
+      assert.match(sql.join(""), /FOR NO KEY UPDATE/);
+    },
     bookingAgentSettings: {
       findUnique: async ({ where }) => { forArtist(where.artistId); return settings; },
       findMany: async ({ where }) => settings.enabled === where.enabled && settings.killSwitchEngaged === where.killSwitchEngaged ? [{ artistId }] : []
@@ -886,6 +893,26 @@ test("drafts and approval reviews reserve no hold, and the kill switch interrupt
   assert.equal(f.mailbox.messagesFor(f.pitch.targetEmail).length, 1);
   assert.equal(f.calendarHolds.length, 0);
   assert.equal(f.events.length, 0);
+  f.assertMockOnly();
+});
+
+test("the agent loses its authority between planning and accepting a date", async () => {
+  const f = await negotiationFixture();
+  const create = f.db.bookingAgentAction.create;
+  f.db.bookingAgentAction.create = async args => {
+    const claim = await create(args);
+    f.settings.updatedByOperatorId = "former-owner";
+    return claim;
+  };
+  const reply = await f.ingest("offered_date", datedOffer);
+  assert.equal(reply.status, "escalated");
+  assert.equal(reply.escalationReason, "booking_owner_review");
+  assert.equal(f.rows.at(-1).status, "blocked");
+  assert.equal(f.tasks.length, 1);
+  assert.equal(f.mailbox.messagesFor(f.pitch.targetEmail).length, 1);
+  assert.equal(f.events.length, 0);
+  assert.equal(f.calendarHolds.length, 0);
+  assert.equal(f.opportunity.stage, "outreach");
   f.assertMockOnly();
 });
 

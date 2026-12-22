@@ -39,6 +39,7 @@ export const bookingAgentReasonLabels: Readonly<Record<string, string>> = {
   sender_changed: "The reply came from a different address.",
   unanswerable_questions: "The agent lacks verified facts to answer the questions.",
   ambiguous_hold_reply: "The reply could not be matched to one active hold.",
+  booking_owner_review: "Review this reply by hand. Booking Agent could not verify an owner. A current owner can stop and resume the agent for future replies.",
   hold_changed: "The hold or linked opportunity changed.",
   fee_unknown: "The opportunity has no recorded fee.",
   date_unavailable: "The held date is no longer available.",
