@@ -106,3 +106,12 @@ test("calendar searches keep the existing route while a bare need still starts a
     assert.equal(answerModule.askIntent(query).kind, "booking_request", query);
   }
 });
+
+test("a primary booking request keeps a secondary hold or social check in the original text", () => {
+  const ask = "Find us a Friday opening slot in Tulsa in March 2027";
+  for (const extra of [". Check any holds.", " and help with Instagram posts.", ". Check our calendar and Instagram posts."]) {
+    assert.equal(answerModule.askIntent(ask + extra).kind,"booking_request",extra);
+  }
+  assert.equal(answerModule.askIntent("Check any holds").kind,"holds");
+  assert.equal(answerModule.askIntent("Help with Instagram posts").kind,"social_status");
+});

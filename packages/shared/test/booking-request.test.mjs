@@ -368,3 +368,16 @@ test("a later alternative month needs a choice before preview", () => {
   assert.equal(extra.month,"");
   assert.equal(render(extra).body,undefined);
 });
+
+test("a second market or year offered in a note pauses the pitch", () => {
+  const ask = "Find us a Friday opening slot in Tulsa in March 2027. ";
+  for (const extra of ["Austin works too.", "2028 works too.", "Or in Austin.", "Or 2028.", "Maybe Dallas instead."]) {
+    assert.equal(render(parse(ask + extra)).body,undefined,extra);
+  }
+  assert.deepEqual(parse(ask + "Reach out to venues.").days,[5]);
+});
+
+test("searches for a previous performance do not start a pitch", () => {
+  assert.equal(shared.isBookingRequest("Find a show from last year"),false);
+  assert.equal(shared.isBookingRequest("Find us a show where we played Jolene"),false);
+});

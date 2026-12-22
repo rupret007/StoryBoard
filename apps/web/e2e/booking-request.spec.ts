@@ -154,12 +154,22 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     const nextInput = drawer.getByRole("textbox", { name: "Message the manager" });
     await expect(nextInput).toHaveValue(nextQuestion);
     await expect(nextInput).toBeFocused();
+    // Keep both the page plan and a drawer plan mounted while changing bands.
+    await nextInput.fill(goal);
+    await drawer.getByRole("button", { name: "Send to the manager" }).click();
+    await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveValue(text);
     await page.keyboard.press("Escape");
-    await select(sourceArtistId);
-    await page.reload();
+    const switcher = page.getByRole("combobox", { name: "Band", exact: true });
+    await switcher.selectOption(sourceArtistId);
+    await expect(switcher).toHaveValue(sourceArtistId);
     await expect(input).toHaveValue("");
     await expect(body).toHaveCount(0);
-    expect(calls).toEqual([...Array(4).fill("/manager/ask"), "/manager/assistant"]);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("storyboard:open-ask-manager")));
+    await expect(drawer).toBeVisible();
+    await expect(nextInput).toHaveValue("");
+    await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    expect(calls).toEqual([...Array(4).fill("/manager/ask"), ...Array(2).fill("/manager/assistant")]);
   } finally {
     await select(sourceArtistId);
   }
