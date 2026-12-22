@@ -413,3 +413,15 @@ test("a newer draft with a message ID is not a send and a real reply takes prior
   draft.replies.push({ id: "reply-a", receivedAt: new Date("2026-06-15T14:00Z") });
   assert.equal((await reviewHistory([spring, draft])).evidenceKind, "reply");
 });
+
+test("missing delivery timestamps stay undated instead of borrowing another pitch's date", async () => {
+  const missing = pitched("no-receipt");
+  missing.deliveries = [];
+  const action = await reviewHistory([missing, pitched()]);
+  assert.equal(action.evidenceDate, null);
+  assert.equal(action.evidenceKind, "unconfirmed_send");
+  assert.equal(action.bucket, "blocked");
+  assert.match(action.href, /-no-receipt$/);
+  const confirmed = await reviewHistory([pitched()]);
+  assert.equal(confirmed.evidenceDate, "2026-06-14");
+});

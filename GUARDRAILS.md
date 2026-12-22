@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking pitch receipts
+- A missing attempt time broke the summary. Keep an undated claim separate from a dated receipt and allow both to render, as checked by the missing delivery timestamps test.
 - Test sends, a missing receipt or a receipt for someone else could displace a real pitch. Require a matching campaign, recipient, provider message and real send result. Keep simulations, manual reports, failures and unconfirmed attempts distinct in the desk and copied brief. Exercise both show orders in market-pitch-desk.test.mjs.
 - A partial batch compared every address with one buyer. Match each draft by the recipient's position in the campaign or follow-up. Keep the successful recipient's evidence when a different email fails. The partial batch test also checks an actual contact change.
 - Changing senders could turn an earlier pitch into a fresh recommendation. Preserve a verified historical send and require a manual mailbox check when the original sender cannot be verified. The old or private sender test checks the action and hides the unrelated mailbox.

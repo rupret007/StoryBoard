@@ -227,6 +227,8 @@ export class MarketPitchDeskService {
     const sendFailed = attempts.find(row => row.status === "failed");
     const uncertainId = unconfirmed?.recipientId ?? missing?.id;
     const blockedTime = unconfirmed?.time ?? (missing ? null : sendFailed?.time);
+    const evidenceTime = uncertainId || sendFailed ? blockedTime :
+      pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? simulation?.sentAt ?? ready?.updatedAt;
     const recipientId = uncertainId ?? sendFailed?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ??
       simulation?.recipientId ?? ready?.id ?? recipients[0]?.id;
     return {
@@ -246,8 +248,8 @@ export class MarketPitchDeskService {
       hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
-      evidenceOn: bandInstantDay(reply?.receivedAt ?? (uncertainId ? blockedTime ?? null : blockedTime ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? simulation?.sentAt ?? ready?.updatedAt ?? null), zone),
-      blockedAttemptAt: blockedTime.toISOString() ?? null,
+      evidenceOn: bandInstantDay(reply?.receivedAt ?? evidenceTime ?? null, zone),
+      blockedAttemptAt: blockedTime?.toISOString() ?? null,
       lastSentAt: lastSentAt?.toISOString() ?? null,
       lastSendKind: preferReport ? "manual_report" : providerSent ? "provider_send" : null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
