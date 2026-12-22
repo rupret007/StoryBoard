@@ -138,7 +138,8 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {needsRefresh && !awaitingShow ? (
           <p className="text-sm text-amber-100">
             {workspace.previousStartLabel ? <>Show time changed. Last draft used {workspace.previousStartLabel}.</> :
-              "Show details changed. Check the new draft before review."}
+              "Show details changed. Check the new draft before review."}{" "}
+            Requesting approval replaces any pending review for this promotion.
           </p>
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
@@ -170,8 +171,8 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {canManage && !awaitingShow ? (
           <form noValidate onSubmit={prepare} className="space-y-3">
             <details className="rounded-lg border border-[var(--border)] px-3">
-              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
-                Customize · {ticketUrl ? "Ticket details" : "Add a ticket link"} and venue tag
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium wrap-anywhere">
+                Customize · {ticketUrl.trim() ? "Ticket details" : "Ticket link"} and {venueHandle.trim() || "venue tag"}
               </summary>
               <fieldset disabled={busy} className="grid min-w-0 gap-3 pb-3 sm:grid-cols-3">
                 <legend className="mb-2 text-sm font-medium">Optional public details</legend>

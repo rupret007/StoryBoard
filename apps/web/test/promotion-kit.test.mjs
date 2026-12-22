@@ -63,3 +63,19 @@ test("future completed shows stay on hold without calling an upcoming date a pas
   const labels = rows.filter(row => row.type === "span" && Array.isArray(row.props.children));
   assert.equal(labels.filter(row => row.props.children.includes("On hold")).length, 4);
 });
+
+test("Customize reflects a saved venue tag even with no ticket link", () => {
+  const rows = render(null, { workspace: { details: { venueHandle: "@examplehall" } } });
+  const summaries = rows.filter(row => row.type === "summary").map(row => [row.props.children].flat().join(""));
+  assert.ok(summaries.includes("Customize · Ticket link and @examplehall"));
+});
+
+test("after a move the kit explains how to replace the old review and keeps obsolete controls off", () => {
+  const tasks = kit.steps.map(({ key }) => ({ key, status: "open" }));
+  const rows = render(null, { workspace: { tasks, needsRefresh: true, previousStartLabel: "Friday 7 pm" } });
+  assert.ok(rows.some(row => row.type === "p" && JSON.stringify(row.props.children).includes("replaces any pending review")));
+  for (const result of [rows, render(null, { workspace: { tasks, timing: { today: "2030-06-16", remaining: [], started: true } } })]) {
+    assert.equal(result.some(row => row.type === "button" && row.props.children === "Mark task done"), false);
+    assert.equal(result.some(row => row.type?.name === "CopyText"), false);
+  }
+});
