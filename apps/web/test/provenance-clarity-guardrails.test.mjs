@@ -28,7 +28,7 @@ test("Deals, Booking Inbox, Dashboard, Social, Calendar and Venues wire the shar
   const wiring = {
     "app/(app)/booking-inbox/deal-flow-panel.tsx": /<ProvenanceBadge provenance=\{deal\.provenance\}/,
     "app/(app)/booking/booking-client.tsx": /<ProvenanceBadge provenance=\{opportunityProvenance\(o, artistSlug\)\}/,
-    "app/(app)/booking-inbox/booking-inbox-client.tsx": /<ProvenanceBadge provenance=\{replyProvenance\(reply, artistSlug\)\}/,
+    "app/(app)/booking-inbox/booking-inbox-client.tsx": /const provenance = replyProvenance\(reply, artistSlug\);[\s\S]*?<ProvenanceBadge provenance=\{reply\.analysisMode === "logged" && !provenance\.actionHref\s*\? \{ \.\.\.provenance, noLinkExplanation: "No original link saved" \}\s*: provenance\}/,
     "app/(app)/booking-inbox/reply-triage-panel.tsx": /<ProvenanceBadge input=/,
     "app/(app)/dashboard/who-we-pitched.tsx": /<SampleDataBadge reason=\{row\.sampleReason\}/,
     "app/(app)/social/social-client.tsx": /<ProvenanceBadge provenance=\{socialSendProvenance\(log, workspace\.demoLocked\)\}/,
