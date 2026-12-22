@@ -113,7 +113,7 @@ export class MarketPitchDeskService {
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               take: 8,
               select: {
-                status: true, sentAt: true, createdAt: true,
+                status: true, sentAt: true, attemptedAt: true, createdAt: true,
                 approval: { select: { id: true, artistId: true, status: true, payload: true, executionAttemptedAt: true } }
               }
             }
@@ -205,8 +205,14 @@ export class MarketPitchDeskService {
     const currentMailbox = mailbox ? normalizeMailbox(mailbox) : "";
     const draftedTo = deliveries.flatMap((row) => payloadAddresses(row.approval.payload));
     const contactChanged = Boolean(currentMailbox && draftedTo.some((address) => normalizeMailbox(address) !== currentMailbox));
-    const unconfirmed = deliveries.find((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
-    const sendFailed = deliveries.find((row) => row.status === "failed");
+    // Recipient edits can reorder the query. Use the attempt itself, falling
+    // back to the approval claim and then queue time for older records.
+    const attempts = deliveries.map(row => ({
+      ...row, time: row.attemptedAt ?? row.approval.executionAttemptedAt ?? row.createdAt
+    })).sort((a, b) => b.time.getTime() - a.time.getTime() ||
+      a.recipientId.localeCompare(b.recipientId) || a.approval.id.localeCompare(b.approval.id));
+    const unconfirmed = attempts.find((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
+    const sendFailed = attempts.find((row) => row.status === "failed");
     const failedAttempt = unconfirmed ?? sendFailed;
     const recipientId = failedAttempt?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ?? ready?.id ?? recipients[0]?.id;
     return {
@@ -226,7 +232,8 @@ export class MarketPitchDeskService {
       hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
-      evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.createdAt ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.time ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      blockedAttemptAt: failedAttempt?.time.toISOString() ?? null,
       lastSentAt: lastSentAt?.toISOString() ?? null,
       lastSendKind: preferReport ? "manual_report" : providerSent ? "provider_send" : null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
@@ -286,6 +293,7 @@ type ProspectRow = {
     deliveries: {
       status: string;
       sentAt: Date | null;
+      attemptedAt: Date | null;
       createdAt: Date;
       approval: { id: string; artistId: string; status: string; payload: unknown; executionAttemptedAt: Date | null };
     }[];

@@ -81,6 +81,7 @@ export type MarketPitchRecord = {
   replyOn: string | null;
   /** Ordering only. Public results keep the band's calendar day. */
   replyReceivedAt?: string | null;
+  blockedAttemptAt?: string | null;
   lastSentAt?: string | null;
   lastSendKind?: "provider_send" | "manual_report" | null;
   holdExpiresOn: string | null;
@@ -289,7 +290,14 @@ function sourceForAction(records: readonly MarketPitchRecord[], window: MarketPi
   // caused it, even when another alias has a stronger public reference.
   for (const key of ["optedOut", "doNotContact", "contactChanged", "deliveryUnconfirmed", "sendFailed", "crossBandOverlap"] as const) {
     const blocked = records.filter(row => row[key]);
-    if (blocked.length) return primaryRecord(blocked);
+    if (!blocked.length) continue;
+    if (key === "deliveryUnconfirmed" || key === "sendFailed") {
+      return blocked.sort((a, b) =>
+        (b.blockedAttemptAt ?? b.evidenceOn ?? "").localeCompare(a.blockedAttemptAt ?? a.evidenceOn ?? "") ||
+        a.recordId.localeCompare(b.recordId)
+      )[0]!;
+    }
+    return primaryRecord(blocked);
   }
   const closed = records.filter(row => row.campaignClosed);
   if (closed.length && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
@@ -370,7 +378,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", main.evidenceOn ?? main.providerSentOn, main.recipientHref ?? main.href);
   }
   if (main.sendFailed) {
-    return base("blocked", "Open the pitch and review the failed attempt.", "The last provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", main.evidenceOn, main.recipientHref ?? main.href);
+    return base("blocked", "Open the pitch and review the failed attempt.", "A provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", main.evidenceOn, main.recipientHref ?? main.href);
   }
   if (main.crossBandOverlap) {
     return base("blocked", "Resolve the overlap before pitching this mailbox.", "This mailbox matches open or recent outreach in another band you own. That workspace's name and history stay private.", "qualified_prospect", main.evidenceOn, main.href);

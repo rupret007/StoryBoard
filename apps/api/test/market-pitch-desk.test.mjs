@@ -264,6 +264,10 @@ for (const uncertain of [false, true]) {
     const latest = attempt("current", "2026-06-14T22:00Z", uncertain);
     const old = attempt("prior", "2026-06-10T22:00Z", uncertain);
     old.updatedAt = new Date("2026-06-15T00:00Z");
+    // The newest attempt was queued first. Provider attempt time wins over approval and queue order.
+    latest.deliveries[0].attemptedAt = latest.deliveries[0].createdAt;
+    latest.deliveries[0].createdAt = new Date("2026-06-09T22:00Z");
+    latest.deliveries[0].approval.executionAttemptedAt = latest.deliveries[0].createdAt;
     const other = attempt("older-today", "2026-06-14T17:00Z", uncertain);
     const extra = uncertain ? [attempt("known", "2026-06-15T06:00Z", false)] : [];
     const alias = prospect({ id: "alias", name: "A duplicate", campaignRecipients: [other], websiteUrl: "https://musicbrainz.org/artist" });
