@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- A stale acceptance or legacy phone draft can already be approved. Use the revision reset before rejecting, then draft from the current reply without booking again. Test approval recovery in deal-flow, approvals-one-tap and booking-answer.
 - Multiple drafts before a report could strand an answer. Allow explicit reports without attributing a particular draft, preserve unknown execution stops and refuse duplicates. Hide report and undo on simultaneous questions. Check both cases in quiet-venues.
 - Undoing a full sequence must leave the original answer report available again. Exercise three undos and re-report both follow-ups in order without preparing another draft in quiet-venues.
 - Older follow-up drafts lack a message ID. Require an explicit answer first. Exercise one and two earlier drafts, undo, newer inbound, pending approval and mismatched contacts and threads in quiet-venues. Never convert an old draft into a send.

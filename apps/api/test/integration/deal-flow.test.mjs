@@ -630,3 +630,55 @@ test("reply claim: a logged phone offer can become a fresh counter draft without
   assert.equal(row.payload.drafts[0].message.threadId, undefined);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+for (const reason of ["newer", "archived", "legacy phone"]) {
+  test(`booking draft recovery: ${reason} requires fresh review without booking twice`, async () => {
+    const { reviewed, boundFixture } = await import("../helpers/approval-review.mjs");
+    const ctx = await band("recheck");
+    const artistId = ctx.artist.id;
+    const { reply, contact, opportunity } = await offerReply(ctx, "Example South");
+    const phone = reason === "legacy phone";
+    const logged = "logged:" + randomUUID();
+    if (phone) await client.bookingReply.update({ where: { id: reply.id }, data: { providerThreadId: logged, analysisMode: "logged" } });
+    const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+    const { approval } = phone ? await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor)
+      : await ctx.deals.accept(artistId, deal.id, { basis: "their_offer" }, ctx.actor);
+    const review = reviewed(ctx.approvals, ctx.operator.id);
+    const email = ctx.operator.email;
+    if (phone) {
+      const payload = structuredClone(approval.payload);
+      payload.drafts[0].message.threadId = logged;
+      const old = boundFixture({ ...approval, payload, status: "approved" });
+      await client.approvalRequest.update({ where: { id: approval.id }, data: {
+        payload, status: "approved", contentHash: old.contentHash, approvedSnapshot: old.approvedSnapshot, executionState: "pending"
+      } });
+    } else await review.approve(artistId, approval.id, email);
+    const inbox = new repliesMod.BookingRepliesService(prisma, {}, {}, audit, ctx.approvals, holds, ctx.deals);
+    let target = reply;
+    if (reason === "newer") target = await client.bookingReply.create({ data: {
+      artistId, opportunityId: opportunity.id, recipientId: reply.recipientId, providerThreadId: reply.providerThreadId,
+      providerMessageId: randomUUID(), receivedAt: new Date(reply.receivedAt.getTime() + 1), fromEmail: contact.email, intent: "needs_info"
+    } });
+    if (reason === "archived") await inbox.patch(artistId, reply.id, { processingStatus: "archived" }, email, ctx.operator.id);
+    await assert.rejects(review.executeApproved(artistId, approval.id, email), /conversation changed|Check this email/);
+    assert.equal(ctx.mailbox.outbound.size, 0);
+    const reset = await ctx.approvals.decisions.edit(artistId, approval.id, ctx.operator, {
+      expectedRevision: 1, body: approval.payload.drafts[0].message.body, idempotencyKey: randomUUID()
+    });
+    assert.equal(reset.outcome, "applied");
+    assert.equal(reset.approval.status, "pending");
+    assert.equal(reset.approval.revision, 2);
+    assert.equal(reset.approval.approvedSnapshot, null);
+    await review.reject(artistId, approval.id, email, "Review latest reply");
+    if (reason === "archived") await inbox.patch(artistId, reply.id, { processingStatus: "unread" }, email, ctx.operator.id);
+    const fresh = phone ? await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor)
+      : await inbox.prepareApproval(artistId, target.id, {
+        subject: "Re: Saturday", body: "Hi, can we check the load-in time for Saturday?"
+      }, email, ctx.operator.id);
+    await review.approve(artistId, fresh.approval.id, email);
+    await review.executeApproved(artistId, fresh.approval.id, email);
+    assert.deepEqual(ctx.mailbox.messagesFor(contact.email).map(item => item.kind), ["draft"]);
+    assert.equal(await client.bandEvent.count({ where: { artistId, opportunityId: opportunity.id } }), phone ? 0 : 1);
+    assert.equal(ctx.mailbox.realProviderCalls, 0);
+  });
+}
