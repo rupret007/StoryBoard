@@ -67,6 +67,8 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
     await expect(panel.getByText("Second private edit", { exact: true })).toBeVisible();
     await expect(panel.getByText(/Custom private edit/)).toBeVisible();
+    await panel.getByText("Second private edit", { exact: true }).evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-versions.png" });
     await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
     await button("Close plan").click();
     await button("Keep editing").click();

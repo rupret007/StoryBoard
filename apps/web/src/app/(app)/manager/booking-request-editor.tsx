@@ -13,7 +13,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const [fields, setFields] = useState(plan.request);
   const [editing, setEditing] = useState(() => !render(plan.request).body);
   const [edits, setEdits] = useState<Partial<Pitch>>({});
-  const [previous, setPrevious] = useState<Pitch | null>(null);
+  const [previous, setPrevious] = useState<Pitch[]>([]);
   const [confirmClose, setConfirmClose] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -45,7 +45,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
     {editing ? <form className="space-y-3" onSubmit={event => {
       event.preventDefault();
       if (!preview.body) return;
-      if (hasEdits) setPrevious(text);
+      if (hasEdits) setPrevious(history => [text, ...history]);
       setRequest(fields);
       setEdits({});
       setEditing(false);
@@ -106,9 +106,12 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       <label className="block"><span className="sb-label">Pitch draft</span>
         <textarea className="sb-input mt-1" rows={9} value={text.body} onChange={event => setEdits({ ...edits, body: event.target.value })} />
       </label>
-      {previous && <details>
-        <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">Previous draft</summary>
-        <p className="font-semibold">{previous.subject}</p><p className="whitespace-pre-wrap">{previous.body}</p>
+      {previous.length > 0 && <details>
+        <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">Previous {previous.length === 1 ? "draft" : "drafts (" + previous.length + ")"}</summary>
+        {previous.map((item, i) => <div key={previous.length - i} className="mb-3 border-t border-[var(--border)] pt-2">
+          <p className="font-semibold">{item.subject}</p>
+          <p className="whitespace-pre-wrap">{item.body}</p>
+        </div>)}
       </details>}
       <p className="text-[var(--text-secondary)]">Still to check · Calendar conflicts, introductions and the right booking contact. Get permission before announcing a show.</p>
     </>}

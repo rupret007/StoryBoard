@@ -69,7 +69,7 @@ export function isBookingRequest(text: string) {
 
 // A date qualifier can follow the city directly or start a separate "in" clause.
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
-const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
+const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|that|which|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
@@ -122,9 +122,9 @@ export function parseBookingRequest(input: string): BookingRequest {
     /^(?:(?:we|i) (?:can|could|will|want to|would like to)|(?:an? )?(?:opening|support|headline|headlining) (?:slot|set)|(?:open|headline) (?:or|and) )\b/i.test(note.trim())
   )].join(". ");
   const opening = /\b(?:opening|support) (?:slots?|shows?|gigs?|sets?)\b/i.test(roles) ||
-    /\b(?:can|could|to|will) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(roles);
+    /\b(?:we|i) (?:can|could|will|want to|would like to) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(roles);
   const headline = /\b(?:headline|headlining) (?:slots?|shows?|gigs?|sets?)\b/i.test(roles) ||
-    /\b(?:can|could|to|will) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(roles);
+    /\b(?:we|i) (?:can|could|will|want to|would like to) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(roles);
   const either = /\b(?:open(?:ing)?|opener|support|headlin(?:e|ing))\s*(?:\bor\b|\band\b|\/)\s*(?:open(?:ing)?|opener|support|headlin(?:e|ing))\b/i.test(roles);
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
