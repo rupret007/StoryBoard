@@ -70,6 +70,13 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
           </button>)}
         </div>
       </fieldset>
+      {plan.request.limited && <div className="space-y-1">
+        <p className="whitespace-pre-wrap">{original}</p>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={!fields.limited} onChange={event => change({ limited: !event.target.checked })} />
+          Use the selected nights across the whole month instead
+        </label>
+      </div>}
       <p role="status">{preview.question ?? "Check any other limits in your request before using the draft."}</p>
       {hasEdits && <p>Your current edits will appear under Previous draft.</p>}
       <div className="flex flex-wrap gap-2">

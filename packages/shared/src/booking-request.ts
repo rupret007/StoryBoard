@@ -11,19 +11,21 @@ export type BookingRequest = {
   month: string;
   year: string;
   days: number[];
+  limited?: boolean;
   slot: "" | "opening" | "headline";
 };
 
 export type BookingPlan = { request: BookingRequest; today: string; signOff: string };
 
 const monthWord = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
+const trailingMonth = new RegExp("[, ]+(" + bookingMonths.join("|") + ")(?:,? +[0-9]{4})?$", "i");
 const dayWord = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/gi;
 const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
   const value = text.trim().replace(/^(?:please\s+)?(?:(?:can|could|would) you (?:please )?)?/i, "");
-  return /^(?:find|book|look for|help (?:me|us) (?:find|book)|we(?:'re| are) looking for)\b/i.test(value) &&
+  return /^(?:find|book|look for|(?:we |I )?need|help (?:me|us) (?:find|book)|we(?:'re| are) looking for)\b/i.test(value) &&
     /\b(?:opening slots?|support slots?|opener|shows?|gigs?|headline slots?)\b/i.test(value);
 }
 
@@ -31,7 +33,7 @@ function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
     const candidate = part.split(/\s+(?:on|for|during|this|next|with|from|by|before|after|starting)\s+|[!?;]|(?<!\bSt|\bFt|\bMt)\.(?:\s+|$)/i)[0] ?? "";
     if (bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
-    return [candidate.replace(/\s*,?\s+\d{4}$/, "").trim()];
+    return [candidate.replace(trailingMonth, "").replace(/\s*,?\s+\d{4}$/, "").trim()];
   });
   return cities.length === 1 ? pitchCity(cities[0]!) : "";
 }
@@ -56,6 +58,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     city: validCity(city) ? city : "",
     month: months.length === 1 ? bookingMonths.find(name => name.toLowerCase() === months[0]) ?? "" : "",
     year: years.length === 1 ? years[0]! : "",
+    ...(limited && { limited: true }),
     days: limited ? [] : bandWeekdays.flatMap((name, i) => days.has(name.toLowerCase()) ? [i] : []),
     slot: opening === headline ? "" : opening ? "opening" : "headline"
   };
@@ -73,11 +76,12 @@ export function bookingRequestPitch(plan: BookingRequest, bandName: string, toda
   const window = plan.year + "-" + String(month).padStart(2, "0");
   if (window < today.slice(0, 7)) return { question: "That month has passed. Choose a new month or year." };
   if (!plan.slot) return { question: "Do you want to open or headline?" };
+  if (plan.limited) return { question: "Your request has a specific date or limit. Check it before asking about the whole month." };
   const names = bandWeekdays.filter((_, i) => plan.days.includes(i));
   if (!names.length) return { question: "Which nights should we ask about? Check any exceptions in your request." };
   const last = new Date(Date.UTC(Number(plan.year), month, 0)).getUTCDate();
   const first = window === today.slice(0, 7) ? Number(today.slice(8)) : 1;
-  const days = Array.from({ length: last - first + 1 }, (_, i) => new Date(Date.UTC(Number(plan.year),month - 1, i + first)).getUTCDay());
+  const days = Array.from({ length: last - first + 1 }, (_, i) => new Date(Date.UTC(Number(plan.year), month - 1, i + first)).getUTCDay());
   if (!days.some(d => plan.days.includes(d))) return { question: "Those nights have passed. Change the month or nights." };
   const slot = plan.slot === "opening" ? "opening slot" : "headline show";
   const when = plan.month + " " + plan.year;

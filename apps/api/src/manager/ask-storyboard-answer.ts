@@ -62,8 +62,6 @@ export function askIntent(question: string): AskIntent {
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
   if (asksToPublishOrSchedule(value)) return { kind: "social_status" };
 
-  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
-
   const contact = /\bwho (?:books|handles booking|is the (?:booking )?contact)\b(.*?)\bat\s+(.+)$/i.exec(value);
   if (contact?.[2]) {
     const day = weekday.exec(contact[1] ?? "")?.[1];
@@ -94,6 +92,7 @@ export function askIntent(question: string): AskIntent {
     if (/^(?:okc|oklahoma city)$/i.test(search)) return { kind: "pending", search: "Oklahoma City", alias: "OKC" };
     return { kind: "pending", search };
   }
+  if (!asksToChangeDealOrHold(value) && isBookingRequest(value)) return { kind: "booking_request" };
   return { kind: "overview" };
 }
 

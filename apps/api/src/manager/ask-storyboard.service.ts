@@ -232,8 +232,8 @@ export class AskStoryBoardService {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
     if (intent.kind === "booking_request") {
-      const [settings, voice] = await Promise.all([
-        this.prisma.client.bookingAgentSettings.findUnique({ where: { artistId }, select: { timeZone: true } }),
+      const [zone, voice] = await Promise.all([
+        venueTimeZone(this.prisma.client, artistId),
         loadBandVoiceContext(this.prisma.client, artistId)
       ]);
       await this.audit.log({
@@ -243,7 +243,7 @@ export class AskStoryBoardService {
       return {
         bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
         answer: "Check your booking plan. Nothing has been sent or booked.",
-        bookingPlan: { request: parseBookingRequest(question), today: bandDay(now, settings?.timeZone),
+        bookingPlan: { request: parseBookingRequest(question), today: bandDay(now, zone),
           signOff: voice.preferences.defaultSignOff }
       };
     }
