@@ -67,6 +67,7 @@ export function isBookingRequest(text: string) {
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
+  if (/\b(?:that |which |where )?(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|\w+ed)\b/i.test(object)) return false;
   const previous = /\blast\s+(.+)/i.exec(object)?.[1] ?? "";
   if (previous && (previous.search(monthWord) === 0 || previous.search(dayWord) === 0 ||
     /^(?:summer|spring|fall|autumn|winter|weekend)\b/i.test(previous))) return false;
@@ -148,7 +149,9 @@ export function parseBookingRequest(input: string): BookingRequest {
     for (const note of notes) {
       for (const match of note.matchAll(monthWord)) {
         const name = match[0].toLowerCase();
-        if (name !== "may" || /\bmay (?:works|too|also|is|\d)/i.test(note)) months.add(name);
+        const modal = /\b(?:we|i|they|you|he|she|it|venue|band) $/i.test(note.slice(0, match.index)) ||
+          /^ (?:we|i|they|you|he|she|it|be|have|need|want|bring)\b/i.test(note.slice(match.index + name.length));
+        if (name !== "may" || !modal) months.add(name);
       }
     }
   }
@@ -158,6 +161,10 @@ export function parseBookingRequest(input: string): BookingRequest {
   // The parsed place has already been removed. Require a choice for
   // unclassified alternatives even after a date, or inside an instruction.
   const choices = [...request.split(/\b(?:and|or|plus|maybe|possibly|also|perhaps|alternatively)\b|[,/]/i).slice(1), ...notes];
+  // Inspect the entire remainder of a dated request, even without a
+  // recognized connector. The destination itself has already been removed.
+  const afterYear = /\b\d{4}\b(.*)/.exec(request)?.[1];
+  if (afterYear) choices.push(afterYear);
   const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
   const alternatePlace = backup.test(dates) || choices.some(note => {
     const choice = note.trim().replaceAll("’", "'").replace(/\s+/g, " ").replace(/^(?:please )?(?:also )?/i, "");
@@ -169,7 +176,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     const terms = rest.split(/[\s,\/–—-]+/).filter(Boolean);
     return terms.some(term =>
       !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
-      !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|except|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
+      !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|third|fourth|fifth|except|excluding|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
       !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));

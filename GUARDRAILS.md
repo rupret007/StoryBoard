@@ -824,3 +824,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Bare “May or June” lost May as a possible verb. Check May against every other month in both orders and require a month choice in packages/shared/test/booking-request.test.mjs.
 - “Maybe Austin” and “plus Austin” need no punctuation. Exercise connector variants without a comma and block the preview until a market is chosen in the shared suite.
 - “Last summer” and “last March” searches opened a booking plan. Keep last-season and named calendar searches on their prior routes in both API suites.
+- “Or May” in a separate note lost a date choice. Exercise all named months in later notes while keeping modal uses of “may” separate in packages/shared/test/booking-request.test.mjs.
+- Unlisted connectors after a year could drop a market. Inspect all remaining words and test conjunctions, punctuation and uncommon phrases before allowing a preview.
+- Completed actions such as “a show that we did” must stay in search. Assert Home and drawer behavior across past actions in both API routing suites.
