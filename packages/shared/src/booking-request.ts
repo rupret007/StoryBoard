@@ -166,7 +166,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     return terms.some(term =>
       !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
       !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|except|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
-      !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
+      !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);

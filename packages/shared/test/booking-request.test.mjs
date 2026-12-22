@@ -474,3 +474,13 @@ for (const note of ["We're from Dallas and Austin works too.", "Make sure to inc
     assert.equal(render({...request,limited:false,days:[5]}).body,undefined);
   });
 }
+
+test("planning outreach, replies and later promotion keeps the original market and asks only for a missing year", () => {
+  const tasks = ". Check who we know, prepare outreach, handle replies and plan promotion only once booked.";
+  const ask = "Find us a Friday or Saturday opening slot in OKC in March";
+  assert.deepEqual(parse(ask + " 2027" + tasks),goal);
+  const missing = parse(ask + tasks);
+  assert.deepEqual(missing,{...goal,year:""});
+  assert.match(render(missing).question,/year/i);
+  assert.deepEqual(render({...missing,year:"2027"}),render(goal));
+});
