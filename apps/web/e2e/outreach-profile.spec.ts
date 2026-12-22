@@ -14,7 +14,14 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   const { artistId } = await created.json();
   const headers = { origin, "x-artist-id": artistId };
   expect((await page.request.post(api + "/auth/session/artist", { headers, data: { artistId } })).ok()).toBe(true);
+  expect((await page.request.put(api + "/booking-profile", {
+    headers, data: { homeCity: "Example Town", genres: ["soul"], showSwapMarket: "Example Town" }
+  })).ok()).toBe(true);
+  expect((await page.request.post(api + "/booking-prospects", {
+    headers, data: { kind: "venue", status: "qualified", name: "Example Hall", city: "Example City", capacity: 180 }
+  })).ok()).toBe(true);
   for (const data of [
+    { kind: "band", name: "Example Trio", homeCity: "Example City", genres: ["soul"], link: "https://musicbrainz.org/" },
     { kind: "band", name: "Example Quartet", homeCity: "Example City", genres: ["folk", "rock"], link: "https://bandcamp.com/" },
     { kind: "promoter", name: "Example Presenter", homeCity: "Example City" }
   ]) {
@@ -26,6 +33,17 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
     if (r.method() === "POST" && /booking-outreach|networking|approvals/.test(path)) writes.push(path);
   });
   await page.goto("/booking-campaigns");
+  const first = page.getByTestId("outreach-profile").filter({ hasText: "Example Trio" });
+  const pitch = page.getByRole("button", { name: "Review pitch draft for Example Trio" });
+  await expect(first).toBeVisible();
+  await expect(pitch).toBeVisible();
+  await first.locator("summary").first().click();
+  await expect(first.getByRole("link")).toHaveAttribute("href", "https://musicbrainz.org/");
+  await expect(first.getByText("Matching genre tag")).toBeHidden();
+  await first.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-first-wave.png" });
+  await first.locator("summary").first().click();
+  await expect(pitch).toBeEnabled();
   await page.locator("main summary").filter({ hasText: "Wave 2" }).click();
   const lead = page.getByTestId("outreach-profile").filter({ hasText: "Example Quartet" });
   const name = lead.locator("summary").first();
@@ -48,6 +66,9 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   await expect(other).toContainText("No verified public link available.");
   await other.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-missing.png" });
+  const hall = page.getByTestId("outreach-profile").filter({ hasText: "Example Hall" });
+  await hall.locator("summary").first().click();
+  await expect(hall).toContainText("Capacity · 180");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(writes).toEqual([]);
 });
