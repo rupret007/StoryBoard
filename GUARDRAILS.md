@@ -3,6 +3,9 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- A second draft entry bypassed the inbox lock. Race both routes and require exactly one approval in reply-triage.test.mjs.
+- A person can report an answer and undo it. Reject a stale version, new inbound, or lost access. Exercise both correction and audit in reply-triage.test.mjs.
+- An old follow-up could still be prepared in Gmail after the conversation changed. Recheck the reported answer, latest reply, contact, booking, step and timing inside the claim. Exercise stale actions and both follow-up windows in quiet-venues.test.mjs.
 
 - A completed draft approval hid the venue question. Keep it visible for a person to check, identify a simulated draft and prevent duplicate preparation. Exercise the full approval path in `reply-triage.test.mjs`.
 - A draft started the follow-up clock. Check both the list and direct preparation nine days after a simulated draft in `quiet-venues.test.mjs`. Draft IDs, message IDs and execution timestamps alone never prove an answer.

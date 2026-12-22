@@ -1,3 +1,4 @@
+import { assertQuietDraftCurrent } from "../booking/quiet-evidence";
 import { canActOnApproval } from "@storyboard/shared";
 import { cardSource, projectApprovalCard } from "./approval-card.projector";
 import { surfaceReport } from "./approval-surface-sync";
@@ -2417,6 +2418,8 @@ export class ApprovalsService {
         }
         await assertQuietNudgeMailbox(tx, artistId, approvalRow.payload.quietNudgeFor, outboundAdapters?.gmailReplyTracking,
           followUpContext?.drafts[0]?.message.threadId);
+        await assertQuietDraftCurrent(tx, artistId, id, approvalRow.payload.quietNudgeFor, approvalRow.payload,
+          followUpContext?.drafts.map(draft => draft.message) ?? [], now);
       }
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim

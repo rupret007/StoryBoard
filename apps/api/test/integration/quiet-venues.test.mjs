@@ -57,7 +57,18 @@ async function band(label, { voice = true } = {}) {
   return { artist, owner, mailbox, registry, approvals, quiet, actor, campaign };
 }
 
-/** A venue that wrote `wroteDaysAgo` and got our executed answer `answeredDaysAgo` (null: not answered). */
+const { answerSelect, answerEvidence, saveReport } = await load("booking/reply-evidence.js");
+
+async function record(ctx, reply, at, action = "answer") {
+  const artistId = ctx.artist.id;
+  const row = await client.bookingReply.findFirstOrThrow({ where: { artistId, id: reply.id }, select: answerSelect });
+  const { view } = (await answerEvidence(client, artistId, [row])).get(row.id);
+  return client.$transaction(tx => saveReport(tx, artistId, row.id,
+    { version: view.version, action, ...(action === "undo" ? {} : { channel: "phone" }) },
+    ctx.owner.email, ctx.owner.id, at));
+}
+
+/** The member reports an answer unless answeredDaysAgo is null. No provider confirmation is implied. */
 async function thread(ctx, name, { stage = "conversation", wroteDaysAgo = 12, answeredDaysAgo = 9, threadId } = {}) {
   const artistId = ctx.artist.id;
   const venue = await client.venue.create({ data: { artistId, name, city: "Example City" } });
@@ -73,14 +84,7 @@ async function thread(ctx, name, { stage = "conversation", wroteDaysAgo = 12, an
       intent: "interested", processingStatus: "unread", opportunityId: opportunity.id
     }
   });
-  if (answeredDaysAgo !== null) {
-    await client.approvalRequest.create({
-      data: {
-        artistId, title: "Answer", actionType: "outbound_email_batch", status: "executed", opportunityId: opportunity.id,
-        payload: { bookingReplyId: reply.id, drafts: [] }, executionAttemptedAt: daysAgo(answeredDaysAgo)
-      }
-    });
-  }
+  if (answeredDaysAgo !== null) await record(ctx, reply, daysAgo(answeredDaysAgo));
   return { venue, opportunity, contact, reply };
 }
 
@@ -169,16 +173,24 @@ test("preparing makes one pending Gmail draft in the member's voice, on the same
 test("after two sent follow-ups the band decides by hand, and the second waits its own window", async () => {
   const ctx = await band("cap");
   const artistId = ctx.artist.id;
-  const { opportunity } = await thread(ctx, "Example Hall", { wroteDaysAgo: 30, answeredDaysAgo: 25 });
+  const { opportunity, reply } = await thread(ctx, "Example Hall", { wroteDaysAgo: 30, answeredDaysAgo: 25 });
   const first = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
-  await client.approvalRequest.update({ where: { id: first.approval.id }, data: { status: "executed", executionAttemptedAt: daysAgo(3) } });
-  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), (error) => error?.getStatus?.() === 400 && /too soon/.test(error.message));
-  await client.approvalRequest.update({ where: { id: first.approval.id }, data: { executionAttemptedAt: daysAgo(8) } });
+  const run = async id => {
+    await afterReview(ctx.approvals).approve(artistId, id, ctx.owner.email, ctx.owner.id);
+    const draft = await afterReview(ctx.approvals).executeApproved(artistId, id, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+    assert.equal(draft.status, "executed");
+  };
+  await run(first.approval.id);
+  assert.equal((await ctx.quiet.list(artistId, daysAgo(-20))).quiet.length, 0, "an unconfirmed draft never advances the step");
+  await record(ctx, reply, daysAgo(8), "follow_up");
+  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, daysAgo(5)), /too soon/);
   const second = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
   assert.equal(second.step, 2);
   assert.match(second.preview.body, /[Ll]ast/);
-  await client.approvalRequest.update({ where: { id: second.approval.id }, data: { status: "executed", executionAttemptedAt: daysAgo(8) } });
-  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), (error) => error?.getStatus?.() === 400 && /most follow-ups/.test(error.message));
+  await run(second.approval.id);
+  await record(ctx, reply, daysAgo(-1), "follow_up");
+  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, daysAgo(-15)), /most follow-ups/);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
   assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 0);
 });
 
@@ -199,7 +211,11 @@ test("refusals: no voice, do not contact, opt-out, venue wrote last, another ban
   await client.bookingOptOut.create({ data: { artistId, kind: "email", value: opted.contact.email, source: "manual" } });
   await assert.rejects(ctx.quiet.prepare(artistId, opted.opportunity.id, {}, ctx.actor, now), (error) => error?.getStatus?.() === 400 && /opted out/.test(error.message));
 
-  const owed = await thread(ctx, "Example Owed", { wroteDaysAgo: 2, answeredDaysAgo: 9 });
+  const owed = await thread(ctx, "Example Owed");
+  await client.bookingReply.create({ data: {
+    artistId, recipientId: owed.reply.recipientId, opportunityId: owed.opportunity.id, providerMessageId: randomUUID(),
+    providerThreadId: owed.reply.providerThreadId, fromEmail: owed.contact.email, receivedAt: daysAgo(2)
+  } });
   await assert.rejects(ctx.quiet.prepare(artistId, owed.opportunity.id, {}, ctx.actor, now), (error) => error?.getStatus?.() === 400 && /venue wrote last/.test(error.message));
 
   const fine = await thread(ctx, "Example Hall");
@@ -223,7 +239,7 @@ test("a logged thread (phone or text) drafts a fresh email instead of replying i
 test("quiet nudges stop when the original reply mailbox changes", async () => {
   const ctx = await band("sender");
   const artistId = ctx.artist.id;
-  const { opportunity, reply } = await thread(ctx, "Example Sender Hall");
+  const { opportunity, reply } = await thread(ctx, "Example Sender Hall", { answeredDaysAgo: null });
   const { createHash } = await import("node:crypto");
   const mailboxId = (email) => createHash("sha256").update(email).digest("hex");
   const original = "original@example.test";
@@ -237,6 +253,7 @@ test("quiet nudges stop when the original reply mailbox changes", async () => {
     providerThreadId: reply.providerThreadId, sentAt: daysAgo(15)
   } });
   await client.bookingReply.update({ where: { id: reply.id }, data: { deliveryId: delivery.id } });
+  await record(ctx, reply, daysAgo(9));
   const connection = await client.integrationConnection.create({ data: {
     artistId, provider: "google", status: "active", accountLabel: other, scopes: []
   } });
@@ -255,4 +272,27 @@ test("quiet nudges stop when the original reply mailbox changes", async () => {
   await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, prepared.approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
     /original reply mailbox cannot be verified/);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } })).executionAttemptedAt, null);
+});
+
+test("a reported answer can be corrected and a later inbound invalidates a pending nudge before execution", async () => {
+  const ctx = await band("stale");
+  const artistId = ctx.artist.id;
+  for (const change of ["undo", "inbound", "contact", "booking"]) {
+    const { reply, opportunity, contact } = await thread(ctx, "Example " + change);
+    const { approval } = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
+    await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+    if (change === "undo") await record(ctx, reply, now, "undo");
+    if (change === "inbound") await client.bookingReply.create({ data: {
+      artistId, recipientId: reply.recipientId, opportunityId: opportunity.id,
+      providerThreadId: reply.providerThreadId, providerMessageId: randomUUID(),
+      fromEmail: reply.fromEmail, receivedAt: daysAgo(1)
+    } });
+    if (change === "contact") await client.contact.update({ where: { id: contact.id }, data: { email: "changed@example.test" } });
+    if (change === "booking") await client.bookingOpportunity.update({ where: { id: opportunity.id }, data: { stage: "hold" } });
+    await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
+      /booking or answer changed/);
+    const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+    assert.equal(row.executionAttemptedAt, null, change);
+  }
+  assert.equal(ctx.mailbox.outbound.size, 0);
 });

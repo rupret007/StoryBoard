@@ -253,3 +253,60 @@ test("unclear and contradicted replies go to the owner, and the server refuses t
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1, "a person's own answer only waits for approval");
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+test("both inbox entry points share one lock and cannot duplicate a pending or simulated draft", async () => {
+  const ctx = await band("race");
+  const { BookingRepliesService } = await load("booking/booking-replies.service.js");
+  const inbox = new BookingRepliesService(prisma, {}, {}, audit, ctx.approvals);
+  const reply = await campaignReply(ctx, "Race Room", { intent: "interested" });
+  const artistId = ctx.artist.id;
+  const input = { subject: "Re: March", body: "Hi Casey, could we open on March 12?\n\nThanks,\nJeff" };
+  const args = [artistId, reply.id, input, ctx.operator.email, ctx.operator.id];
+  const results = await Promise.allSettled([ctx.triage.prepareReply(...args), inbox.prepareApproval(...args)]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(results.find(r => r.status === "rejected").reason.getStatus(), 409);
+  const [approval] = await client.approvalRequest.findMany({ where: { artistId } });
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  await assert.rejects(inbox.prepareApproval(...args), /draft/i);
+  await assert.rejects(ctx.triage.prepareReply(...args), /draft/i);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("an external answer is explicit, reversible, scoped to one message and guarded against stale or read-only changes", async () => {
+  const ctx = await band("report");
+  const { BookingRepliesService } = await load("booking/booking-replies.service.js");
+  const inbox = new BookingRepliesService(prisma, {}, {}, audit, ctx.approvals);
+  const r = await campaignReply(ctx, "First Hall", { intent: "needs_info" });
+  const artistId = ctx.artist.id;
+  const [first] = await inbox.list(artistId);
+  assert.equal(first.answer.state, "none");
+  assert.equal(first.answerRecord, undefined);
+  const submit = (version, action = "answer") => inbox.recordAnswer(artistId, r.id,
+    { version, action, ...(action === "undo" ? {} : { channel: "text" }) }, ctx.operator.email, ctx.operator.id);
+  const version = first.answer.version;
+  const changeRole = role => client.artistMembership.updateMany({ where: { artistId, operatorId: ctx.operator.id }, data: { role } });
+  await changeRole("viewer");
+  await assert.rejects(submit(version), e => e.getStatus() === 403);
+  await changeRole("member");
+  await submit(version);
+  await assert.rejects(submit(version), e => e.getStatus() === 409);
+  const [marked] = await inbox.list(artistId);
+  assert.equal(marked.answer.last.channel, "text");
+  assert.equal(marked.answer.state, "answered");
+  assert.equal((await ctx.triage.queue(artistId)).handledCount, 1);
+  await submit(marked.answer.version, "undo");
+  await assert.rejects(submit(version), e => e.getStatus() === 409);
+  assert.equal((await ctx.triage.queue(artistId)).needsYou[0].id, r.id);
+  const [before] = await inbox.list(artistId);
+  await client.bookingReply.create({ data: {
+    artistId, providerMessageId: randomUUID(), providerThreadId: r.providerThreadId, recipientId: r.recipientId,
+    receivedAt: new Date(), fromEmail: r.fromEmail, intent: "needs_info"
+  } });
+  await assert.rejects(submit(before.answer.version), e => e.getStatus() === 409);
+  const auditRows = await client.auditEvent.findMany({ where: { artistId, aggregateId: r.id } });
+  assert.deepEqual(auditRows.map(row => row.action).sort(), ["booking_reply.answer_reported", "booking_reply.report_corrected"]);
+  assert.doesNotMatch(JSON.stringify(auditRows.map(row => row.metadata)), /@|First Hall/);
+  assert.equal(ctx.mailbox.outbound.size, 0);
+});

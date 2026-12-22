@@ -38,7 +38,7 @@ export type CampaignReplyInput = {
   id: string;
   intent: "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown" | null;
   processingStatus: "unread" | "reviewed" | "archived";
-  /** "waiting": an answer approval is open; "answered": an answer approval already ran. */
+  /** "waiting": an answer approval is open; "answered": a person reported an answer. */
   answer: "none" | "waiting" | "answered";
   proposedDate?: Date | string | null;
 };
