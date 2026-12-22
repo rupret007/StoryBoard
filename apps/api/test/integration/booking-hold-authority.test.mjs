@@ -239,3 +239,42 @@ test("the hold excerpt is only available to the current owner of this band for t
   assert.equal((await read(owner.id)).replies.length, 0);
   assert.deepEqual(await f.snapshot(), review);
 });
+
+for (const kind of ["yes", "no"]) {
+  test("a separate conversation with the same buyer cannot settle the original hold for " + kind, async t => {
+    const f = await heldShow(t, kind);
+    const { client, artistId, reply } = f;
+    const pitch = await client.bookingAgentAction.findUniqueOrThrow({ where: { id: reply.actionId } });
+    const second = await client.bookingAgentAction.create({ data: {
+      artistId, kind: "follow_up", prospectId: pitch.prospectId, venueKey: pitch.venueKey,
+      targetEmail: address, status: "sent", decision: "send", reasons: [], subject: "Another opening",
+      body: "Could we open?", providerThreadId: "different", idempotencyKey: "different"
+    } });
+    await client.bookingAgentReply.update({ where: { id: reply.id },
+      data: { threadId: "different", actionId: second.id } });
+    await f.run();
+    assert.deepEqual(await f.snapshot(), review);
+    assert.equal((await client.bookingProspect.findUniqueOrThrow({ where: { id: pitch.prospectId } })).status, "qualified");
+    assert.equal((await client.bookingAgentReply.findUniqueOrThrow({ where: { id: reply.id } })).escalationReason, "ambiguous_hold_reply");
+  });
+}
+
+test("an additional answer cannot bypass review of a conflicting thread", async t => {
+  const f = await heldShow(t, "yes");
+  const { client, artistId, reply } = f;
+  const answer = { artistId, threadId: reply.threadId, actionId: reply.actionId, fromEmail: address,
+    subject: reply.subject, confidence: 1, extractedDates: [day], status: "pending_negotiation" };
+  await client.bookingAgentReply.create({ data: {
+    ...answer, providerMessageId: "decline", classification: "no", snippet: "No.", receivedAt: now
+  } });
+  await f.run();
+  assert.deepEqual(await f.snapshot(), review);
+  const later = await client.bookingAgentReply.create({ data: {
+    ...answer, providerMessageId: "late", classification: "yes", snippet: reply.snippet,
+    affirmativeLine: reply.affirmativeLine, receivedAt: new Date(now.getTime() + 1000)
+  } });
+  await Promise.all([f.run(), f.run()]);
+  assert.deepEqual(await f.snapshot(), review);
+  assert.equal((await client.bookingAgentReply.findUniqueOrThrow({ where: { id: later.id } })).escalationReason, "conflicting_hold_replies");
+  assert.equal(await client.task.count({ where: { artistId, sourceKey: "booking_agent_reply:" + later.id } }), 1);
+});
