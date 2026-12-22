@@ -13,7 +13,7 @@ const actionFilters = [["kind", kinds], ["status", statuses]] as const;
 const docs = "https://github.com/rupret007/StoryBoard/blob/main/docs/booking-agent.md";
 type Query = Record<string, string | string[] | undefined>;
 type Page = { hasMore: boolean };
-type Reply = { id: string; subject: string; classification: string; status: string; escalationReason: string | null;
+type Reply = { id: string; reviewExcerpt?: string | null; subject: string; classification: string; status: string; escalationReason: string | null;
   receivedAt: string | null; createdAt: string; taskId: string | null; taskDone: boolean; opportunityId: string | null };
 type Hold = { id: string; status: string; startsAt: string | null; timezone: string | null; venueName: string; evidence: string | null };
 type Audit = { id: string; actorLabel: string | null; action: string; createdAt: string; metadata: Record<string, unknown> };
@@ -136,8 +136,12 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
           <p className="break-words font-medium">{reply.subject || "No subject"} · <Badge>{words(reply.classification)}</Badge></p>
           <p>{stamp(reply.receivedAt ?? reply.createdAt)} · {reply.taskDone ? "Review completed" : words(reply.status)}</p>
           {reply.escalationReason && <p>{bookingAgentReasonLabel(reply.escalationReason)}</p>}
-          {reply.taskId && <Link className="mr-3 underline" href={`/tasks#task-${encodeURIComponent(reply.taskId)}`}>Review task</Link>}
-          {reply.opportunityId && <Link className="underline" href={`/booking?opportunity=${encodeURIComponent(reply.opportunityId)}#opportunity-${encodeURIComponent(reply.opportunityId)}`}>Booking opportunity</Link>}
+          {access.isOwner && reply.reviewExcerpt && <details>
+            <summary className="min-h-11 cursor-pointer py-3 text-[var(--accent)]">Read saved reply excerpt</summary>
+            <blockquote className="whitespace-pre-wrap border-l-2 pl-3 [overflow-wrap:anywhere]">{reply.reviewExcerpt}</blockquote>
+          </details>}
+          {reply.taskId && <Link className="mr-3 inline-flex min-h-11 items-center underline" href={`/tasks#task-${encodeURIComponent(reply.taskId)}`}>Review task</Link>}
+          {reply.opportunityId && <Link className="inline-flex min-h-11 items-center underline" href={`/booking?opportunity=${encodeURIComponent(reply.opportunityId)}#opportunity-${encodeURIComponent(reply.opportunityId)}`}>Booking opportunity</Link>}
         </li>)}</ul> : <Empty>No replies recorded on this page.</Empty>}
         {paging(replies)}
       </> : unavailable}

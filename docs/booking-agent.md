@@ -205,3 +205,9 @@ recipient row for a manual mailbox check. StoryBoard will not prepare a
 follow-up approval for that report. Closed campaigns, recorded replies,
 opt-outs and other stop conditions remain excluded. The original mailbox
 must be checked for replies before any further outreach.
+
+## When a hold needs owner review
+
+The Booking Agent uses its own enabled setting and kill switch. A member can stop it. Only an owner can resume or change settings. A messaging channel pause alone still permits settlement of an existing hold. A current owner must stand behind the agent settings for a new automatic decision.
+
+If the owner's permission cannot be verified, or the same thread contains opposing pending decisions, the agent leaves the hold in place. Open **Booking agent → Replies**. A current owner can expand the saved excerpt, review the linked task and inspect the booking opportunity. The excerpt may be incomplete. Verify the date and terms against the full exchange. For future replies a current owner can engage and then disengage the agent kill switch after checking the settings. This does not replay replies already routed to a person.

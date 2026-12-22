@@ -110,7 +110,7 @@ export class BookingAgentController {
   async replies(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
     const { page, limit } = parse(pageQuery, query);
     const artistId = await this.artistId(actor, req, header);
-    return this.agent.replies(artistId, page, limit, await this.roles.getRole(actor.id, artistId) === "owner");
+    return this.agent.replies(artistId, page, limit, actor.id, await this.roles.getRole(actor.id, artistId) === "owner");
   }
 
   @Post("negotiate")

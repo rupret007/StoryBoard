@@ -219,7 +219,7 @@ test("the hold excerpt is only available to the current owner of this band for t
   const { client, artistId, membership, owner, agent } = f;
   await client.bookingAgentSettings.update({ where: { artistId }, data: { updatedByOperatorId: null } });
   await f.run();
-  const read = operatorId => agent.replies(artistId, 1, 20, operatorId);
+  const read = (operatorId, isOwner = true) => agent.replies(artistId, 1, 20, operatorId, isOwner);
   const own = await read(owner.id);
   const answer = own.replies.find(r => r.id === f.reply.id);
   assert.equal(answer.reviewExcerpt, f.reply.snippet);
@@ -228,8 +228,9 @@ test("the hold excerpt is only available to the current owner of this band for t
   assert.ok(own.replies.every(r => !("snippet" in r) && (r.id === answer.id || !r.reviewExcerpt)));
   for (const role of ["member", "viewer"]) {
     await client.artistMembership.updateMany({ where: membership, data: { role } });
-    for (const id of [null, owner.id]) {
-      const response = await read(id);
+    for (const cachedOwner of [true, false]) {
+      const response = await read(owner.id, cachedOwner);
+      assert.equal(response.replies.length, cachedOwner ? 0 : 2);
       assert.ok(!JSON.stringify(response).includes(f.reply.snippet));
       assert.ok(response.replies.every(r => !r.reviewExcerpt));
     }

@@ -381,8 +381,8 @@ export class BookingAgentService {
     return { status, reasons, idempotencyKey: key };
   }
 
-  replies(artistId: string, page: number, limit: number, owner: boolean) {
-    return consoleReplies(this.prisma.client, artistId, page, limit, owner);
+  replies(artistId: string, page: number, limit: number, operatorId: string, owner: boolean) {
+    return consoleReplies(this.prisma.client, artistId, page, limit, operatorId, owner);
   }
 
   async ingestReplies(artistId: string, { now, negotiate = true }: Pick<TickOptions, "now"> & { negotiate?: boolean }, actor?: RequestOperator) {
