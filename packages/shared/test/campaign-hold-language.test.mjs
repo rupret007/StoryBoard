@@ -45,3 +45,31 @@ test("a contract requirement stays with a person even when saved dates would ans
   assert.equal(reply.suggestedReply, null);
   assert.match(reply.recommendedNextAction, /review.+contract/i);
 });
+
+test("a venue withdrawing a hold can put the date before or after the withdrawal", () => {
+  for (const body of [
+    "We can no longer hold April 17 for you.",
+    "We are no longer able to hold April 17 for you.",
+    "We can't hold April 17 for you anymore.",
+    "Your hold on April 17 has been released.",
+    "We had to release the April 17 hold.",
+    "We cannot extend the hold for April 17."
+  ]) {
+    for (const result of [read(body), shared.readLoggedReply(body, "2026-12-09")]) {
+      assert.equal(result.intent, "unknown", body);
+      assert.equal(result.proposedDate, null, body);
+      assert.match(result.reviewAction ?? result.recommendedNextAction, /hold/i, body);
+    }
+  }
+  assert.deepEqual(read("Can you play our record release on April 17?").offeredDates, ["2027-04-17"]);
+});
+
+test("a venue offering a hold in a question or a statement needs an answer first", () => {
+  for (const body of ["We could put you on first hold for April 17.", "Could we offer you a first hold for April 17?"]) {
+    const reply = read(body);
+    assert.equal(reply.intent, "unknown");
+    assert.match(reply.recommendedNextAction, /proposed first hold/i);
+    assert.deepEqual(reply.holds, []);
+    assert.equal(shared.readLoggedReply(body, "2026-12-09").intent, "unknown");
+  }
+});

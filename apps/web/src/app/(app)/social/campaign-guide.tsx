@@ -1,5 +1,6 @@
 "use client";
 
+import { showPromotionHref } from "@storyboard/shared";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { ApiHttpError, publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
@@ -70,6 +71,8 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = items[index];
+  const selectedShow = options?.shows.find(show => show.id === eventId) ??
+    (options?.shows.length === 1 ? options.shows[0] : undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,12 +133,33 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
       {busy && <p role="status">Checking the show and accounts…</p>}
       {error && (!active || active.blocked) && <p role="alert">{error}</p>}
       {!options ? error === proRequired ? (
-        <a className="sb-btn-secondary min-h-11" href="/settings#plan-title">View plan and usage</a>
+        <div className="space-y-2">
+          <p>For a free draft, open a confirmed show and choose Promote this show.</p>
+          <div className="flex flex-wrap gap-2">
+            <a className="sb-btn-secondary inline-flex min-h-11 items-center" href="/operations?tab=events#upcoming-shows">Open Shows</a>
+            <a className="inline-flex min-h-11 items-center underline" href="/settings#plan-title">View plan and usage</a>
+          </div>
+        </div>
       ) : error ? (
         <button type="button" className="sb-btn-secondary" onClick={() => { setError(""); setRetry(retry + 1); }}>Retry</button>
       ) : <p role="status">Checking upcoming shows…</p>
-        : !options.accountCount ? <div><p>No active accounts for this band.</p>
-          <a className="inline-flex min-h-11 items-center underline" href="/social?tab=connections">Check Connections</a></div>
+        : !options.accountCount ? (
+          <div className="space-y-2">
+            {options.shows.length > 1 ? (
+              <label className="block">Upcoming show
+                <select className="sb-input min-h-11 w-full min-w-0" value={eventId} onChange={event => setEventId(event.target.value)}>
+                  <option value="">Choose a show</option>
+                  {options.shows.map(s => <option key={s.id} value={s.id}>{s.title} · {s.date}</option>)}
+                </select>
+              </label>
+            ) : selectedShow ? <p>{selectedShow.title} · {selectedShow.date}</p> : (
+              <a className="inline-flex min-h-11 items-center underline" href="/operations?tab=events">Confirm a show first</a>
+            )}
+            {selectedShow && <a className="sb-btn-primary inline-flex min-h-11 items-center" href={showPromotionHref(selectedShow.id)}>Promote this show</a>}
+            <p>No active accounts. You can still preview drafts for a confirmed show.</p>
+            <a className="inline-flex min-h-11 items-center underline" href="/social?tab=connections">Check Connections</a>
+          </div>
+        )
         : !options.shows.length ? <p>No upcoming confirmed shows. Confirm a show and its start time first.</p>
         : (
           <fieldset disabled={busy} className="min-w-0 space-y-3">

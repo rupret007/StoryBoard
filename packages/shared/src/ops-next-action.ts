@@ -224,13 +224,19 @@ export function bookingStageNextAction(stage: string): OpsNextAction {
   }
 }
 
+/** Keep inbox actions and server mutations on the same positive reply intents. */
+export function bookingReplyCanAdvance(intent: string | null | undefined) {
+  return intent === "interested" || intent === "offer";
+}
+
 export function bookingReplyNextAction(reply: {
+  intent?: string | null;
   analyzedAt?: string | null;
   termsAppliedAt?: string | null;
   recommendedNextAction?: string | null;
   recipient: { opportunity?: { id: string } | null };
 }): OpsNextAction {
-  const hasOpportunity = Boolean(reply.recipient.opportunity?.id);
+  const hasOpportunity = bookingReplyCanAdvance(reply.intent) && Boolean(reply.recipient.opportunity?.id);
   if (hasOpportunity && reply.analyzedAt && !reply.termsAppliedAt) {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,

@@ -80,7 +80,7 @@ import { assertNetworkDraftStillSendable } from "../networking/networking-execut
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { dateSlateHoldProblem } from "../booking/date-slate-rows";
 import { applyStageSignal } from "../booking/stage-automation";
-import { assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
+import { assertBookingReplyCanAdvance, assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
 import { approveApprovalBatch } from "./approval-batch";
@@ -1256,7 +1256,7 @@ export class ApprovalsService {
     return this.prisma.client.$transaction(async (tx) => {
       const reply = await tx.bookingReply.findFirst({
         where: { id: replyId, artistId },
-        select: { id: true, termsAppliedAt: true, opportunityId: true }
+        select: { id: true, termsAppliedAt: true, opportunityId: true, receivedAt: true, intent: true }
       });
       if (!reply) {
         throw new NotFoundException("Reply not found");
@@ -1267,6 +1267,7 @@ export class ApprovalsService {
       if (!reply.termsAppliedAt) {
         throw new BadRequestException("Apply terms before confirming the booking");
       }
+      await assertBookingReplyCanAdvance(tx, artistId, reply);
 
       const opportunity = await tx.bookingOpportunity.findFirst({
         where: { id: opportunityId, artistId },

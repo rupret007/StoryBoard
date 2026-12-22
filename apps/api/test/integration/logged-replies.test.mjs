@@ -338,3 +338,20 @@ test("a one-night removal does not read as interest and does not close the hold"
   }
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
 });
+
+test("a logged soft pass or show change keeps the current hold and explains what to review", async () => {
+  const ctx = await band("review-hold");
+  const { artistId } = ctx;
+  for (const [name, text, intent, action] of [
+    ["Example Hall Pass", "We're passing this time.", "decline", /review any existing booking/],
+    ["Example Hall Move", "We have to cancel your March 19 show.", "unknown", /Review the booking/]
+  ]) {
+    const held = await heldPitch(ctx, name);
+    const result = await controller.log({ recipientId: held.recipient.id, channel: "phone", text, intent }, ctx.member, req, artistId);
+    const row = await client.bookingReply.findUniqueOrThrow({ where: { id: result.reply.id } });
+    assert.match(row.recommendedNextAction, action);
+    assert.equal(row.proposedDate, null);
+    assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: held.opportunity.id } })).stage, "hold");
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+});

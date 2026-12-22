@@ -110,7 +110,7 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
     {error ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</p> : null}
     <ConflictWarning conflicts={data.conflicts} />
     {event.type === "gig" && (event.status === "confirmed" || event.status === "completed") ? (
-      <a className="sb-btn-secondary inline-flex min-h-11 items-center" href={showPromotionHref(event.id)}>Promotion kit</a>
+      <a className="sb-btn-secondary inline-flex min-h-11 items-center" href={showPromotionHref(event.id)}>{event.status === "completed" ? "Review show promotion" : "Promote this show"}</a>
     ) : null}
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
     <LiveRunHeader liveRun={liveRun} />
