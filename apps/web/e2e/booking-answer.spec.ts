@@ -45,16 +45,23 @@ test("a saved draft still needs attention until the band reports an answer", asy
       executionResult: { gmailMode: "mock", drafts: [{ draftId: id, messageId: id, providerMode: "mock" }] }
     })]);
     await select(id);
-    await page.goto("/booking?tab=replies");
+    // Enter via the saved question. The streamed route can reset an early
+    // scripted scroll while the shell is still positioning the page.
+    await page.goto("/booking?tab=replies#reply-" + id);
     const queue = page.getByTestId("reply-triage");
     const card = page.locator("#reply-" + id);
     const answer = card.getByTestId("answer-status");
+    await expect(card).toBeFocused();
+    await expect(answer).toBeInViewport();
     const prompt = answer.locator("summary");
     const phone = answer.getByRole("button", { name: "Phone" });
     const undo = answer.getByRole("button", { name: "Undo report" });
     const capture = async (name: string) => {
-      await answer.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
-      await expect(answer).toBeInViewport();
+      // Reposition only the camera after a layout change, never the interaction.
+      await expect(async () => {
+        await answer.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(answer).toBeInViewport({ ratio: 0.95, timeout: 1000 });
+      }).toPass({ timeout: 5000 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-" + name + ".png" });
     };
@@ -74,6 +81,7 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await expect(answer.getByRole("status")).toBeFocused();
     await capture("reported");
     await page.reload();
+    await expect(card).toBeFocused();
     await expect(undo).toBeVisible();
     await undo.click();
     await expect(queue).toContainText("Test draft");

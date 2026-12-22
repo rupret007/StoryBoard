@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- In CI an early scroll left the draft outside the phone viewport. In booking-answer load the saved reply link, require focus and visibility before repositioning for the image, and check the viewport again. Only the framing step can repeat.
 - A consistent alternate sender could strand a deal. In deal-flow check the same sender or a member-logged call in the original conversation. Allow a reviewed booking without a new draft. Reject an unrelated sender and stale decisions.
 - A generic stale-message warning hid the venue's specific date refusal. Keep the date check first in the acceptance transaction. The tracked-offer test in deal-flow checks both refusal reasons and zero committed events.
 - An automatic message or contact edit prevented recording agreed terms. Require the latest human reply for acceptance, skip unsafe drafts with a reason and refuse stale decisions even when mail is paused. See deal-flow and the booking-answer phone link.
