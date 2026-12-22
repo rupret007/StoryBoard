@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- The offer coach can find a booking through the recipient or prospect when the message has no direct link. Recheck the same band and link order when creating the draft. Test both paths and a relink before execution in offer-coach.
 - Execute offer coach and deal counter approvals in a simulated mailbox. Match normalized email while rejecting a changed recipient and never use a logged phone ID as a Gmail thread. Covered by offer-coach and deal-flow.
 - A later negotiation can reference the same reply. Keep that draft separate from the two follow-up steps. Exercise a counter after the initial answer in quiet-venues.
 - Count the synthetic reply in the owner export audit even with its report redacted. The artist-export test checks both the row count and absence of private values.

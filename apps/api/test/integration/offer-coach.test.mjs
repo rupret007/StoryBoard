@@ -450,21 +450,32 @@ test("a chosen counter tier is recomputed on the server, stays at or above the a
   assert.deepEqual(providerWork, []);
 });
 
-test("reply claim: a coach draft still matches a mixed-case venue contact", async () => {
-  const { artistId, actor } = await band();
-  const { SimulatedMailbox } = await load("booking-agent/simulated-mailbox");
-  const { mockAdapters } = await load("integrations/adapters/mock/mock-adapters");
-  const gmail = new SimulatedMailbox();
-  const executor = new ApprovalsService(prisma, audit, {
-    resolveForArtist: async () => ({ ...mockAdapters, gmail }), artistHasGoogleConnection: async () => false
-  }, { enqueueApprovalNotify: async () => undefined });
-  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 42737, approvedAt: now } });
-  const flat = await offer(artistId, { name: "Example Room", feeMinor: 30000, snippet: "We can do $300 flat." });
-  await client.contact.update({ where: { id: flat.contact.id }, data: { email: flat.contact.email.toUpperCase() } });
-  const [check] = await coach.list(artistId, now);
-  const { approvalId } = await coach.prepare(artistId, "campaign", flat.reply.id, check.version, actor, now);
-  await afterReview(executor).approve(artistId, approvalId, actor.actorLabel, actor.actorOperatorId);
-  await afterReview(executor).executeApproved(artistId, approvalId, actor.actorLabel, { actorOperatorId: actor.actorOperatorId });
-  assert.deepEqual(gmail.messagesFor(flat.contact.email).map(row => [row.kind, row.threadId]), [["draft", flat.reply.providerThreadId]]);
-  assert.equal(gmail.realProviderCalls, 0);
-});
+for (const link of ["reply", "recipient", "prospect", "changed"]) {
+  test(`reply claim: a mixed-case coach draft uses the current booking via ${link}`, async () => {
+    const { artistId, actor } = await band();
+    const { SimulatedMailbox } = await load("booking-agent/simulated-mailbox");
+    const { mockAdapters } = await load("integrations/adapters/mock/mock-adapters");
+    const gmail = new SimulatedMailbox();
+    const executor = new ApprovalsService(prisma, audit, {
+      resolveForArtist: async () => ({ ...mockAdapters, gmail }), artistHasGoogleConnection: async () => false
+    }, { enqueueApprovalNotify: async () => undefined });
+    await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 42737, approvedAt: now } });
+    const flat = await offer(artistId, { name: "Example Room", feeMinor: 30000, snippet: "We can do $300 flat." });
+    await client.contact.update({ where: { id: flat.contact.id }, data: { email: flat.contact.email.toUpperCase() } });
+    if (link !== "reply") await client.bookingReply.update({ where: { id: flat.reply.id }, data: { opportunityId: null } });
+    if (link === "prospect") await client.bookingCampaignRecipient.update({ where: { id: flat.reply.recipientId }, data: { opportunityId: null } });
+    const [check] = await coach.list(artistId, now);
+    const { approvalId } = await coach.prepare(artistId, "campaign", flat.reply.id, check.version, actor, now);
+    await afterReview(executor).approve(artistId, approvalId, actor.actorLabel, actor.actorOperatorId);
+    if (link === "changed") {
+      const other = await client.bookingOpportunity.create({ data: { artistId, title: "Separate booking", stage: "offer" } });
+      await client.bookingCampaignRecipient.update({ where: { id: flat.reply.recipientId }, data: { opportunityId: other.id } });
+      await assert.rejects(afterReview(executor).executeApproved(artistId, approvalId, actor.actorLabel, { actorOperatorId: actor.actorOperatorId }), /conversation changed/i);
+      assert.equal(gmail.outbound.size, 0);
+      return;
+    }
+    await afterReview(executor).executeApproved(artistId, approvalId, actor.actorLabel, { actorOperatorId: actor.actorOperatorId });
+    assert.deepEqual(gmail.messagesFor(flat.contact.email).map(row => [row.kind, row.threadId]), [["draft", flat.reply.providerThreadId]]);
+    assert.equal(gmail.realProviderCalls, 0);
+  });
+}
