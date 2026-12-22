@@ -557,3 +557,34 @@ test("order review: two date-only entries use logging order for reporting, remin
   assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+test("away notice: preserve the question for manual reporting while drafts and reminders stay paused", async () => {
+  const ctx = await band("away");
+  const artistId = ctx.artist.id;
+  const { reply, opportunity } = await thread(ctx, "Example Hall", { wroteDaysAgo: 20, answeredDaysAgo: null });
+  const { ReplyTriageService } = await load("booking/reply-triage.service.js");
+  const triage = new ReplyTriageService(prisma, ctx.approvals, ctx.registry);
+  const inbound = (intent, days, snippet) => client.bookingReply.create({ data: {
+    artistId, recipientId: reply.recipientId, opportunityId: opportunity.id, providerMessageId: randomUUID(),
+    providerThreadId: randomUUID(), fromEmail: reply.fromEmail, receivedAt: daysAgo(days), intent, snippet
+  } });
+  const away = await inbound("out_of_office", 14, "Automatic reply. I am away.");
+  const queue = async () => (await triage.items(artistId)).filter(item => item.state === "needs_you");
+  assert.deepEqual((await queue()).map(item => [item.id, item.canPrepareReply]), [[reply.id, false]]);
+  assert.match((await queue())[0].nextStep, /automatic/i);
+  const history = await client.bookingReply.findMany({ where: { artistId }, select: answerSelect });
+  const answers = await answerEvidence(client, artistId, history);
+  assert.equal(answers.get(away.id).view.report, null);
+  assert.equal(answers.get(reply.id).view.report, "answer");
+  await assert.rejects(record(ctx, away, now), e => e.getStatus() === 409);
+  await assert.rejects(triage.prepareReply(artistId, reply.id, {}, ctx.owner.email, ctx.owner.id), e => e.getStatus() === 409);
+  await record(ctx, reply, daysAgo(10));
+  assert.deepEqual(await queue(), []);
+  assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
+  await record(ctx, reply, now, "undo");
+  assert.deepEqual((await queue()).map(item => item.id), [reply.id]);
+  const person = await inbound("needs_info", 2, "Can you send a clip?");
+  assert.deepEqual((await queue()).map(item => item.id), [person.id]);
+  await assert.rejects(record(ctx, reply, now), e => e.getStatus() === 409);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
