@@ -248,3 +248,32 @@ test("background facts in another sentence never supply the missing market, mont
   assert.deepEqual(parse(example), goal);
   assert.equal(parse("Find us an opening slot in St. Louis on a Friday in March 2027. Check our contacts.").city, "St. Louis");
 });
+
+test("every date remains outside the city even when weekdays follow the year", () => {
+  for (const part of ["Tulsa March 2027 Fridays", "Tulsa March Fridays 2027", "Tulsa Fridays March 2027",
+    "Tulsa Mar 2027 Fri", "Tulsa, OK March 2027 Fridays", "Tulsa March 2027 on Fridays"]) {
+    const request = parse("Find us an opening slot in " + part);
+    assert.equal(request.city, part.includes(",") ? "Tulsa, OK" : "Tulsa", part);
+    assert.equal(request.month, "March", part);
+    assert.deepEqual(request.days,[5],part);
+    assert.match(render(request).body, /in Tulsa(?:, OK)? on a Friday in March 2027/, part);
+  }
+});
+
+test("a city directly followed by two month choices never hides one month", () => {
+  for (const dates of ["March or April 2027", "March and April 2027", "Mar or Apr 2027", "March 2027 or April 2027"]) {
+    const request = parse("Find us a Friday opening slot in Tulsa " + dates);
+    assert.equal(request.city, "Tulsa", dates);
+    assert.equal(request.month, "", dates);
+    assert.equal(render({...request,city:"Tulsa"}).body, undefined);
+  }
+});
+
+test("polite endings stay outside the city and an invalid region has actionable guidance", () => {
+  for (const ending of ["please", "if possible", "if you can"]) {
+    const request = parse("Find us a Friday opening slot in March 2027 in Tulsa " + ending);
+    assert.equal(request.city, "Tulsa", ending);
+  }
+  assert.match(render({...goal,city:"Tulsa, Oklahoma"}).question,/two-letter/i);
+  assert.equal(shared.isBookingRequest("I need a show setlist"),false);
+});
