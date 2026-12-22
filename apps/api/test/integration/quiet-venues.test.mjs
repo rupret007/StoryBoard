@@ -402,3 +402,55 @@ test("upgrade: correcting the original answer after two draft steps does not str
   await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), /most follow-ups/);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+for (const extra of ["executed", "pending", "unknown"]) {
+  test(`draft history: a counter before reporting an answer · ${extra}`, async () => {
+    const ctx = await band("history");
+    const artistId = ctx.artist.id;
+    const { opportunity, reply } = await thread(ctx, "Example Room", { stage: "offer", answeredDaysAgo: null });
+    const { ReplyTriageService } = await load("booking/reply-triage.service.js");
+    const triage = new ReplyTriageService(prisma, ctx.approvals, ctx.registry);
+    const prepare = () => triage.prepareReply(artistId, reply.id, {
+      subject: "Re: Friday nights", body: "Hi Casey, would March 12 work for you?\n\nThanks,\nJeff"
+    }, ctx.owner.email, ctx.owner.id);
+    const { approval } = await prepare();
+    await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+    await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+    await client.approvalRequest.create({ data: {
+      artistId, title: "Counter", status: extra === "pending" ? "pending" : "executed", actionType: "outbound_email_batch",
+      opportunityId: opportunity.id, executionState: extra === "unknown" ? "unknown" : "none",
+      payload: { dealCounterFor: "another", bookingReplyId: reply.id, drafts: [],
+        ...(extra === "executed" ? { executionResult: { gmailMode: "mock", drafts: [{ providerMode: "mock", draftId: "example" }] } } : {}) }
+    } });
+    const row = await client.bookingReply.findFirstOrThrow({ where: { artistId, id: reply.id }, select: answerSelect });
+    const result = (await answerEvidence(client, artistId, [row])).get(reply.id);
+    assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
+    await assert.rejects(prepare(), error => error.getStatus() === 409);
+    assert.equal(result.view.report, extra === "unknown" ? null : "answer");
+    if (extra === "unknown") return;
+    assert.match(result.view.next, /multiple drafts/i);
+    assert.equal(result.draftId, null);
+    await record(ctx, reply, now);
+    const updated = await client.bookingReply.findFirstOrThrow({ where: { artistId, id: reply.id }, select: answerSelect });
+    assert.equal(updated.answerRecord.reports[0].draft, null);
+    assert.deepEqual((await ctx.quiet.list(artistId, daysAgo(-6))).quiet.map(item => item.step), [1]);
+    assert.equal(ctx.mailbox.realProviderCalls, 0);
+  });
+}
+
+test("draft history: tied questions show no report or undo controls", async () => {
+  const ctx = await band("same");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply } = await thread(ctx, "Example Room");
+  await client.bookingReply.create({ data: {
+    artistId, recipientId: reply.recipientId, opportunityId: opportunity.id, providerMessageId: randomUUID(),
+    providerThreadId: reply.providerThreadId, fromEmail: reply.fromEmail, receivedAt: reply.receivedAt
+  } });
+  const replies = await client.bookingReply.findMany({ where: { artistId }, select: answerSelect });
+  for (const { view } of (await answerEvidence(client, artistId, replies)).values()) {
+    assert.equal(view.report, null);
+    assert.equal(view.canUndo, false);
+    assert.match(view.next, /same time/i);
+  }
+  assert.deepEqual((await ctx.quiet.list(artistId, now)).quiet, []);
+});
