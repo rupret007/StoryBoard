@@ -53,13 +53,13 @@ test("overview shows default OFF, killed and enabled states and the server flags
   const { html, reads } = await render("owner");
   assert.deepEqual(reads, ["/setup-status", "/booking-agent/status", "/booking-profile/open-dates"]);
   assert.match(html, /<time dateTime="2030-06-07">.*<time dateTime="2030-06-08">/);
-  assert.match(html, /Agent OFF.*Booking agent paused.*Live email flag: OFF \(practice mode\).*Scheduler: OFF/);
+  assert.match(html, /Agent OFF.*Booking agent paused.*Agent delivery: simulated.*Scheduler: OFF/);
   assert.match(html, /First pitches evaluated.*Sent \(mock\) \/ daily cap.*0 \/ 10.*Open escalations.*Follow-ups due now/);
   assert.match(html, /Disengage kill switch.*disabled="">Run once now/);
   assert.match((await render("owner", { ...live, killSwitchEngaged: true })).html, /Agent stopped.*Booking agent paused/);
   assert.match((await render("owner", live)).html, /Agent enabled · Draft only.*Engage kill switch.*>Run once now/);
   assert.match((await render("owner", live, {}, { realSendingEnabled: true, schedulerEnabled: true })).html,
-    /Live email flag: ON.*Scheduler: ON.*disabled="">Run once now/);
+    /Agent delivery: simulated.*Manual run disabled by server settings.*Scheduler: ON.*disabled="">Run once now/);
 });
 
 test("stop and run controls respect roles, including failed status reads", async () => {

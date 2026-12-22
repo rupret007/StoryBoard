@@ -136,7 +136,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
       It can settle existing holds even during a channel pause. The booking agent has its own kill switch.
     </p>
     {overview && status && <>
-      <p>Live email flag: {status.realSendingEnabled ? "ON (deployment flag)" : "OFF (practice mode)"} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
+      <p>Agent delivery: simulated. {status.realSendingEnabled ? "Manual run disabled by server settings." : ""} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
       <h3 className="font-semibold">Today · {status.settings.timeZone}</h3>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {Object.entries({ "First pitches evaluated": status.today.pitched, Drafted: status.today.drafted,

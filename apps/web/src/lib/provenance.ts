@@ -60,14 +60,16 @@ export function socialPostUrl(platform: string, externalPostId: string | null | 
   return null;
 }
 
-/** Recent-sends row: simulated sends are sample data; real sends link to the post when possible. */
-export function socialSendProvenance(log: { platform: string; externalPostId: string | null; adapterMode: string }): RecordProvenance {
-  const simulated = log.adapterMode !== "real";
-  return resolveRecordProvenance({
+/** Delivery mode describes a send attempt. Only a demo workspace establishes that its records are samples. */
+export function socialSendProvenance(log: { platform: string; externalPostId: string | null; adapterMode: string; outcome: string },
+  demoLocked = false): RecordProvenance {
+  const simulated = log.adapterMode === "mock" || log.outcome === "simulated";
+  const published = log.adapterMode === "real" && log.outcome === "sent" && !demoLocked;
+  const source = resolveRecordProvenance({
     channel: SOCIAL_CHANNEL[log.platform] ?? "social",
-    permalink: simulated ? null : socialPostUrl(log.platform, log.externalPostId),
-    isDemo: simulated,
-    sampleNote: simulated ? "Simulated send (nothing was posted)" : null,
+    permalink: published ? socialPostUrl(log.platform, log.externalPostId) : null,
+    isDemo: demoLocked,
     noun: "post"
   });
+  return simulated ? { ...source, noLinkExplanation: "Simulation only. Nothing was published on this account." } : source;
 }

@@ -101,7 +101,7 @@ test("an Auto post claim is an approval even if execution later fails", () => {
   assert.match(card, /case "automation.social_post.auto_published": return "Rule approval"/);
   for (const reason of [undefined, null, "within_rules"]) {
     const status = receiptStatus({ action, reason });
-    assert.equal(status.label, "Publication unverified");
+    assert.equal(status.label, "Check Social for results");
     assert.equal(status.variant, "warning");
   }
   assert.equal(receiptStatus({ action, delivery: "simulated" }).label, "Simulation only");
@@ -111,5 +111,6 @@ test("an Auto post claim is an approval even if execution later fails", () => {
 test("Settings describes the separate booking switch and persistent effects even while paused", () => {
   assert.match(card, /booking agent can create, confirm or release holds/i);
   assert.match(card, /separate kill switch/i);
+  assert.match(card, /owner who set Auto loses access/);
   assert.doesNotMatch(card, /Pause all automation|All automation paused/);
 });

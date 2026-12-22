@@ -110,13 +110,18 @@ test("a disposable owner workspace shows reply limits and distinguishes approval
   await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-settings.png" });
   const recent = card.getByTestId("automation-recent");
   await expect(recent.getByRole("listitem").filter({ hasText: "Rule approval" })).toHaveCount(2);
-  await expect(recent.getByTestId("automation-receipt-status")).toHaveText(["Publication unverified", "Simulation only"]);
+  await expect(recent.getByTestId("automation-receipt-status")).toHaveText(["Check Social for results", "Simulation only"]);
   await expect(recent).not.toContainText(/Auto post|posted|sent|ran automatically/i);
   await expect(recent.getByRole("link", { name: "Open social planner" }).first()).toHaveAttribute("href", "/social");
   await recent.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-receipt.png" });
 
+  await page.goto("/booking-agent");
+  const delivery = page.getByText("Agent delivery: simulated.", { exact: false });
+  await expect(delivery).toBeVisible();
+  await delivery.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-overview.png" });
   await page.goto("/booking-agent?tab=settings");
   const notice = page.getByText("Agent emails are simulated", { exact: false });
   await expect(notice).toContainText("create, confirm or release holds");

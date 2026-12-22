@@ -664,3 +664,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Name disposable workspace creation in the browser proof. Only the settings refresh is stubbed. Keep genuine settings changes and provider calls out of the test.
 - Simulated booking email can still lead to persistent hold changes. Disclose creation, confirmation and release on the demo, at the Settings pause control and before running or enabling Booking Agent. Never promise delivery in the autonomy menu.
 - A channel pause and the agent kill switch cover different work. Verify both labels including the Home summary and the agent control. Neither may claim to stop all automation.
+- Terms must distinguish actual pitch approval from a booking simulation. Test the explicit internal hold consequences and the notice that a change of Auto owner alone does not stop the independent agent.
+- The deployment flag can disable a manual run. Never present that flag as live delivery while the booking agent is mock only. Exercise both flag values.
+- A rule approval points to Social for results. A simulation on a real band does not turn it into sample data. Preserve demo labels and withhold public links for simulated, unknown, processing and private results.

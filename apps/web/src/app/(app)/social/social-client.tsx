@@ -772,7 +772,7 @@ export function SocialClient({
 
       <SurfaceCard>
         <h3 className="text-base font-semibold">Recent sends</h3>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Posts this band sent or simulated. Each send says where it went and links to the live post when the platform gives one.</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
         {workspace.posts.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
         ) : (
@@ -800,7 +800,7 @@ export function SocialClient({
                         {PLATFORM_LABEL[log.platform] ?? log.platform}: {log.outcome}
                         {log.externalPostId ? ` · ${log.externalPostId}` : ""}
                         {log.errorMessage ? ` · ${log.errorMessage}` : ""}
-                        <ProvenanceBadge provenance={socialSendProvenance(log)} />
+                        <ProvenanceBadge provenance={socialSendProvenance(log, workspace.demoLocked)} />
                       </li>
                     ))}
                   </ul>

@@ -68,7 +68,7 @@ function actionLabel(action: string) {
 export function receiptStatus(row: Pick<AutomationRecentAction, "action" | "delivery" | "reason">):
   { label: string; variant: "neutral" | "accent" | "warning" | "success" } | null {
   if (row.action === "automation.social_post.auto_published" && row.delivery !== "sent") {
-    return { label: row.delivery === "simulated" ? "Simulation only" : "Publication unverified", variant: "warning" };
+    return { label: row.delivery === "simulated" ? "Simulation only" : "Check Social for results", variant: "warning" };
   }
   if (row.delivery === "simulated") return { label: "Simulated delivery", variant: "warning" };
   if (row.delivery === "sent") return { label: "Sent", variant: "success" };
@@ -337,8 +337,8 @@ export function ControlledAutomationCard({
               {automationTopBannerCopy(state).detail}
             </p>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              The booking agent can create, confirm or release holds in your calendar. Pausing these channels
-              still lets an enabled agent settle existing holds. Stop it with its separate kill switch in Booking Agent.
+              The booking agent can create, confirm or release holds on your calendar. It can update existing holds
+              even if you pause these channels or the owner who set Auto loses access. Use the separate kill switch in Booking Agent.
             </p>
           </div>
           {canEdit ? (

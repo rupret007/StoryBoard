@@ -31,7 +31,7 @@ test("Deals, Booking Inbox, Dashboard, Social, Calendar and Venues wire the shar
     "app/(app)/booking-inbox/booking-inbox-client.tsx": /<ProvenanceBadge provenance=\{replyProvenance\(reply, artistSlug\)\}/,
     "app/(app)/booking-inbox/reply-triage-panel.tsx": /<ProvenanceBadge input=/,
     "app/(app)/dashboard/who-we-pitched.tsx": /<SampleDataBadge reason=\{row\.sampleReason\}/,
-    "app/(app)/social/social-client.tsx": /<ProvenanceBadge provenance=\{socialSendProvenance\(log\)\}/,
+    "app/(app)/social/social-client.tsx": /<ProvenanceBadge provenance=\{socialSendProvenance\(log, workspace\.demoLocked\)\}/,
     "app/(app)/calendar/page.tsx": /<SampleDataBadge reason=\{sampleReason\}/,
     "app/(app)/venues/venues-client.tsx": /<ProvenanceBadge provenance=\{venueProvenance\(/
   };
@@ -100,9 +100,17 @@ test("records with no link explain that plainly instead of leaving a blank", () 
   assert.match(all, /Logged from Instagram: no direct link saved yet/);
   assert.match(text(render({ input: {} })), /Manual entry: no external link/);
   const simulated = socialSendProvenance({ platform: "facebook", externalPostId: "mock-1", adapterMode: "mock" });
-  assert.equal(simulated.isSample, true);
-  assert.equal(simulated.sampleReason, "Simulated send (nothing was posted)");
-  const real = socialSendProvenance({ platform: "youtube", externalPostId: "dQw4w9WgXcQ", adapterMode: "real" });
+  assert.equal(simulated.isSample, false);
+  assert.match(simulated.noLinkExplanation, /Simulation only/);
+  assert.equal(simulated.actionHref, null);
+  const demo = socialSendProvenance({ platform: "facebook", externalPostId: "12345", adapterMode: "mock" }, true);
+  assert.equal(demo.isSample, true);
+  assert.equal(demo.actionHref, null);
+  for (const outcome of ["private_upload", "simulated", "processing", "unknown", "failed", undefined]) {
+    const unknown = socialSendProvenance({ platform: "youtube", externalPostId: "abcdefghijk", adapterMode: "real", outcome });
+    assert.equal(unknown.actionHref, null);
+  }
+  const real = socialSendProvenance({ platform: "youtube", externalPostId: "dQw4w9WgXcQ", adapterMode: "real", outcome: "sent" });
   assert.equal(real.actionHref, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
   assert.equal(real.isSample, false);
 });

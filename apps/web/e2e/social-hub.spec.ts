@@ -43,6 +43,14 @@ test("the social hub composes three platforms, shows a connect error, and copies
   expect(posted.approval.status).toBe("executed");
   await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated - nothing sent");
 
+  const simulated = page.getByText("Simulation only. Nothing was published on this account.", { exact: true }).first();
+  await expect(simulated).toBeVisible();
+  await expect(page.getByText("Comment replies are simulated.", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("simulated sends are marked Sample data", { exact: false })).toHaveCount(0);
+  await simulated.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-social.png" });
+
   await page.getByTestId("social-metricool-handoff").click();
   await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("7600605");
   await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("autoPublish");
