@@ -41,7 +41,7 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   const now = new Date("2030-05-01T12:00:00Z");
 
   await assert.rejects(promotion.get(other.id, event.id), { status: 404 });
-  const preview = await promotion.get(artistId, event.id);
+  const preview = await promotion.get(artistId, event.id, now);
   assert.equal(preview.approval, null);
   assert.deepEqual(preview.tasks, []);
   const input = { expectedRevision: preview.revision, details: { ticketUrl: "https://example.test/tickets", ticketType: "Tickets" } };
@@ -57,23 +57,49 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   await client.task.update({ where: { id: remind.id }, data: { dueAt: new Date("2030-06-11T00:00:00Z") } });
   await client.bandEvent.update({ where: { id: event.id }, data: { startsAt: new Date("2030-06-23T00:30:00Z") } });
 
-  const stale = await promotion.get(artistId, event.id);
+  const stale = await promotion.get(artistId, event.id, now);
   assert.equal(stale.approval, null);
   assert.equal(stale.needsRefresh, true);
+  assert.equal(stale.previousStartLabel, first.kit.startLabel);
+  assert.notEqual(stale.previousStartLabel, stale.kit.startLabel);
   await assert.rejects(promotion.prepare(artistId, event.id, input, actor, now), { status: 409 });
   const updated = await promotion.prepare(artistId, event.id, { ...input, expectedRevision: stale.revision }, actor, now);
   assert.notEqual(updated.approval.id, first.approval.id);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: first.approval.id } })).status, "expired");
   assert.equal(updated.tasks.length, 4);
+  assert.equal(updated.previousStartLabel, undefined);
   assert.equal(updated.tasks.find(({ key }) => key === "announce").status, "done");
   assert.equal(updated.tasks.find(({ key }) => key === "remind").dueOn, "2030-06-11");
   assert.equal(updated.tasks.find(({ key }) => key === "day-of").dueOn, "2030-06-22");
 
   await afterReview(approvals, actor.id).approve(artistId, updated.approval.id, actor.email, actor.id);
-  assert.equal((await promotion.get(artistId, event.id)).approval.status, "approved");
+  assert.equal((await promotion.get(artistId, event.id, now)).approval.status, "approved");
   await assert.rejects(afterReview(approvals, actor.id).executeApproved(artistId, updated.approval.id, actor.email), /Execution not enabled/);
   assert.deepEqual(notifications, []);
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "promotion.draft_prepared" } }), 2);
+  const late = await client.bandEvent.create({
+    data: { artistId, type: "gig", status: "confirmed", title: "Late start", locationName: "West Hall",
+      startsAt: new Date("2030-05-04T19:00:00Z"), timezone: "America/Chicago" }
+  });
+  const plan = await promotion.get(artistId, late.id, now);
+  const lateInput = { expectedRevision: plan.revision, details: {} };
+  const showDay = new Date("2030-05-04T18:00:00Z");
+  await assert.rejects(promotion.prepare(artistId, late.id, lateInput, actor, showDay), { status: 409 });
+  const lateKit = await promotion.prepare(artistId, late.id, lateInput, actor, now);
+  assert.deepEqual(lateKit.tasks.map(({ key }) => key), ["remind", "day-of", "thank"]);
+  assert.equal(lateKit.tasks[0].dueOn, "2030-05-01");
+  const after = new Date("2030-05-05T18:00:00Z");
+  const unverified = await promotion.get(artistId, late.id, after);
+  assert.deepEqual(unverified.timing.remaining, []);
+  await assert.rejects(promotion.prepare(artistId, late.id, { ...lateInput, expectedRevision: unverified.revision }, actor, after), { status: 409 });
+  assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: late.id } }), 1);
+  await client.bandEvent.update({ where: { id: late.id }, data: { status: "completed" } });
+  assert.deepEqual((await promotion.get(artistId, late.id, after)).timing.remaining, ["thank"]);
+  await client.bandEvent.update({ where: { id: late.id }, data: { status: "confirmed", startsAt: new Date("2030-05-30T19:00:00Z") } });
+  const moved = await promotion.get(artistId, late.id, after);
+  const fresh = await promotion.prepare(artistId, late.id, { ...lateInput, expectedRevision: moved.revision }, actor, after);
+  assert.equal(fresh.tasks.find(task => task.key === "remind").dueOn, "2030-05-25");
+  assert.deepEqual(notifications, []);
   await client.bandEvent.update({ where: { id: event.id }, data: { status: "cancelled" } });
-  await assert.rejects(promotion.get(artistId, event.id), { status: 404 });
+  await assert.rejects(promotion.get(artistId, event.id, now), { status: 404 });
 });

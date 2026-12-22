@@ -6,7 +6,7 @@ import {
   SHOW_PROMOTION_TASK_PREFIX,
   buildShowPromotion,
   showPromotionDetailsSchema,
-  showPromotionIsPast,
+  showPromotionWindow,
   showPromotionTaskKey,
   type ShowPromotionDetails,
   type ShowPromotionPrepare,
@@ -38,7 +38,7 @@ export class ShowPromotionService {
     private readonly audit: AuditService
   ) {}
 
-  private async load(db: Prisma.TransactionClient, artistId: string, eventId: string) {
+  private async load(db: Prisma.TransactionClient, artistId: string, eventId: string, now: Date) {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId, type: "gig", status: { in: ["confirmed", "completed"] } },
       select: {
@@ -71,14 +71,23 @@ export class ShowPromotionService {
     const payload = latest?.payload;
     const stored = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : null;
     const priorKit = stored?.kit;
-    const priorSteps = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) && Array.isArray(priorKit.steps)
-      ? priorKit.steps
-      : [];
+    const snapshot = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) ? priorKit : null;
+    const priorSteps = Array.isArray(snapshot?.steps) ? snapshot.steps : [];
+    // Only carry the generated public time across drafts, never the old copy or notes.
+    const priorTime = snapshot?.startLabel;
     const priorDeadlines = new Map(priorSteps.flatMap((step) =>
       step && typeof step === "object" && !Array.isArray(step) && typeof step.key === "string" && typeof step.dueOn === "string"
         ? [[step.key, step.dueOn] as const]
         : []
     ));
+    // Late starts can move a new task to today. Remember that default separately
+    // so a later show change can move it again without overwriting manual dates.
+    const defaults = stored?.taskDefaults;
+    if (defaults && typeof defaults === "object" && !Array.isArray(defaults)) {
+      for (const [key, date] of Object.entries(defaults)) {
+        if (typeof date === "string" && priorDeadlines.has(key)) priorDeadlines.set(key, date);
+      }
+    }
     const parsed = showPromotionDetailsSchema.safeParse(stored?.details);
     const details = parsed.success ? parsed.data : {};
     const kit = parsed.success ? generate(facts, details) : base;
@@ -90,22 +99,29 @@ export class ShowPromotionService {
       const row = event.tasks.find((task) => task.sourceKey === showPromotionTaskKey(eventId, key));
       return row ? [{ key, id: row.id, dueOn: row.dueAt?.toISOString().slice(0, 10) ?? null, status: row.status }] : [];
     });
+    const timing = showPromotionWindow(kit, event.startsAt!, event.status === "completed", now);
     const workspace: ShowPromotionWorkspace = {
-      kit, details, approval, tasks,
-      revision: fingerprint([factsRevision, latest?.id, latest?.status]),
-      needsRefresh: Boolean(latest && !current)
+      kit, details, approval, tasks, timing,
+      revision: fingerprint([factsRevision, latest?.id, latest?.status, timing.remaining]),
+      needsRefresh: Boolean(latest && !current),
+      ...(!current && typeof priorTime === "string" && priorTime !== kit.startLabel &&
+        /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M [A-Z0-9:+-]{2,12}$/.test(priorTime)
+        ? { previousStartLabel: priorTime } : {})
     };
     return { event, facts, factsRevision, workspace, priorDeadlines };
   }
 
-  async get(artistId: string, eventId: string) {
-    return (await this.load(this.prisma.client, artistId, eventId)).workspace;
+  async get(artistId: string, eventId: string, now = new Date()) {
+    return (await this.load(this.prisma.client, artistId, eventId, now)).workspace;
   }
 
   async prepare(artistId: string, eventId: string, input: ShowPromotionPrepare, actor: RequestOperator, now = new Date()) {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
-        const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId);
+        const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId, now);
+        if (!workspace.timing.remaining.length) {
+          throw new ConflictException("Check the show status before preparing a thank-you.");
+        }
         const kit = generate(facts, input.details);
         const kitRevision = fingerprint(kit);
         if (workspace.approval && workspace.approval.status !== "rejected" && fingerprint(workspace.kit) === kitRevision) {
@@ -120,20 +136,22 @@ export class ShowPromotionService {
           data: { status: "expired" },
           select: { id: true }
         });
+        const taskDefaults = Object.fromEntries(kit.steps.map(({ key, dueOn }) =>
+          [key, dueOn < workspace.timing.today ? workspace.timing.today : dueOn]
+        ));
         const [approval] = await this.approvals.createMany(artistId, [{
           eventId,
           title: `Review promotion for ${event.title}`,
           actionType: SHOW_PROMOTION_APPROVAL,
-          payload: { factsRevision, kitRevision, details: input.details, kit },
+          payload: { factsRevision, kitRevision, details: input.details, kit, taskDefaults },
           proposedBy: actor.email,
           actorOperatorId: actor.id
         }], { tx });
 
-        const afterShow = event.status === "completed" || showPromotionIsPast(kit.showOn, now, kit.timezone);
         for (const step of kit.steps) {
-          if (afterShow && step.key !== "thank") continue;
+          if (!workspace.timing.remaining.includes(step.key)) continue;
           const sourceKey = showPromotionTaskKey(eventId, step.key);
-          const dueAt = new Date(`${step.dueOn}T00:00:00Z`);
+          const dueAt = new Date(`${taskDefaults[step.key]}T00:00:00Z`);
           const old = event.tasks.find((row) => row.sourceKey === sourceKey);
           if (!old) {
             await tx.task.create({ data: { artistId, eventId, sourceKey, title: step.title, dueAt, ownerLabel: "Promotion" } });
@@ -152,7 +170,7 @@ export class ShowPromotionService {
           actorLabel: actor.email, actorOperatorId: actor.id,
           metadata: { approvalId: approval!.id, supersededApprovalIds: superseded.map(({ id }) => id) }
         }, tx);
-        return (await this.load(tx, artistId, eventId)).workspace;
+        return (await this.load(tx, artistId, eventId, now)).workspace;
       }, { isolationLevel: "Serializable" });
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && ["P2002", "P2034"].includes(String(error.code))) {
