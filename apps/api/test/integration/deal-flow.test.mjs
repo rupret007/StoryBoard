@@ -733,13 +733,14 @@ for (const action of ["accept", "counter", "different sender", "late", "wrong th
   });
 }
 
-for (const mode of ["phone", "text", "manual", "empty sender"]) {
+for (const mode of ["phone", "text", "manual", "empty sender", "alternate email", "alternate phone", "alternate stranger"]) {
   test(`reported deal reply: ${mode} after a counter`, async () => {
     const { reviewed } = await import("../helpers/approval-review.mjs");
     const { LoggedRepliesService } = await load("booking/logged-replies.service.js");
     const ctx = await band("mixed");
     const artistId = ctx.artist.id;
     const { reply, contact, opportunity } = await offerReply(ctx, "Example East");
+    const alternate = mode.startsWith("alternate");
     const recipientId = reply.recipientId;
     const log = new LoggedRepliesService(prisma, audit);
     let source = reply;
@@ -755,7 +756,7 @@ for (const mode of ["phone", "text", "manual", "empty sender"]) {
       deliveryId = (await client.bookingCampaignDelivery.create({ data: {
         artistId, recipientId, approvalId: pitch.id, status: "sent", providerThreadId: reply.providerThreadId
       } })).id;
-      await client.bookingReply.update({ where: { id: reply.id }, data: { deliveryId } });
+      await client.bookingReply.update({ where: { id: reply.id }, data: { deliveryId, ...(alternate ? { fromEmail: "Casey@example.test" } : {}) } });
     }
     const { deal } = await ctx.deals.start(artistId, { replyId: source.id }, ctx.actor);
     const review = reviewed(ctx.approvals, ctx.operator.id);
@@ -771,6 +772,31 @@ for (const mode of ["phone", "text", "manual", "empty sender"]) {
       } });
       await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 47500, reviewedReplyId: other.id }, ctx.actor),
         e => e.getStatus() === 409);
+      return;
+    }
+    if (alternate) {
+      const later = mode === "alternate phone"
+        ? (await log.log(artistId, { recipientId, channel: "phone", text: "Yes, that works." }, ctx.actor)).reply
+        : await client.bookingReply.create({ data: {
+          artistId, opportunityId: opportunity.id, recipientId, deliveryId, providerThreadId: reply.providerThreadId,
+          providerMessageId: randomUUID(), fromEmail: mode === "alternate stranger" ? "elsewhere@example.test" : "casey@example.test",
+          receivedAt: new Date(), intent: "interested", snippet: "Yes, that works."
+        } });
+      const accept = reviewedReplyId => ctx.deals.accept(artistId, deal.id, { basis: "our_counter", reviewedReplyId }, ctx.actor);
+      await assert.rejects(accept(source.id), e => e.getStatus() === 409);
+      await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 48000, reviewedReplyId: later.id }, ctx.actor),
+        e => e.getStatus() === 409);
+      if (mode === "alternate stranger") {
+        await assert.rejects(accept(later.id), e => e.getStatus() === 409);
+        assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+      } else {
+        const booked = await accept(later.id);
+        assert.equal(booked.deal.status, "accepted");
+        assert.equal(booked.approval, null);
+        assert.match(booked.draftSkipped, /sender/i);
+      }
+      assert.deepEqual(ctx.mailbox.messagesFor(contact.email).map(m => m.kind), ["draft"]);
+      assert.equal(ctx.mailbox.realProviderCalls, 0);
       return;
     }
     const { reply: later } = await log.log(artistId, { recipientId, channel: mode === "phone" ? "phone" : "text",
