@@ -12,6 +12,7 @@ export type OutreachTarget = {
   genres?: string[];
   capacity?: number | null;
   sample?: boolean;
+  venueStaff?: boolean;
   savedLink?: string | null;
   possibleSource?: { url: string; checked: string; style: string } | null;
   notes?: string | null;

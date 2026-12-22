@@ -657,3 +657,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Keep saved links and possible public matches separate. Require exact name and city for a dated artist suggestion, respect the saved source, and omit ambiguous, stale or sample matches. No contact inference, profile write, pitch personalization or score change.
 - Exclude unsafe profile URLs on output and again before rendering. Never embed third-party content or send the referring page. Retain the existing membership checks and reject unrelated venue details.
 - Profile disclosures add nested details. Count all lead names once and check the original wave ordering separately from profile and ranking disclosures, including closed conversations.
+- Keep venue staff distinct from rooms in a profile. A person does not have venue capacity. Preserve the sample label, kind and city in the accessible name.

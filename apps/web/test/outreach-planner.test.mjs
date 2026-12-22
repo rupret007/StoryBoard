@@ -146,12 +146,15 @@ test("profile summaries keep links separate from editing, omit private notes and
   const planner = mount("booking-campaigns/outreach-planner", "OutreachPlanner");
   const profile = { bandName: "Example Band" };
   const plan = planOutreachWaves([
+    { id: "staff", kind: "venue", name: "Room contact", venueStaff: true },
     { id: "p", kind: "promoter", name: "P", savedLink: "javascript:alert(1)" },
     { id: "b", kind: "band", name: "B", possibleSource: { style: "Folk", url: "https://musicbrainz.org/artist", checked: "2026-12-21" } },
     { id: "v", kind: "venue", name: "V", notes: "private profile detail", savedLink: "https://bandcamp.com/" }
   ], profile, { now: new Date("2026-12-21") });
   const nodes = planner({ workspace: { plan, profile, counts: {} }, artistId: "sample", canManage: false });
-  assert.equal(nodes.filter(n => n.props["data-testid"] === "outreach-profile").length, 3);
+  assert.equal(nodes.filter(n => n.props["data-testid"] === "outreach-profile").length, 4);
+  assert.match(JSON.stringify(nodes), /Venue staff/);
+  assert.equal(nodes.filter(n => n.type === "p" && n.props.children?.[0] === "Capacity \u00b7 ").length, 1);
   const links = nodes.filter(n => n.type === "a" && n.props.target === "_blank");
   assert.deepEqual(links.map(n => n.props.href).sort(), ["https://bandcamp.com/", "https://musicbrainz.org/artist"]);
   assert.ok(links.every(n => n.props.rel === "noopener noreferrer" && n.props.referrerPolicy === "no-referrer"));

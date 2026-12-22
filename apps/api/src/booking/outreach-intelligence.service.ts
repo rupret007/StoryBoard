@@ -139,6 +139,7 @@ export class OutreachIntelligenceService {
         name: connection.name,
         city: connection.homeCity,
         sample,
+        venueStaff: connection.kind === "venue_staff",
         savedLink: outreachProfileLink(connection.link),
         possibleSource: !sample && !connection.link && connection.kind === "band"
           ? possibleArtistSource(connection.name, connection.homeCity, now) : null,

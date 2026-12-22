@@ -35,20 +35,20 @@ function leadProfile(row: Lead) {
   const { genreFit, roomFit, contactQuality, swapPotential } = row.breakdown;
   const factors: [number, string][] = [
     [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
-    [roomFit, roomFit === 15 ? "Capacity or target unknown" : roomFit === 30 ? "Room size fits" : "Outside target size"],
+    [roomFit, roomFit === 15 ? (row.kind === "venue" && !row.venueStaff ? "Capacity or target unknown" : "Default room points") : roomFit === 30 ? "Room size fits" : "Outside target size"],
     [contactQuality, row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file"],
-    [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Potential show swap" : "No show swap signal"]
+    [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Band lead, no trade confirmed" : "No show swap signal"]
   ];
   return (
     <details className="min-w-0" data-testid="outreach-profile">
       <summary
         className="min-h-11 cursor-pointer content-center py-2 font-semibold text-[var(--accent)]"
-        aria-label={`Profile for ${row.name}`}
       >
+        <span className="sr-only">Profile for </span>
         <strong className="font-semibold">{row.name}</strong>
         {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
         <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
-          {[kinds[row.kind], row.city || "Location unknown", row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" \u00b7 ")}
+          {[row.venueStaff ? "Venue staff" : kinds[row.kind], row.city || "Location unknown", row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" \u00b7 ")}
         </span>
       </summary>
       <div className="mb-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-sm">
@@ -67,9 +67,15 @@ function leadProfile(row: Lead) {
               <span className="sr-only"> (opens in a new tab)</span>
             </span>
           </a>
-        ) : <p>No verified public link available.</p>}
-        <p>Saved genres · {row.genres?.join(", ") || "Unknown"}</p>
-        {row.kind === "venue" && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
+        ) : (
+          <p>
+            No verified public link available.{" "}
+            {!row.sample && (row.kind === "band" ? "Check the artist and city before pitching." :
+              row.kind === "venue" && !row.venueStaff ? "Check the room's booking instructions." : "Check who handles booking.")}
+          </p>
+        )}
+        {Boolean(row.genres?.length) && <p>Saved genres · {row.genres?.join(", ")}</p>}
+        {row.kind === "venue" && !row.venueStaff && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
         <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
           <details data-testid="profile-ranking">
             <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
@@ -234,7 +240,7 @@ export function OutreachPlanner({
         {ready.length > 0 ? (
           <>
             <p className="mt-1 text-[var(--text-secondary)]">
-              Best matches first. {canManage ? "Review a draft and copy it to your email." : "A band member or owner can review drafts."}
+              Tap a name for details. {canManage ? "Review a draft when you’re ready." : "A band member or owner can review drafts."}
             </p>
             {list(ready.slice(0, 3), true)}
             {ready.length > 3 && (
