@@ -26,7 +26,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
   const input = page.locator("#storyboard-question");
   const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
-  const body = panel.getByLabel("Pitch draft", { exact: true });
+  const body = panel.getByRole("textbox", { name: "Pitch draft", exact: true });
   const shot = async (name: string) => {
     await panel.evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -40,7 +40,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await button("Ask").click();
     await expect(body).toHaveValue(new RegExp("opening slot in Oklahoma City on a Friday or Saturday in March " + year));
     const text = await body.inputValue();
-    await expect(panel.getByLabel("Subject", { exact: true })).toHaveValue("Opening slot in Oklahoma City for March " + year);
+    await expect(panel.getByRole("textbox", { name: "Subject", exact: true })).toHaveValue("Opening slot in Oklahoma City for March " + year);
     await shot("opening");
     const summary = panel.locator("summary").filter({ hasText: "Your original request" });
     await summary.press("Enter");
@@ -48,11 +48,11 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await summary.press("Enter");
     await body.fill(text + "\nCustom private edit");
     await button("Edit city, dates or slot").click();
-    await panel.getByLabel("Destination city").fill("Tulsa");
+    await panel.getByRole("textbox", { name: "Destination city", exact: true }).fill("Tulsa");
     await button("Cancel").click();
     await expect(body).toHaveValue(text + "\nCustom private edit");
     await button("Edit city, dates or slot").click();
-    await panel.getByLabel("Destination city").fill("Tulsa");
+    await panel.getByRole("textbox", { name: "Destination city", exact: true }).fill("Tulsa");
     await button("Preview pitch").click();
     await expect(body).toHaveValue(/in Tulsa on a Friday or Saturday/);
     await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
@@ -65,10 +65,10 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(input).toHaveValue(goal);
     await input.clear();
     await button("Book a show").click();
-    await panel.getByLabel("Destination city").fill("Oklahoma City");
-    await panel.getByLabel("Month").selectOption("March");
-    await panel.getByLabel("Year").fill(year);
-    await panel.getByLabel("What do you want to play?").selectOption("opening");
+    await panel.getByRole("textbox", { name: "Destination city", exact: true }).fill("Oklahoma City");
+    await panel.getByRole("combobox", { name: "Month", exact: true }).selectOption("March");
+    await panel.getByRole("textbox", { name: "Year", exact: true }).fill(year);
+    await panel.getByRole("combobox", { name: "What do you want to play?", exact: true }).selectOption("opening");
     for (const name of ["Friday", "Saturday"]) {
       const night = button(name);
       await night.click();
@@ -86,7 +86,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(panel).toContainText("Which year");
     await expect(button("Preview pitch")).toBeDisabled();
     await shot("year");
-    await panel.getByLabel("Year").fill(year);
+    await panel.getByRole("textbox", { name: "Year", exact: true }).fill(year);
     await button("Preview pitch").click();
     await expect(body).toHaveValue(new RegExp("in Tulsa on a Thursday in April " + year));
     await shot("thursday");
