@@ -451,7 +451,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     return base("needs_research", "Check the destination.", "The saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
   }
   if (scope.sender.state === "disconnected") {
-    return base("blocked", "Connect Gmail before treating this room as ready to contact.", "This room is qualified and has a booking email, but the sender is disconnected. A missing mailbox is not a green light.", "qualified_prospect", main.evidenceOn, main.href);
+    return base("blocked", "Review the saved booking contact.", "Gmail is disconnected. You can check the venue and buyer here. A saved address is not a green light to send.", "qualified_prospect", main.evidenceOn, main.href);
   }
   const senderNote = scope.sender.state === "manual" ? " Sending uses a personal mailbox, so a person sends from Gmail after approval." : "";
   return base("ready_for_review", "Prepare a pitch for human review.", `Check the saved booking email before using it. Nothing has been sent.${senderNote}`, "qualified_prospect", main.evidenceOn, main.href);

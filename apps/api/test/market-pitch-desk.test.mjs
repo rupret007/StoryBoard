@@ -90,7 +90,7 @@ test("the read path does not write and drops another workspace", async () => {
   assert.equal(desk.venues.length, 1);
   assert.equal(desk.venues[0].recordId, "room-1");
   assert.equal(desk.venues[0].bucket, "ready_for_review");
-  assert.equal(desk.venues[0].href, "/prospects#prospect-room-1");
+  assert.equal(desk.venues[0].href, "/booking?tab=venues#prospect-room-1");
   assert.doesNotMatch(desk.brief, /Secret Other Band Hall|band-b|secret@other/);
   const prospectRead = reads.find((row) => row.name === "bookingProspect.findMany");
   assert.equal(prospectRead.args.where.artistId, "band-a");
@@ -187,7 +187,7 @@ test("a public reference distinguishes saved aliases without leaking a private l
     assert.equal(desk.venues.length, 1);
     const row = desk.venues[0];
     assert.equal(row.recordId, url === publicUrl ? "last" : "first");
-    assert.equal(row.href, "/prospects#prospect-" + row.recordId);
+    assert.equal(row.href, "/booking?tab=venues#prospect-" + row.recordId);
     assert.equal(row.evidenceDate, null);
     assert.doesNotMatch(JSON.stringify(desk), /https:|private|Another band|verified contact/i);
     assert.equal(reads.filter(read => read.name === "bookingProspect.findMany").length, 1);
@@ -211,7 +211,7 @@ test("two campaigns on a single prospect keep follow-up timing paired to the lat
     assert.equal(desk.venues.length, 1);
     const [result] = desk.venues;
     assert.equal(result.bucket, "awaiting_reply");
-    assert.equal(result.href, "/booking-campaigns#campaign-recipient-new");
+    assert.equal(result.href, "/booking?tab=campaigns#campaign-recipient-new");
     assert.equal(result.evidenceDate, "2026-06-14");
     assert.match(result.reason, /2026-06-21/);
     assert.deepEqual(writes, []);
@@ -235,7 +235,7 @@ test("two methods on one band day keep the time, recipient and evidence kind tog
     const { client: db } = client(fixturesFor([prospect({ campaignRecipients: [manual, provider] })]));
     const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
     const [action] = desk.venues;
-    assert.equal(action.href, "/booking-campaigns#campaign-recipient-" + expected);
+    assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-" + expected);
     assert.equal(action.evidenceKind, label);
     assert.ok(action.states.includes("manual_report") && action.states.includes("provider_send"));
     assert.equal(action.bucket, "awaiting_reply");

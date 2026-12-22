@@ -33,7 +33,7 @@ test("a market suggestion opens the specific lead with the shared inbox and save
     return id as string;
   }
   const id = await lead(name, websiteUrl);
-  await lead("A duplicate");
+  const alias = await lead("A duplicate", websiteUrl + "?token=fixture");
   const unexpected: string[] = [];
   await page.route("https://musicbrainz.org/**", route => {
     unexpected.push("requested external reference");
@@ -61,9 +61,13 @@ test("a market suggestion opens the specific lead with the shared inbox and save
   await open.press("Enter");
   const chosen = page.locator("#prospect-" + id);
   await expect(chosen).toContainText("lantern@example.test");
+  await expect(chosen).toBeFocused();
+  await expect(page.locator("#prospect-" + alias).getByRole("link", { name: /Research/ })).toHaveCount(0);
+  await expect(chosen.getByText(/Buyer: Sample Buyer/)).toBeInViewport({ ratio: 1 });
   await shot("destination");
   const research = chosen.getByRole("link", { name: /Research West Lantern Room/ });
   await expect(research).toHaveAttribute("href", websiteUrl);
+  await expect(research).toHaveAttribute("rel", "noopener noreferrer");
   await expect(research).toBeInViewport({ ratio: 1 });
   expect((await research.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect((await research.boundingBox())!.y).toBeGreaterThanOrEqual(60);

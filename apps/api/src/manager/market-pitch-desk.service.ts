@@ -212,10 +212,10 @@ export class MarketPitchDeskService {
     return {
       artistId,
       recordId: prospect.id,
-      href: `/prospects#prospect-${encodeURIComponent(prospect.id)}`,
-      replyHref: reply ? `/booking-inbox#reply-${encodeURIComponent(reply.id)}` : null,
+      href: `/booking?tab=venues#prospect-${encodeURIComponent(prospect.id)}`,
+      replyHref: reply ? `/booking?tab=replies#reply-${encodeURIComponent(reply.id)}` : null,
       approvalHref: pending ? `/approvals#approval-${encodeURIComponent(pending.approval.id)}` : null,
-      recipientHref: recipientId ? `/booking-campaigns#campaign-recipient-${encodeURIComponent(recipientId)}` : null,
+      recipientHref: recipientId ? `/booking?tab=campaigns#campaign-recipient-${encodeURIComponent(recipientId)}` : null,
       opportunityHref: opportunity ? `/booking?opportunity=${encodeURIComponent(opportunity.id)}#opportunity-${encodeURIComponent(opportunity.id)}` : null,
       venueId: prospect.venueId,
       name: prospect.name,

@@ -156,6 +156,7 @@ test("a disconnected sender blocks a qualified room", () => {
   const action = only([room({})], { ...scope, sender: { state: "disconnected", label: "band@example.test" } });
   assert.equal(action.bucket, "blocked");
   assert.equal(action.sender, "Disconnected");
+  assert.equal(action.action, "Review the saved booking contact.");
   assert.match(action.reason, /disconnected/i);
   assert.match(action.reason, /not a green light/i);
 });
