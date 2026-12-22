@@ -346,3 +346,25 @@ test("a nearby place never becomes part of the requested destination", () => {
   // Keep the user's spelling for names that are not known aliases.
   assert.equal(parse("Find us a Friday opening slot in McAllen in March 2027").city, "McAllen");
 });
+
+test("a destination cannot absorb timing or a private reason", () => {
+  for (const extra of ["any Friday", "ideally", "to celebrate our anniversary", "Friday nights"]) {
+    const request = parse("Find us a Friday opening slot in Tulsa " + extra + " in March 2027");
+    assert.equal(request.city,"Tulsa",extra);
+    const preview = render({...request,days:[5],limited:false});
+    assert.match(preview.body,/slot in Tulsa on a Friday in March 2027/);
+    assert.doesNotMatch(preview.subject,/anniversary|ideally|Friday|any/);
+  }
+  const nights = parse("Find us an opening slot in Tulsa Friday nights in March 2027");
+  assert.deepEqual(nights.days,[5]);
+  assert.equal(nights.city,"Tulsa");
+  const prose = parse("Find us a Friday opening slot in Tulsa quietly celebrating a private event in March 2027");
+  assert.equal(prose.city,"");
+  assert.equal(render(prose).body,undefined);
+});
+
+test("a later alternative month needs a choice before preview", () => {
+  const extra = parse("Find us a Friday opening slot in Tulsa in March 2027. April works too.");
+  assert.equal(extra.month,"");
+  assert.equal(render(extra).body,undefined);
+});
