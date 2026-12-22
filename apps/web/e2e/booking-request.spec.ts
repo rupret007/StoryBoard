@@ -60,6 +60,14 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(body).toHaveValue(/in Tulsa on a Friday or Saturday/);
     await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
     await expect(panel.getByText(/Custom private edit/)).toBeVisible();
+    await body.fill("Second private edit");
+    await button("Edit city, dates or slot").click();
+    await panel.getByRole("button", { name: "Saturday", exact: true }).click();
+    await button("Preview pitch").click();
+    await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
+    await expect(panel.getByText("Second private edit", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/Custom private edit/)).toBeVisible();
+    await panel.locator("summary").filter({ hasText: "Previous draft" }).click();
     await button("Close plan").click();
     await button("Keep editing").click();
     await expect(body).toHaveValue(/in Tulsa/);

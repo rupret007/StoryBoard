@@ -309,3 +309,19 @@ test("a lookup in an existing source is not an invitation to pitch", () => {
     assert.equal(shared.isBookingRequest("Find a gig on " + source),false,source);
   }
 });
+
+test("a timing preposition or a descriptive clause stays out of the destination", () => {
+  for (const extra of ["at the end of March 2027", "that pays well in March 2027", "which pays well in March 2027",
+    "at a club in March 2027", "where we have friends in March 2027"]) {
+    const request = parse("Find us a Friday opening slot in Tulsa " + extra);
+    assert.equal(request.city, "Tulsa",extra);
+    assert.equal(request.month, "March",extra);
+  }
+});
+
+test("an opening act requested for a show does not choose this band's role", () => {
+  for (const who of ["someone","another band","a local act","a friend"]) {
+    const request = parse("Find us a Friday show in Tulsa in March 2027 with " + who + " to open");
+    assert.equal(request.slot,"",who);
+  }
+});
