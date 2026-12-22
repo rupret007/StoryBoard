@@ -236,7 +236,7 @@ function assertScope(artistId: string, r: Reply) {
     (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
 }
 
-async function assertLatest(tx: Db, artistId: string, r: Reply) {
+export async function assertLatest(tx: Db, artistId: string, r: Reply) {
   const newer = await tx.bookingReply.findFirst({ where: {
     artistId, id: { not: r.id }, receivedAt: { gte: r.receivedAt },
     OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },

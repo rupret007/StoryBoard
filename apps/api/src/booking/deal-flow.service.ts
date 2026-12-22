@@ -30,6 +30,7 @@ import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generat
 import { ApprovalsService } from "../approvals/approvals.service";
 import { eventLocalDate } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
+import { answerSelect, assertLatest, contactAddress, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
 import { releaseBookingHold } from "./booking-holds.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
@@ -157,9 +158,27 @@ export class DealFlowService {
     return { replyId, counter, trackedOffer, materialConditions };
   }
 
-  private async replyThread(tx: Tx, artistId: string, replyId: string | null) {
-    if (!replyId) return null;
-    return tx.bookingReply.findFirst({ where: { id: replyId, artistId }, select: { id: true, providerThreadId: true, subject: true } });
+  private async replyThread(tx: Tx, artistId: string, replyId: string | null, opportunityId: string | null,
+    reviewedId: string | undefined, to: string) {
+    const stale = () => new ConflictException("The conversation changed. Reload Booking and review the latest message.");
+    if (!replyId) {
+      if (reviewedId) throw stale();
+      return null;
+    }
+    const rows = await tx.bookingReply.findMany({
+      where: { ...replyScope(artistId), opportunityId, id: { in: [replyId, reviewedId ?? replyId] } },
+      select: { ...answerSelect, subject: true }
+    });
+    const source = rows.find(row => row.id === replyId);
+    const current = rows.find(row => row.id === (reviewedId ?? replyId));
+    if (!source || !current || current.processingStatus === "archived" ||
+        contactAddress(current.recipient.contact?.email) !== contactAddress(to)) throw stale();
+    if (source.id !== current.id && (source.receivedAt >= current.receivedAt ||
+        current.recipientId !== source.recipientId || current.deliveryId !== source.deliveryId ||
+        current.providerThreadId !== source.providerThreadId || contactAddress(current.fromEmail) !== contactAddress(to) ||
+        contactAddress(source.fromEmail) !== contactAddress(to))) throw stale();
+    await assertLatest(tx, artistId, current);
+    return current;
   }
 
   private async audit(tx: Tx, artistId: string, dealId: string, action: string, actor: StageSignalActor, metadata: Record<string, unknown>) {
@@ -517,7 +536,7 @@ export class DealFlowService {
       const to = deal.buyerEmail ?? deal.contact?.email;
       if (!to) throw new BadRequestException("Add the venue's email to the deal first.");
       await assertVenuesContactable(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
-      const thread = await this.replyThread(tx, artistId, replyId);
+      const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to);
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
       const draft = input.subject && input.body
         ? { subject: input.subject, body: input.body }
@@ -630,7 +649,7 @@ export class DealFlowService {
       const draftSkipped = blocked.size ? venueDoNotContactRefusal([...blocked.values()], "Nothing was prepared.") : null;
       const to = deal.buyerEmail ?? deal.contact?.email;
       if (to && !draftSkipped) {
-        const thread = await this.replyThread(tx, artistId, replyId);
+        const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to);
         const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
         preview = input.subject && input.body
           ? { subject: input.subject, body: input.body }

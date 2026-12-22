@@ -35,6 +35,7 @@ export const DEAL_DEPOSIT_TASK = ["deposit", "Check the deposit arrived"] as con
 
 const MAX_MINOR = 2_147_483_647;
 const draftText = {
+  reviewedReplyId: z.string().min(1).max(200).optional(),
   subject: z.string().trim().min(1).max(300).optional(),
   body: z.string().trim().min(1).max(20_000).optional()
 };

@@ -17,6 +17,8 @@ import { OfferCheckCard } from "./offer-check-card";
 type Terms = { feeMinor: number | null; currency: string; date: string | null };
 
 export type DealFlowItem = {
+  replyId?: string | null;
+  latestReply?: { id: string; excerpt: string } | null;
   id: string;
   updatedAt?: string;
   title: string;
@@ -86,11 +88,13 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  const [counterReply, setCounterReply] = useState<string | undefined>(undefined);
   const [counterFor, setCounterFor] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{
     id: string;
     basis: "their_offer" | "our_counter";
     expectedUpdatedAt: string | undefined;
+    reviewedReplyId: string | undefined;
     schedulingWarning?: string;
   } | null>(null);
   const [passing, setPassing] = useState<string | null>(null);
@@ -114,6 +118,8 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
       setNote("");
     }
     if (suggestedFee !== undefined) setFee(suggestedFee);
+    const item = deals?.find(deal => deal.id === dealId);
+    setCounterReply(item?.latestReply?.id ?? item?.replyId ?? undefined);
     setCounterFor(dealId);
     setConfirming(null);
     setPassing(null);
@@ -151,12 +157,14 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   }
 
   function submitCounter(deal: DealFlowItem) {
+    if (counterReply !== (deal.latestReply?.id ?? deal.replyId ?? undefined)) return;
     const dollars = fee.trim() ? Number(fee) : null;
     if (dollars !== null && (!Number.isFinite(dollars) || dollars < 0)) {
       setError("Enter the fee as a number, like 500.");
       return;
     }
     const json = {
+      ...(counterReply ? { reviewedReplyId: counterReply } : {}),
       ...(dollars !== null ? { feeMinor: Math.round(dollars * 100) } : {}),
       ...(date ? { date } : {}),
       ...(note.trim() ? { note: note.trim() } : {})
@@ -201,6 +209,8 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
               const coachedCounter = coached
                 ? coached.move?.counter ?? (coached.evaluation?.nextStep ? recommendedCounter(coached.evaluation, coached.counters) : null)
                 : null;
+              const reviewedReplyId = deal.latestReply?.id ?? deal.replyId ?? undefined;
+              const changed = confirming?.expectedUpdatedAt !== deal.updatedAt || confirming?.reviewedReplyId !== reviewedReplyId;
               const prefillShown = prefill && prefill.dealId === deal.id && fee.trim() === prefill.amount ? prefill.counter : null;
               return (
                 <li key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3">
@@ -209,6 +219,13 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <span className="font-semibold wrap-anywhere">{deal.title}</span>
                     {deal.buyerName ? <span className="text-[var(--text-secondary)] wrap-anywhere">{deal.buyerName}</span> : null}
                   </div>
+                  {open && deal.latestReply ? (
+                    <div className="mt-2 rounded-lg bg-[var(--surface-0)] px-3 pt-3 text-sm wrap-anywhere" data-testid="deal-latest-reply">
+                      <p className="font-semibold">New reply from the venue</p>
+                      <p className="mt-1">{deal.latestReply.excerpt}</p>
+                      <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href={`#reply-${encodeURIComponent(deal.latestReply.id)}`}>Review latest reply</a>
+                    </div>
+                  ) : null}
                   {deal.provenance ? <ProvenanceBadge provenance={deal.provenance} /> : null}
                   <p className="mt-1 text-sm" data-testid="deal-key-terms">
                     {needsReviewedTerms ? (deal.offer.date ? formatDealDate(deal.offer.date) : "No date yet") : `Their offer: ${termsLine(deal.offer, deal.offer.currency)}`}
@@ -265,12 +282,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                         </button>
                       ) : null}
                       {!needsReviewedTerms ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); setPassing(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt, reviewedReplyId }); setCounterFor(null); setPassing(null); }}>
                           Accept their offer
                         </button>
                       ) : null}
                       {deal.counter && !deal.counterWaiting ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); setPassing(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt, reviewedReplyId }); setCounterFor(null); setPassing(null); }}>
                           They said yes to our counter
                         </button>
                       ) : null}
@@ -300,11 +317,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
                       <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
                       {confirming.schedulingWarning ? <p role="alert" className="mt-2 text-amber-200">{confirming.schedulingWarning}</p> : null}
-                      {confirming.expectedUpdatedAt !== deal.updatedAt ? <p role="alert">The offer changed. Review it again before booking.</p> : null}
+                      {changed ? <p role="alert">The offer changed. Review it again before booking.</p> : null}
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null || confirming.expectedUpdatedAt !== deal.updatedAt}
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null || changed}
                           onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, {
                             basis: confirming.basis,
+                            ...(confirming.reviewedReplyId && { reviewedReplyId: confirming.reviewedReplyId }),
                             ...(confirming.expectedUpdatedAt && { expectedUpdatedAt: confirming.expectedUpdatedAt }),
                             ...(confirming.schedulingWarning && { acknowledgeConflicts: true })
                           },
@@ -329,9 +347,10 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       ) : null}
                       <label className="grid gap-1 sm:col-span-3">Note<textarea className="sb-input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
                       <div className="sm:col-span-3">
-                        <button type="submit" className="sb-btn-primary min-h-11" disabled={busy !== null || !deal.hasBuyerEmail}>
+                        <button type="submit" className="sb-btn-primary min-h-11" disabled={busy !== null || !deal.hasBuyerEmail || counterReply !== reviewedReplyId}>
                           {busy === `counter-${deal.id}` ? "Preparing…" : "Prepare counter for approval"}
                         </button>
+                        {counterReply !== reviewedReplyId ? <p role="alert">The message changed. Check it and reopen Counter.</p> : null}
                         {!deal.hasBuyerEmail ? <p className="mt-1 text-[var(--text-secondary)]">Add the venue&apos;s email to the deal first.</p> : null}
                       </div>
                     </form>

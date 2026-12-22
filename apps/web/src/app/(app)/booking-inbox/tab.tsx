@@ -91,7 +91,14 @@ export default async function BookingInboxPage() {
       ? { ...item, offerCheck: agentChecks.get(item.id) ?? null } : item) };
   }
   const dealChecks = new Map((offerChecks ?? []).filter(({ source }) => source === "deal").map((check) => [check.id, check]));
-  deals = deals?.map((deal) => ({ ...deal, offerCoach: dealChecks.get(deal.id) ?? null })) ?? null;
+  deals = deals?.map((deal) => {
+    // The scoped inbox is newest first. The server checks the same message again before writing.
+    const latest = deal.replyId && deal.opportunity
+      ? replies?.find(reply => reply.opportunityId === deal.opportunity?.id) : null;
+    const latestReply = latest && latest.id !== deal.replyId
+      ? { id: latest.id, excerpt: latest.snippet?.slice(0, 240) || latest.subject || "Open the conversation" } : null;
+    return { ...deal, latestReply, offerCoach: dealChecks.get(deal.id) ?? null };
+  }) ?? null;
   return (
     <div className="space-y-8">
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Replies and offers from venues you pitched. Each card says who wrote, where it came from (with a link to open it, or why there is none), the terms, and your next step. Nothing is sent until you approve it." />
