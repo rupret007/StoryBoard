@@ -58,3 +58,26 @@ for (const [text, expected] of [
     assert.equal(answerModule.askIntent(text).kind, expected);
   });
 }
+
+test("booking request telemetry is optional, records the private outline only and never includes the question or answer", async () => {
+  const events = [];
+  let fail = false;
+  const service = new serviceModule.AskStoryBoardService({ client: {
+    artist: { findUniqueOrThrow: async () => ({name:"Private Sentinel Act"}) },
+    managerSettings: { findUnique: async () => ({ timezone:"America/Denver" }) }
+  } }, { log: async () => { if (fail) throw new Error("audit offline"); } }, {}, {}, {}, undefined, undefined, {
+    captureFor: (...args) => { events.push(args); throw new Error("telemetry offline"); }
+  });
+  const actor = { id:"operator", email:"private@example.test", name:"Secret Person", devBypass:true };
+  const plan = await service.ask("one", actor, question, new Date("2027-01-04T16:00:00Z"));
+  assert.equal(plan.bookingPlan.request.city,"Oklahoma City");
+  fail = true;
+  await assert.rejects(service.ask("one", actor, question),/audit offline/);
+  const prefix = [{id:"operator",devBypass:true},"one"];
+  assert.deepEqual(events,[
+    [...prefix,"booking_request_started",{}],
+    [...prefix,"booking_request_outcome",{outcome:"prepared"}],
+    [...prefix,"booking_request_started",{}],
+    [...prefix,"booking_request_outcome",{outcome:"failed"}]
+  ]);
+});

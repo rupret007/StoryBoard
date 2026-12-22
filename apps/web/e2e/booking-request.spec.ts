@@ -104,6 +104,9 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     const wholeMonth = panel.getByRole("checkbox", { name: "Use the selected nights across the whole month instead" });
     await expect(wholeMonth).not.toBeChecked();
     await shot("exception");
+    const preview = await button("Preview pitch").boundingBox();
+    const navigation = await page.getByTestId("band-tab-bar").boundingBox();
+    expect(preview!.y + preview!.height).toBeLessThanOrEqual(navigation!.y);
     await wholeMonth.check();
     await button("Preview pitch").click();
     await expect(body).toHaveValue(new RegExp("in Tulsa on a Friday in April " + year));
