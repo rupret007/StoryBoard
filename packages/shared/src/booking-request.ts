@@ -23,7 +23,7 @@ const shortDay = /\b(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b\.?/gi;
 const shortMonth = /\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b\.?(?=,?\s+(?:\d{1,4}|or|and)\b|$|[.?!;,])/gi;
 // Peel a contiguous calendar suffix as a unit. The original words remain
 // available to detect multiple months, years and weekday limits.
-const dateToken = new RegExp("^(?:" + bookingMonths.join("|") + "|(?:" + bandWeekdays.join("|") + ")s?|" + shortDay.source + "|[0-9]{4})$", "i");
+const dateToken = new RegExp("^(?:" + bookingMonths.join("|") + "|(?:" + bandWeekdays.join("|") + ")s?|" + shortDay.source + "|[0-9]{4}|nights?|evenings?)$", "i");
 function withoutDates(candidate: string) {
   const tokens = candidate.split(" ");
   const keep = /^(?:Cape|Fort|Port|Mount|Lake|Point|Saint) /i.test(candidate) ? 2 : 1;
@@ -69,7 +69,7 @@ export function isBookingRequest(text: string) {
 
 // A date qualifier can follow the city directly or start a separate "in" clause.
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
-const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|that|which|near|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
+const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|any|ideally|preferably|to|please|if|where|when|because|that|which|near|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
@@ -78,7 +78,13 @@ function destination(value: string) {
     const where = period < 0 ? phrase : phrase.slice(0, period).replace(/(?:^| )the $/i, "");
     const candidate = where.split(timeBoundary)[0]?.trim() ?? "";
     if (!candidate || bookingMonths.some(label => candidate.split(" ")[0]?.toLowerCase() === label.toLowerCase())) return [];
-    return [withoutDates(candidate)];
+    const place = withoutDates(candidate);
+    // Only infer a bounded name. Unclassified prose stays in the private
+    // request. The separate city field accepts user-confirmed spellings.
+    const parts = place.split(" ");
+    const name = parts.length <= 5 && parts.every((word, i) =>
+      i === 0 || /^\p{Lu}/u.test(word) || /^(?:de|del|la|las|los|le|of|the|city|beach|springs|falls|heights|valley|park)$/i.test(word));
+    return [name ? place : ""];
   });
   return cities.length === 1 ? cities[0]! : "";
 }
@@ -109,6 +115,16 @@ export function parseBookingRequest(input: string): BookingRequest {
     const dateContext = /\b(?:in|on|for|of|during|from|until|through|to|or|and|early|late|mid|around)[ -]$/i;
     return dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
   }));
+  // A later month cannot supply a missing window, but a second option
+  // must not be silently discarded. Avoid treating modal "may" as a date.
+  if (months.size) {
+    for (const note of notes) {
+      for (const match of note.matchAll(monthWord)) {
+        const name = match[0].toLowerCase();
+        if (name !== "may" || /\bmay (?:works|too|also|is|\d)/i.test(note)) months.add(name);
+      }
+    }
+  }
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
