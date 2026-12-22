@@ -55,6 +55,15 @@ function asksAboutMissingLyrics(value: string) {
 
 export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+  // Resolve an explicit first booking request on its own, before search
+  // words in later instructions. Keep the full text for limits and edits.
+  const first = value.split(/(?<!\bSt|\bFt|\bMt)[.!?;]\s+|(?:,? and |, )(?=check\b|help\b)/i, 1)[0] ?? "";
+  if (first !== value && isBookingRequest(first) && !asksToChangeDealOrHold(value) &&
+      singleIntent(first).kind === "booking_request") return { kind: "booking_request" };
+  return singleIntent(value);
+}
+
+function singleIntent(value: string): AskIntent {
   const festival = festivalQuestion(value);
   if (festival) return festival;
   if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };

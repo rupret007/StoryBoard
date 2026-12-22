@@ -57,6 +57,7 @@ export function isBookingRequest(text: string) {
   // conflicts is a separate instruction and does not change the first intent.
   const object = tail.split(/[.,!?;]|\s+(?:and|then)\s+/i)[0] ?? "";
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
+  if (/^(?:find|look for) $/i.test(verb[0]) && /^from\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
@@ -129,9 +130,13 @@ export function parseBookingRequest(input: string): BookingRequest {
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const alternateYear = years.length === 1 && notes.some(note =>
     (note.match(/\b\d{4}\b/g) ?? []).some(year => year !== years[0]));
-  const alternatePlace = notes.some(note =>
-    !/\b\d{4}\b/.test(note) && note.search(monthWord) === -1 &&
-    /(?:^\s*(?:or|maybe|alternatively)\b|\b(?:works? too|also works?|would work|instead|another option)\b)/i.test(note));
+  // The same year or month can accompany an alternate city. Only a note
+  // beginning with a calendar choice can skip the place clarification.
+  const alternatePlace = notes.some(note => {
+    const choice = note.trim().replace(/^(?:or|maybe|alternatively)[, ]+/i, "");
+    if (choice.search(monthWord) === 0 || /^\d{4}\b/.test(choice)) return false;
+    return choice !== note.trim() || /\b(?:works? too|also works?|would work|instead|another option|too|also an option|or)\b/i.test(choice);
+  });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
   const laterNight = notes.some(note => note.search(dayWord) !== -1);
