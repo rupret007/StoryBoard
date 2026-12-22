@@ -141,7 +141,7 @@ export function classifyInboxMessage(message: InboxMessageInput): InboxRead {
   const own = authoredBody(body) || body;
   const text = `${subject}\n${own}`.normalize("NFKC").replace(/[‘’]/g, "'");
   const read = readCampaignReply({ fromEmail: message.fromEmail, subject, body, receivedAt: message.receivedAt, headers }, {});
-  const feeMinor = read.proposedFeeMinor;
+  const feeMinor = read.kind === "offer" ? read.proposedFeeMinor : null;
   const money = feeMinor !== null || read.feeForReview !== null || DOOR.test(text);
 
   let category: InboxCategory | null;
@@ -157,7 +157,7 @@ export function classifyInboxMessage(message: InboxMessageInput): InboxRead {
 
   // A recycled subject ("Confirmation", "Hold request") cannot turn a
   // disruption in the new reply into a direction to book the night.
-  const review = read.needsScheduleReview || read.reviewBeforeClosing || read.kind === "opt_out";
+  const review = read.needsScheduleReview || read.kind === "not_booking" || read.kind === "wrong_contact" || read.kind === "opt_out";
   if (review) { category = "other"; confidence = 0.4; }
 
   return {

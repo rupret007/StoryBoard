@@ -113,6 +113,13 @@ export function readLoggedReplyDate(text: string, today: string): string | null 
   const reply = readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt });
   if (reply.needsScheduleReview || ["opt_out", "out_of_office", "auto_reply", "bounce"].includes(reply.kind)) return null;
   const offered = new Set(reply.offeredDates);
+  // In a call note, "Nov 2 was great, want Dec 18?" asks for the second
+  // date only. Never turn the earlier show into the proposed night.
+  if (reply.kind === "question") {
+    const invite = /(?:^|[,.!]\s+)want\s+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)\s*\?\s*$/i.exec(text);
+    const day = invite?.[1] && campaignReplyDates(invite[1], receivedAt)[0];
+    if (day && !reply.unavailableDates.includes(day)) offered.add(day);
+  }
   const notOffered = new Set(campaignReplyDates(text, receivedAt).filter((day) => !offered.has(day)));
   const first = found.filter((item) => item.value && item.value >= today && !notOffered.has(item.value)).sort((a, b) => a.index - b.index)[0];
   return first?.value ?? null;
@@ -154,6 +161,12 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   if (campaign.needsScheduleReview || campaign.kind === "out_of_office" || campaign.kind === "auto_reply") {
     return { intent: campaign.needsScheduleReview ? "unknown" : "out_of_office", proposedDate: null,
       proposedFeeMinor: null, questions, repitch: null, optOut: false };
+  }
+  if (campaign.kind === "wrong_contact" || campaign.kind === "bounce") {
+    return { intent: "unknown", proposedDate: null, proposedFeeMinor: null, questions, repitch: null, optOut: false };
+  }
+  if (campaign.kind === "not_booking" && proposedFeeMinor !== null) {
+    return { intent: "decline", proposedDate: null, proposedFeeMinor: null, questions, repitch: campaign.repitch, optOut: false };
   }
   // A removal that is not a clean opt-out or a one-night move is for a person.
   // It is not a question, and it is not interest.

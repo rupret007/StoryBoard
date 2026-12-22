@@ -154,3 +154,10 @@ test("logged disruptions, old quoted offers and automatic responses cannot prefi
     assert.equal(reading.repitch, null, body);
   }
 });
+
+test("a new invitation in a call note cannot revive a past show or canceled slot", () => {
+  const day = text => readLoggedReply(text, "2026-12-04").proposedDate;
+  assert.equal(day("Nov 2 was great, want Dec 18?"), "2026-12-18");
+  assert.equal(day("We canceled your Nov 2 show, want Dec 18?"), null);
+  assert.equal(day("Nov 2 was great, want Dec 18? Maybe."), null);
+});

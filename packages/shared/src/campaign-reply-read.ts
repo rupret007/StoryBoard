@@ -80,6 +80,8 @@ export type CampaignReplyRead = {
   reviewBeforeClosing: boolean;
   /** The first eligible offered date, at noon UTC. Mentions alone stay in dates. */
   proposedDate: string | null;
+  /** Raw money extraction includes a refusal or redirect for historical comparisons.
+   * Only an offer can supply financial terms for a booking. */
   proposedFeeMinor: number | null;
   proposedCurrency: string | null;
   /** A signed or out-of-range amount that needs a person to confirm it. */
@@ -939,6 +941,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const later = kind === "not_booking" && (Boolean(repitch) || LATER.test(text));
   if (later) evidence.push(repitch ? `Says to try again later (“${repitch.phrase}”).` : "Says to try again later.");
   const actionable = kind === "offered_date" || kind === "offer" || kind === "said_yes";
+  const extractedFee = actionable || kind === "not_booking" || kind === "wrong_contact" ? fee : null;
   const offeredDates = actionable ? candidates : [];
   const venueHolds = actionable ? holds : [];
   if (dates.length) evidence.push(`Dates named: ${dates.slice(0, 4).map(dayText).join(", ")}.`);
@@ -983,7 +986,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     unavailableDates: automated.kind === "human" ? dates.filter((day) => unavailableNights.has(day)) : [],
     proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     needsScheduleReview, reviewBeforeClosing,
-    proposedFeeMinor: actionable ? fee : null, proposedCurrency: actionable && fee !== null ? "USD" : null,
+    proposedFeeMinor: extractedFee, proposedCurrency: extractedFee !== null ? "USD" : null,
     feeForReview: actionable ? feeForReview : null,
     materialConditions: actionable && conditions ? clip(conditions, 500) : null,
     questions, contactName, contactPhone: phone, redirectEmail: kind === "wrong_contact" ? otherEmail : null,

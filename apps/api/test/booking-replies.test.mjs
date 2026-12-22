@@ -1739,3 +1739,18 @@ test("sync and re-analysis never release a live hold for a schedule change or in
     check(await service.analyze("artist-a", reply.id, "owner", "operator-a"));
   }
 });
+
+test("historical money on a refusal or redirect stays out of booking terms", async () => {
+  for (const body of [
+    "We're not booking this season. If you insisted we could do $200 for June 12, but we won't.",
+    "I don't handle booking anymore, please reach out to talent@example.test. The old hold was $400 for March 20."
+  ]) {
+    const { service, state } = serviceFixture({ threadMessages: venueReply(body) });
+    await service.sync("artist-a");
+    const [reply] = state.replies;
+    assert.equal(reply.proposedFeeMinor, null, body);
+    assert.equal(reply.proposedCurrency, null, body);
+    assert.equal(reply.proposedDate, null, body);
+    assert.equal(state.capturedOffers.length, 0);
+  }
+});

@@ -657,3 +657,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Preserve the active hold on schedule changes and inferred passes. Test sync, re-analysis, opt-outs, absence of drafts and direct hold refusal in booking-replies.test.mjs. Keep the model failure path covered with an actionable offer.
 - A cancellation fee is not a performance guarantee. Check both the message and stored terms before coaching an offer. See offer-coach.test.mjs.
 - In inbox-reader.test.mjs, an old subject cannot reinstate an offer, confirmation or hold when the body reports a disruption. Unrelated order cancellations stay out of Booking.
+- Keep frozen reply-eval extraction floors unchanged for dollar mentions in a refusal or redirect. Only an offer may populate a tracked fee, currency or deal. Exercise both cases in booking-replies.test.mjs.
+- Preserve a directly requested new date in a call note after an earlier show. Cover the positive shorthand, cancellation and uncertainty in logged-reply.test.mjs.
