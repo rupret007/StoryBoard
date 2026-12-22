@@ -160,9 +160,7 @@ export function parseBookingRequest(input: string): BookingRequest {
   // qualifier, not another selected market. The original stays visible.
   if (at >= 0) {
     const suffix = expandDays(text.slice(at + 4 + place.length)).split(/[.!?;]+/, 1)[0]?.trim() ?? "";
-    const qualified = suffix
-      .replace(/^near \p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){0,3}(?= in |$)/u, "")
-      .replace(/^(?:where we have friends|(?:that|which) pays well|at a club|to celebrate our anniversary)(?= in |$)/i, "");
+    const qualified = suffix.replace(/^near \p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){0,3}(?= in |$)/u, "");
     choices.push(qualified);
   }
   const calendarStart = [request.search(monthWord), request.search(/\b\d{4}\b/)].filter(index => index >= 0);
@@ -177,9 +175,9 @@ export function parseBookingRequest(input: string): BookingRequest {
     const rest = choice.replace(dayWord, " ").replace(monthWord, " ").replace(/\b\d{1,4}(?:st|nd|rd|th)?\b/g, " ");
     const terms = rest.replace(/[()]/g, " ").split(/[\s,\/–—-]+/).filter(Boolean);
     return terms.some(term =>
-      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|but|possible|this|coming|today|tomorrow|tonight|after|before|anytime|sometime|ideally|preferably|during|around|early|mid|late|later|week|half|end|start|beginning|middle|latter|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
-      !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|third|fourth|fifth|except|excluding|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
-      !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
+      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|but|possible|this|coming|upcoming|today|tomorrow|tonight|after|before|anytime|sometime|ideally|preferably|during|around|early|mid|late|later|week|half|end|start|beginning|middle|latter|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|where|that|which|any|only|there|every)$/i.test(term) &&
+      !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|third|fourth|fifth|except|excluding|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|friends|clubs?|room|celebrate|anniversary|birthday|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
+      !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pays?|well|works?)$/i.test(term));
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);

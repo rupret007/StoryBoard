@@ -833,3 +833,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - A sold-out show lookup or missing lyric request could open a new pitch. Preserve record and lyric intents in the Home and drawer API tests.
 - A show described by a previous payout opened a new booking plan. Treat a relative clause as a search description unless it signals a new opportunity. Test irregular verbs and the assistant drawer in both API suites.
 - “Tulsa with Austin as well in March” lost the second place before the date. Check the entire suffix of a parsed destination, with and without a calendar window, and require an explicit city choice in packages/shared/test/booking-request.test.mjs.
+- Full destination checks must keep the city for relative timing such as “the upcoming Friday” while requiring the person to resolve the date. Exercise both outcomes in the shared relative-date tests.
