@@ -94,11 +94,24 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await button("Preview pitch").click();
     await expect(body).toHaveValue(new RegExp("in Tulsa on a Thursday in April " + year));
     await shot("thursday");
+    await page.reload();
+    await input.fill("Find us a Friday opening slot in Tulsa in April " + year + " except the first Friday.");
+    await button("Ask").click();
+    await expect(button("Friday")).toHaveAttribute("aria-pressed", "false");
+    await button("Friday").click();
+    await expect(button("Preview pitch")).toBeDisabled();
+    await expect(body).toHaveCount(0);
+    const wholeMonth = panel.getByRole("checkbox", { name: "Use the selected nights across the whole month instead" });
+    await expect(wholeMonth).not.toBeChecked();
+    await shot("exception");
+    await wholeMonth.check();
+    await button("Preview pitch").click();
+    await expect(body).toHaveValue(new RegExp("in Tulsa on a Friday in April " + year));
     await select(sourceArtistId);
     await page.reload();
     await expect(input).toHaveValue("");
     await expect(body).toHaveCount(0);
-    expect(calls).toEqual(["/manager/ask", "/manager/ask", "/manager/ask"]);
+    expect(calls).toEqual(Array(4).fill("/manager/ask"));
   } finally {
     await select(sourceArtistId);
   }
