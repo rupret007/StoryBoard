@@ -97,7 +97,7 @@ function venueDateEvidence(read: ReturnType<typeof readCampaignReply>) {
   const facts: Prisma.InputJsonValue[] = [];
   if (read.unavailableDates.length) facts.push({ unavailableVenueDates: read.unavailableDates });
   if (read.holds.length) facts.push({ venueHolds: read.holds });
-  if (read.kind === "said_yes" && read.offeredDates.length) facts.push({ confirmedVenueDates: read.offeredDates });
+  if (!read.needsScheduleReview && read.kind === "said_yes" && read.offeredDates.length) facts.push({ confirmedVenueDates: read.offeredDates });
   return facts;
 }
 
@@ -108,6 +108,8 @@ function venueDateEvidence(read: ReturnType<typeof readCampaignReply>) {
  */
 export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignReplyFacts, context?: BandVoiceContext) {
   const read = readTrackedReply(message, facts);
+  const eligibleDates = read.needsScheduleReview ? [] : read.offeredDates;
+  const eligibleFee = !read.needsScheduleReview && read.kind === "offer";
   const draft = read.suggestedReply && context ? applyBandVoiceToDraft(read.suggestedReply, context, { preserveSubject: true }) : read.suggestedReply;
   const contact = [read.contactName ? `Signed by ${read.contactName}` : null, read.contactPhone ? `phone in reply ${read.contactPhone}` : null, read.redirectEmail ? `points to ${read.redirectEmail}` : null].filter(Boolean).join("; ");
   return {
@@ -118,10 +120,10 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
       // store only the reader's holdable nights so a taken or maybe night is
       // never offered as a direct hold. `read.dates` still carries every
       // named date for evidence and the summary.
-      proposedDate: read.offeredDates[0] ? new Date(`${read.offeredDates[0]}T12:00:00.000Z`) : null,
-      proposedDates: read.offeredDates.length ? ([...read.offeredDates] as Prisma.InputJsonValue) : Prisma.JsonNull,
-      proposedFeeMinor: read.kind === "offer" ? read.proposedFeeMinor : null,
-      proposedCurrency: read.kind === "offer" ? read.proposedCurrency : null,
+      proposedDate: eligibleDates[0] ? new Date(`${eligibleDates[0]}T12:00:00.000Z`) : null,
+      proposedDates: eligibleDates.length ? ([...eligibleDates] as Prisma.InputJsonValue) : Prisma.JsonNull,
+      proposedFeeMinor: eligibleFee ? read.proposedFeeMinor : null,
+      proposedCurrency: eligibleFee ? read.proposedCurrency : null,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: draft?.subject ?? null, suggestedReplyBody: draft?.body ?? null,
       confidence: read.confidence, evidence: [...read.evidence, ...venueDateEvidence(read)],
@@ -334,8 +336,8 @@ export class BookingRepliesService {
           // "Try us again in the spring" parks the booking in nurture with a re-pitch date; it is not a pass.
           const repitch = read.kind === "not_booking" && !read.offeredDates.length ? read.repitch : null;
           const venuePassed = read.kind === "opt_out" || (read.kind === "not_booking" && !read.reviewBeforeClosing && !read.offeredDates.length && !repitch);
-          const venueOffered = read.kind === "offer" || read.kind === "offered_date" ||
-            (read.kind === "said_yes" && read.offeredDates.length > 0);
+          const venueOffered = !read.needsScheduleReview && (read.kind === "offer" || read.kind === "offered_date" ||
+            (read.kind === "said_yes" && read.offeredDates.length > 0));
           const replyId = await this.prisma.client.$transaction(async (tx) => {
             // Serialize decisive replies to the same opportunity, including across tracked threads.
             if (resolvedOpportunityId && (venuePassed || venueOffered || repitch)) {

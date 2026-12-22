@@ -160,6 +160,10 @@ const NEW_PROPOSAL = /\b(?:change|move|shift) the date to ([^.!?\n]{1,38})\b(?:d
 const VACANCY = /\b(?:(?:our|another|the|a|an) (?:band|act|opener|headliner|support act) (?:just )?(?:cancel(?:l?ed)|dropped out|pulled out)|lost (?:an? |our )(?:band|act|opener|headliner)|(?:had|have) a cancellation)\b/i;
 const FILL_IN = /\b(?:(?:can|could|would) you|are you (?:available|free) to) (?:take|cover|fill|play|open|step in)\b/i;
 const SLOT = /^(?:(?:the|that|this|our|an?) )?(?:(?:opening|support|headline|headlining) )?(?:slot|spot|set|show|gig|bill|night|date)\b/i;
+// A venue declining new acts can still have a hold on the books.
+const NEW_ACT_PASS = /\b(?:not|aren't|isn't|no longer)\s+(?:currently\s+)?(?:booking|taking|accepting)\s+(?:any\s+)?new\s+(?:acts|bands|artists)\b/i;
+const HOLD_WITHDRAWAL = /\b(?:(?:no longer|cannot|can't|can not|won't)\s+(?:offer|give|keep|extend|place|hold)(?:\s+(?:you|your|the|a|that|this|our|first|1st|second|2nd)){0,4}\s+hold|(?:withdrawn?|withdrew|released?|revoked?)(?:\s+(?:you|your|the|a|that|this|our|first|1st|second|2nd)){0,4}\s+hold|hold (?:is |has been |was )?(?:withdrawn|released|revoked|no longer available))\b/i;
+const OFFER_HOLD = /\b(?:can|could|might|may|would)\s+(?:still\s+)?(?:offer|give)\s+you\s+(?:a\s+)?(?:(first|1st|second|2nd)[ -]+)?hold\b/i;
 const PASS_THIS_TIME = /(?:^|[.!]\s+)(?:thanks(?:,? but)?[ ,]+)?(?:(?:we're|we are|i'm|i am) passing (?:on (?:this|it)|this time|for now)|(?:we|i)(?:'ve| have)? (?:decided to go|went) with (?:a |an )?(?:local|different|another) (?:band|act|opener)(?: this time)?|(?:that|this) (?:weekend|night|date) no longer works for (?:us|me))\s*(?:[.!]|$)/i;
 
 function scheduleSignal(text: string, days: string[], receivedAt: Date | string) {
@@ -852,7 +856,9 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const throughNights = throughRangeNamedDates(text, message.receivedAt);
   const candidates = dates.filter((day) => !unavailableNights.has(day) && (!maybeNights.has(day) || holdRead.tentativeHolds.has(day)) && !aroundNights.has(day) && !orSoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day));
   const holds = candidates.flatMap((day) => holdRead.held.get(day) ?? []);
-  const schedule = scheduleSignal(text, dates, message.receivedAt);
+  const withdrawn = HOLD_WITHDRAWAL.test(text);
+  const schedule = withdrawn ? "review" : scheduleSignal(text, dates, message.receivedAt);
+  const newActPass = NEW_ACT_PASS.test(text);
   const passedThisTime = PASS_THIS_TIME.test(text);
   const amount = campaignReplyAmount(text);
   const fee = amount?.minor ?? null;
@@ -888,7 +894,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     // removal is the same: a person reads it, and the sender is not blocked.
     kind = "unclear"; confidence = 0.4;
     evidence.push(takeOff === "schedule" ? "They want off one night. A person should move the date." : "Take-off wording is not a clear opt-out. A person should read it.");
-  } else if (schedule === "review" || (passedThisTime && (dates.length || hasTerms))) {
+  } else if (schedule === "review" || ((passedThisTime || newActPass) && (dates.length || hasTerms))) {
     kind = "unclear"; confidence = 0.4;
     evidence.push(schedule === "review" ? "The timing or status of an existing booking may have changed."
       : "A possible pass also mentions a date or payment.");
@@ -898,7 +904,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (stackedNeverExcept(text) && dates.length === 0 && !hasTerms) {
     kind = "unclear"; confidence = 0.25;
     evidence.push("Stacked never and except, with no usable night or fee.");
-  } else if (classified.kind === "no" || (!dates.length && !hasTerms && passedThisTime) || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
+  } else if (classified.kind === "no" || newActPass || (!dates.length && !hasTerms && passedThisTime) || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
   } else if (CLOSED_CALENDAR.test(text) && !hasTerms && !(dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || classified.kind === "yes" || OFFERED_NIGHT.test(text)))) {
@@ -945,13 +951,17 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   // "Try us again in the spring": a pass for now with a date to come back. The booking moves to nurture, not closed.
   const received = new Date(message.receivedAt);
   const receivedOn = Number.isFinite(received.getTime()) ? received.toISOString().slice(0, 10) : "";
-  const mixedPass = kind === "unclear" && schedule !== "review" && passedThisTime;
-  const needsScheduleReview = mixedPass || (kind === "unclear" && schedule === "review");
-  const reviewBeforeClosing = kind === "not_booking" && passedThisTime;
-  const softPass = !needsScheduleReview && !reviewBeforeClosing && takeOff !== "ambiguous" && (kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms));
+  const mixedPass = kind === "unclear" && schedule !== "review" && (passedThisTime || newActPass);
+  // An offered hold is a possible date, not evidence of an existing hold.
+  const proposal = (kind === "offered_date" || kind === "offer" || kind === "said_yes") && !holds.length
+    ? OFFER_HOLD.exec(text) : null;
+  const holdName = proposal?.[1] ? (/^(first|1st)$/i.test(proposal[1]) ? "first hold" : "second hold") : "hold";
+  const needsScheduleReview = Boolean(proposal) || mixedPass || (kind === "unclear" && schedule === "review");
+  const softPass = !needsScheduleReview && !passedThisTime && takeOff !== "ambiguous" && (kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms));
   // Opt-out wins over "try again", the same classifier logged replies use.
   const repitch = kind === "opt_out" || !softPass || automated.kind !== "human" ? null : readRepitchLater(text, receivedOn);
   if (repitch && kind !== "not_booking") { kind = "not_booking"; confidence = 0.8; }
+  const reviewBeforeClosing = kind === "not_booking" && !repitch && (passedThisTime || newActPass);
   const later = kind === "not_booking" && (Boolean(repitch) || LATER.test(text));
   if (later) evidence.push(repitch ? `Says to try again later (“${repitch.phrase}”).` : "Says to try again later.");
   const actionable = kind === "offered_date" || kind === "offer" || kind === "said_yes";
@@ -993,10 +1003,10 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   // The picker, the summary and the stored facts must agree. Never fall back to a mere mention.
   const holdNight = offeredDates[0];
-  const decision = mixedPass ? "Possible pass with conflicting details" : needsScheduleReview ? "Possible change to an existing show" : LABEL[kind];
+  const decision = proposal ? "Proposed " + holdName : mixedPass ? "Possible pass with conflicting details" : needsScheduleReview ? "Possible change to an existing show" : LABEL[kind];
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
-    intent: INTENT[kind], confidence, dates, offeredDates, holds: venueHolds,
+    intent: proposal ? "unknown" as const : INTENT[kind], confidence, dates, offeredDates, holds: venueHolds,
     unavailableDates: automated.kind === "human" ? dates.filter((day) => unavailableNights.has(day)) : [],
     proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     needsScheduleReview, reviewBeforeClosing,
@@ -1009,7 +1019,12 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   return {
     ...read,
     summary: `${decision}.${venueHolds.length ? ` ${venueHolds.slice(0, 4).map(campaignReplyHoldLabel).join(" ")}` : holdNight ? ` Date: ${dayText(holdNight)}.` : ""}${actionable && fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
-    recommendedNextAction: mixedPass
+    recommendedNextAction: proposal
+      ? "Proposed " + holdName + ". Check the calendar and ask when the hold would start and expire." +
+        (hasTerms || needsTermsReview ? " Review the terms before agreeing." : "")
+      : withdrawn && needsScheduleReview
+      ? "Check the hold with the venue before changing the booking. Keep existing dates under review."
+      : mixedPass
       ? "Read the full reply before closing the pitch or changing a booking. Check any dates and terms separately."
       : needsScheduleReview
       ? "Check which show or time changed with the venue. Review the booking and planned promotion before making changes." +
