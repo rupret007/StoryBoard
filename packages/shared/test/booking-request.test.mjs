@@ -553,3 +553,33 @@ test("check for another market between the destination and its calendar window",
     }
   }
 });
+
+test("adjacent market names are never inferred as one destination", () => {
+  for (const places of ["Tulsa Austin", "Oklahoma City Dallas", "Dallas Oklahoma City", "OKC Dallas", "New York Fort Worth",
+    "Austin St. Louis", "Memphis Nashville", "St. Louis Tulsa", "Boston Chicago", "San Diego Austin"]) {
+    const request = parse("Find us a Friday opening slot in " + places + " in March 2027");
+    assert.equal(request.city, "", places);
+    assert.match(render(request).question,/one city/i, places);
+  }
+  for (const city of ["Oklahoma City","Fort Worth","New York","St. Louis","Kansas City","San Diego","Los Angeles",
+    "Mar del Plata", "Salt Lake City", "Cape May", "Thursday Island"]) {
+    const request = parse("Find us a Friday opening slot in " + city + " in March 2027");
+    assert.equal(request.city,city,city);
+    assert.ok(render(request).body,city);
+  }
+  assert.ok(render({...goal, city:"Baton Rouge"}).body);
+});
+
+test("the edited city field also rejects two recognized adjacent markets", () => {
+  for (const city of ["Tulsa Austin","Oklahoma City Dallas","Tulsa OKC","Fort Worth St. Louis"]) {
+    assert.match(render({...goal,city}).question,/one city/i,city);
+  }
+});
+
+test("dotted postal codes stay attached to the requested place", () => {
+  for (const name of ["Washington, D.C.", "Washington, DC"]) {
+    const request = parse("Find us a Friday opening slot in " + name + " in March 2027.");
+    assert.equal(request.city,"Washington, DC");
+    assert.match(render(request).body,/Washington, DC on a Friday in March 2027/);
+  }
+});
