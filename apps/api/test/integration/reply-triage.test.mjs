@@ -360,3 +360,57 @@ test("report limits separate actors and bands, and telemetry never includes the 
     assert.doesNotMatch(JSON.stringify(events), /private|phone|vvvv|@/);
   } finally { controller.onModuleDestroy(); }
 });
+
+for (const operation of ["patch", "analyze", "stale undo", "stale draft"]) {
+  test("answer report review: " + operation, async () => {
+    const ctx = await band("review");
+    const artistId = ctx.artist.id;
+    const reply = await campaignReply(ctx, "Sample Room", { intent: "needs_info" });
+    const { BookingRepliesService } = await load("booking/booking-replies.service.js");
+    const inbox = new BookingRepliesService(prisma, { get: () => false }, {
+      resolveForArtist: async () => ({ gmail: { getTrackedThread: async () => [{
+        messageId: reply.providerMessageId, threadId: reply.providerThreadId, fromEmail: reply.fromEmail,
+        subject: reply.subject, bodyText: "Can you send a video?", receivedAt: reply.receivedAt.toISOString()
+      }] } })
+    }, audit, ctx.approvals);
+    const actor = [ctx.operator.email, ctx.operator.id];
+    const target = [artistId, reply.id];
+    const view = async () => (await inbox.list(artistId))[0].answer;
+    let approval;
+    if (operation === "stale draft") {
+      approval = (await ctx.triage.prepareReply(...target, { subject: "Re: Friday", body: "Hi Casey, can we open on March 12?\n\nThanks,\nJeff" }, ...actor)).approval;
+      await afterReview(ctx.approvals).approve(artistId, approval.id, ...actor);
+    } else {
+      await inbox.recordAnswer(...target, { version: (await view()).version, action: "answer", channel: "phone" }, ...actor);
+    }
+    if (operation === "patch") {
+      const row = await inbox.patch(...target, { processingStatus: "reviewed" }, ...actor);
+      assert.equal("answerRecord" in row, false);
+      return;
+    }
+    if (operation === "analyze") {
+      await client.artistBookingReplySettings.create({ data: { artistId, aiAnalysisEnabled: true } });
+      const row = await inbox.analyze(...target, ...actor);
+      assert.equal("answerRecord" in row, false);
+      return;
+    }
+    const version = (await view()).version;
+    await client.bookingReply.create({ data: {
+      artistId, providerMessageId: randomUUID(), providerThreadId: reply.providerThreadId, recipientId: reply.recipientId,
+      receivedAt: new Date(), fromEmail: reply.fromEmail, intent: "needs_info"
+    } });
+    if (approval) {
+      await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.operator.email,
+        { actorOperatorId: ctx.operator.id }), /conversation changed/);
+      const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+      assert.equal(row.executionAttemptedAt, null);
+      assert.equal(ctx.mailbox.outbound.size, 0);
+    } else {
+      await assert.rejects(inbox.recordAnswer(...target, { version, action: "undo" }, ...actor), e => e.getStatus() === 409);
+      const rows = await inbox.list(artistId);
+      assert.equal(rows[0].answer.report, "answer");
+      assert.equal(rows[1].answer.last.channel, "phone");
+      assert.equal(rows[1].answer.canUndo, false);
+    }
+  });
+}

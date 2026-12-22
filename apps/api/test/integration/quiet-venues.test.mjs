@@ -296,3 +296,17 @@ test("a reported answer can be corrected and a later inbound invalidates a pendi
   }
   assert.equal(ctx.mailbox.outbound.size, 0);
 });
+
+test("answer report review: an unrelated counter draft cannot block a reported answer", async () => {
+  const ctx = await band("counter");
+  const artistId = ctx.artist.id;
+  const { opportunity } = await thread(ctx, "Example Room", { stage: "offer", answeredDaysAgo: 5 });
+  await client.approvalRequest.create({ data: {
+    artistId, title: "Counter", status: "executed", actionType: "outbound_email_batch", opportunityId: opportunity.id,
+    payload: { dealCounterFor: "separate", drafts: [], executionResult: { gmailMode: "mock", drafts: [{ providerMode: "mock", draftId: "example" }] } }
+  } });
+  const list = await ctx.quiet.list(artistId, now);
+  assert.equal(list.quiet.length, 1);
+  assert.equal(list.quiet[0].daysQuiet, 5);
+  assert.equal((await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now)).step, 1);
+});

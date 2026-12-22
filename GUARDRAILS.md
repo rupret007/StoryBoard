@@ -3,6 +3,9 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- Keep report bindings and approval IDs out of patch and analysis results and the owner CSV. Verify public results and export sentinels in reply-triage and artist-export.
+- Stale undo and approved replies could act after a newer inbound. Check both decisions against the latest question and test before any mailbox call in reply-triage.
+- A separate counter could suppress a valid reminder indefinitely. Bind draft checks to the exact inbound or nudge in quiet-venues.test.mjs.
 - Strip the private report record from the public message through one tested projection. The reply-triage fixture checks the result and the API lint gate rejects unused projections or imports.
 - A full inbox expanded the approval filter per reply. Bind one list of reply IDs per purpose, return only draft evidence and exercise the band and IDs in isolation-sweep.test.mjs. Include each linked artist in the test fixture.
 - Both isolation fixtures now include campaign recipients. Remove their test campaigns before the artist and assert none remain in cross-band-isolation.test.mjs.
