@@ -185,3 +185,16 @@ test("asking Duder for the weekly plan reads the open band and offers review lin
   assert.deepEqual(reply.proposals, []);
   assert.equal(route.classifyManagerAssistant("Remember that our weekly plan starts Monday").route, "chat");
 });
+
+test("the drawer keeps a private booking plan, including the verified band, without a handoff", async () => {
+  const bookingPlan = { request:{ city:"",month:"",year:"",slot:"",days:[] }, today:"2027-01-04", signOff:"Thanks," };
+  const service = new serviceMod.ManagerAssistantService({
+    ask:async () => ({bookingPlan, bandName:"Example Act",answer:"Check your plan.", mode:"deterministic",citations:[]})
+  }, {}, {});
+  for (const message of ["Book a show", "Find us an opening slot in Tulsa and draft a venue email"]) {
+    const reply = await service.reply("a1",operator,{message},true);
+    assert.deepEqual(reply.bookingPlan,{...bookingPlan,bandName:"Example Act"});
+    assert.deepEqual(reply.proposals,[]);
+    assert.equal(reply.suggestGrokBot,false);
+  }
+});

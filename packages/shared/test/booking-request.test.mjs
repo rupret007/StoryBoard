@@ -70,3 +70,13 @@ test("changing the nights alone cannot discard an explicit date or exception", (
     assert.match(render(edited).question, /specific|limited/i);
   }
 });
+
+test("relative dates never become an unrestricted month of gigs", () => {
+  for (const when of ["this Friday", "next Friday", "this coming Friday", "the upcoming Friday", "tomorrow", "Friday after next"]) {
+    const request = parse("Find us an opening slot in Tulsa " + when + " in March 2027");
+    assert.equal(request.limited, true, when);
+    assert.equal(render({...request,days:[5]}).body,undefined,when);
+  }
+  assert.equal(shared.isBookingRequest("Find shows"),false);
+  assert.equal(shared.isBookingRequest("Get us a show in Tulsa"),true);
+});
