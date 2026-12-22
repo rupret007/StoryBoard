@@ -438,3 +438,29 @@ test("an alternate before any separator still needs an explicit destination", ()
     assert.equal(render({...request,days:[5]}).body,undefined,alternative);
   }
 });
+
+for (const context of [
+  "Check for conflicts with our next show.", "Check our next gig.", "We played there last year.",
+  "We're a four piece.", "We’re a four piece.", "We are a 4-piece.", "We’re a 5-piece band.",
+  "Our last gig was great.", "Our previous show was sold out.", "Our last show went well.",
+  "We're from Dallas.", "We’re from Dallas.", "We played there in 2024."
+]) {
+  test("background alone changes no pitch field: " + context, () => {
+    const ask = "Find us a Friday opening slot in New York in May 2027.";
+    const request = parse(ask + " " + context);
+    assert.deepEqual(request,parse(ask));
+    assert.match(render(request).body,/in New York on a Friday in May 2027/);
+  });
+}
+
+test("later constraints still block after neutral background", () => {
+  const ask = "Find us a Friday opening slot in Tulsa in March 2027. We are a 4-piece. ";
+  for (const note of ["Except the first week.", "Avoid the 19th.", "We're away on Friday.",
+    "Check for conflicts with our next show on March 5.", "We played there last year but cannot go this month."]) {
+    const request = parse(ask + note);
+    assert.equal(request.limited,true,note);
+    assert.equal(render({...request,city:"Tulsa",days:[5]}).body,undefined,note);
+  }
+  assert.equal(parse(ask + "Or in 2028.").year,"");
+  assert.equal(parse(ask + "Or Austin.").city,"");
+});
