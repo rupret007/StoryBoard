@@ -47,3 +47,18 @@ test("overrides preserve zero and cannot mutate defaults or enable automation", 
   assert.deepEqual(limits.outputTokens, { daily: 200, monthly: 500 });
   assert.equal(getTierLimits("FREE").managerCalls.daily, 5);
 });
+
+test("Pro highlights and comparisons disclose simulated replies and conditional publishing", () => {
+  for (const lines of [PLAN_TIERS.PRO.highlights, PLAN_COMPARISON_ROWS.flat()]) {
+    const text = lines.join(" ");
+    assert.match(text, /simulated booking email and social comment replies/i);
+    assert.doesNotMatch(text, /pilot/i);
+    assert.match(text, /eligible social posts with live publishing enabled/i);
+    assert.doesNotMatch(text, /Auto within rules for booking email replies/);
+  }
+});
+
+test("the Pro reply cell still says simulated when read alone", () => {
+  const row = PLAN_COMPARISON_ROWS.find(([label]) => label.startsWith("Simulated booking"));
+  assert.equal(row[2], "Preview simulated replies");
+});

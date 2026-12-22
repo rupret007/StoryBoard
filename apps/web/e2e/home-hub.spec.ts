@@ -108,7 +108,7 @@ test("Home hub scopes questions and verified results and fits a phone", async ({
         await expect(hub.getByRole("link", { name: "View Setlists" })).toHaveAttribute("href", "/setlists");
       } else {
         await expect(results.getByText("1", { exact: true })).toHaveCount(1);
-        await expect(hub.getByText("All automation paused")).toBeVisible();
+        await expect(hub.getByText("Channel automation paused")).toBeVisible();
         await expect(hub.locator("dd")).toHaveText(["Paused", "Paused", "Paused"]);
         await expect(hub.getByText("View Automation")).toBeVisible();
       }

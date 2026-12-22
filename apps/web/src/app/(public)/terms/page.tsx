@@ -1,3 +1,4 @@
+import { SocialPublishingNotice } from "@/components/landing/social-publishing-notice";
 import type { Metadata } from "next";
 import { BRAND_NAME } from "@/lib/public-brand";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
@@ -34,9 +35,13 @@ export default function TermsPage() {
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Drafts and approvals</h2>
             <p>
-              Pitches, counters, advance mail, settlement notes, and social posts stay drafts until a person approves them.
-              {BRAND_NAME} does not auto-send or auto-post those items.
+              Pitches, counters, advance mail and settlement notes require human approval before delivery.
+              {BRAND_NAME} does not auto-send those items.
+              The separate booking agent can simulate pitches and replies without individual approval.
+              Simulations send no email. If enabled, the agent can create, confirm or release holds in your band calendar.
+              Its own kill switch stops the agent. Pausing the post and reply channels alone does not stop updates to existing holds.
             </p>
+            <SocialPublishingNotice />
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Money records</h2>

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { socialApprovalNotice } from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -27,8 +28,18 @@ test("Approve & post is sticky on a phone and stays off after a recorded send", 
 });
 
 test("post-approval TikTok inbox notice only applies to enabled draft-only targets", () => {
-  assert.match(
-    client,
-    /posted\.targets\.some\(\(row\) => row\.enabled && row\.isDraftOnly\)/
-  );
+  assert.match(client, /setNotice\(socialApprovalNotice\(posted\.targets\)\)/);
+  const draft = { platform: "tiktok", enabled: true, status: "processing", isDraftOnly: true, externalPostId: "draft-id" };
+  for (const status of ["processing", "draft_only"]) {
+    assert.match(socialApprovalNotice([{ ...draft, status }]), /If a draft appears in your TikTok inbox/);
+  }
+  for (const patch of [{ enabled: false }, { isDraftOnly: false }, { status: "failed" }, { status: "unknown" },
+    { externalPostId: null }, { externalPostId: " " }, { platform: "youtube" }, { platform: "youtube", status: "private_upload" }]) {
+    assert.doesNotMatch(socialApprovalNotice([{ ...draft, ...patch }]), /TikTok|published/);
+  }
+  const simulated = { ...draft, status: "simulated" };
+  assert.equal(socialApprovalNotice([simulated, { ...draft, enabled: false }]), "Simulation only. Nothing was published.");
+  assert.match(socialApprovalNotice([simulated, draft]), /Check each platform result.*TikTok/);
+  assert.doesNotMatch(socialApprovalNotice([simulated, { ...draft, status: "posted", platform: "facebook" }]),
+    /Simulation only|published|TikTok/);
 });

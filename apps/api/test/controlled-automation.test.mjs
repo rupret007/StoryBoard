@@ -291,3 +291,24 @@ test("sample receipts keep their sample warning, and unconfirmed social posts ne
   const post = recent.find((row) => row.action === "automation.social_post.auto_published");
   assert.equal(post.summary, 'Approved for publishing by the Auto rule: "Friday show" to instagram.');
 });
+
+test("post claim receipt describes the eligible targets, never a publication result", () => {
+  const { socialApprovalReceipt } = require("../dist/social/social.service.js");
+  const account = (adapterMode) => ({ platform: "facebook", account: { adapterMode } });
+  const real = account("real");
+  const mock = { ...account("mock"), platform: "instagram" };
+  for (const [band, targets, expected] of [
+    ["real", [mock], "mock"], ["real", [account(null)], "mock"],
+    ["real", [{ platform: "facebook", account: null }], "mock"],
+    ["mock", [real], "mock"], ["real", [real], "real"],
+    ["real", [mock, real], "mixed"], ["real", [real, mock], "mixed"]
+  ]) {
+    const receipt = socialApprovalReceipt(band, targets);
+    assert.equal(receipt.adapterMode, expected);
+    assert.deepEqual(receipt.platforms, targets.map(t => t.platform));
+    assert.equal(receipt.delivery, undefined);
+    assert.match(receipt.summary, /^Approved by the Auto rule/);
+    assert.doesNotMatch(receipt.summary, /sent|posted|published/i);
+    if (expected === "mixed") assert.match(receipt.summary, /some accounts are simulated/i);
+  }
+});
