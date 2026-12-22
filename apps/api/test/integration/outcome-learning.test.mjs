@@ -45,8 +45,7 @@ async function band(label) {
   created.operators.push(viewer.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: viewer.id, role: "viewer" } });
   const campaign = await client.bookingCampaign.create({ data: { artistId: artist.id, name: "Example run", status: "active", subjectTemplate: "Example Band at {{prospectName}}", bodyTemplate: "Hi" } });
-  const approval = await client.approvalRequest.create({ data: { artistId: artist.id, title: "Example pitch", status: "executed", actionType: "outbound_email_batch", payload: {} } });
-  return { artistId: artist.id, viewer, campaign, approval };
+  return { artistId: artist.id, viewer, campaign };
 }
 
 // Tuesday Nov 3, 2026, 10 AM Chicago.
@@ -62,7 +61,17 @@ async function sentPitch(ctx, n, capacity, { reply = null, replyBefore = false, 
     : null;
   if (event) await client.bandEvent.create({ data: { artistId, opportunityId: opportunity.id, venueId: venue.id, type: "gig", status: event, title: `${venue.name} show`, startsAt: new Date("2026-12-20T02:00:00.000Z") } });
   const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, status: "sent", opportunityId: opportunity?.id ?? null } });
-  await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: ctx.approval.id, recipientId: recipient.id, status: "sent", sentAt: SENT } });
+  const messageId = randomUUID();
+  const approval = await client.approvalRequest.create({ data: {
+    artistId, title: "Example pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {
+      campaign: { campaignId: ctx.campaign.id, deliveryMode: "send_on_execution", recipients: [{ recipientId: recipient.id }] },
+      drafts: [{ message: { to: "buyer@club.live" } }],
+      executionResult: { gmailMode: "real", sent: [{ recipientId: recipient.id, status: "sent", messageId }] }
+    }
+  } });
+  await client.bookingCampaignDelivery.create({ data: {
+    artistId, approvalId: approval.id, recipientId: recipient.id, status: "sent", sentAt: SENT, providerMessageId: messageId
+  } });
   if (reply) {
     await client.bookingReply.create({ data: {
       artistId, recipientId: recipient.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: `example-thread-${recipient.id}`,
@@ -85,6 +94,8 @@ test("rates by template, venue type and send timing; small groups and non-replie
   for (let i = 0; i < 4; i += 1) await sentPitch(ctx, `m${i}`, 300, { reply: "interested" });
   for (let i = 0; i < 12; i += 1) await sentPitch(other, `o${i}`, 900, { reply: "interested", booked: true });
 
+  const priorApprovals = await client.approvalRequest.count({ where: { artistId: ctx.artistId } });
+  assert.equal(priorApprovals, 74);
   const learning = await service.get(ctx.artistId);
   assert.equal(learning.pitches, 74, "one row per recipient; other bands never counted");
   assert.equal(learning.timezone, "America/Chicago");
@@ -121,7 +132,7 @@ test("rates by template, venue type and send timing; small groups and non-replie
 
   assert.ok(Array.isArray((await controller.get(ctx.viewer, {}, ctx.artistId)).groups), "any band role can read");
   await assert.rejects(controller.get(ctx.viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
-  assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artistId } }), 1, "nothing new prepared");
+  assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artistId } }), priorApprovals, "nothing new prepared");
 });
 
 test("only confirmed or completed shows count as bookings; draft, hold and cancelled shows never do", async () => {

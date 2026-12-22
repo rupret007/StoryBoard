@@ -1,3 +1,4 @@
+import { isDeliverableEmail, isSampleRecord, safeExternalUrl } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { savedGmailReplyTracking } from "./gmail-reply-tracking";
 
@@ -22,16 +23,18 @@ export function bookingSendEvidence(delivery: Delivery, artistId: string, campai
   const recipients = batch.recipients;
   const drafts = payload.drafts;
   let address: string | null = null;
+  let sample = false;
   if (batch.campaignId === campaignId && campaignId && !(payload.followUp && payload.campaign) &&
       Array.isArray(recipients) && Array.isArray(drafts) && recipients.length === drafts.length) {
     const matches = (row: unknown) => fields(row).recipientId === recipientId;
     const index = recipients.findIndex(matches);
     if (index >= 0 && recipients.findLastIndex(matches) === index) {
-      const to = fields(fields(drafts[index]).message).to;
+      const { to, subject } = fields(fields(drafts[index]).message);
+      sample = isSampleRecord({ email: String(to ?? ""), text: String(subject ?? ""), recipientId });
       if (typeof to === "string" && to.trim()) address = to.trim();
     }
   }
-  const evidence = (receipt: Receipt, mailboxId: string | null = null) => ({ address, receipt, mailboxId });
+  const evidence = (receipt: Receipt, mailboxId: string | null = null) => ({ address, receipt, mailboxId, sample });
   if (delivery.status !== "sent") return evidence(null);
   const result = fields(payload.executionResult);
   if (result.gmailMode === "mock") return evidence("simulation");
@@ -77,4 +80,11 @@ export function recipientSendEvidence<T extends { id: string; status: string; de
   const sendEvidence = !receipts.length || receipts.some(value => !value || value === "unconfirmed") ? "unconfirmed"
     : receipts.includes("verified") ? "verified" : "simulation";
   return { ...recipient, sendEvidence };
+}
+
+/** Count public destinations only, using the original draft instead of today's contact. */
+export function verifiedPitchForMetrics(delivery: Delivery, artistId: string, campaignId: string, recipientId: string) {
+  const { receipt, address, sample } = bookingSendEvidence(delivery, artistId, campaignId, recipientId);
+  return receipt === "verified" && !sample && !!address && isDeliverableEmail(address) &&
+    !!safeExternalUrl("https://" + address.split("@")[1]);
 }

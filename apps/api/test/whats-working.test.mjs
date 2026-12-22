@@ -16,10 +16,18 @@ function delivery(band, index, { kind = "venue", capacity = 120, stage = "outrea
   return {
     band,
     id: `${band}-d${index}`,
-    sentAt,
+    sentAt, status: "sent", providerMessageId: "message-" + index,
+    approval: {
+      artistId: band, status: "executed", actionType: "outbound_email_send_batch",
+      payload: {
+        campaign: { campaignId: "push", deliveryMode: "send_on_execution", recipients: [{ recipientId: band + "-r" + index }] },
+        drafts: [{ message: { to: "buyer@club.live" } }],
+        executionResult: { gmailMode: "real", sent: [{ status: "sent", recipientId: band + "-r" + index, messageId: "message-" + index }] }
+      }
+    },
     recipient: {
       id: `${band}-r${index}`,
-      campaign: { subjectTemplate: "Example Band for a Friday", bodyTemplate: "Hello from Example Band." },
+      campaign: { id: "push", subjectTemplate: "Example Band for a Friday", bodyTemplate: "Hello from Example Band." },
       prospect: { kind, venue: { capacity } },
       opportunity: opportunity ? { id: `${band}-o${index}`, stage, event: event ? { status: event } : null } : null,
       replies: replied ? [{ band, receivedAt: new Date(+sentAt + 86_400_000), intent: "interested" }] : []
@@ -153,18 +161,8 @@ test("the capped window reads the newest pitches, and each recipient keeps its f
 test("Home and venue learning exclude simulations, missing proof, mismatched messages and reserved addresses", async () => {
   const deliveries = Array.from({ length: 5 }, (_, i) => {
     const row = delivery("band-a", i);
-    row.status = "sent";
-    row.providerMessageId = "abc" + i;
-    row.recipient.campaign.id = "push";
-    row.approval = {
-      artistId: "band-a", status: "executed", actionType: "outbound_email_send_batch",
-      payload: {
-        campaign: { campaignId: "push", deliveryMode: "send_on_execution", recipients: [{ recipientId: row.recipient.id }] },
-        drafts: [{ message: { to: i === 3 ? "buyer@example.test" : "buyer@club.live" } }],
-        executionResult: { gmailMode: i === 0 ? "mock" : "real",
-          sent: [{ status: "sent", recipientId: row.recipient.id, messageId: row.providerMessageId }] }
-      }
-    };
+    if (i === 0) row.approval.payload.executionResult.gmailMode = "mock";
+    if (i === 3) row.approval.payload.drafts[0].message.to = "buyer@example.test";
     return row;
   });
   deliveries[1].approval.payload = {};

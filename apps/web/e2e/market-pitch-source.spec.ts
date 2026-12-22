@@ -173,7 +173,7 @@ test("Home and the desk keep a verified pitch separate from a test for the same 
   await save("/booking-profile", { homeCity: city, homeRegion: "OK", homeCountry: "US",
     genres: ["soul"], targetCapacityMin: 80, targetCapacityMax: 350, bookingPitch: "A live soul set." }, "PUT");
   const name = "Meadow Room";
-  const to = "meadow@example.test";
+  const to = "fixture@meadow.music";
   const prospect = await (await save("/booking-prospects", { name, kind: "venue", city, status: "qualified" })).json();
   await save("/booking-prospects/" + prospect.id + "/contact", { contact: { fullName: "Sample Buyer", email: to } }, "PUT");
   const fixture = createRequire(__filename);
@@ -185,6 +185,9 @@ test("Home and the desk keep a verified pitch separate from a test for the same 
     const campaign = await (await save("/booking-campaigns", { name: title, subjectTemplate: "Opening slot",
       bodyTemplate: "Hi {{contactName}}", defaultFollowUpDays: 7, deliveryMode: "send_on_execution" })).json();
     const { id } = await (await save("/booking-campaigns/" + campaign.id + "/recipients", { prospectId: prospect.id })).json();
+    const active = await db.query(`UPDATE "BookingCampaign" SET status = 'active' WHERE id = $1 AND "artistId" = $2`,
+      [campaign.id, artistId]);
+    expect(active.rowCount).toBe(1);
     const messageId = "fixture-" + id;
     const payload = {
       campaign: { campaignId: campaign.id, deliveryMode: "send_on_execution", recipients: [{ recipientId: id }] },
@@ -237,6 +240,7 @@ test("Home and the desk keep a verified pitch separate from a test for the same 
     const pitches = tools.getByRole("region", { name: "Who we pitched" });
     const summerLink = pitches.getByRole("link", { name: /Test only.*Summer festival/ });
     await expect(pitches.getByRole("link", { name: /Sent.*March support/ })).toBeVisible();
+    await expect(tools.getByTestId("whats-working-summary")).toContainText("1 pitch sent so far");
     await capture(pitches, "home");
     expect((await summerLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await summerLink.press("Enter");
