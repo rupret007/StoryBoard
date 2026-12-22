@@ -75,7 +75,10 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   await expect(rank.locator("dt")).toHaveCount(4);
   await expect(rank.locator("dd")).toHaveCount(4);
   await expect(rank).toContainText("Room size not set (default)");
-  const rows = await rank.locator("dt").evaluateAll(terms => terms.map(term => term.getBoundingClientRect()));
+  const rows = await rank.locator("dt").evaluateAll(terms => terms.map(term => {
+    const { top, bottom } = term.getBoundingClientRect();
+    return { top, bottom };
+  }));
   for (let i = 1; i < rows.length; i++) {
     expect(rows[i]!.top - rows[i - 1]!.bottom).toBeGreaterThanOrEqual(7);
   }
