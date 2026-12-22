@@ -24,7 +24,14 @@ function fixture() {
   const audit = [];
   const matching = (row, where) => Object.entries(where).every(([key, val]) => row[key] === val);
   const tx = {
-    $queryRaw: async (_sql, artistId) => assert.match(artistId, /^example-(owner|member|viewer)-band$/),
+    $queryRaw: async (sql, artistId, operatorId) => {
+      assert.match(artistId, /^example-(owner|member|viewer)-band$/);
+      if (sql.join("").includes("ArtistMembership")) {
+        assert.equal(operatorId, actor.id);
+        assert.match(sql.join(""), /FOR SHARE/);
+        return [{ role: artistId.split("-")[1] }];
+      }
+    },
     auditEvent: { create: async ({ data }) => audit.push(data) },
     bookingAgentSettings: {
       findUnique: async ({ where: { artistId } }) => settings.get(artistId),

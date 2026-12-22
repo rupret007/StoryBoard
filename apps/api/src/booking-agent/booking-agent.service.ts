@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   answerBookingAgentReply, authoredBody, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply,
   classifySendFailure, defaultBookingAgentSettings, detectAutomated, evaluateBookingAgentDates, evaluateOutboundDecision,
@@ -40,6 +40,34 @@ type ReplyDecision = OutboundDecision & { input: ReplyDecisionInput; automation?
 export async function lockBookingAgentArtist(tx: Prisma.TransactionClient, artistId: string) {
   // Serialize reservations, dispatch, settings and suppression before reading current state.
   await tx.$queryRaw`SELECT "id" FROM "Artist" WHERE "id" = ${artistId} FOR NO KEY UPDATE`;
+}
+
+// Call after the band lock. A role change or deletion must wait until the
+// calendar and opportunity have committed together, including on worker runs.
+async function lockBookingMember(tx: Prisma.TransactionClient, artistId: string, operatorId: string) {
+  const [member] = await tx.$queryRaw<{ role: string; createdAt: Date }[]>`
+    SELECT role, "createdAt" FROM "ArtistMembership"
+    WHERE "artistId" = ${artistId} AND "operatorId" = ${operatorId} FOR SHARE`;
+  return member;
+}
+
+async function requireBookingPermission(tx: Prisma.TransactionClient, artistId: string, actor: RequestOperator, stopping = false) {
+  const member = await lockBookingMember(tx, artistId, actor.id);
+  if (member?.role !== "owner" && !(stopping && member?.role === "member")) {
+    throw new ForbiddenException("Booking agent permissions changed. Refresh and check your band access.");
+  }
+}
+
+// The agent has its own on/off switch. A member can stop it, but only
+// an owner can enable, edit or resume it. Do not rely on a channel rule.
+async function hasBookingAuthority(tx: Prisma.TransactionClient, artistId: string, actor?: RequestOperator) {
+  const rule = await tx.bookingAgentSettings.findUnique({
+    where: { artistId }, select: { updatedByOperatorId: true, updatedAt: true, enabled: true, killSwitchEngaged: true }
+  });
+  if (!rule?.enabled || rule.killSwitchEngaged || !rule.updatedByOperatorId) return false;
+  const owner = await lockBookingMember(tx, artistId, rule.updatedByOperatorId);
+  if (owner?.role !== "owner" || owner.createdAt > rule.updatedAt) return false;
+  return !actor || actor.id === rule.updatedByOperatorId || (await lockBookingMember(tx, artistId, actor.id))?.role === "owner";
 }
 
 @Injectable()
@@ -353,8 +381,8 @@ export class BookingAgentService {
     return { status, reasons, idempotencyKey: key };
   }
 
-  replies(artistId: string, page: number, limit: number, owner: boolean) {
-    return consoleReplies(this.prisma.client, artistId, page, limit, owner);
+  replies(artistId: string, page: number, limit: number, operatorId: string, owner: boolean) {
+    return consoleReplies(this.prisma.client, artistId, page, limit, operatorId, owner);
   }
 
   async ingestReplies(artistId: string, { now, negotiate = true }: Pick<TickOptions, "now"> & { negotiate?: boolean }, actor?: RequestOperator) {
@@ -532,6 +560,7 @@ export class BookingAgentService {
         await lockBookingAgentArtist(tx, artistId);
         const settings = await this.settings(artistId, tx);
         if (!settings.enabled || settings.killSwitchEngaged) return;
+        if (actor) await requireBookingPermission(tx, artistId, actor);
         const reply = await tx.bookingAgentReply.findFirst({ where: { artistId, id, status: "pending_negotiation" }, include: { action: true } });
         if (!reply?.action) return;
         const action = reply.action;
@@ -546,7 +575,22 @@ export class BookingAgentService {
         if (isBookingOptedOut(reply.fromEmail, await this.optOuts(artistId, tx))) {
           return { reply: await tx.bookingAgentReply.update({ where: { artistId, id }, data: { status: "ignored" } }) };
         }
+        if (!(await hasBookingAuthority(tx, artistId))) return escalate("booking_owner_review");
         if (reply.classification === "yes" || reply.classification === "no") {
+          // Check the entire thread, including earlier conflicts. Handle only the
+          // current reply under this lock so a burst cannot multiply task writes.
+          const [conflict] = await tx.bookingAgentReply.findMany({
+            where: {
+              artistId, threadId: reply.threadId, fromEmail: reply.fromEmail,
+              action: { artistId, venueKey: action.venueKey, targetEmail: action.targetEmail },
+              OR: [
+                { status: "pending_negotiation", classification: reply.classification === "yes" ? "no" : "yes" },
+                { status: "escalated", escalationReason: "conflicting_hold_replies" }
+              ]
+            },
+            take: 1, select: { id: true }
+          });
+          if (conflict) return escalate("conflicting_hold_replies");
           const settled = await this.settleHold(tx, reply, action, settings, at, actor);
           return typeof settled === "string" ? escalate(settled) : { reply: settled };
         }
@@ -583,7 +627,7 @@ export class BookingAgentService {
       where: { artistId, status: "hold", bookingAgentHoldReply: {
         artistId, action: { artistId, venueKey: action.venueKey }
       } },
-      include: { bookingAgentHoldReply: { select: { fromEmail: true } } }
+      include: { bookingAgentHoldReply: { select: { fromEmail: true, threadId: true } } }
     });
     const matching = holds.filter((hold) => hold.startsAt && days.includes(localDay(hold.startsAt, hold.timezone ?? settings.timeZone)));
     const candidates = days.length === 1 ? matching : holds;
@@ -591,6 +635,9 @@ export class BookingAgentService {
     if (holds.length && (!hold?.startsAt || hold.bookingAgentHoldReply?.fromEmail !== reply.fromEmail ||
       !reply.receivedAt || reply.receivedAt <= hold.createdAt)) return "ambiguous_hold_reply";
 
+    if (hold && (!reply.threadId.trim() || hold.bookingAgentHoldReply?.threadId !== reply.threadId)) {
+      return "hold_thread_changed";
+    }
     if (yes && (!hold || !reply.affirmativeLine)) return "yes";
     if (hold?.startsAt) {
       const context = await bookingContext(tx, action);
@@ -705,6 +752,13 @@ export class BookingAgentService {
         const draft = await gmail.draftMessage(message);
         return save("answer_drafted", { status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null, rfcMessageId: draft.rfcMessageId ?? null });
       }
+      // Dispatch runs in a new transaction. Recheck the owner's authority
+      // before accepting the date, including when the planning step passed.
+      if (plan && "hold" in plan && plan.hold && !(await hasBookingAuthority(tx, artistId, actor))) {
+        const reason = "booking_owner_review";
+        await this.escalateReply(tx, reply, reason, at);
+        return save("escalated", { status: "blocked", decision: "block", reasons: [reason] });
+      }
       // Send first: the hold and the mock calendar call happen only after a successful send.
       const sent = await this.sendMock(gmail, message);
       if ("kind" in sent) {
@@ -744,6 +798,7 @@ export class BookingAgentService {
   changeSettings(artistId: string, actor: RequestOperator, patch: BookingAgentSettingsPatch) {
     return this.prisma.client.$transaction(async (tx) => {
       const row = await this.lockSettings(tx, artistId);
+      await requireBookingPermission(tx, artistId, actor);
       const before = bookingAgentSettingsSchema.parse(row);
       const next = bookingAgentSettingsSchema.safeParse({ ...before, ...patch });
       if (!next.success) throw new BadRequestException(next.error.issues.map(({ message }) => message));
@@ -760,6 +815,7 @@ export class BookingAgentService {
   setKillSwitch(artistId: string, actor: RequestOperator, engaged: boolean) {
     return this.prisma.client.$transaction(async (tx) => {
       const row = await this.lockSettings(tx, artistId);
+      await requireBookingPermission(tx, artistId, actor, engaged);
       const before = row.killSwitchEngaged;
       if (before !== engaged) {
         await tx.bookingAgentSettings.update({
