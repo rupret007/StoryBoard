@@ -815,6 +815,19 @@ test("record services return owned rows and reject foreign record IDs and writes
       const Type = (await load(`${path}.service.js`))[name];
       const [own, foreign] = bandRows(model, fields);
       const models = { [model]: readRows([own, foreign]) };
+      if (model === "bookingReply") {
+        for (const row of [own, foreign]) Object.assign(row, {
+          recipient: { campaign: { artistId: row.artistId }, prospect: { artistId: row.artistId }, opportunityId: null, contactId: null },
+          deliveryId: null, opportunityId: null, receivedAt: new Date()
+        });
+        models.$queryRaw = async (sql, artist, draftIds, nudgeIds) => {
+          assert.match(sql.join("?"), /FROM "ApprovalRequest"\s+WHERE "artistId" = \?/);
+          assert.equal(artist, BAND_A);
+          assert.deepEqual(draftIds, [own.id]);
+          assert.deepEqual(nudgeIds, [own.id]);
+          return [];
+        };
+      }
       if (model === "task") {
         models.taskDependency = readRows([{
           id: "dependency-b", artistId: BAND_B, taskId: foreign.id, prerequisiteTaskId: "task-b-prerequisite"

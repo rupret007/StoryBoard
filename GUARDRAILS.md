@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- A full inbox expanded the approval filter per reply. Bind one list of reply IDs per purpose, return only draft evidence and exercise the band and IDs in isolation-sweep.test.mjs. Include each linked artist in the test fixture.
 - Both isolation fixtures now include campaign recipients. Remove their test campaigns before the artist and assert none remain in cross-band-isolation.test.mjs.
 - A stale report error left old buttons on the screen. Refresh once without repeating the write and return focus to the result. Check both behaviors in booking-answer.spec.ts.
 - Test a foreign reply ID on the actual HTTP route and a recipient belonging to another band in cross-band-isolation and reply-triage. Reject either without a write. Bound repeated reports and keep outcome analytics content-free even on capture failure.

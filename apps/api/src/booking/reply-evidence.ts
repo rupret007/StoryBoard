@@ -114,11 +114,28 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
 export async function answerEvidence(db: Db, artistId: string, replies: Reply[]) {
   const byReply = new Map<string, Draft[]>();
   if (replies.length) {
-    const rows = await db.approvalRequest.findMany({
-      where: { artistId, actionType: "outbound_email_batch",
-        OR: replies.flatMap(({ id }) => ["bookingReplyId", "quietReplyId"].map(key => ({ payload: { path: [key], equals: id } }))) },
-      select: draftSelect, orderBy: { id: "asc" }
-    });
+    // A single array predicate avoids two JSON comparisons per visible message per approval.
+    // Keep subject, address, body and provider previews out of this lookup.
+    const ids = replies.map(r => r.id);
+    const rows = await db.$queryRaw<Draft[]>`
+      SELECT id, status::text, "executionState"::text, "updatedAt", "opportunityId",
+        jsonb_strip_nulls(jsonb_build_object(
+          'bookingReplyId', payload->'bookingReplyId', 'quietReplyId', payload->'quietReplyId',
+          'executionResult', jsonb_build_object(
+            'gmailMode', payload#>'{executionResult,gmailMode}',
+            'drafts', CASE WHEN jsonb_typeof(payload#>'{executionResult,drafts}') = 'array' THEN
+              CASE WHEN jsonb_array_length(payload#>'{executionResult,drafts}') = 1 THEN
+                jsonb_build_array(jsonb_build_object(
+                  'draftId', payload#>'{executionResult,drafts,0,draftId}',
+                  'providerMode', payload#>'{executionResult,drafts,0,providerMode}'))
+              END
+            END
+          )
+        )) AS payload
+      FROM "ApprovalRequest"
+      WHERE "artistId" = ${artistId} AND "actionType" = 'outbound_email_batch'
+        AND (payload->>'bookingReplyId' = ANY(${ids}::text[]) OR payload->>'quietReplyId' = ANY(${ids}::text[]))
+      ORDER BY id`;
     for (const row of rows) {
       const data = envelope.safeParse(row.payload).data;
       const id = data?.bookingReplyId ?? data?.quietReplyId;
