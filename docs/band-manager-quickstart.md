@@ -73,10 +73,11 @@ approval to act.
 3. Open the set's **Stage Mode** for the running order, inline lyrics, and
    the show packet. Print stays on this device. The screen wake lock holds
    while Stage Mode is open.
-4. Promote the show from the promotion kit on the gig (Band admin, then show
-   control). Prepare drafts and tasks, then review them in Approvals.
-   Promotion approvals cannot execute. Structured-data export for the show
-   is on the same show record; copy it out. BandDuder does not publish it.
+4. Choose **Promote this show** on a confirmed gig. Preview a draft for
+   Instagram, Facebook, X or your fan newsletter without connecting an account.
+   Check the next step and open **Customize** for ticket details or a venue tag.
+   **Prepare drafts and tasks** requests review in Approvals. Nothing posts or
+   sends. After the gig, confirm completion before copying a thank-you.
 5. Subscribe your phone calendar from **Calendar**. The `.ics` link is
    private to you and this band. Do not forward it.
 6. After the night, wrap up the gig, open a **settlement**, check the numbers,

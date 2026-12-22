@@ -217,8 +217,18 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
 
 export type ShowPromotion = ReturnType<typeof buildShowPromotion>;
 
-export function showPromotionIsPast(showOn: string, now: Date, timezone: string) {
-  return showOn < bandToday(now, timezone);
+// Keep the clock out of the approved content. Read and prepare use the same venue calendar.
+export function showPromotionWindow(kit: ShowPromotion, startsAt: Date, completed: boolean, now: Date) {
+  const today = bandToday(now, kit.timezone);
+  const remaining: ShowPromotionStepKey[] = [];
+  if (startsAt <= now) {
+    if (completed) remaining.push("thank");
+  } else if (!completed) {
+    if (today < showPromotionDeadline(kit.showOn, "remind")) remaining.push("announce");
+    if (today < kit.showOn) remaining.push("remind");
+    remaining.push("day-of", "thank");
+  }
+  return { today, remaining };
 }
 
 export const showPromotionPrepareSchema = z.object({
@@ -230,6 +240,7 @@ export type ShowPromotionPrepare = z.infer<typeof showPromotionPrepareSchema>;
 
 export type ShowPromotionWorkspace = {
   kit: ShowPromotion;
+  timing: ReturnType<typeof showPromotionWindow>;
   details: ShowPromotionDetails;
   revision: string;
   approval: { id: string; status: "pending" | "approved" | "rejected" } | null;

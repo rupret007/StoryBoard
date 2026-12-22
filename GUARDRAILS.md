@@ -685,3 +685,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - The first-wave phone test captures the collapsed and expanded states once each. Reuse the same summary to close the disclosure and check that Review pitch draft stays available.
 - Measure the enabled follow-up approval control after the draft appears. In booking-workspace.spec.ts allow the drawer to settle, retaining the exact 44px threshold and the no-send assertions on phone and desktop.
 - At 390px keep each rank factor paired with its own points and space between rows. Explicitly identify the room default. Assert four visible terms, four values, separation and no horizontal overflow in outreach-profile.spec.ts.
+
+- A show preview opens one useful step on the venue calendar. Never require an account or paid preview to read the show kit. Skip superseded tasks on late starts, distinguish task completion from publication, and require a completed show before offering a thank-you for export. Cover the time boundary, changed show, approval and no-account path in show-promotion tests and the 390px social-show-preview spec.
+- A late start uses today for an overdue new reminder. Save the derived default separately so rescheduling can move it while preserving manual dates, dependencies and completed work. The integration test moves a late show and checks its new reminder.

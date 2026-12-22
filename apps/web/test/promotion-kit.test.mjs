@@ -9,7 +9,7 @@ const kit = buildShowPromotion({
   locationName: "Example Hall", voice: "unknown"
 });
 
-function render(approval = null) {
+function render(approval = null, options = {}) {
   let mounted;
   const { PromotionKit } = loadWebModule("../src/app/(app)/operations/events/[id]/promotion/promotion-kit.tsx", {
     imports: {
@@ -21,18 +21,37 @@ function render(approval = null) {
   });
   mounted = mountComponent(PromotionKit);
   return elements(mounted.render({
-    artistId: "example-band", endpoint: "/events/example-show/promotion", canManage: true, activeStep: "remind",
-    initial: { kit, approval, tasks: [], details: {}, revision: "revision", needsRefresh: false },
+    artistId: "example-band", endpoint: "/events/example-show/promotion", canManage: options.canManage ?? true, activeStep: options.step,
+    initial: { kit, approval, tasks: [], details: {}, revision: "revision", needsRefresh: false,
+      timing: { today: "2030-05-16", remaining: kit.steps.map(step => step.key) }, ...options.workspace },
     showHref: "/operations/events/example-show"
   }));
 }
 
 test("the promotion link focuses the selected step and exports require approval", () => {
-  const pending = render({ id: "example-review", status: "pending" });
+  const pending = render({ id: "example-review", status: "pending" }, { step: "remind" });
   const focused = pending.find(({ type, props }) => type === "details" && props.open);
   assert.equal(focused.props.id, "remind");
   assert.equal(pending.some(({ type, props }) => type === "a" && props.href === "/approvals#approval-example-review"), true);
   assert.equal(pending.some(({ type }) => typeof type === "function" && type.name === "CopyText"), false);
   const approved = render({ id: "example-review", status: "approved" });
   assert.ok(approved.some(({ type, props }) => typeof type === "function" && type.name === "CopyText" && props.label === "Copy Instagram draft"));
+});
+
+test("one preview opens, completed tasks are skipped, and a changed or blocked draft cannot be copied", () => {
+  const focused = rows => rows.filter(row => row.type === "details" && row.props.open).map(row => row.props.id);
+  const copy = rows => rows.filter(row => row.type?.name === "CopyText").map(row => row.props.label);
+  const approved = { id: "example-review", status: "approved" };
+  const timing = { today: "2030-06-12", remaining: ["remind", "day-of", "thank"] };
+  assert.deepEqual(focused(render()), ["announce"]);
+  assert.deepEqual(focused(render(null, { step: "unknown", workspace: { timing } })), ["remind"]);
+  const tasks = [{ key: "remind", status: "done" }];
+  assert.deepEqual(focused(render(null, { workspace: { timing, tasks } })), ["day-of"]);
+  assert.deepEqual(focused(render(null, { workspace: { tasks: kit.steps.map(({ key }) => ({ key, status: "done" })) } })), []);
+  assert.deepEqual(copy(render(approved, { workspace: { timing, needsRefresh: true } })), []);
+  assert.deepEqual(copy(render(approved, { workspace: { timing, tasks: [{ key: "remind", status: "blocked" }] } })), ["Copy Instagram draft"]);
+  for (const rows of [render(null, { canManage: false }), render(approved, { workspace: { timing: { today: "2030-06-16", remaining: [] } } })]) {
+    assert.equal(rows.some(row => row.type === "form"), false);
+    assert.deepEqual(copy(rows), []);
+  }
 });

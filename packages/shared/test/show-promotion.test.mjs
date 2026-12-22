@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildShowPromotion, showPromotionTaskKey } from "../dist/index.js";
+import { buildShowPromotion, showPromotionTaskKey, showPromotionWindow } from "../dist/index.js";
 
 const gig = {
   type: "gig",
@@ -56,4 +56,19 @@ test("a new location does not pick up address details from a different venue", (
   const kit = buildShowPromotion({ ...gig, locationName: "Example Park" });
   assert.equal(kit.listings.bandsintown.find(({ label }) => label === "Venue").value, "Example Park");
   assert.deepEqual(kit.listings.bandsintown.find(({ label }) => label === "City"), { label: "City", value: null, required: true });
+});
+
+test("the first useful step follows the venue calendar and a thank-you requires a completed gig", () => {
+  const kit = buildShowPromotion(gig);
+  const remaining = (value, completed = false) =>
+    showPromotionWindow(kit, new Date(gig.startsAt), completed, new Date(value)).remaining;
+  assert.deepEqual(remaining("2030-05-16T17:00Z"), ["announce", "remind", "day-of", "thank"]);
+  assert.equal(remaining("2030-06-10T04:59Z")[0], "announce");
+  assert.deepEqual(remaining("2030-06-10T05:00Z"), ["remind", "day-of", "thank"]);
+  assert.deepEqual(remaining("2030-06-12T17:00Z"), ["remind", "day-of", "thank"]);
+  assert.deepEqual(remaining("2030-06-16T00:29Z"), ["day-of", "thank"]);
+  assert.deepEqual(remaining(gig.startsAt), []);
+  assert.deepEqual(remaining("2030-06-17T05:00Z"), []);
+  assert.deepEqual(remaining("2030-06-17T05:00Z", true), ["thank"]);
+  assert.deepEqual(remaining("2030-06-12T17:00Z", true), []);
 });

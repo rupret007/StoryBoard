@@ -65,6 +65,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await expect(guide).toContainText("requires Pro");
   await expect(guide.getByRole("link", { name: "View plan and usage" })).toHaveAttribute("href", "/settings#plan-title");
   expect((await post(path, { action: "preview", eventId, goal: "attendance" })).status()).toBe(402);
+  await expect(guide.getByRole("link", { name: "Open Shows" })).toHaveAttribute("href", "/operations?tab=events");
   await capture("denied");
 
   // Only these two disposable workspaces in the guarded Playwright database.
@@ -96,6 +97,8 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await page.reload();
   await expect(guide).toContainText("No active accounts");
   await expect(guide.getByRole("link", { name: "Check Connections" })).toHaveAttribute("href", "/social?tab=connections");
+  const starter = guide.getByRole("link", { name: "Promote this show" });
+  await expect(starter).toHaveAttribute("href", "/operations/events/" + eventId + "/promotion");
   await capture("empty");
   await page.route("**" + path, route => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
   await page.reload();

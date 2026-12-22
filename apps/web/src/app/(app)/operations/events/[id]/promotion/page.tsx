@@ -17,14 +17,16 @@ export default async function ShowPromotionPage({ params, searchParams }: {
     .then((workspace) => ({ workspace, error: null }))
     .catch((cause: unknown) => ({
       workspace: null,
-      error: cause instanceof ApiHttpError && cause.status === 422
+      error: cause instanceof ApiHttpError && cause.status === 404
+        ? "Choose a confirmed show in this band to build a promotion plan."
+        : cause instanceof ApiHttpError && cause.status === 422
         ? cause.message
         : "Promotion could not be loaded. Open the confirmed show in Band Operations and try again."
     }));
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <PageHeader title="Promotion kit" description={result.workspace?.kit.title ?? "Prepare copy and listing details for this show."}
-        actions={<Link href={eventPath} className="sb-btn-secondary inline-flex min-h-11 items-center">Show Control</Link>} />
+      <PageHeader title="Promote this show" description={result.workspace ? [result.workspace.kit.title, result.workspace.kit.startLabel].join(" · ") : "Prepare copy and listing details for this show."}
+        actions={<Link href={eventPath} className="sb-btn-secondary inline-flex min-h-11 items-center">Back to show</Link>} />
       {result.workspace ? (
         <PromotionKit key={`${access.artistId}:${id}:${result.workspace.revision}`}
           artistId={access.artistId} endpoint={endpoint} canManage={access.canManage} initial={result.workspace}
@@ -32,7 +34,7 @@ export default async function ShowPromotionPage({ params, searchParams }: {
       ) : (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-amber-100">{result.error}</p>
-          <Link href={opsWorkspaceHref({ eventId: id, focus: "details" })} className="inline-flex min-h-11 items-center underline">Edit show details</Link>
+          <Link href={opsWorkspaceHref({ eventId: id, focus: "details" })} className="inline-flex min-h-11 items-center underline">Check show details</Link>
         </div>
       )}
     </div>
