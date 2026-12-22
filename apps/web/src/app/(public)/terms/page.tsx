@@ -1,3 +1,4 @@
+import { SocialPublishingNotice } from "@/components/landing/social-publishing-notice";
 import type { Metadata } from "next";
 import { BRAND_NAME } from "@/lib/public-brand";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
@@ -34,9 +35,10 @@ export default function TermsPage() {
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Drafts and approvals</h2>
             <p>
-              Pitches, counters, advance mail, settlement notes, and social posts stay drafts until a person approves them.
-              {BRAND_NAME} does not auto-send or auto-post those items.
+              Pitches, counters, advance mail and settlement notes stay drafts until a person approves them.
+              {BRAND_NAME} does not auto-send those items.
             </p>
+            <SocialPublishingNotice />
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Money records</h2>

@@ -39,5 +39,15 @@ test("visitors see delivery limits before joining, at each setting and beside Pr
   await pricing.getByText("Simulated booking email and social comment replies").evaluate(node =>
     node.scrollIntoView({ block: "center", behavior: "instant" }));
   await shot("pro");
+  for (const route of ["terms", "privacy"]) {
+    await page.goto("/" + route);
+    const policy = page.getByText("Approve first is the default", { exact: false });
+    await expect(policy).toContainText("band owner enables Auto within rules");
+    await expect(policy).toContainText("without another approval");
+    await expect(policy).toContainText("connected account");
+    await expect(policy).toContainText("live publishing");
+    await policy.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await shot(route);
+  }
   expect(writes).toEqual([]);
 });

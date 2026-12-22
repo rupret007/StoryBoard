@@ -9,7 +9,7 @@ type Level = "draft" | "approve" | "auto";
 const levels: { id: Level; label: string; summary: string }[] = [
   { id: "draft", label: "Draft only", summary: "Review drafts at your own pace. No automatic delivery." },
   { id: "approve", label: "Approve first", summary: "Review each item before taking action. Approval alone does not confirm delivery." },
-  { id: "auto", label: "Auto within rules", summary: "Only eligible social posts can use this setting for live publishing. Booking email and social comment replies stay simulated." }
+  { id: "auto", label: "Auto within rules", summary: "The owner approves the rules in advance. Eligible social posts can publish without another approval. Booking email and social comment replies stay simulated." }
 ];
 
 type Example = {

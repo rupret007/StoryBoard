@@ -104,3 +104,17 @@ test("Auto preview explains a hold instead of implying all posts await review", 
   assert.match(landing, /channel: "Social posts", level: "Auto within rules", note: "Daily limit reached/i);
   assert.doesNotMatch(landing, /posts ready for review/i);
 });
+
+test("Terms and Privacy explain the same default, standing approval and connection requirements", () => {
+  for (const page of ["terms", "privacy"]) {
+    const content = readFileSync(join(publicDir, page, "page.tsx"), "utf8");
+    assert.doesNotMatch(content, /does not auto-send or auto-post|Drafts stay drafts until a person/i);
+    assert.match(content, /<SocialPublishingNotice \/>/);
+  }
+  const notice = readFileSync(join(landingDir, "social-publishing-notice.tsx"), "utf8");
+  assert.match(notice, /Approve first is the default/);
+  assert.match(notice, /band owner enables Auto within rules/i);
+  assert.match(notice, /without another approval/i);
+  assert.match(notice, /connected account/i);
+  assert.match(notice, /live publishing/i);
+});

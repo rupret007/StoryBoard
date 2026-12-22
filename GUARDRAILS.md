@@ -656,3 +656,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Approval and scheduling cannot prove publication. Name the connection and live publishing requirements, direct people to receipts and exercise the example without a send, signup or purchase.
 - Do not advertise an extra pilot roster check. Describe the actual connected account and live mode requirements on landing and pricing surfaces.
 - An example post held under Auto within rules needs a reason. Show the daily limit and the required human review together.
+- Keep the Terms and Privacy explanations of social publishing together. Test both pages on a phone for the default review step, standing owner approval and the live connection requirement.

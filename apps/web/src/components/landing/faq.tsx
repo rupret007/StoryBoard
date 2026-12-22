@@ -1,7 +1,7 @@
 const faqs = [
   {
     q: "Can BandDuder post and reply to emails and social comments for us automatically?",
-    a: "Booking email and social comment replies are simulated. They do not reach venues or fans automatically. Eligible social posts can publish through a connected account when live publishing is enabled for both the service and your band. The band owner controls the rules. Check the receipt to confirm publication."
+    a: "Booking email and social comment replies are simulated. They do not reach venues or fans automatically. Eligible social posts can publish through a connected account when live publishing is enabled for both the service and your band. Approve first is the default. If the band owner enables Auto within rules, eligible posts can publish without another approval. Check the receipt to confirm publication."
   },
   {
     q: "Who is BandDuder for?",
