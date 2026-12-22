@@ -3862,6 +3862,7 @@ test("a specific new proposal can change the suggested date while an existing se
   for (const body of [
     "We'd like to change the date to March 19 - does that work for you?",
     "We'd like to change the date to March 19, could you play?",
+    "Can we move the date to March 19, let us know if that works for you.",
     "We can offer you March 19 for the show. Will your lineup change?",
     "The change in management means we have March 19 open for a set."
   ]) {
@@ -3874,6 +3875,9 @@ test("a specific new proposal can change the suggested date while an existing se
     "We need to move the date from March 19 to March 26. Does that work?",
     "We'd like to change the date to March 19 for the confirmed show - does that work?",
     "We'd like to change the date to March 19, let us know.",
+    "Can we move the date to March 19, could you play our song?",
+    "We have a hold. Change the date to March 19, could you play?",
+    "We cancelled. Change the date to March 19, could you play?",
     "Your show is off on March 19."
   ]) {
     const r = read(body);

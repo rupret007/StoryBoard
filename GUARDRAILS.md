@@ -711,3 +711,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Multiple disruption signals before or after a vacancy keep the reply in manual review. Never silently pick the invitation over the possible cancellation in campaign-reply-read.test.mjs.
 - A pass with mixed money or ambiguous removal wording does not itself establish an existing show changed. Retain manual review while describing the conflict in campaign-reply-read.test.mjs.
 - A date change followed by “let us know” can refer to an existing booking. Keep it in review until a direct question makes a new proposal clear. Test the pair with “could you play?” in campaign-reply-read.test.mjs.
+- Recognizing a proposal must carry through to the date suggestion. Keep the invitation tied to one actual date and a direct ask. Preserve holds, cancellations and unrelated song requests as review cases, with explicit contrasts in campaign-reply-read.test.mjs.

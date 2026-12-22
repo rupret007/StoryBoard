@@ -156,7 +156,7 @@ const DISRUPTION = /\b(?:cancel(?:s|l?ed|l?ing|lations?)?|postpon(?:e[ds]?|ing|e
 // propose a night. Require the thing that changed next to the verb.
 const TIME_CHANGE = /\b(?:set|gig|show|slot|doors?|load[ -]?in|time|date|booking|performance)(?: time| date)? (?:(?:has|have|is|are|was|were|will be|has been|have been) )?(?:moves?|moved|moving|shift(?:s|ed|ing)?|chang(?:e[ds]?|ing)|off|pushed back)\b|\b(?:mov(?:e[ds]?|ing)|push(?:ed|ing)? back|shift(?:ed|ing)?|chang(?:e[ds]?|ing)) (?:(?:the|our|your|that|this) )?(?:set|gig|show|slot|doors?|load[ -]?in|start time|booking|performance)\b/i;
 const DATE_CHANGE = /\b(?:move|change|shift)(?:d)? (?:the|your|our) (?:date|time) (?:to|from)\b/i;
-const NEW_PROPOSAL = /\b(?:change|move|shift) the date to [^.!?\n]{1,38}\b(?:does (?:that|this) work|(?:can|could|would) you (?:play|do|make))\b/i;
+const NEW_PROPOSAL = /\b(?:change|move|shift) the date to ([^.!?\n]{1,38})\b(?:does (?:that|this) work\b|let us know if (?:that|this) works(?: for you)?[.!?]?(?:\s|$)|(?:can|could|would) you (?:play|do|make)(?: (?:then|it|that (?:date|night)))?\s*(?:\?|$))/i;
 const VACANCY = /\b(?:(?:our|another|the|a|an) (?:band|act|opener|headliner|support act) (?:just )?(?:cancel(?:l?ed)|dropped out|pulled out)|lost (?:an? |our )(?:band|act|opener|headliner)|(?:had|have) a cancellation)\b/i;
 const FILL_IN = /\b(?:(?:can|could|would) you|are you (?:available|free) to) (?:take|cover|fill|play|open|step in)\b/i;
 const SLOT = /^(?:(?:the|that|this|our|an?) )?(?:(?:opening|support|headline|headlining) )?(?:slot|spot|set|show|gig|bill|night|date)\b/i;
@@ -164,8 +164,12 @@ const PASS_THIS_TIME = /(?:^|[.!]\s+)(?:thanks(?:,? but)?[ ,]+)?(?:(?:we're|we a
 
 function scheduleSignal(text: string, days: string[], receivedAt: Date | string) {
   if (TIME_CHANGE.test(text)) return "review";
-  if (DATE_CHANGE.test(text) && !(days.length === 1 && NEW_PROPOSAL.test(text) &&
-      !/\b(?:hold|confirmed|booked|reschedule|not|never|might|maybe|your (?:show|slot|set|gig))\b/i.test(text))) return "review";
+  if (DATE_CHANGE.test(text)) {
+    const proposed = NEW_PROPOSAL.exec(text)?.[1];
+    if (!proposed || days.length !== 1 || campaignReplyDates(proposed, receivedAt)[0] !== days[0] ||
+        DISRUPTION.test(text) || /\b(?:hold|confirmed|booked|reschedule|not|never|might|maybe|your (?:show|slot|set|gig))\b/i.test(text)) return "review";
+    return "proposal";
+  }
   if (!DISRUPTION.test(text)) return null;
   const vacancy = VACANCY.exec(text);
   const ask = FILL_IN.exec(text);
@@ -906,7 +910,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (candidates.length && (schedule === "vacancy" || holds.length || classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text) || DATE_INVITATION.test(text))) {
+  } else if (candidates.length && (schedule === "vacancy" || schedule === "proposal" || holds.length || classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text) || DATE_INVITATION.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else if (hearsFromYouLater(text)) {
