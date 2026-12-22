@@ -282,3 +282,9 @@ test("passive history queries in the drawer stay in chat", () => {
     assert.equal(route.classifyManagerAssistant("Find a show " + detail).route,"chat",detail);
   }
 });
+
+test("the drawer keeps payment history out of private booking plans", () => {
+  for (const clause of ["that paid $500 in Tulsa in 2025", "where we made $500 in 2025"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show " + clause).route,"chat",clause);
+  }
+});

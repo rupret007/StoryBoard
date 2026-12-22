@@ -208,3 +208,12 @@ test("searches for show records and missing lyrics keep their prior intent", () 
   }
   assert.equal(answerModule.askIntent("Find a show with missing lyrics").kind,"missing_lyrics");
 });
+
+test("a search described by a prior performance stays a lookup regardless of the verb", () => {
+  for (const clause of ["that paid $500 in Tulsa in 2025", "where we made $500 in 2025",
+    "where we met the owner", "which drew the largest crowd", "that brought in the most people",
+    "in Tulsa where we got paid", "that took place in Dallas", "we did at the fair"]) {
+    assert.equal(answerModule.askIntent("Find a show " + clause).kind, "overview", clause);
+  }
+  assert.equal(answerModule.askIntent("Find us a show where we can open in March").kind,"booking_request");
+});

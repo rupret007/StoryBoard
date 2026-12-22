@@ -542,3 +542,14 @@ test("May at the end of a list stays a calendar option", () => {
     assert.equal(render(plan).body,undefined);
   }
 });
+
+test("check for another market between the destination and its calendar window", () => {
+  for (const extra of ["with Austin as well", "with Austin", "with Austin too", "with Dallas also possible",
+    "with Austin as another option", "with room for Austin", "with a second night in Austin"]) {
+    for (const date of ["", " in March", " in March 2027"]) {
+      const plan = parse("Find us an opening slot in Tulsa " + extra + date);
+      assert.equal(plan.city,"",extra + date);
+      assert.match(render({...plan,days:[5],month:"March",year:"2027",limited:false}).question,/one city/);
+    }
+  }
+});
