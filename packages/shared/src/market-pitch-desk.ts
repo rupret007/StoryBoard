@@ -69,6 +69,8 @@ export type MarketPitchRecord = {
   targetOn: string | null;
   opportunityStage: string | null;
   evidenceOn: string | null;
+  /** A saved public link can help choose between aliases. It does not verify the contact. */
+  hasReference?: boolean;
   followUpDueOn: string | null;
   manualReportOn: string | null;
   providerSentOn: string | null;
@@ -245,12 +247,23 @@ function groupRecords(records: readonly MarketPitchRecord[]) {
   return [...groups.values()];
 }
 
+function qualified(row: MarketPitchRecord) {
+  return row.prospectStatus === "qualified" || row.prospectStatus === "converted";
+}
+
+// This read only identifies a record a person can check. Sending has separate validation.
+function hasAddress(row: MarketPitchRecord) {
+  return /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(row.mailbox?.trim() ?? "");
+}
+
 function primaryRecord(records: readonly MarketPitchRecord[]) {
-  return [...records].sort((left, right) => {
-    const leftQualified = left.prospectStatus === "qualified" || left.prospectStatus === "converted" ? 0 : 1;
-    const rightQualified = right.prospectStatus === "qualified" || right.prospectStatus === "converted" ? 0 : 1;
-    return leftQualified - rightQualified || left.name.localeCompare(right.name) || left.recordId.localeCompare(right.recordId);
-  })[0]!;
+  return [...records].sort((left, right) =>
+    Number(qualified(right)) - Number(qualified(left)) ||
+    Number(hasAddress(right)) - Number(hasAddress(left)) ||
+    Number(right.hasReference === true) - Number(left.hasReference === true) ||
+    (right.evidenceOn ?? "").localeCompare(left.evidenceOn ?? "") ||
+    left.name.localeCompare(right.name) || left.recordId.localeCompare(right.recordId)
+  )[0]!;
 }
 
 function hrefFor(records: readonly MarketPitchRecord[], kind: "reply" | "approval" | "recipient" | "opportunity" | "prospect") {
@@ -328,7 +341,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope):
     return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", latest(records, (row) => row.providerSentOn) ?? latest(records, (row) => row.manualReportOn), hrefFor(records, "recipient"));
   }
 
-  const mailbox = records.some((row) => row.mailbox?.includes("@"));
+  const mailbox = records.some(hasAddress);
   const providerSentOn = latest(records, (row) => row.providerSentOn);
   const manualReportOn = latest(records, (row) => row.manualReportOn);
   const draftOn = latest(records, (row) => row.gmailDraftOn);
@@ -383,15 +396,23 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope):
   if (!mailbox) {
     return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
   }
-  const qualified = records.some((row) => row.prospectStatus === "qualified" || row.prospectStatus === "converted");
-  if (!qualified) {
-    return base("needs_research", "Qualify this room before a pitch.", "This room is only discovered. Discovery is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  // Never borrow an address from an unqualified alias, or a date from a different lead.
+  if (!qualified(main) || !hasAddress(main)) {
+    return base("needs_research", "Check the booking contact.", "Choose a qualified lead with its own booking email before drafting.", "qualified_prospect", main.evidenceOn, main.href);
+  }
+  if (new Set(records.filter(hasAddress).map(row => normalizeMailbox(row.mailbox!))).size > 1) {
+    return base("needs_research", "Check which address takes bookings.", "Saved contacts disagree. Confirm the right inbox before drafting.", "qualified_prospect", main.evidenceOn, main.href);
+  }
+  const market = scope.market;
+  if ((market.city.trim() && main.city.trim().toLowerCase() !== market.city.trim().toLowerCase()) ||
+      (market.region?.trim() && main.region?.trim() && main.region.trim().toLowerCase() !== market.region.trim().toLowerCase())) {
+    return base("needs_research", "Check the destination.", "The saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
   }
   if (scope.sender.state === "disconnected") {
-    return base("blocked", "Connect Gmail before treating this room as ready to contact.", "This room is qualified and has a booking email, but the sender is disconnected. A missing mailbox is not a green light.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+    return base("blocked", "Connect Gmail before treating this room as ready to contact.", "This room is qualified and has a booking email, but the sender is disconnected. A missing mailbox is not a green light.", "qualified_prospect", main.evidenceOn, main.href);
   }
   const senderNote = scope.sender.state === "manual" ? " Sending uses a personal mailbox, so a person sends from Gmail after approval." : "";
-  return base("ready_for_review", "Prepare a pitch for human review.", `This room is qualified and has a booking email. Nothing has been sent.${senderNote}`, "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  return base("ready_for_review", "Prepare a pitch for human review.", `Check the saved booking email before using it. Nothing has been sent.${senderNote}`, "qualified_prospect", main.evidenceOn, main.href);
 }
 
 function emptyCounts(): Record<MarketPitchBucket, number> {

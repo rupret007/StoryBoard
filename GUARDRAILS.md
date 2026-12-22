@@ -698,3 +698,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - In social-hub.spec.ts tag only the intended synthetic draft POST. Pass other methods through. Verify one tagged response and its absence on the next draft before checking the oversize error.
 - Show one labeled copy control only for exact shared captions. Keep each title, YouTube tags and visibility with its destination. Assert clipboard text, one vs three buttons, no shared action for divergent text and a disabled simulation-complete status in social-hub.spec.ts.
 - Confirm the shared clipboard result in a complete status message. Assert both the announcement and exact clipboard text on a phone in social-hub.spec.ts.
+
+- In Market pitch, never combine the qualification of one room with another lead’s mailbox. Show the name, date and link of one qualified contact record. Prefer a saved reference or actual dated evidence over alphabetical aliases, without claiming verification. Check conflicting contacts or cities before drafting, retain all suppression checks, and exercise both input orders and foreign records in the market-pitch-desk tests.

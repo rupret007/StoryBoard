@@ -7,6 +7,7 @@ import {
   buildMarketPitchDesk,
   isBookingOptedOut,
   normalizeMailbox,
+  outreachProfileLink,
   type MarketPitchDesk,
   type MarketPitchRecord,
   type MarketPitchRole,
@@ -94,7 +95,7 @@ export class MarketPitchDeskService {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: PROSPECT_CAP,
       select: {
-        id: true, artistId: true, name: true, city: true, region: true, status: true, venueId: true, marketSprintId: true, updatedAt: true,
+        id: true, artistId: true, name: true, city: true, region: true, status: true, venueId: true, marketSprintId: true, updatedAt: true, websiteUrl: true,
         venue: { select: { artistId: true, doNotContact: true } },
         contact: { select: { artistId: true, email: true } },
         opportunity: { select: { id: true, artistId: true, stage: true, targetDate: true, holdExpiresOn: true, event: { select: { artistId: true, status: true } } } },
@@ -216,6 +217,7 @@ export class MarketPitchDeskService {
       region: prospect.region,
       mailbox,
       prospectStatus: prospect.status,
+      hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
       evidenceOn: bandInstantDay(manualOn ?? providerSent?.sentAt ?? reply?.receivedAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
@@ -250,6 +252,7 @@ export class MarketPitchDeskService {
 
 type ProspectRow = {
   id: string;
+  websiteUrl: string | null;
   artistId: string;
   name: string;
   city: string;

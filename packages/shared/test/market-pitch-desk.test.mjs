@@ -264,3 +264,37 @@ test("cross-band overlap is a generic block with no other workspace identity", (
   assert.match(action.reason, /another band you own/);
   assert.doesNotMatch(action.reason, /band-b|Secret|history of/);
 });
+
+test("a grouped pitch opens the qualified record with its own contact and evidence in either order", () => {
+  const alias = room({ name: "A second record", venueId: "alias", recordId: "alias", href: "/prospects#prospect-alias" });
+  const chosen = room({ name: "Right room", evidenceOn: "2026-06-01" });
+  for (const records of [[alias, chosen], [chosen, alias]]) {
+    const action = only(records);
+    assert.equal(action.bucket, "ready_for_review");
+    assert.equal(action.recordId, chosen.recordId);
+    assert.equal(action.venueName, chosen.name);
+    assert.equal(action.href, chosen.href);
+    assert.equal(action.evidenceDate, chosen.evidenceOn);
+  }
+  const noMail = { ...chosen, venueId: alias.venueId, mailbox: null, hasReference: true };
+  const unqualified = { ...alias, prospectStatus: "discovered" };
+  assert.equal(only([unqualified, noMail]).bucket, "needs_research");
+  const linked = only([noMail, alias]);
+  assert.equal(linked.recordId, "alias");
+  assert.equal(linked.evidenceDate, null);
+  assert.equal(linked.href, alias.href);
+  assert.equal(only([{ ...chosen, mailbox: "not@an address" }]).bucket, "needs_research");
+});
+
+test("conflicting contacts and destinations need a decision, and a group veto still wins", () => {
+  const other = room({ recordId: "other", mailbox: "elsewhere@example.test", href: "/prospects#prospect-other" });
+  assert.equal(only([room({}), other]).bucket, "needs_research");
+  for (const patch of [{ city: "Another City" }, { region: "NE" }]) {
+    assert.equal(only([room(patch)]).bucket, "needs_research");
+  }
+  for (const patch of [{ optedOut: true }, { doNotContact: true }, { replyOn: "2026-06-02" },
+    { confirmedBooking: true }, { onHold: true }, { deliveryUnconfirmed: true }, { sendFailed: true }]) {
+    const row = only([room({ hasReference: true }), { ...other, ...patch }]);
+    assert.equal(row.bucket, "blocked");
+  }
+});
