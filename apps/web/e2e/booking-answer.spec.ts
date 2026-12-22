@@ -112,7 +112,25 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await expect(page.getByRole("button", { name: "Reject", exact: true })).toBeVisible();
     const result = await db.query('SELECT status, revision, "executionAttemptedAt" FROM "ApprovalRequest" WHERE id=$1 AND "artistId"=$2', [previous, id]);
     expect(result.rows).toEqual([{ status: "pending", revision: 2, executionAttemptedAt: null }]);
+    await db.query(`INSERT INTO "BookingOpportunity" (id,"artistId",title,stage,"updatedAt")
+      VALUES ($1,$1,'Example Hall in OKC','offer',NOW())`, [id]);
+    await db.query('UPDATE "BookingReply" SET "opportunityId"=$1 WHERE "artistId"=$1', [id]);
+    await db.query('UPDATE "BookingCampaignRecipient" SET "opportunityId"=$1 WHERE id=$1 AND "campaignId"=$1', [id]);
+    await db.query(`INSERT INTO "DealOffer" (id,"artistId","opportunityId",title,status,"offerAmountMinor","performanceDate","updatedAt")
+      VALUES ($1,$1,$1,'Example Hall in OKC','proposed',40000,'2027-03-12T12:00:00Z',NOW())`, [id]);
+    await db.query(`INSERT INTO "DealMemo" (id,"dealOfferId",version,"termsSnapshot") VALUES ($1,$1,1,$2)`,
+      [id, JSON.stringify({ source: "reply", replyId: id })]);
     await page.goto("/booking?tab=replies");
+    const latest = page.getByTestId("deal-latest-reply");
+    await expect(latest).toContainText("The date is gone. Can you play March 19?");
+    const link = latest.getByRole("link", { name: "Review latest reply" });
+    await expect(link).toHaveAttribute("href", "#reply-" + id + "-later");
+    await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-deal.png" });
+    await link.press("Enter");
+    await expect(page.locator("#reply-" + id + "-later")).toBeInViewport();
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2 AND "artistId"=$2', ["viewer", id]);
     await page.reload();
     await expect(queue).toContainText("March 19");

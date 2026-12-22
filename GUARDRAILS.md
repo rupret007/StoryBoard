@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- A later venue confirmation can arrive after an unavailable date. Check that stale consent creates no event, then submit the current reply ID from the inbox in deal-flow. Verify its phone link in booking-answer.
 - A counter or acceptance after a new venue reply could stay bound to the original offer. Check the displayed message at preparation, preview and execution. Cover both paths plus stale decisions, wrong thread and sender in deal-flow and deal-flow-panel.
 - Booking allows 20,000 characters but editing allows 10,000. Return the stored draft by revision and hash without resubmitting a body. Check long text, stale content and replay in deal-flow and approvals-one-tap.
 - A stale acceptance or legacy phone draft can already be approved. Use the revision reset before rejecting, then draft from the current reply without booking again. Test approval recovery in deal-flow, approvals-one-tap and booking-answer.

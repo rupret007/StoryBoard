@@ -151,7 +151,12 @@ test("tracked offers update one deal, protect second hold, and book reviewed rev
   assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
   addReply(`You're confirmed for ${showDay}.`);
   assert.equal((await replies.sync(artistId)).created, 1);
-  const booked = await ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor);
+  await assert.rejects(ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor), /conversation changed/i);
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  const [current] = await replies.list(artistId);
+  assert.equal(current.providerMessageId, messages.at(-1).messageId);
+  const booked = await ctx.deals.accept(artistId, offer.id, { ...reviewed, reviewedReplyId: current.id }, ctx.actor);
+  assert.equal(booked.approval.payload.bookingReplyId, current.id);
   assert.equal(booked.opportunity.stage, "confirmed");
   assert.equal(booked.opportunity.holdExpiresOn, null);
   assert.equal(booked.event.guaranteeMinor, null);
