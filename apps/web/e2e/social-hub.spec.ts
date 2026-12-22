@@ -43,6 +43,8 @@ test("the social hub composes three platforms, shows a connect error, and copies
   expect(posted.approval.status).toBe("executed");
   await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated - nothing sent");
 
+  await expect(page.getByText("Simulation only. Nothing was published.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Each live platform returned an ID.", { exact: false })).toHaveCount(0);
   const simulated = page.getByText("Simulation only. Nothing was published on this account.", { exact: true }).first();
   await expect(simulated).toBeVisible();
   await expect(page.getByText("Comment replies are simulated.", { exact: false }).first()).toBeVisible();

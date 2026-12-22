@@ -667,3 +667,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Terms must distinguish actual pitch approval from a booking simulation. Test the explicit internal hold consequences and the notice that a change of Auto owner alone does not stop the independent agent.
 - The deployment flag can disable a manual run. Never present that flag as live delivery while the booking agent is mock only. Exercise both flag values.
 - A rule approval points to Social for results. A simulation on a real band does not turn it into sample data. Preserve demo labels and withhold public links for simulated, unknown, processing and private results.
+- Check the approval notice alongside the individual Social receipts on a phone. Three simulated posts can all have IDs. The overall result must still describe a simulation, and mixed cases must direct the user to individual platform outcomes.

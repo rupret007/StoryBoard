@@ -338,13 +338,11 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      const missing = posted.targets.filter((row) => row.enabled && !row.externalPostId);
+      const enabled = posted.targets.filter(row => row.enabled);
       setNotice(
-        missing.length
-          ? "Approval was recorded. Platforms without an ID were not marked posted."
-          : posted.targets.some((row) => row.enabled && row.isDraftOnly)
-            ? "Approval recorded. TikTok is an inbox draft until you finish it in the TikTok app."
-            : "Approval recorded. Each live platform returned an ID."
+        enabled.length > 0 && enabled.every(row => row.status === "simulated")
+          ? "Simulation only. Nothing was published."
+          : "Approval recorded. Check each platform result before sharing or trying again."
       );
     } catch {
       setUncertainPostId(activePost.id);
