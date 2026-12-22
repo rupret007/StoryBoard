@@ -1,3 +1,4 @@
+import { reportInput } from "./reply-evidence";
 import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { holdPlaceSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
@@ -36,6 +37,15 @@ export class BookingRepliesController {
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = patchSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); const row = await this.replies.patch(artistId, id, parsed.data, op.email, op.id); if (parsed.data.intent) this.analytics?.captureFor(op, artistId, "reply_classified", { category: parsed.data.intent, source: "person" }); return row; }
   @Post(":id/analyze") async analyze(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const row = await this.replies.analyze(artistId, id, op.email, op.id); if (row.intent) this.analytics?.captureFor(op, artistId, "reply_classified", { category: row.intent, source: row.analysisMode === "openai" ? "model" : "rules" }); return row; }
   @Post(":id/apply-terms") async applyTerms(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.applyTerms(artistId, id, op.email, op.id); }
+  @Post(":id/answer-report")
+  async reportAnswer(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertCanMutateWorkflow(op.id, artistId);
+    const parsed = reportInput.safeParse(body);
+    if (!parsed.success) throw new BadRequestException("Check which answer you are recording.");
+    return this.replies.recordAnswer(artistId, id, parsed.data, op.email, op.id);
+  }
   @Post(":id/prepare-approval") async prepare(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = draftSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return this.replies.prepareApproval(artistId, id, parsed.data, op.email, op.id); }
   @Post(":id/prepare-confirmation") async prepareConfirmation(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.prepareConfirmation(artistId, id, op.email, op.id); }
   @Post(":id/place-hold") async placeHold(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = holdPlaceSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); let newlyHeld = false; const held = await this.replies.placeHold(artistId, id, parsed.data, op.email, op.id, (value) => { newlyHeld = value; }); if (newlyHeld) this.analytics?.captureFor(op, artistId, "hold_confirmed", { opportunity_id: held.opportunity.id, source: "reply" }); return held; }

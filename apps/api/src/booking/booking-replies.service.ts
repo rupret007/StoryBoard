@@ -1,3 +1,5 @@
+import { answerEvidence, checkReplyDraft, lockReply, reportInput, saveReport } from "./reply-evidence";
+import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft, bandVoicePromptLines, type BandVoiceContext } from "@storyboard/shared";
 import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
@@ -242,8 +244,14 @@ export class BookingRepliesService {
     return this.settings(artistId);
   }
 
-  list(artistId: string) {
-    return this.prisma.client.bookingReply.findMany({ where: { artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
+  async list(artistId: string) {
+    const replies = await this.prisma.client.bookingReply.findMany({ where: { artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
+    const evidence = await answerEvidence(this.prisma.client, artistId, replies);
+    return replies.map(({ answerRecord: _private, ...reply }) => ({ ...reply, answer: evidence.get(reply.id)!.view }));
+  }
+
+  recordAnswer(artistId: string, id: string, input: z.infer<typeof reportInput>, actor: string, operatorId: string) {
+    return this.prisma.client.$transaction(tx => saveReport(tx, artistId, id, input, actor, operatorId));
   }
 
   async get(artistId: string, id: string) {
@@ -611,12 +619,33 @@ export class BookingRepliesService {
   }
 
   async prepareApproval(artistId: string, id: string, input: { subject: string; body: string }, actorLabel: string, actorOperatorId: string) {
-    const reply = await this.get(artistId, id);
     assertReplyVoice(input.body);
-    const to = reply.recipient.contact?.email;
-    if (!to) throw new BadRequestException("The campaign recipient has no contact email");
-    const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
-    return { approval, preview: { to, subject: input.subject, body: input.body } };
+    const createdIds: string[] = [];
+    const result = await this.prisma.client.$transaction(async tx => {
+      await lockReply(tx, artistId, id);
+      const reply = await tx.bookingReply.findFirstOrThrow({ where: { id, artistId },
+        include: { recipient: { include: { contact: true, prospect: true, campaign: { select: { artistId: true } } } } }
+      });
+      await checkReplyDraft(tx, artistId, reply);
+      const to = reply.recipient.contact?.email;
+      if (!to) throw new BadRequestException("The campaign recipient has no contact email");
+      await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
+      await assertNotOptedOut(tx, artistId, [to], "Nothing was prepared.");
+      if (reply.opportunityId) {
+        const booking = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: reply.opportunityId, artistId } });
+        await assertVenuesContactable(tx, artistId, [booking.venueId]);
+      }
+      const message = { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) };
+      const [approval] = await this.approvals.createMany(artistId, [{
+        title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch",
+        payload: { drafts: [{ message }], bookingReplyId: id }, opportunityId: reply.opportunityId,
+        proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId
+      }], { tx, collectCreatedIds: createdIds });
+      if (!approval) throw new ConflictException("The reply could not be prepared. Nothing was sent.");
+      return { approval, preview: { to, subject: input.subject, body: input.body } };
+    });
+    this.approvals.notifyCreatedApprovals(artistId, createdIds);
+    return result;
   }
 
   /**

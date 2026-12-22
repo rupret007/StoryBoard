@@ -1,0 +1,161 @@
+import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { Prisma } from "../generated/prisma/client";
+
+type Db = Prisma.TransactionClient;
+const hash = (values: unknown[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
+const channel = z.enum(["email", "phone", "text", "other"]);
+const report = z.object({
+  channel, at: z.iso.datetime(), draft: z.string().nullable()
+});
+const record = z.object({
+  revision: z.string(), binding: z.string(), reports: z.array(report).max(3)
+});
+export const reportInput = z.object({
+  version: z.string().length(64), action: z.enum(["undo", "answer", "follow_up"]), channel: channel.optional()
+}).strict().refine(value => (value.action === "undo") === !value.channel);
+
+export const answerSelect = {
+  id: true, artistId: true, opportunityId: true, deliveryId: true, recipientId: true,
+  providerThreadId: true, providerMessageId: true, receivedAt: true, fromEmail: true,
+  answerRecord: true, processingStatus: true, updatedAt: true,
+  recipient: { select: {
+    campaign: { select: { artistId: true } }, prospect: { select: { artistId: true, name: true } },
+    contact: { select: { artistId: true, fullName: true, email: true } },
+    opportunityId: true, contactId: true, prospectId: true
+  } }
+} as const;
+type Reply = Prisma.BookingReplyGetPayload<{ select: typeof answerSelect }>;
+
+function bindingOf(r: Reply) {
+  const c = r.recipient;
+  return hash([r.artistId, r.id, r.opportunityId, r.deliveryId, r.recipientId, r.providerThreadId,
+    r.providerMessageId, r.receivedAt, r.fromEmail, c.opportunityId, c.contactId, c.prospectId, c.contact?.email]);
+}
+
+export function reportsOf(r: Reply) {
+  const parsed = record.safeParse(r.answerRecord);
+  const stored = parsed.success ? parsed.data : null;
+  const binding = bindingOf(r);
+  const reports = stored?.reports ?? [];
+  const invalid = (r.answerRecord != null && !stored) || (!!reports.length && stored?.binding !== binding);
+  return { binding, reports, invalid, revision: stored?.revision ?? null };
+}
+
+const resultSchema = z.object({
+  gmailMode: z.enum(["mock", "real"]),
+  drafts: z.array(z.object({ draftId: z.string().trim().min(1), providerMode: z.string() })).length(1)
+});
+const envelope = z.object({
+  bookingReplyId: z.string().optional(), quietReplyId: z.string().optional(),
+  executionResult: z.unknown().optional()
+});
+const draftSelect = {
+  id: true, status: true, executionState: true, updatedAt: true, payload: true, opportunityId: true
+} as const;
+type Draft = Prisma.ApprovalRequestGetPayload<{ select: typeof draftSelect }>;
+
+export function draftState(row: Pick<Draft, "executionState" | "status" | "payload">) {
+  if (row.executionState === "unknown" || row.executionState === "attempted") return "uncertain";
+  if (row.status === "executed" || row.executionState === "confirmed") {
+    const result = resultSchema.safeParse(envelope.safeParse(row.payload).data?.executionResult);
+    if (!result.success || result.data.gmailMode !== result.data.drafts[0]?.providerMode) return "uncertain";
+    return result.data.gmailMode === "mock" ? "test" : "saved";
+  }
+  if (row.status === "pending" || row.status === "approved" || row.status === "proposed") return "waiting";
+  return null;
+}
+
+const instructions = {
+  waiting: "A draft is waiting in Approvals. Nothing has been sent by BandDuder.",
+  saved: "Draft saved in Gmail. Check whether you sent it.",
+  test: "Test draft. Nothing was sent.",
+  uncertain: "Check the draft status before trying again.",
+  changed: "The contact or booking changed. Check the answer record before following up.",
+  answered: "Answer recorded by a person. Check the thread for new messages.",
+  none: ""
+};
+
+function evidence(r: Reply, rows: Draft[]) {
+  const stored = reportsOf(r);
+  const last = stored.reports.at(-1);
+  const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id));
+  const draft = remaining[0];
+  const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
+  const state = stored.invalid ? "changed" : remaining.length > 1 ? "uncertain"
+    : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
+  const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
+  const canReport = state === "none" || state === "saved" || state === "test";
+  const view = {
+    state, version, next: instructions[state], last: last ? { channel: last.channel, at: last.at } : null,
+    followUps: Math.max(0, stored.reports.length - 1),
+    report: canReport && !last && !followUp ? "answer" as const
+      : canReport && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
+  };
+  return { view, stored, draftId: draft?.id ?? null };
+}
+
+/** Fetch only approvals linked to this page of this band's replies. Never expose a payload. */
+export async function answerEvidence(db: Db, artistId: string, replies: Reply[]) {
+  const byReply = new Map<string, Draft[]>();
+  if (replies.length) {
+    const rows = await db.approvalRequest.findMany({
+      where: { artistId, actionType: "outbound_email_batch",
+        OR: replies.flatMap(({ id }) => ["bookingReplyId", "quietReplyId"].map(key => ({ payload: { path: [key], equals: id } }))) },
+      select: draftSelect, orderBy: { id: "asc" }
+    });
+    for (const row of rows) {
+      const data = envelope.safeParse(row.payload).data;
+      const id = data?.bookingReplyId ?? data?.quietReplyId;
+      if (!id || !draftState(row)) continue;
+      const list = byReply.get(id) ?? [];
+      list.push(row);
+      byReply.set(id, list);
+    }
+  }
+  return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [])]));
+}
+
+export async function lockReply(tx: Db, artistId: string, id: string) {
+  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
+  if (!locked.length) throw new NotFoundException("Booking reply not found");
+}
+
+export async function checkReplyDraft(tx: Db, artistId: string, reply: Reply) {
+  const status = (await answerEvidence(tx, artistId, [reply])).get(reply.id)!.view;
+  if (status.state !== "none") throw new ConflictException(status.next);
+}
+
+export async function saveReport(tx: Db, artistId: string, id: string, input: z.infer<typeof reportInput>,
+  actorLabel: string, operatorId: string, now = new Date()) {
+  await lockReply(tx, artistId, id);
+  const member = await tx.artistMembership.findUnique({ where: { operatorId_artistId: { operatorId, artistId } } });
+  if (!member || member.role === "viewer") throw new ForbiddenException("Band access changed.");
+  const r = await tx.bookingReply.findFirstOrThrow({ where: { artistId, id }, select: answerSelect });
+  if (r.recipient.campaign.artistId !== artistId || r.recipient.prospect.artistId !== artistId ||
+    (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
+  const { view, stored, draftId } = (await answerEvidence(tx, artistId, [r])).get(id)!;
+  const undo = input.action === "undo";
+  const stale = () => new ConflictException("This conversation changed. Refresh the inbox and check it again.");
+  if (input.version !== view.version || (undo ? !view.last : input.action !== view.report)) throw stale();
+  const reports = [...stored.reports];
+  if (undo) reports.pop();
+  else {
+    const newer = await tx.bookingReply.findFirst({ where: {
+      artistId, id: { not: id }, receivedAt: { gte: r.receivedAt },
+      OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
+        ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
+    }, select: { id: true } });
+    if (newer || r.receivedAt >= now || !input.channel) throw stale();
+    reports.push({ at: now.toISOString(), channel: input.channel, draft: draftId });
+  }
+  const revision = randomUUID();
+  const binding = undo && reports.length ? record.parse(r.answerRecord).binding : stored.binding;
+  await tx.bookingReply.update({ where: { id, artistId }, data: { answerRecord: { revision, binding, reports } } });
+  await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: id,
+    action: undo ? "booking_reply.report_corrected" : "booking_reply.answer_reported",
+    actorLabel, actorOperatorId: operatorId, metadata: { revision, prior: stored.revision, channel: input.channel ?? null, step: reports.length }
+  } });
+  return { recorded: reports.length > 0 };
+}
