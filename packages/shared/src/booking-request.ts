@@ -53,18 +53,19 @@ export function isBookingRequest(text: string) {
   // object itself, never a modifier in "a show promoter" or "gig insurance".
   const continuation = /^(?:in|on|at|near|around|for|by|with|during|from|before|after|this|next|today|tonight|tomorrow|sometime|anytime|please|and|to|as|where|if|that|which|without|any|early|mid|late|weekends?)\b/i;
   if (tail && !/^[.,!?;]/.test(tail) && !continuation.test(tail) && tail.search(dayWord) !== 0 && tail.search(monthWord) !== 0) return false;
-  // Find a show on our schedule is a lookup. A later request to check
-  // conflicts is a separate instruction and does not change the first intent.
-  // Check the full object for history filters. Punctuation is unreliable
-  // inside place names and regions. Only a new instruction ends the lookup.
-  const object = tail.split(/\s+(?=(?:check|review|prepare|draft|plan|make sure|confirm|compare|verify|ensure)\b)/i, 1)[0] ?? "";
+  // Look for history filters on the booking object, not in background
+  // supplied afterwards. Keep a preposition after a region abbreviation
+  // ("D.C. from 2025") and a city prefix ("St. Louis") inside the object.
+  const sentenceEnd = /[!?;]|(?<!\bSt|\bFt|\bMt)\.\s+(?!(?:from|in|at|on|within|where|that|which|we (?:played|performed) in)\b)/i;
+  const first = tail.split(sentenceEnd, 1)[0] ?? "";
+  const object = first.split(/(?:\s+|,\s*)(?=(?:see|check|review|prepare|draft|plan|make sure|confirm|compare|verify|ensure|research)\b)/i, 1)[0] ?? "";
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
-      /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(value)) return false;
+      /\b(?:research|bandsintown|ticketmaster|show calendar|events in)\b/i.test(first)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /^(?:shows?|gigs?)$/i.test(noun[0])) {
     return /^(?:me|us|an?|some|more|new)(?: |$)/i.test(prefix);
   }
@@ -135,11 +136,12 @@ export function parseBookingRequest(input: string): BookingRequest {
   // The parsed place has already been removed. Require a choice for
   // unclassified alternatives even after a date, or inside an instruction.
   const choices = [...request.split(/\b(?:and|or)\b|[,/]/i).slice(1), ...notes];
-  const alternatePlace = choices.some(note => {
+  const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
+  const alternatePlace = backup.test(dates) || choices.some(note => {
     const choice = note.trim().replace(/^(?:please\s+)?(?:also\s+)?/i, "");
     if (!choice || /^(?:thanks|thank you)(?: (?:so|very) much)?$/i.test(choice)) return false;
     if (/^we(?:'re| are) (?:a )?(?:\d+|two|three|four|five|six|seven|eight)[ -]piece(?: band)?$/i.test(choice)) return false;
-    if (/\b(?:back[- ]?up|fallback|alternative|second choice|plan b|other (?:option|market|city))\b/i.test(choice)) return true;
+    if (/^(?:we(?:['’]re| are) from|we (?:played|performed) there|see if it fits our schedule)\b/i.test(choice)) return false;
     const date = choice.replace(/^(?:or|maybe|alternatively|on|in)[, ]+/i, "");
     if (date.search(monthWord) === 0 || /^\d{1,4}\b/.test(date)) return false;
     // “Check who we know” is a task. “Check Austin” may be a second destination.

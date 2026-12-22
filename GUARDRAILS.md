@@ -813,3 +813,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Regions like D.C. and Okla. truncated history filters. Check the full booking object before assigning an intent, and exercise chat and overview routing after abbreviated regions in both API suites.
 - A different conjunction before a conflict check could replace the request. Resolve explicit booking objects before looking for secondary status words. Exercise varied connectors in apps/api/test/booking-request.test.mjs.
 - “Check Austin” and “and Austin” after the window hid a second market. Require a city choice for unclassified alternatives, keep band size and contact checks separate, and exercise both in packages/shared/test/booking-request.test.mjs.
+- A backup named inline without punctuation must still prevent a single-city preview. Check for alternate language across the full text and exercise inline fallbacks in packages/shared/test/booking-request.test.mjs.
+- A hometown, past performance or schedule check attached to a request could turn it back into a lookup. Restrict filters to the booking object and exercise both the Home and drawer routes in the API tests.
