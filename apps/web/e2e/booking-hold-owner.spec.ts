@@ -32,7 +32,7 @@ test("a blocked hold keeps the original excerpt private and opens a review task 
     await db.query(`INSERT INTO "BookingAgentReply"
       (id, "artistId", "providerMessageId", "threadId", "fromEmail", subject, snippet, classification, confidence,
        "extractedDates", status, escalated, "escalationReason", "receivedAt")
-      VALUES ($1,$1,$1,$1,'buyer@example.test','Tulsa opening slot',$2,'yes',1,'[]','escalated',true,'booking_owner_review',NOW())`,
+      VALUES ($1,$1,$1,$1,'buyer@example.test','Tulsa opening slot',$2,'yes',1,'[]','escalated',true,'booking_owner_review',TIMESTAMP '2031-06-02 04:15:00')`,
       [id, saved]);
     await db.query(`INSERT INTO "Task" (id,"artistId",title,"sourceKey","updatedAt")
       VALUES ($1,$1,'Review Tulsa opening slot',$2,NOW())`, [id, "booking_agent_reply:" + id]);
@@ -42,6 +42,8 @@ test("a blocked hold keeps the original excerpt private and opens a review task 
     const summary = card.locator("summary");
     const link = card.getByRole("link", { name: "Review task" });
     await expect(card).toContainText("could not verify an owner");
+    await expect(card.locator("time")).toContainText("Jun 1, 2031");
+    await expect(card.locator("time")).toContainText("11:15 PM");
     await expect(card.locator("blockquote")).toBeHidden();
     await summary.press("Enter");
     await expect(card.locator("blockquote")).toHaveText(saved);
