@@ -7,6 +7,7 @@ import {
   buildMarketPitchDesk,
   isBookingOptedOut,
   normalizeMailbox,
+  outreachProfileLink,
   type MarketPitchDesk,
   type MarketPitchRecord,
   type MarketPitchRole,
@@ -94,7 +95,7 @@ export class MarketPitchDeskService {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: PROSPECT_CAP,
       select: {
-        id: true, artistId: true, name: true, city: true, region: true, status: true, venueId: true, marketSprintId: true, updatedAt: true,
+        id: true, artistId: true, name: true, city: true, region: true, status: true, venueId: true, marketSprintId: true, updatedAt: true, websiteUrl: true,
         venue: { select: { artistId: true, doNotContact: true } },
         contact: { select: { artistId: true, email: true } },
         opportunity: { select: { id: true, artistId: true, stage: true, targetDate: true, holdExpiresOn: true, event: { select: { artistId: true, status: true } } } },
@@ -112,7 +113,7 @@ export class MarketPitchDeskService {
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               take: 8,
               select: {
-                status: true, sentAt: true, createdAt: true,
+                status: true, sentAt: true, attemptedAt: true, createdAt: true,
                 approval: { select: { id: true, artistId: true, status: true, payload: true, executionAttemptedAt: true } }
               }
             }
@@ -193,22 +194,34 @@ export class MarketPitchDeskService {
       .sort((left, right) => left.sentAt!.getTime() - right.sentAt!.getTime()).at(-1) ?? null;
     const draft = deliveries.filter((row) => row.status === "drafted").sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime()).at(-1) ?? null;
     const pending = deliveries.find((row) => row.status === "pending" && row.approval.artistId === artistId && OPEN_APPROVAL.has(row.approval.status) && !row.approval.executionAttemptedAt) ?? null;
-    const manualOn = recipients.map((row) => row.manualSendReportedAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime()).at(-1) ?? null;
-    const followUpOn = recipients.map((row) => row.followUpDueAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+    const reported = recipients.filter(row => row.manualSendReportedAt)
+      .sort((a, b) => b.manualSendReportedAt!.getTime() - a.manualSendReportedAt!.getTime() || a.id.localeCompare(b.id))[0];
+    const manualOn = reported?.manualSendReportedAt ?? null;
+    const preferReport = manualOn && (!providerSent?.sentAt || manualOn >= providerSent.sentAt);
+    const lastSentAt = preferReport ? manualOn : providerSent?.sentAt;
+    const lastRecipient = preferReport ? reported : recipients.find(row => row.id === providerSent?.recipientId);
+    const followUpOn = lastRecipient?.followUpDueAt ?? null;
     const ready = recipients.find((row) => row.status === "ready");
     const currentMailbox = mailbox ? normalizeMailbox(mailbox) : "";
     const draftedTo = deliveries.flatMap((row) => payloadAddresses(row.approval.payload));
     const contactChanged = Boolean(currentMailbox && draftedTo.some((address) => normalizeMailbox(address) !== currentMailbox));
-    const unconfirmed = deliveries.some((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
-    const sendFailed = deliveries.some((row) => row.status === "failed");
-    const recipient = recipients.find((row) => row.manualSendReportedAt) ?? recipients.find((row) => row.id === providerSent?.recipientId) ?? recipients[0] ?? null;
+    // Recipient edits can reorder the query. Use the attempt itself, falling
+    // back to the approval claim and then queue time for older records.
+    const attempts = deliveries.map(row => ({
+      ...row, time: row.attemptedAt ?? row.approval.executionAttemptedAt ?? row.createdAt
+    })).sort((a, b) => b.time.getTime() - a.time.getTime() ||
+      a.recipientId.localeCompare(b.recipientId) || a.approval.id.localeCompare(b.approval.id));
+    const unconfirmed = attempts.find((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
+    const sendFailed = attempts.find((row) => row.status === "failed");
+    const failedAttempt = unconfirmed ?? sendFailed;
+    const recipientId = failedAttempt?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ?? ready?.id ?? recipients[0]?.id;
     return {
       artistId,
       recordId: prospect.id,
-      href: `/prospects#prospect-${encodeURIComponent(prospect.id)}`,
-      replyHref: reply ? `/booking-inbox#reply-${encodeURIComponent(reply.id)}` : null,
+      href: `/booking?tab=venues#prospect-${encodeURIComponent(prospect.id)}`,
+      replyHref: reply ? `/booking?tab=replies#reply-${encodeURIComponent(reply.id)}` : null,
       approvalHref: pending ? `/approvals#approval-${encodeURIComponent(pending.approval.id)}` : null,
-      recipientHref: recipient ? `/booking-campaigns#campaign-recipient-${encodeURIComponent(recipient.id)}` : null,
+      recipientHref: recipientId ? `/booking?tab=campaigns#campaign-recipient-${encodeURIComponent(recipientId)}` : null,
       opportunityHref: opportunity ? `/booking?opportunity=${encodeURIComponent(opportunity.id)}#opportunity-${encodeURIComponent(opportunity.id)}` : null,
       venueId: prospect.venueId,
       name: prospect.name,
@@ -216,9 +229,13 @@ export class MarketPitchDeskService {
       region: prospect.region,
       mailbox,
       prospectStatus: prospect.status,
+      hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
-      evidenceOn: bandInstantDay(manualOn ?? providerSent?.sentAt ?? reply?.receivedAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.time ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      blockedAttemptAt: failedAttempt?.time.toISOString() ?? null,
+      lastSentAt: lastSentAt?.toISOString() ?? null,
+      lastSendKind: preferReport ? "manual_report" : providerSent ? "provider_send" : null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
       manualReportOn: bandInstantDay(manualOn, zone),
       providerSentOn: bandInstantDay(providerSent?.sentAt ?? null, zone),
@@ -227,6 +244,7 @@ export class MarketPitchDeskService {
       pendingApprovalId: pending?.approval.id ?? null,
       pendingApprovalStatus: pending && OPEN_APPROVAL.has(pending.approval.status) ? pending.approval.status as "proposed" | "pending" | "approved" : null,
       replyOn: bandInstantDay(reply?.receivedAt ?? null, zone),
+      replyReceivedAt: reply?.receivedAt.toISOString() ?? null,
       holdExpiresOn: bandCalendarDay(opportunity?.holdExpiresOn ?? null, zone),
       onHold: stage === "hold",
       confirmedBooking: stage === "confirmed" || recipients.some((row) => row.status === "booked") || eventConfirmed,
@@ -234,8 +252,8 @@ export class MarketPitchDeskService {
       doNotContact: Boolean(prospect.venue?.artistId === artistId && prospect.venue.doNotContact),
       contactChanged,
       crossBandOverlap: Boolean(currentMailbox && overlaps.has(currentMailbox)),
-      deliveryUnconfirmed: unconfirmed,
-      sendFailed,
+      deliveryUnconfirmed: Boolean(unconfirmed),
+      sendFailed: Boolean(sendFailed),
       campaignClosed: recipients.length > 0 && recipients.every((row) => row.campaign.status === "closed"),
       followUpsComplete: recipients.some((row) => row.followUpCount >= BOOKING_MAX_FOLLOW_UPS)
     };
@@ -250,6 +268,7 @@ export class MarketPitchDeskService {
 
 type ProspectRow = {
   id: string;
+  websiteUrl: string | null;
   artistId: string;
   name: string;
   city: string;
@@ -274,6 +293,7 @@ type ProspectRow = {
     deliveries: {
       status: string;
       sentAt: Date | null;
+      attemptedAt: Date | null;
       createdAt: Date;
       approval: { id: string; artistId: string; status: string; payload: unknown; executionAttemptedAt: Date | null };
     }[];
