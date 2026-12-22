@@ -149,3 +149,27 @@ test("the capped window reads the newest pitches, and each recipient keeps its f
   assert.equal(snapshot.pitches, 10);
   assert.deepEqual([snapshot.overall.steps[0].tries, snapshot.overall.steps[0].reached], [10, 10], "each recipient's first email keeps its reply");
 });
+
+test("Home and venue learning exclude simulations, missing proof, mismatched messages and reserved addresses", async () => {
+  const deliveries = Array.from({ length: 5 }, (_, i) => {
+    const row = delivery("band-a", i);
+    row.status = "sent";
+    row.providerMessageId = "abc" + i;
+    row.recipient.campaign.id = "push";
+    row.approval = {
+      artistId: "band-a", status: "executed", actionType: "outbound_email_send_batch",
+      payload: {
+        campaign: { campaignId: "push", deliveryMode: "send_on_execution", recipients: [{ recipientId: row.recipient.id }] },
+        drafts: [{ message: { to: i === 3 ? "buyer@example.test" : "buyer@club.live" } }],
+        executionResult: { gmailMode: i === 0 ? "mock" : "real",
+          sent: [{ status: "sent", recipientId: row.recipient.id, messageId: row.providerMessageId }] }
+      }
+    };
+    return row;
+  });
+  deliveries[1].approval.payload = {};
+  deliveries[2].providerMessageId = "wrong";
+  const db = fakeDb(deliveries, []);
+  assert.equal((await loadWhatsWorking(db, "band-a", "UTC")).pitches, 1);
+  assert.equal((await learningMod.loadOutcomeLearning(db, "band-a", "UTC")).pitches, 1);
+});
