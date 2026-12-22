@@ -109,7 +109,6 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await paused.getByTestId("answer-status").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-away.png" });
-    await db.query('DELETE FROM "BookingReply" WHERE id=$1 AND "artistId"=$2', [id + "-away", id]);
     const previous = id + "-approval";
     await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"executionState","approvedAt","updatedAt")
       VALUES ($1,$2,'Confirm the earlier date','approved','outbound_email_batch',$3,'pending',NOW(),NOW())`,
@@ -147,6 +146,7 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-deal.png" });
     await link.press("Enter");
     await expect(page.locator("#reply-" + id + "-later")).toBeInViewport();
+    await db.query('DELETE FROM "BookingReply" WHERE id=$1 AND "artistId"=$2', [id + "-away", id]);
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2 AND "artistId"=$2', ["viewer", id]);
     await page.reload();
     await expect(queue).toContainText("March 19");

@@ -315,7 +315,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   ) : null}
                   {open && canManage && confirming?.id === deal.id && (!needsReviewedTerms || confirming.basis === "our_counter") ? (
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
-                      <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
+                      <p>Accept only when the venue has offered or agreed to these terms. This books the show.{deal.hasBuyerEmail ? " If email is available, a draft goes to Approvals." : ""} Nothing is sent until you approve it.</p>
                       {confirming.schedulingWarning ? <p role="alert" className="mt-2 text-amber-200">{confirming.schedulingWarning}</p> : null}
                       {changed ? <p role="alert">The offer changed. Review it again before booking.</p> : null}
                       <div className="mt-2 flex flex-wrap gap-2">

@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- An automatic message or contact edit prevented recording agreed terms. Require the latest human reply for acceptance, skip unsafe drafts with a reason and refuse stale decisions even when mail is paused. See deal-flow and the booking-answer phone link.
 - An automatic response hid a human question. Keep the last real question available for manual reporting and correction while pausing drafts and reminders. Exercise both states in quiet-venues and booking-answer.
 - Old drafts crowded out new questions. Keep superseded questions in history, outside the active and handled counts. Check before and after reporting the latest answer in quiet-venues.
 - Date-only phone and text entries share a noon timestamp. Use entry order only between logged messages, keep real mailbox ties blocked and cover reminders, undo and deal acceptance in quiet-venues and deal-flow.

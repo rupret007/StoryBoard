@@ -270,14 +270,22 @@ function assertScope(artistId: string, r: Reply) {
     (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
 }
 
-export async function assertLatest(tx: Db, artistId: string, r: Reply, manualRecord = false) {
-  if (!manualRecord && r.intent === "out_of_office") throw new BadRequestException(instructions.automatic);
+export async function assertLatest(tx: Db, artistId: string, r: Reply, purpose: "draft" | "record" | "book" = "draft") {
+  if (purpose !== "record" && r.intent === "out_of_office") throw new BadRequestException(instructions.automatic);
   const others = await tx.bookingReply.findMany({ where: {
     artistId, id: { not: r.id }, receivedAt: { gte: r.receivedAt },
     OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
       ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
   }, select: { intent: true, receivedAt: true, createdAt: true, providerMessageId: true, analysisMode: true } });
-  if (others.some(other => !(manualRecord && other.intent === "out_of_office") && !replyAfter(r, other))) throw new ConflictException("This conversation changed. Check the latest message.");
+  let automatic = false;
+  for (const other of others) {
+    if (replyAfter(r, other)) continue;
+    if (other.intent !== "out_of_office" || purpose === "draft") {
+      throw new ConflictException("This conversation changed. Check the latest message.");
+    }
+    automatic = true;
+  }
+  return { automatic };
 }
 
 /** An approved reply must still belong to the original question before the provider claim. */
@@ -326,7 +334,7 @@ export async function saveReport(tx: Db, artistId: string, id: string, input: z.
   const undo = input.action === "undo";
   const stale = () => new ConflictException("This conversation changed. Refresh the inbox and check it again.");
   if (input.version !== view.version || (undo ? !view.last : input.action !== view.report)) throw stale();
-  await assertLatest(tx, artistId, r, undo || input.action === "answer");
+  await assertLatest(tx, artistId, r, undo || input.action === "answer" ? "record" : "draft");
   const reports = [...stored.reports];
   if (undo) reports.pop();
   else {

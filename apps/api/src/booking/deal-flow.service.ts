@@ -160,7 +160,7 @@ export class DealFlowService {
   }
 
   private async replyThread(tx: Tx, artistId: string, replyId: string | null, opportunityId: string | null,
-    reviewedId: string | undefined, to: string) {
+    reviewedId: string | undefined, to: string | null | undefined, purpose: "draft" | "book" = "draft") {
     const stale = () => new ConflictException("The conversation changed. Reload Booking and review the latest message.");
     if (!replyId) {
       if (reviewedId) throw stale();
@@ -172,18 +172,22 @@ export class DealFlowService {
     });
     const source = rows.find(row => row.id === replyId);
     const current = rows.find(row => row.id === (reviewedId ?? replyId));
-    if (!source || !current || current.processingStatus === "archived" ||
-        contactAddress(current.recipient.contact?.email) !== contactAddress(to)) throw stale();
+    if (!source || !current || current.processingStatus === "archived") throw stale();
+    const changed = contactAddress(current.recipient.contact?.email) !== contactAddress(to);
+    if (changed && purpose === "draft") {
+      throw new ConflictException("The contact changed. Check the buyer email on this deal before drafting.");
+    }
     // Only a member-logged record has a local message ID and no email sender.
-    const sameSender = (row: typeof source) => contactAddress(row.fromEmail) === contactAddress(to) ||
+    const sameSender = (row: typeof source) => (!!contactAddress(to) && contactAddress(row.fromEmail) === contactAddress(to)) ||
       (row.analysisMode === "logged" && row.fromEmail === "" && row.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX));
     if (source.id !== current.id && (!replyAfter(current, source) ||
         current.recipientId !== source.recipientId || current.deliveryId !== source.deliveryId ||
         current.providerThreadId !== source.providerThreadId || !sameSender(current) || !sameSender(source))) {
       throw new ConflictException("Check who replied and which conversation it belongs to. Open the latest message in Booking before replying manually.");
     }
-    await assertLatest(tx, artistId, current);
-    return current;
+    const { automatic } = await assertLatest(tx, artistId, current, purpose);
+    const skip = changed ? "contact_changed" : automatic ? "automatic_reply" : null;
+    return { ...current, skip };
   }
 
   private async audit(tx: Tx, artistId: string, dealId: string, action: string, actor: StageSignalActor, metadata: Record<string, unknown>) {
@@ -609,6 +613,9 @@ export class DealFlowService {
           throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
         }
       }
+      // Validate the member's decision even when a draft will be skipped.
+      const to = deal.buyerEmail ?? deal.contact?.email;
+      const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to, "book");
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
         date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
         acknowledgeConflicts: input.acknowledgeConflicts
@@ -651,10 +658,11 @@ export class DealFlowService {
       let preview = null;
       // The booking is recorded either way; nothing is drafted to a venue marked do not contact.
       const blocked = await doNotContactVenues(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
-      const draftSkipped = blocked.size ? venueDoNotContactRefusal([...blocked.values()], "Nothing was prepared.") : null;
-      const to = deal.buyerEmail ?? deal.contact?.email;
+      const draftSkipped = blocked.size ? venueDoNotContactRefusal([...blocked.values()], "Nothing was prepared.")
+        : thread?.skip === "automatic_reply" ? "An automatic reply paused email. No draft was prepared."
+        : thread?.skip === "contact_changed" ? "The contact changed. Check the buyer email on this deal. No draft was prepared."
+        : null;
       if (to && !draftSkipped) {
-        const thread = await this.replyThread(tx, artistId, replyId, deal.opportunityId, input.reviewedReplyId, to);
         const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
         preview = input.subject && input.body
           ? { subject: input.subject, body: input.body }
@@ -674,7 +682,7 @@ export class DealFlowService {
       }
       await this.audit(tx, artistId, deal.id, "deal.accepted", actor, {
         basis: input.basis, opportunityId: deal.opportunityId, eventId: booked.event.id, approvalId: approval?.id ?? null,
-        draftSkipped: draftSkipped ? "do_not_contact" : null, expiredApprovalIds
+        draftSkipped: blocked.size ? "do_not_contact" : thread?.skip ?? null, expiredApprovalIds
       });
       const tasks = await tx.task.findMany({
         where: { artistId, OR: [{ sourceKey: { startsWith: dealTaskKey(deal.id, "") } }, { id: { in: booked.tasks.map((task) => task.id) } }] },

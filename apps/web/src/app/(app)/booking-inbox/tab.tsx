@@ -94,7 +94,7 @@ export default async function BookingInboxPage() {
   deals = deals?.map((deal) => {
     // The scoped inbox is newest first. The server checks the same message again before writing.
     const latest = deal.replyId && deal.opportunity
-      ? replies?.find(reply => reply.opportunityId === deal.opportunity?.id) : null;
+      ? replies?.find(reply => reply.intent !== "out_of_office" && reply.opportunityId === deal.opportunity?.id) : null;
     const latestReply = latest && latest.id !== deal.replyId
       ? { id: latest.id, excerpt: latest.snippet?.slice(0, 240) || latest.subject || "Open the conversation" } : null;
     return { ...deal, latestReply, offerCoach: dealChecks.get(deal.id) ?? null };
