@@ -3803,6 +3803,8 @@ test("a disrupted night remains evidence, never a booking action or an offer of 
     "March 19 fell through.",
     "Our headliner canceled March 19. We are figuring things out.",
     "Our opener canceled. Could you take photos on March 19?",
+    "The festival was canceled. Our opener canceled. Can you take March 19?",
+    "Our opener canceled. Can you take March 19? Our show may be postponed.",
     "We are cancelling the March 19 afterparty. Your main set is still on.",
     "Please don't cancel March 19. We're just moving doors back an hour.",
     "Scratch March 19. March 26 may work.",

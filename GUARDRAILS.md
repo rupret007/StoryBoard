@@ -680,3 +680,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Keep frozen reply-eval extraction floors unchanged for dollar mentions in a refusal or redirect. Only an offer may populate a tracked fee, currency or deal. Exercise both cases in booking-replies.test.mjs.
 - Preserve a directly requested new date in a call note after an earlier show. Cover the positive shorthand, cancellation and uncertainty in logged-reply.test.mjs.
 - Distinguish a proposed alternative date during negotiation from a change to a set, time, hold or confirmed night. Test an explicit single-date offer and unrelated management or lineup changes alongside conflicting dates in campaign-reply-read.test.mjs.
+- Multiple disruption signals before or after a vacancy keep the reply in manual review. Never silently pick the invitation over the possible cancellation in campaign-reply-read.test.mjs.
