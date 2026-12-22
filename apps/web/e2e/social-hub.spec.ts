@@ -70,12 +70,19 @@ test("the social hub composes three platforms, shows a connect error, and copies
   // Distinct approved captions per network must never collapse into one ambiguous Metricool
   // payload: no single JSON payload is offered, and the manual per-network copy is explained.
   // Supply tags on the synthetic draft before review. Approval, persistence and handoff use the real API.
+  let taggedDrafts = 0;
   await page.route(api + "/social/drops", async route => {
+    const request = route.request();
+    if (request.method() !== "POST" || request.postDataJSON()?.note !== "Saturday matinee") {
+      return route.continue();
+    }
+    taggedDrafts++;
     const response = await route.fetch();
+    expect(response.ok()).toBe(true);
     const json = await response.json();
     for (const target of json.targets) if (target.platform === "youtube") target.tags = ["live", "rock band"];
     await route.fulfill({ response, json });
-  }, { times: 1 });
+  });
   await page.getByLabel("Note", { exact: true }).fill("Saturday matinee");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
@@ -84,6 +91,7 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.getByRole("textbox", { name: "YouTube caption", exact: true }).fill("Watch the set.");
   await page.getByLabel("YouTube title").fill("Saturday matinee");
   await expect(page.getByText("Tags: live, rock band", { exact: true })).toBeVisible();
+  expect(taggedDrafts).toBe(1);
   const sentDistinct = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
   await page.getByTestId("social-approve-and-post").click();
   expect((await sentDistinct).ok()).toBe(true);
@@ -120,6 +128,8 @@ test("the social hub composes three platforms, shows a connect error, and copies
   // Failure case: an oversize caption is refused with an actionable error, never silently truncated.
   await page.getByLabel("Note", { exact: true }).fill("Oversize caption check");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await expect(page.getByText("Tags: live, rock band", { exact: true })).toHaveCount(0);
+  expect(taggedDrafts).toBe(1);
   await page.getByRole("textbox", { name: "Facebook caption", exact: true }).fill("x".repeat(5001));
   const sentOversize = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
   await page.getByTestId("social-approve-and-post").click();
