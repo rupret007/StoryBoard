@@ -67,8 +67,12 @@ export function isBookingRequest(text: string) {
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
-  if (/\b(?:that |which |where )?(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|(?!need\b)\w+ed)\b/i.test(object)) return false;
-  if (/\b(?:that|which|where) (?:sold|was|were|had|got|went|took|ran|won|lost|\w+ed)\b/i.test(object)) return false;
+  // A relative clause describes an existing performance unless it
+  // actually asks for a new opportunity. Don't guess the tense of each
+  // possible verb ("paid", "made", "drew", ...).
+  const description = /\b(?:that|which|where)\s+(.+)/i.exec(object)?.[1];
+  if (description && !/^(?:(?:we|i|our band|the band) )?(?:can|could|will|would|might|want|need|have room|has room|fits?|works?|pays?|doesn't|won't|is looking|needs?)\b/i.test(description)) return false;
+  if (/\b(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|made|paid|got|met|drew|(?!need\b)\w+ed)\b/i.test(object)) return false;
   if (/\b(?:lyrics?|setlists?|recordings?|posters?|summaries|recaps?)\b/i.test(object)) return false;
   const previous = /\blast\s+(.+)/i.exec(object)?.[1] ?? "";
   if (previous && (previous.search(monthWord) === 0 || previous.search(dayWord) === 0 ||
@@ -151,8 +155,16 @@ export function parseBookingRequest(input: string): BookingRequest {
   // The parsed place has already been removed. Require a choice for
   // unclassified alternatives even after a date, or inside an instruction.
   const choices = [...request.split(/\b(?:and|or|plus|maybe|possibly|also|perhaps|alternatively)\b|[,/]/i).slice(1), ...notes];
-  // Inspect the entire remainder of a dated request, even without a
-  // recognized connector. The destination itself has already been removed.
+  // Inspect *all* text following the inferred destination, including
+  // words between the city and the first date. A nearby reference is a
+  // qualifier, not another selected market. The original stays visible.
+  if (at >= 0) {
+    const suffix = expandDays(text.slice(at + 4 + place.length)).split(/[.!?;]+/, 1)[0]?.trim() ?? "";
+    const qualified = suffix
+      .replace(/^near \p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){0,3}(?= in |$)/u, "")
+      .replace(/^(?:where we have friends|(?:that|which) pays well|at a club|to celebrate our anniversary)(?= in |$)/i, "");
+    choices.push(qualified);
+  }
   const calendarStart = [request.search(monthWord), request.search(/\b\d{4}\b/)].filter(index => index >= 0);
   if (calendarStart.length) choices.push(request.slice(Math.min(...calendarStart)));
   const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
@@ -165,7 +177,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     const rest = choice.replace(dayWord, " ").replace(monthWord, " ").replace(/\b\d{1,4}(?:st|nd|rd|th)?\b/g, " ");
     const terms = rest.replace(/[()]/g, " ").split(/[\s,\/–—-]+/).filter(Boolean);
     return terms.some(term =>
-      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|but|possible|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
+      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|but|possible|this|coming|today|tomorrow|tonight|after|before|anytime|sometime|ideally|preferably|during|around|early|mid|late|later|week|half|end|start|beginning|middle|latter|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
       !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|third|fourth|fifth|except|excluding|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
       !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
   });
