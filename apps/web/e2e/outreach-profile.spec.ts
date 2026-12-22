@@ -20,8 +20,15 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   expect((await page.request.post(api + "/booking-prospects", {
     headers, data: { kind: "venue", status: "qualified", name: "Example Hall", city: "Example City", capacity: 180 }
   })).ok()).toBe(true);
+  const room = await page.request.post(api + "/venues", { headers, data: { name: "Oak Stage", city: "Example City" } });
+  expect(room.ok()).toBe(true);
+  const via = await page.request.post(api + "/networking/connections", {
+    headers, data: { kind: "scene", sceneRole: "radio", name: "Example Radio" }
+  });
+  expect(via.ok()).toBe(true);
   for (const data of [
-    { kind: "band", name: "Example Trio", homeCity: "Example City", genres: ["soul"], link: "https://musicbrainz.org/" },
+    { kind: "band", name: "Example Trio", homeCity: "Example City", genres: ["soul"], link: "https://musicbrainz.org/",
+      introducedById: (await via.json()).id, venues: [{ venueId: (await room.json()).id, relation: "played" }] },
     { kind: "band", name: "Example Quartet", homeCity: "Example City", genres: ["folk", "rock"], link: "https://bandcamp.com/" },
     { kind: "promoter", name: "Example Presenter", homeCity: "Example City" }
   ]) {
@@ -39,6 +46,8 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   await expect(pitch).toBeVisible();
   await first.locator("summary").first().click();
   await expect(first.getByRole("link")).toHaveAttribute("href", "https://musicbrainz.org/");
+  await expect(first.getByText("Introduced by Example Radio")).toBeVisible();
+  await expect(first.getByText("Played at Oak Stage")).toBeVisible();
   await expect(first.getByText("Matching genre tag")).toBeHidden();
   await first.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-first-wave.png" });

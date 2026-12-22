@@ -136,7 +136,11 @@ test("GET workspace scopes sources, joins latest activity, and POST pitch-draft 
         kind: "band",
         name: "New\u2014Duo",
         genres: ["pop"],
-        touches: [{ kind: "reply_logged", outcome: "interested", summary: "Interested" }]
+        introducedById: "radio",
+        introducedBy: { id: "radio", name: "Example Radio", artistId: "band-a", status: "active", notes: "private introducer details" },
+        venues: [{ connectionId: "duo", venue: { artistId: "band-a", name: "Oak Stage" }, relation: "played" }],
+        touches: [{ artistId: "band-a", connectionId: "duo", occurredAt: new Date("2026-12-19T01:00:00Z"),
+          kind: "reply_logged", outcome: "interested", summary: "Interested" }]
       },
       {
         id: "blocked",
@@ -165,10 +169,14 @@ test("GET workspace scopes sources, joins latest activity, and POST pitch-draft 
     follow_up_due: 1
   });
   const room = [...plan.wave1, ...plan.wave2].find((row) => row.id === "room");
+  const band = [...plan.wave1, ...plan.wave2].find(row => row.id === "duo");
+  assert.deepEqual(band.networkHistory, ["Introduced by Example Radio", "Reply logged \u00b7 Dec 18, 2026", "Played at Oak Stage"]);
+  assert.doesNotMatch(JSON.stringify(plan), /private introducer/);
   assert.equal(room.providerThreadId, "thread-example");
   assert.equal(room.replySummary, "Which dates?");
   await assert.rejects(api.draft({ targetId: "room" }, operator, {}), /Add the city/);
   const draft = await api.draft({ targetId: "duo" }, operator, {});
+  assert.doesNotMatch(JSON.stringify(draft), /Example Radio|Oak Stage|Reply logged|private introducer/);
   assert.match(draft.body, /show swap in Lake City/);
   assert.match(draft.body, /looking to play in Oklahoma City/);
   assert.match(draft.subject, /Oklahoma City/);
@@ -222,6 +230,8 @@ test("source suggestions require a fresh, unambiguous city and name match and ne
     { id: "2", artistId: "a", name: "Tar Creek", homeCity: "Oklahoma City", kind: "promoter" },
     { id: "3", artistId: "a", name: "terrible thieves", homeCity: "Oklahoma City", kind: "band", link: "https://bandcamp.com/" },
     { id: "4", artistId: "a", name: "Tar Creek", homeCity: "Oklahoma City", kind: "band", contact: { email: "a@fixture.example.test", artistId: "a" } },
+    { id: "6", artistId: "a", name: "Saved sample", kind: "band", link: "https://bandcamp.com/test",
+      contact: { email: "a@fixture.example.test", artistId: "a" } },
     { id: "5", artistId: "b", name: "Foreign", homeCity: "Oklahoma City", kind: "band", link: "https://musicbrainz.org/" }
   ];
   const empty = { findMany: () => [] };
@@ -245,8 +255,40 @@ test("source suggestions require a fresh, unambiguous city and name match and ne
   assert.equal(byId("3").possibleSource, null);
   assert.equal(byId("3").savedLink, "https://bandcamp.com/");
   assert.equal(byId("4").sample, true);
+  assert.equal(byId("6").savedLink, null);
   assert.equal(byId("4").possibleSource, null);
   assert.equal(byId("hall").savedLink, "https://bandcamp.com/music");
   assert.equal(byId("hall").capacity, null);
   assert.doesNotMatch(JSON.stringify(rows), /Foreign|musicbrainz/);
+});
+
+test("profile history checks same-band relations in a single workspace query for small and large waves", async () => {
+  for (const size of [1, 100]) {
+    let calls = 0;
+    const empty = { findMany: () => [] };
+    const api = new OutreachIntelligenceService({ client: {
+      artist: { findUniqueOrThrow: () => ({ name: "Example Act", slug: "fixture" }) },
+      networkConnection: { findMany: ({ where, include }) => {
+        calls++;
+        assert.equal(where.artistId, "a");
+        assert.equal(include.venues.where.venue.artistId, "a");
+        assert.equal(include.venues.take, 2);
+        assert.equal(include.touches.where.artistId, "a");
+        assert.equal(include.touches.take, 1);
+        return Array.from({ length: size }, (_, i) => ({
+          id: String(i), artistId: "a", name: "Fixture " + i, kind: "band", genres: [],
+          introducedById: "intro", introducedBy: { id: "intro", name: "Hidden person",
+            artistId: i % 2 ? "a" : "b", status: i % 2 ? "archived" : "active" },
+          venues: [{ connectionId: String(i), venue: { artistId: "b", name: "Hidden venue" }, relation: "played" },
+            { connectionId: "wrong", venue: { artistId: "a", name: "Hidden room" }, relation: "books" }],
+          touches: [{ artistId: "b", connectionId: String(i), summary: "Hidden conversation", kind: "played_together", occurredAt: new Date() }]
+        }));
+      } },
+      bookingProspect: empty, bookingOptOut: empty, venue: empty, bookingCampaignRecipient: empty
+    } });
+    const { plan } = await api.workspace("a");
+    assert.equal(calls, 1);
+    assert.equal(plan.wave1.length + plan.wave2.length, size);
+    assert.doesNotMatch(JSON.stringify(plan), /Hidden|networkHistory/);
+  }
 });

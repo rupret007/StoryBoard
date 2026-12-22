@@ -658,3 +658,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Exclude unsafe profile URLs on output and again before rendering. Never embed third-party content or send the referring page. Retain the existing membership checks and reject unrelated venue details.
 - Profile disclosures add nested details. Count all lead names once and check the original wave ordering separately from profile and ranking disclosures, including closed conversations.
 - Keep venue staff distinct from rooms in a profile. A person does not have venue capacity. Preserve the sample label, kind and city in the accessible name.
+- Profile history is display only. Scope introductions, venues and touches to the selected artist and relationship. Use the band calendar day for activity and separate drafts from manually marked sends. Verify one batched connection read for one and 100 rows.
+- Remove links from sample profile responses before serialization, including records flagged on the attached venue. Reject localhost subdomains in the saved link check.

@@ -13,6 +13,8 @@ export type OutreachTarget = {
   capacity?: number | null;
   sample?: boolean;
   venueStaff?: boolean;
+  /** Display-only facts from this workspace, never inputs to ranking or pitch copy. */
+  networkHistory?: string[];
   savedLink?: string | null;
   possibleSource?: { url: string; checked: string; style: string } | null;
   notes?: string | null;
@@ -35,7 +37,7 @@ export function outreachProfileLink(value: string | null | undefined): string | 
   const href = safeExternalUrl(value);
   if (!href) return null;
   const { hostname, port } = new URL(href);
-  if (port || !/\.[a-z]{2,}$/i.test(hostname) || /\.(?:local|lan|internal|home|arpa|onion)$/i.test(hostname)) return null;
+  if (port || !/\.[a-z]{2,}$/i.test(hostname) || /\.(?:local|localhost|lan|internal|home|arpa|onion)$/i.test(hostname)) return null;
   return href;
 }
 

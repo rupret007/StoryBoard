@@ -76,6 +76,12 @@ function leadProfile(row: Lead) {
         )}
         {Boolean(row.genres?.length) && <p>Saved genres · {row.genres?.join(", ")}</p>}
         {row.kind === "venue" && !row.venueStaff && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
+        {Boolean(row.networkHistory?.length) && (
+          <div className="space-y-1 border-t border-[var(--border)] pt-2">
+            <p className="font-semibold">From your network</p>
+            {row.networkHistory?.map((line, index) => <p key={index}>{line}</p>)}
+          </div>
+        )}
         <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
           <details data-testid="profile-ranking">
             <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
