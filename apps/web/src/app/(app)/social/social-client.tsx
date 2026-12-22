@@ -10,6 +10,7 @@ import {
   socialApproveBlockReason,
   socialComposerSeeds,
   socialPublishingStatus,
+  socialApprovalNotice,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
   type SocialComposerSeed,
@@ -338,12 +339,7 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      const enabled = posted.targets.filter(row => row.enabled);
-      setNotice(
-        enabled.length > 0 && enabled.every(row => row.status === "simulated")
-          ? "Simulation only. Nothing was published."
-          : "Approval recorded. Check each platform result before sharing or trying again."
-      );
+      setNotice(socialApprovalNotice(posted.targets));
     } catch {
       setUncertainPostId(activePost.id);
       setError(SOCIAL_APPROVAL_UNCERTAIN);

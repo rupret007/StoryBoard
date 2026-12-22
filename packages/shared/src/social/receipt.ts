@@ -80,3 +80,17 @@ export function canApproveSocialPost(input: {
 
 export const SOCIAL_APPROVAL_UNCERTAIN =
   "The approval response could not be confirmed. A send may have started. Refresh status and check the platform before approving another post.";
+
+/** The approval response includes projected per-account receipts. IDs alone do not prove delivery. */
+export function socialApprovalNotice(targets: ReadonlyArray<SocialReceiptTarget & {
+  enabled: boolean; platform: string; isDraftOnly: boolean;
+}>): string {
+  const enabled = targets.filter(row => row.enabled);
+  if (enabled.length && enabled.every(row => row.status === "simulated")) {
+    return "Simulation only. Nothing was published.";
+  }
+  const check = "Approval recorded. Check each platform result before sharing or trying again.";
+  const inbox = enabled.some(row => row.platform === "tiktok" && row.isDraftOnly &&
+    (row.status === "processing" || row.status === "draft_only") && row.externalPostId?.trim());
+  return inbox ? check + " If a draft appears in your TikTok inbox, finish it in the app." : check;
+}
