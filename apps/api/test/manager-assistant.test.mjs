@@ -239,3 +239,16 @@ test("an abbreviated region followed by a history filter stays in chat", () => {
     assert.equal(route.classifyManagerAssistant("Find a show in " + city + " from 2025").route,"chat",city);
   }
 });
+
+test("hometown, prior gigs and timing checks leave the booking request in front", () => {
+  for (const message of [
+    "Find us a Friday opening slot in Tulsa in March 2027. We're from Dallas.",
+    "Book us a headline show in Tulsa in March 2027. We played there last year.",
+    "Find us a Friday opening slot in Tulsa in March 2027 and see if it fits our schedule.",
+    "Find us an opening slot in St. Paul in May 2027. Compare dates with gigs from last year.",
+    "Find us an opening slot in New York in May 2027. Our last gig was great.",
+    "Find us a show in March 2027. Research venues and check our calendar."
+  ]) {
+    assert.equal(route.classifyManagerAssistant(message).route,"ask",message);
+  }
+});

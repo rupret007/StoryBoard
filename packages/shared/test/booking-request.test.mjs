@@ -429,3 +429,12 @@ test("member count, coordination and existing contact checks retain the only cit
     assert.equal(parse("Find us an opening slot in Tulsa in March 2027. " + note).city,"Tulsa",note);
   }
 });
+
+test("an alternate before any separator still needs an explicit destination", () => {
+  for (const alternative of ["with Austin as a backup","with Austin as our fallback","with Austin as an alternative",
+      "with Dallas as Plan B", "with Dallas as our second choice", "otherwise Austin", "maybe Austin instead"]) {
+    const request = parse("Find us an opening slot in Tulsa in March 2027 " + alternative + ".");
+    assert.equal(request.city,"",alternative);
+    assert.equal(render({...request,days:[5]}).body,undefined,alternative);
+  }
+});
