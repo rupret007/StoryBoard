@@ -113,7 +113,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await page.evaluate((message) => {
       window.dispatchEvent(new CustomEvent("storyboard:open-ask-manager", { detail: message }));
     }, goal);
-    const drawer = page.getByRole("dialog").filter({ hasText: "Questions and directions" });
+    const drawer = page.getByRole("dialog", { name: "Ask Duder" });
     await drawer.getByRole("button", { name: "Send to the manager" }).click();
     await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveValue(text);
     await expect(drawer.getByRole("button", { name: "Send to Grok Bot" })).toHaveCount(0);

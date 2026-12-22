@@ -26,7 +26,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       <h3 className="font-semibold">Book a show · {bandName}</h3>
       <p className="text-[var(--text-secondary)]">Private draft on this page. Nothing booked or sent.</p>
     </div>
-    {original && <details>
+    {original && !(editing && plan.request.limited) && <details>
       <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">Your original request</summary>
       <p className="whitespace-pre-wrap">{original}</p>
     </details>}
@@ -73,7 +73,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       {plan.request.limited && <div className="space-y-1">
         <p className="whitespace-pre-wrap">{original}</p>
         <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" checked={!fields.limited} onChange={event => change({ limited: !event.target.checked })} />
+          <input type="checkbox" className="size-5 shrink-0" checked={!fields.limited} onChange={event => change({ limited: !event.target.checked })} />
           Use the selected nights across the whole month instead
         </label>
       </div>}

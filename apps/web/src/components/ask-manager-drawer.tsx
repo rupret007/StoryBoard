@@ -318,7 +318,7 @@ export function AskManagerDrawer({
               <DuderAvatar size="md" />
               <div>
                 <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. A recommendation is advice. A draft stays here until a person approves it. Nothing is sent until that approval is carried out.</p>
+                {!booking && <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. A recommendation is advice. A draft stays here until a person approves it. Nothing is sent until that approval is carried out.</p>}
               </div>
             </div>
             <button ref={closeRef} type="button" aria-label={`Close ${DUDER_LABELS.ask}`} className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}>

@@ -99,6 +99,8 @@ const EVENT_SPECS = {
   money_page_viewed: { band_id: id },
   invoice_draft_viewed: { band_id: id, show_id: id, kind: oneOf(...SHOW_INVOICE_KINDS) },
   manager_suggestion_feedback: { band_id: id, helpful: bool },
+  booking_request_started: { band_id: id },
+  booking_request_outcome: { band_id: id, outcome: oneOf("prepared", "failed") },
   festival_search_started: { band_id: id },
   festival_search_outcome: { band_id: id, outcome: oneOf("nearby", "unknown", "empty", "failed") },
   routine_compile_started: { band_id: id },

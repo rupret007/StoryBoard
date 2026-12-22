@@ -77,7 +77,7 @@ export function bookingRequestPitch(plan: BookingRequest, bandName: string, toda
   const window = plan.year + "-" + String(month).padStart(2, "0");
   if (window < today.slice(0, 7)) return { question: "That month has passed. Choose a new month or year." };
   if (!plan.slot) return { question: "Do you want to open or headline?" };
-  if (plan.limited) return { question: "Your request has a specific date or limit. Check it before asking about the whole month." };
+  if (plan.limited) return { question: "Check the specific date or limit." };
   const names = bandWeekdays.filter((_, i) => plan.days.includes(i));
   if (!names.length) return { question: "Which nights should we ask about? Check any exceptions in your request." };
   const last = new Date(Date.UTC(Number(plan.year), month, 0)).getUTCDate();
