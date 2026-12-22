@@ -1,5 +1,5 @@
 import { LOGGED_REPLY_THREAD_PREFIX, isLoggedReplyThread, parseQuietNudgeSourceKey } from "@storyboard/shared";
-import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ApprovalRequest, Prisma } from "../generated/prisma/client";
@@ -33,7 +33,7 @@ export function replyScope(artistId: string): Prisma.BookingReplyWhereInput {
 export const answerSelect = {
   id: true, artistId: true, opportunityId: true, deliveryId: true, recipientId: true,
   providerThreadId: true, providerMessageId: true, receivedAt: true, fromEmail: true,
-  createdAt: true, analysisMode: true, answerRecord: true, processingStatus: true, updatedAt: true,
+  intent: true, createdAt: true, analysisMode: true, answerRecord: true, processingStatus: true, updatedAt: true,
   recipient: { select: {
     campaign: { select: { artistId: true } }, prospect: { select: { artistId: true, name: true } },
     contact: { select: { artistId: true, fullName: true, email: true } },
@@ -100,6 +100,8 @@ export function draftState(row: Pick<Draft, "executionState" | "status" | "paylo
 }
 
 const instructions = {
+  automatic: "Automatic reply. No answer needed.",
+  paused: "A newer automatic reply paused drafts and follow-ups. Check the original question.",
   waiting: "A draft is waiting in Approvals. Nothing has been sent by BandDuder.",
   saved: "Draft saved in Gmail. Check whether you sent it.",
   test: "Test draft. Nothing was sent.",
@@ -110,7 +112,7 @@ const instructions = {
   none: ""
 };
 
-function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
+function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean, paused: boolean) {
   const stored = reportsOf(r);
   const last = stored.reports.at(-1);
   // Once answered, only a follow-up to this question can advance its reminder clock.
@@ -121,15 +123,15 @@ function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
   // Two older drafts can be reconciled sequentially, never through a single report.
   const pair = followUp && remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
   const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
-  const state = newer ? "newer" : stored.invalid ? "changed" : tied || ambiguous ? "uncertain"
-    : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
+  const state = r.intent === "out_of_office" ? "automatic" : newer ? "newer" : stored.invalid ? "changed" : tied || ambiguous ? "uncertain"
+    : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : paused ? "paused" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt, a.resolution])]);
   // A person can report an answer independently of multiple known drafts. Do not
   // infer which one was used, dismiss a pending approval or resolve unknown execution.
   const multiple = !last && remaining.length > 1;
   const knownDrafts = multiple && remaining.every(row => draftState(row) !== "uncertain") &&
     remaining.some(row => draftState(row) === "saved" || draftState(row) === "test");
-  const canReport = state === "none" || state === "saved" || state === "test" ||
+  const canReport = state === "paused" || state === "none" || state === "saved" || state === "test" ||
     (state === "uncertain" && !tied && knownDrafts);
   const next = tied ? "Messages arrived at the same time. Check the conversation before acting."
     : multiple && canReport ? "Multiple drafts. Check the conversation and any pending approvals before reporting your answer."
@@ -137,11 +139,12 @@ function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
     : draft?.earlier && canReport ? `Follow-up draft ${draft.earlier}. ${instructions[state]}`
     : instructions[state];
   const view = {
-    state, version, canUndo: Boolean(last && !newer && !tied), next,
+    state, version, canUndo: Boolean(last && !newer && !tied),
+    next: paused && state !== "paused" && !newer ? instructions.paused + " " + next : next,
     last: last ? { channel: last.channel, at: last.at } : null,
     followUps: Math.max(0, stored.reports.length - 1),
     report: canReport && !last && !followUp ? "answer" as const
-      : canReport && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
+      : canReport && !paused && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
   };
   return { view, stored, draftId: multiple ? null : draft?.id ?? null };
 }
@@ -237,15 +240,22 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
   }
   const superseded = new Set<string>();
   const tied = new Set<string>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
+  const paused = new Set<string>();
+  for (const entries of groups.values()) {
+    if (entries.length < 2) continue;
+    // An automatic notice pauses outbound work but cannot answer a human question.
+    const group = entries.filter(r => r.intent !== "out_of_office");
+    if (!group.length) continue;
+    const notice = entries.filter(r => r.intent === "out_of_office")
+      .reduce<Reply | null>((a, b) => !a || b.receivedAt > a.receivedAt ? b : a, null);
+    if (notice) for (const r of group) if (notice.receivedAt >= r.receivedAt) paused.add(r.id);
     const newest = group.reduce((a, b) => replyAfter(b, a) ? b : a);
     const candidates = group.filter(r => !replyAfter(newest, r));
     for (const r of group) if (replyAfter(newest, r)) superseded.add(r.id);
     if (candidates.length > 1) for (const r of candidates) tied.add(r.id);
   }
   return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [],
-    superseded.has(r.id), tied.has(r.id))]));
+    superseded.has(r.id), tied.has(r.id), paused.has(r.id))]));
 }
 
 export async function lockReply(tx: Db, artistId: string, id: string) {
@@ -260,13 +270,14 @@ function assertScope(artistId: string, r: Reply) {
     (r.recipient.contact && r.recipient.contact.artistId !== artistId)) throw new NotFoundException("Booking reply not found");
 }
 
-export async function assertLatest(tx: Db, artistId: string, r: Reply) {
+export async function assertLatest(tx: Db, artistId: string, r: Reply, manualRecord = false) {
+  if (!manualRecord && r.intent === "out_of_office") throw new BadRequestException(instructions.automatic);
   const others = await tx.bookingReply.findMany({ where: {
     artistId, id: { not: r.id }, receivedAt: { gte: r.receivedAt },
     OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
       ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
-  }, select: { receivedAt: true, createdAt: true, providerMessageId: true, analysisMode: true } });
-  if (others.some(other => !replyAfter(r, other))) throw new ConflictException("This conversation changed. Check the latest message.");
+  }, select: { intent: true, receivedAt: true, createdAt: true, providerMessageId: true, analysisMode: true } });
+  if (others.some(other => !(manualRecord && other.intent === "out_of_office") && !replyAfter(r, other))) throw new ConflictException("This conversation changed. Check the latest message.");
 }
 
 /** An approved reply must still belong to the original question before the provider claim. */
@@ -315,7 +326,7 @@ export async function saveReport(tx: Db, artistId: string, id: string, input: z.
   const undo = input.action === "undo";
   const stale = () => new ConflictException("This conversation changed. Refresh the inbox and check it again.");
   if (input.version !== view.version || (undo ? !view.last : input.action !== view.report)) throw stale();
-  await assertLatest(tx, artistId, r);
+  await assertLatest(tx, artistId, r, undo || input.action === "answer");
   const reports = [...stored.reports];
   if (undo) reports.pop();
   else {

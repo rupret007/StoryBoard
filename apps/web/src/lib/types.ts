@@ -240,7 +240,7 @@ export type BookingReply = {
   opportunityId?: string | null;
   answer?: {
     version: string;
-    state: "none" | "waiting" | "saved" | "test" | "uncertain" | "answered" | "changed" | "newer";
+    state: "none" | "waiting" | "saved" | "test" | "uncertain" | "answered" | "changed" | "newer" | "automatic" | "paused";
     next: string;
     last: { channel: "email" | "phone" | "text" | "other"; at: string } | null;
     followUps: number;

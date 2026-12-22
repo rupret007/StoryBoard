@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
 
 test("a saved draft still needs attention until the band reports an answer", async ({ page }) => {
+  test.setTimeout(90_000);
   const fixture = createRequire(__filename);
   const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
   const { Client } = fixture("pg");
@@ -94,6 +95,21 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await expect(queue).toContainText("0 handled");
     await expect(answer).toContainText("newer message");
     await expect(prompt).toHaveCount(0);
+    await db.query(`INSERT INTO "BookingReply" (id,"artistId","recipientId","providerMessageId","providerThreadId",
+      "fromEmail",subject,snippet,intent,"receivedAt","updatedAt")
+      VALUES ($2,$1,$1,$2,$1,'casey@example.test','Automatic reply','Back next week',
+        'out_of_office',NOW(),NOW())`, [id, id + "-away"]);
+    await page.reload();
+    await expect(queue).toContainText("March 19");
+    const paused = page.locator("#reply-" + id + "-later");
+    await expect(paused).toContainText("automatic reply paused");
+    await expect(paused.locator("summary", { hasText: "I already answered" })).toBeVisible();
+    await expect(paused.getByRole("textbox", { name: "Reply body" })).toHaveCount(0);
+    await expect(page.locator("#reply-" + id + "-away")).toContainText("No answer needed");
+    await paused.getByTestId("answer-status").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-away.png" });
+    await db.query('DELETE FROM "BookingReply" WHERE id=$1 AND "artistId"=$2', [id + "-away", id]);
     const previous = id + "-approval";
     await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"executionState","approvedAt","updatedAt")
       VALUES ($1,$2,'Confirm the earlier date','approved','outbound_email_batch',$3,'pending',NOW(),NOW())`,

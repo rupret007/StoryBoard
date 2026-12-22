@@ -98,6 +98,7 @@ export class ReplyTriageService {
           canPrepareReply: decision.state === "needs_you" && replyCanBeAnswered(decision.category)
         }, read);
         // Uncertain intent must not erase a warning about an existing draft.
+        if (view.state === "automatic") return { ...item, state: "handled" as const, canPrepareReply: false, nextStep: view.next };
         if (view.state === "none" || view.state === "answered" || view.state === "waiting" || reply.processingStatus === "archived") return item;
         return { ...item, state: "needs_you" as const, canPrepareReply: false, nextStep: view.next };
       }),

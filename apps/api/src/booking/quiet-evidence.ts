@@ -59,7 +59,7 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
     const stored = latest && reportsOf(latest);
     // Reports belong to one inbound. Never transfer an answer to another date or thread.
     const ambiguous = latest && own.some(other => other.id !== latest.id && !replyAfter(latest, other));
-    const last = !stored?.invalid && !ambiguous ? stored?.reports.at(-1) : null;
+    const last = latest?.intent !== "out_of_office" && !stored?.invalid && !ambiguous ? stored?.reports.at(-1) : null;
     const lastOurAt = last ? new Date(last.at) : null;
     const nudgesSent = own.reduce((n, reply) => n + Math.max(0, reportsOf(reply).reports.length - 1), 0);
     const counted = new Set(own.flatMap(r => reportsOf(r).reports.map(item => item.draft)));
