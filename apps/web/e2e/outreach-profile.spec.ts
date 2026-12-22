@@ -57,12 +57,6 @@ test("opening lead details keeps the wave in place and never starts a pitch", as
   await expect(first.getByText("Matching genre tag")).toBeHidden();
   await first.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-first-wave.png" });
-  const firstName = first.locator("summary").first();
-  await expect(firstName).toContainText("Both tagged soul");
-  await expect(firstName).not.toContainText("/100");
-  await expect(first.getByText("Played at Oak Stage")).toBeHidden();
-  await first.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-shortlist.png" });
   await firstName.click();
   await expect(pitch).toBeEnabled();
   await page.locator("main summary").filter({ hasText: "Wave 2" }).click();

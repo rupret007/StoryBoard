@@ -11,6 +11,7 @@ type Draft = { subject: string; body: string };
 type Lead = OutreachWorkspace["plan"]["wave1"][number];
 
 const kinds = { venue: "Venue", promoter: "Promoter", band: "Band" };
+const eventKinds = { festival: "Festival", corporate_event: "Corporate event", private_event: "Private event" };
 const summaryClass = "min-h-11 cursor-pointer content-center py-2 font-semibold";
 
 const existingDrafts = new Set(["drafted", "starter_drafted", "nudge_drafted"]);
@@ -33,17 +34,19 @@ function leadProfile(row: Lead, genres: string[] = []) {
   const source = !saved && !row.sample && row.kind === "band" ? row.possibleSource : null;
   const href = saved ?? outreachProfileLink(source?.url);
   const { genreFit, roomFit, contactQuality, swapPotential } = row.breakdown;
+  const isRoom = row.kind === "venue" && !row.venueStaff && !row.eventKind;
+  const label = row.eventKind ? eventKinds[row.eventKind] : row.venueStaff ? "Venue staff" : kinds[row.kind];
   const sharedGenre = row.genres?.find(g => genres.some(tag => tag.trim().toLowerCase() === g.trim().toLowerCase()));
   // Show one useful distinction without mixing candidate research into saved facts.
   const clue = row.sample ? null :
     row.providerThreadId ? "Gmail conversation" :
     sharedGenre ? "Both tagged " + sharedGenre :
-    row.kind === "venue" && !row.venueStaff && row.capacity != null ? "Capacity " + row.capacity :
+    isRoom && row.capacity != null ? "Capacity " + row.capacity :
     row.networkHistory?.[0] ?? row.genres?.[0] ?? (source && href ? "Possible match" :
       saved ? "Link saved" : row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "Check details");
   const factors: [number, string][] = [
     [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
-    [roomFit, roomFit === 15 ? (row.kind === "venue" && !row.venueStaff ? "Capacity or target unknown" : "Default room points") : roomFit === 30 ? "Room size fits" : "Outside target size"],
+    [roomFit, roomFit === 15 ? (isRoom ? "Capacity or target unknown" : "Default room points") : roomFit === 30 ? "Room size fits" : "Outside target size"],
     [contactQuality, row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file"],
     [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Band lead, no trade confirmed" : "No show swap signal"]
   ];
@@ -56,7 +59,7 @@ function leadProfile(row: Lead, genres: string[] = []) {
         <strong className="font-semibold">{row.name}</strong>
         {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
         <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
-          {[row.venueStaff ? "Venue staff" : kinds[row.kind], row.city || "Location unknown", clue].filter(Boolean).join(" \u00b7 ")}
+          {[label, row.city || "Location unknown", clue].filter(Boolean).join(" \u00b7 ")}
         </span>
       </summary>
       <div className="mb-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-sm">
@@ -79,11 +82,11 @@ function leadProfile(row: Lead, genres: string[] = []) {
           <p>
             No verified public link available.{" "}
             {!row.sample && (row.kind === "band" ? "Check the artist and city before pitching." :
-              row.kind === "venue" && !row.venueStaff ? "Check the room's booking instructions." : "Check who handles booking.")}
+              isRoom ? "Check the room's booking instructions." : "Check who handles booking.")}
           </p>
         )}
         {Boolean(row.genres?.length) && <p>Saved genres · {row.genres?.join(", ")}</p>}
-        {row.kind === "venue" && !row.venueStaff && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
+        {isRoom && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
         {Boolean(row.networkHistory?.length) && (
           <div className="space-y-1 border-t border-[var(--border)] pt-2">
             <p className="font-semibold">From your network</p>

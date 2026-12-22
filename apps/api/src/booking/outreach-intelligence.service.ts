@@ -127,6 +127,7 @@ export class OutreachIntelligenceService {
         name: p.name,
         kind: person?.artistId === artistId && person.contactKind === "promoter" ? "promoter" : "venue",
         city: p.city,
+        ...(p.kind && p.kind !== "venue" ? { eventKind: p.kind } : {}),
         savedLink: sample ? null : outreachProfileLink(p.websiteUrl),
         sample,
         window,
@@ -166,9 +167,15 @@ export class OutreachIntelligenceService {
             ? "Marked sent" : activity[touch.kind];
           networkHistory.push(action + " \u00b7 " + bandShortDayLabel(when));
         }
+        // Discovery collects venue dates across acts. It cannot verify that this
+        // act played a particular night, even after the suggestion was accepted.
+        const meta = connection.sourceMetadata;
+        const inferred = connection.status === "suggested" ||
+          (meta && typeof meta === "object" && !Array.isArray(meta) && meta.source === "discovery");
         for (const link of connection.venues ?? []) {
           if (link.connectionId !== connection.id || link.venue.artistId !== artistId || isSampleRecord({ notes: link.venue.notes })) continue;
-          const verb = link.relation === "played" ? "Played at" : link.relation === "works" ? "Works at" :
+          const verb = link.relation === "played" ? (inferred ? "Possible connection to" : "Played at") :
+            link.relation === "works" ? "Works at" :
             link.relation === "books" ? "Books at" : null;
           if (verb) networkHistory.push(verb + " " + link.venue.name);
         }

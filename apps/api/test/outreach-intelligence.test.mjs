@@ -292,3 +292,24 @@ test("profile history checks same-band relations in a single workspace query for
     assert.doesNotMatch(JSON.stringify(plan), /Hidden|networkHistory/);
   }
 });
+
+test("discovery's shared room listings never become verified performances in profiles", async () => {
+  const empty = { findMany: () => [] };
+  const api = new OutreachIntelligenceService({ client: {
+    artist: { findUniqueOrThrow: () => ({ name: "Example Act", slug: "fixture" }) },
+    networkConnection: { findMany: () => ["active", "suggested"].map((status, i) => ({
+      id: String(i), artistId: "a", name: "Fixture " + i, kind: "band", genres: [], status,
+      sourceMetadata: i === 0 ? { source: "discovery", venues: [{ name: "Old Room", dates: ["2026-01-01"] }] } : null,
+      venues: [{ connectionId: String(i), venue: { artistId: "a", name: "West Hall" }, relation: "played" }], touches: []
+    })) },
+    bookingProspect: { findMany: () => [{ id: "event", name: "Fixture Fest", kind: "festival", campaignRecipients: [] }] },
+    bookingOptOut: empty, venue: empty, bookingCampaignRecipient: empty
+  } });
+  const { plan } = await api.workspace("a");
+  const rows = [...plan.wave1, ...plan.wave2];
+  assert.equal(rows.find(r => r.id === "event").eventKind, "festival");
+  for (const id of ["0", "1"]) {
+    assert.deepEqual(rows.find(r => r.id === id).networkHistory, ["Possible connection to West Hall"]);
+  }
+  assert.doesNotMatch(JSON.stringify(plan), /Old Room|2026-01-01|Played at/);
+});

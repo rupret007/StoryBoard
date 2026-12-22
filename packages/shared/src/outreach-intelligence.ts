@@ -13,6 +13,7 @@ export type OutreachTarget = {
   capacity?: number | null;
   sample?: boolean;
   venueStaff?: boolean;
+  eventKind?: "festival" | "private_event" | "corporate_event";
   /** Display-only facts from this workspace, never inputs to ranking or pitch copy. */
   networkHistory?: string[];
   savedLink?: string | null;
