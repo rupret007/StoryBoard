@@ -53,3 +53,20 @@ test("never silently select a city, year or preferred night when ambiguous", () 
   assert.equal(render({...goal,days:[]}).body,undefined);
   assert.equal(render({...goal,year:"2027",month:"January",days:[1]}).question,undefined);
 });
+
+test("a missing preposition or comma never adds the month to the destination", () => {
+  for (const place of ["Tulsa March 2027", "Tulsa, March 2027", "Tulsa on Fridays in March 2027"]) {
+    const result = parse("Find us a Friday opening slot in " + place);
+    assert.equal(result.city,"Tulsa");
+    assert.match(render(result).body, /in Tulsa on a Friday in March 2027/);
+  }
+});
+
+test("changing the nights alone cannot discard an explicit date or exception", () => {
+  for (const suffix of ["on Friday March 5, 2027", "in March 2027 except the first Friday", "in March 2027 but not Saturdays"]) {
+    const result = parse("Find an opening slot in Tulsa " + suffix);
+    const edited = { ...result, days: [5] };
+    assert.equal(render(edited).body, undefined);
+    assert.match(render(edited).question, /specific|limited/i);
+  }
+});

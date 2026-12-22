@@ -25,9 +25,9 @@ test("a booking request is private, scoped, provider-free and carries no action 
       assert.equal(where.id, "one");
       return { name: "Example Act" };
     }},
-    bookingAgentSettings: { findUnique: async ({where}) => {
+    managerSettings: { findUnique: async ({where}) => {
       assert.equal(where.artistId, "one");
-      return {timeZone:"America/Denver"};
+      return {timezone:"America/Denver"};
     }}
   };
   const service = new serviceModule.AskStoryBoardService(
@@ -46,3 +46,15 @@ test("a booking request is private, scoped, provider-free and carries no action 
   assert.equal(audit[0].metadata.intent,"booking_request");
   assert.doesNotMatch(JSON.stringify(audit),/Oklahoma City|opening slot|Check who we know/i);
 });
+
+for (const [text, expected] of [
+  ["Find our next show", "next_show"],
+  ["Find average show pay", "money"],
+  ["Find missing lyrics for the next show", "missing_lyrics"],
+  ["Need a Friday show in Tulsa", "booking_request"],
+  ["We need a Friday gig in Portland", "booking_request"]
+]) {
+  test("Ask chooses " + expected + " for " + text, () => {
+    assert.equal(answerModule.askIntent(text).kind, expected);
+  });
+}
