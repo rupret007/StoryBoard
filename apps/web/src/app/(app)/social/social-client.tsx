@@ -848,7 +848,7 @@ function CopyCaption({ network, text }: { network: string; text: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setStatus(network + " caption copied.");
+      setStatus(network === "shared" ? "Shared caption copied." : network + " caption copied.");
     } catch {
       setStatus("Select the caption and copy it manually.");
     }

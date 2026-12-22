@@ -69,6 +69,7 @@ test("the social hub composes three platforms, shows a connect error, and copies
     } });
   });
   await sharedCopy.getByRole("button", { name: "Copy shared caption" }).click();
+  await expect(sharedCopy).toContainText("Shared caption copied.");
   expect(await page.evaluate(() => document.body.dataset.sharedCaption)).toBe("Friday at the room.");
   await expect(sharedCopy.locator("pre")).toBeHidden();
   await expect(sharedCopy).toContainText("Keep the upload private in YouTube.");
