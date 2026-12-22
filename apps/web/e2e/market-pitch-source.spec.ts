@@ -170,7 +170,8 @@ test("Home and the desk keep a verified pitch separate from a test for the same 
   await save("/auth/session/artist", { artistId });
   await save("/manager/members", { name: "Linked Performer", linkedOperatorId: me.operator.id });
   const city = "Tulsa";
-  await save("/booking-profile", { homeCity: city, genres: ["soul"], showSwapMarket: city }, "PUT");
+  await save("/booking-profile", { homeCity: city, homeRegion: "OK", homeCountry: "US",
+    genres: ["soul"], targetCapacityMin: 80, targetCapacityMax: 350, bookingPitch: "A live soul set." }, "PUT");
   const name = "Meadow Room";
   const to = "meadow@example.test";
   const prospect = await (await save("/booking-prospects", { name, kind: "venue", city, status: "qualified" })).json();
