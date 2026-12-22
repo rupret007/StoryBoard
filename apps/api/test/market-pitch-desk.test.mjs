@@ -288,3 +288,136 @@ for (const uncertain of [false, true]) {
     }
   });
 }
+
+const bandGmail = { status: "active", accountLabel: "band@example.test" };
+const { googleMailboxId } = require("../dist/integrations/google-mailbox-identity.js");
+
+function sentDelivery(id, time, mode = "real") {
+  const providerMessageId = "secret-message-" + id;
+  return {
+    status: "sent", sentAt: time, attemptedAt: time, createdAt: time, providerMessageId,
+    approval: {
+      id: "ap-" + id, artistId: "band-a", status: "executed", actionType: "outbound_email_send_batch",
+      executionAttemptedAt: time,
+      payload: {
+        campaign: { campaignId: "push", deliveryMode: "send_on_execution", recipients: [{ recipientId: id }] },
+        drafts: [{ message: { to: "booker@example.test", subject: "secret-title", body: "secret-copy" } }],
+        executionResult: {
+          gmailMode: mode, gmailReplyTracking: mode === "real"
+            ? { kind: "band", mailboxId: googleMailboxId(bandGmail.accountLabel) } : { kind: "untracked" },
+          sent: [{ recipientId: id, status: "sent", messageId: providerMessageId }]
+        }
+      }
+    }
+  };
+}
+
+function pitched(id = "spring", hour = "14", mode = "real") {
+  const time = new Date("2026-06-14T" + hour + ":00Z");
+  return {
+    id, status: "sent", updatedAt: time, followUpDueAt: null, followUpCount: 0, manualSendReportedAt: null,
+    contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null, replies: [],
+    campaign: { id: "push", artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+    deliveries: [sentDelivery(id, time, mode)]
+  };
+}
+
+async function reviewHistory(campaignRecipients, gmail = bandGmail) {
+  const { client: db, writes } = client(fixturesFor([prospect({ campaignRecipients })], { gmail }));
+  const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+  assert.deepEqual(writes, []);
+  assert.doesNotMatch(JSON.stringify(desk), /secret-|booker@|another@|executionResult|mailboxId/);
+  assert.equal(desk.venues.length, 1);
+  return desk.venues[0];
+}
+
+test("a simulation alone never claims a send or replaces another show's actual receipt", async () => {
+  const spring = pitched();
+  const summer = pitched("summer", "18", "mock");
+  const simulation = await reviewHistory([summer]);
+  assert.equal(simulation.bucket, "blocked");
+  assert.equal(simulation.evidenceKind, "simulation");
+  assert.match(simulation.reason, /simulation/i);
+  assert.ok(!simulation.states.includes("provider_send"));
+  for (const rows of [[spring, summer], [summer, spring]]) {
+    const actual = await reviewHistory(rows);
+    assert.equal(actual.evidenceKind, "provider_send");
+    assert.equal(actual.bucket, "awaiting_reply");
+    assert.match(actual.href, /-spring$/);
+  }
+});
+
+test("missing or conflicting receipts require a mailbox check with no send claim", async () => {
+  for (const change of [
+    d => { d.approval.payload = {}; },
+    d => { d.sentAt = null; },
+    d => { d.approval.artistId = "band-b"; },
+    d => { d.approval.actionType = "outbound_email_batch"; },
+    d => { d.approval.status = "pending"; },
+    d => { d.approval.payload.campaign.campaignId = "different"; },
+    d => { d.providerMessageId = "other"; },
+    d => { d.providerMessageId = null; },
+    (_, res) => { res.gmailMode = "unknown"; },
+    (_, res) => { res.sent = []; },
+    (_, res) => { res.sent[0].recipientId = "another"; },
+    (_, res) => { res.sent[0].status = "failed"; },
+    (_, res) => { res.sent.push(res.sent[0]); },
+    (_, res) => { res.sent.push({ ...res.sent[0], recipientId: "another" }); }
+  ]) {
+    const row = pitched();
+    const [delivery] = row.deliveries;
+    change(delivery, delivery.approval.payload.executionResult);
+    const action = await reviewHistory([row]);
+    assert.equal(action.bucket, "blocked", String(change));
+    assert.equal(action.evidenceKind, "unconfirmed_send", String(change));
+    assert.match(action.href, /-spring$/);
+    assert.ok(!action.states.includes("provider_send"));
+    assert.match(action.action, /check/i);
+  }
+});
+
+test("a partially failed batch keeps the correct receipt and ignores other recipients' addresses", async () => {
+  for (const followUp of [false, true]) {
+    const spring = pitched();
+    const { approval } = spring.deliveries[0];
+    const p = approval.payload;
+    approval.status = "failed";
+    p.campaign.recipients.unshift({ recipientId: "elsewhere" });
+    p.drafts.unshift({ message: { to: "another@example.test" } });
+    p.executionResult.sent.unshift({ recipientId: "elsewhere", status: "unknown" });
+    if (followUp) {
+      p.followUp = { ...p.campaign, step: 1 };
+      delete p.campaign;
+    }
+    const actual = await reviewHistory([spring]);
+    assert.equal(actual.bucket, "awaiting_reply");
+    assert.equal(actual.evidenceKind, "provider_send");
+    p.drafts[1].message.to = "changed@example.test";
+    assert.match((await reviewHistory([spring])).action, /review the contact/);
+  }
+});
+
+test("an old or private sender cannot authorize a follow-up from today's band mailbox", async () => {
+  for (const tracking of [{ kind: "manual" }, { kind: "band", mailboxId: "previous" }, null]) {
+    const row = pitched();
+    row.followUpDueAt = new Date("2026-06-14T12:00Z");
+    row.deliveries[0].approval.payload.executionResult.gmailReplyTracking = tracking;
+    const action = await reviewHistory([row]);
+    assert.equal(action.bucket, "blocked");
+    assert.equal(action.evidenceKind, "provider_send");
+    assert.match(action.action, /original mailbox/i);
+    assert.equal(action.sender, null);
+  }
+});
+
+test("a newer draft with a message ID is not a send and a real reply takes priority", async () => {
+  const spring = pitched();
+  const draft = pitched("summer", "18");
+  draft.status = draft.deliveries[0].status = "drafted";
+  draft.deliveries[0].sentAt = null;
+  draft.deliveries[0].approval.actionType = "outbound_email_batch";
+  assert.equal((await reviewHistory([draft])).evidenceKind, "gmail_draft");
+  assert.match((await reviewHistory([spring, draft])).href, /-spring$/);
+  draft.replies.push({ id: "reply-a", receivedAt: new Date("2026-06-15T14:00Z") });
+  assert.equal((await reviewHistory([spring, draft])).evidenceKind, "reply");
+});
