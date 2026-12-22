@@ -228,6 +228,7 @@ export class MarketPitchDeskService {
       opportunityStage: stage,
       evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.createdAt ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
       lastSentAt: lastSentAt?.toISOString() ?? null,
+      lastSendKind: preferReport ? "manual_report" : providerSent ? "provider_send" : null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
       manualReportOn: bandInstantDay(manualOn, zone),
       providerSentOn: bandInstantDay(providerSent?.sentAt ?? null, zone),

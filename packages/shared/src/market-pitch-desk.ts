@@ -82,6 +82,7 @@ export type MarketPitchRecord = {
   /** Ordering only. Public results keep the band's calendar day. */
   replyReceivedAt?: string | null;
   lastSentAt?: string | null;
+  lastSendKind?: "provider_send" | "manual_report" | null;
   holdExpiresOn: string | null;
   onHold: boolean;
   confirmedBooking: boolean;
@@ -319,7 +320,9 @@ function sourceForAction(records: readonly MarketPitchRecord[], window: MarketPi
 }
 
 function lastSendDay(row: MarketPitchRecord) {
-  return [row.providerSentOn ?? "", row.manualReportOn ?? ""].sort()[1]!;
+  const provider = row.providerSentOn ?? "";
+  const manual = row.manualReportOn ?? "";
+  return provider > manual ? provider : manual;
 }
 
 type Decision = {
@@ -364,7 +367,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     return base("blocked", "Open the pitch and review the contact before any send.", "The contact on a prepared draft no longer matches the contact on file. Execution must recheck this even if the draft was already approved.", "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
   }
   if (main.deliveryUnconfirmed) {
-    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", main.providerSentOn ?? main.evidenceOn, main.recipientHref ?? main.href);
+    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", main.evidenceOn ?? main.providerSentOn, main.recipientHref ?? main.href);
   }
   if (main.sendFailed) {
     return base("blocked", "Open the pitch and review the failed attempt.", "The last provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", main.evidenceOn, main.recipientHref ?? main.href);
@@ -375,13 +378,14 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   if (main.campaignClosed && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
     return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", main.evidenceOn, main.recipientHref ?? main.href);
   }
-  if (main.followUpsComplete && !replyOn) {
+  if (main.followUpsComplete) {
     return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", main.providerSentOn ?? main.manualReportOn, main.recipientHref ?? main.href);
   }
 
   const mailbox = records.some(hasAddress);
-  const providerSentOn = main.providerSentOn;
-  const manualReportOn = main.manualReportOn;
+  const { providerSentOn, manualReportOn } = main;
+  const manualLatest = manualReportOn && (!providerSentOn || manualReportOn > providerSentOn ||
+    (manualReportOn === providerSentOn && main.lastSendKind !== "provider_send"));
   const draftOn = main.gmailDraftOn;
   const preparedOn = main.preparedPitchOn;
   const followUpDueOn = main.followUpDueOn;
@@ -402,7 +406,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   }
   const due = Boolean(followUpDueOn && followUpDueOn <= today);
   if ((providerSentOn || manualReportOn) && due) {
-    if (manualReportOn && (!providerSentOn || manualReportOn >= providerSentOn)) {
+    if (manualReportOn && manualLatest) {
       const olderDraft = draftOn && draftOn < manualReportOn ? " An older Gmail draft is not a send." : "";
       return base("follow_up_due", "Check the original mailbox, then record what you find on the pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} The follow-up day has arrived on the band's calendar. This list did not prepare or send a follow-up.`, "manual_report", manualReportOn, main.recipientHref ?? main.href);
     }
@@ -418,13 +422,13 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     const dueNote = due ? " The follow-up date does not mean the draft was sent." : "";
     return base("ready_for_review", "Open the Gmail draft and decide whether a person should send it.", `A Gmail draft exists from ${draftOn}. Creating the draft did not send it.${dueNote}`, "gmail_draft", draftOn, main.recipientHref ?? main.href);
   }
-  if (providerSentOn && !due && (!manualReportOn || providerSentOn > manualReportOn)) {
+  if (providerSentOn && !due && !manualLatest) {
     const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
     const age = stale(providerSentOn, today) ? " The last provider send is stale and needs a mailbox check." : "";
     return base("awaiting_reply", "Wait for a reply or the follow-up day.", `A provider-confirmed send is recorded on ${providerSentOn}. Silence is not a reply.${when}${age}`, "provider_send", providerSentOn, main.recipientHref ?? main.href);
   }
   if (manualReportOn && !due) {
-      const olderDraft = draftOn ? ` The older draft did not send (recorded ${draftOn}). It is not provider delivery.` : "";
+    const olderDraft = draftOn && draftOn < manualReportOn ? ` The older draft did not send (recorded ${draftOn}). It is not provider delivery.` : "";
     const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
     return base("awaiting_reply", "Check the original mailbox before any further pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} Silence is not a reply.${when}`, "manual_report", manualReportOn, main.recipientHref ?? main.href);
   }
