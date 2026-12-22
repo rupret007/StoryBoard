@@ -67,6 +67,9 @@ export function isBookingRequest(text: string) {
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
+  const previous = /\blast\s+(.+)/i.exec(object)?.[1] ?? "";
+  if (previous && (previous.search(monthWord) === 0 || previous.search(dayWord) === 0 ||
+    /^(?:summer|spring|fall|autumn|winter|weekend)\b/i.test(previous))) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
@@ -136,7 +139,8 @@ export function parseBookingRequest(input: string): BookingRequest {
     const before = request.slice(0, match.index);
     const after = request.slice(match.index + name.length);
     const dateContext = /\b(?:in|on|for|of|during|from|until|through|to|or|and|early|late|mid|around)[ -]$/i;
-    return dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
+    const pairedMonth = after.replace(/^\s*(?:(?:or|and)\b|[,/-])\s*/i, "");
+    return pairedMonth.search(monthWord) === 0 || dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
   }));
   // A later month cannot supply a missing window, but a second option
   // must not be silently discarded. Avoid treating modal "may" as a date.
@@ -153,7 +157,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     (note.match(/\b\d{4}\b/g) ?? []).some(year => year !== years[0]));
   // The parsed place has already been removed. Require a choice for
   // unclassified alternatives even after a date, or inside an instruction.
-  const choices = [...request.split(/\b(?:and|or)\b|[,/]/i).slice(1), ...notes];
+  const choices = [...request.split(/\b(?:and|or|plus|maybe|possibly|also|perhaps|alternatively)\b|[,/]/i).slice(1), ...notes];
   const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
   const alternatePlace = backup.test(dates) || choices.some(note => {
     const choice = note.trim().replaceAll("’", "'").replace(/\s+/g, " ").replace(/^(?:please )?(?:also )?/i, "");

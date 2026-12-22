@@ -821,3 +821,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - A known prefix let a second destination through in a task, a date or a hometown note. Require the complete note to be understood before keeping a single city. Test the entire preview in packages/shared/test/booking-request.test.mjs.
 - Stricter market detection must not erase the destination after “We cannot play Saturdays.” Preserve the city and require a date correction in the later-night constraint cases in packages/shared/test/booking-request.test.mjs.
 - The frozen two-visit request lost OKC after asking for outreach, replies and promotion. Keep the exact full and missing-year prompts in the shared suite and compare the entire plan before and after filling the year.
+- Bare “May or June” lost May as a possible verb. Check May against every other month in both orders and require a month choice in packages/shared/test/booking-request.test.mjs.
+- “Maybe Austin” and “plus Austin” need no punctuation. Exercise connector variants without a comma and block the preview until a market is chosen in the shared suite.
+- “Last summer” and “last March” searches opened a booking plan. Keep last-season and named calendar searches on their prior routes in both API suites.
