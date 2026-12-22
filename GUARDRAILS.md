@@ -710,3 +710,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Distinguish a proposed alternative date during negotiation from a change to a set, time, hold or confirmed night. Test an explicit single-date offer and unrelated management or lineup changes alongside conflicting dates in campaign-reply-read.test.mjs.
 - Multiple disruption signals before or after a vacancy keep the reply in manual review. Never silently pick the invitation over the possible cancellation in campaign-reply-read.test.mjs.
 - A pass with mixed money or ambiguous removal wording does not itself establish an existing show changed. Retain manual review while describing the conflict in campaign-reply-read.test.mjs.
+- A date change followed by “let us know” can refer to an existing booking. Keep it in review until a direct question makes a new proposal clear. Test the pair with “could you play?” in campaign-reply-read.test.mjs.
