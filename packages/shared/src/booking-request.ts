@@ -1,3 +1,4 @@
+import { asksToChangeDealOrHold } from "./manager-assistant";
 import { bandWeekdays } from "./band-voice";
 import { pitchCity } from "./outreach-guardrails/city-aliases";
 
@@ -59,6 +60,10 @@ export function isBookingRequest(text: string) {
   const sentenceEnd = /[!?;]|(?<!\bSt|\bFt|\bMt)\.\s+(?!(?:from|in|at|on|within|where|that|which|we (?:played|performed) in)\b)/i;
   const first = tail.split(sentenceEnd, 1)[0] ?? "";
   const object = first.split(/(?:\s+|,\s*)(?=(?:see|check|review|prepare|draft|plan|make sure|confirm|compare|verify|ensure|research)\b)/i, 1)[0] ?? "";
+  // A separate request to check holds or draft to the booking contact
+  // must never reroute this private outline into an outreach command.
+  const primary = verb[0] + target.slice(0, noun.index + noun[0].length) + " " + object;
+  if (asksToChangeDealOrHold(primary)) return false;
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
@@ -151,20 +156,17 @@ export function parseBookingRequest(input: string): BookingRequest {
   const choices = [...request.split(/\b(?:and|or)\b|[,/]/i).slice(1), ...notes];
   const backup = /\b(?:back[- ]?up|fallback|alternativ(?:e|ely)|second choice|plan b|other (?:option|market|city)|otherwise|instead|another city|would consider)\b/i;
   const alternatePlace = backup.test(dates) || choices.some(note => {
-    const choice = note.trim().replace(/^(?:please\s+)?(?:also\s+)?/i, "");
+    const choice = note.trim().replaceAll("’", "'").replace(/\s+/g, " ").replace(/^(?:please )?(?:also )?/i, "");
     if (!choice || /^(?:thanks|thank you)(?: (?:so|very) much)?$/i.test(choice)) return false;
-    if (/^(?:we(?:['’]re| are) from|we (?:played|performed) there|see if it fits our schedule)\b/i.test(choice)) return false;
-    const date = choice.replace(/^(?:or|maybe|alternatively|on|in)[, ]+/i, "");
-    if (date.search(monthWord) === 0 || /^\d{1,4}\b/.test(date)) return false;
-    // “Check who we know” is a task. “Check Austin” may be a second destination.
-    if (/^(?:check|find|look|try|consider|include|ask|reach out)\b/i.test(choice)) {
-      return !/^(?:check|find|look for|reach out to) (?:who|our|my|the calendar|any holds|for conflicts|contacts|conflicts|venues|missing lyrics|average show pay)\b/i.test(choice);
-    }
-    if (/^(?:or|maybe|alternatively)\b|\b(?:also|too|as well|instead|another option|would consider)\b/i.test(choice)) return true;
-    if (date.search(dayWord) === 0 || /^(?:weekends?|weekdays?|open(?:ing)?|headlin(?:e|ing)|support)\b/i.test(date)) return false;
-    if (/^(?:we\b|we['’]|i\b|send\b|not\b|can(?:not|['’]t)\b|avoid\b)/i.test(choice) && choice.search(dayWord) !== -1) return false;
-    if (/^(?:we|i|an?|to|write)\b/i.test(choice) && /\b(?:open|opening|opener|headline|headlining|support)\b/i.test(choice)) return false;
-    return !/^(?:plan|prepare|draft|help|make sure|we may|may we|write)\b/i.test(choice);
+    if (/^[Ww]e(?:'re| are) from \p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){0,3}$/u.test(choice)) return false;
+    // Require every word to be accounted for. Neither a familiar task
+    // prefix nor a leading weekday can excuse an unknown destination.
+    const rest = choice.replace(dayWord, " ").replace(monthWord, " ").replace(/\b\d{1,4}(?:st|nd|rd|th)?\b/g, " ");
+    const terms = rest.split(/[\s,\/–—-]+/).filter(Boolean);
+    return terms.some(term =>
+      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
+      !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|except|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|clash|conflicts?|free|through|thru)$/i.test(term) &&
+      !/^(?:please|also|check|see|fits|schedule|calendar|contact[s]?|venues?|know|reach|out|find|prepare|help|plan|draft|pitch|promote|promotion|poster|post[s]?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);

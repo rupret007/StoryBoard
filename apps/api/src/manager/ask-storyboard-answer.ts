@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -58,7 +58,7 @@ export function askIntent(question: string): AskIntent {
   // Match an explicit booking verb and its direct object before searching
   // for status keywords anywhere in the request. Keep all secondary tasks
   // in the editable brief and never turn a hold or deal change into a plan.
-  if (isBookingRequest(value) && !asksToChangeDealOrHold(value)) return { kind: "booking_request" };
+  if (isBookingRequest(value)) return { kind: "booking_request" };
   const festival = festivalQuestion(value);
   if (festival) return festival;
   if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };
