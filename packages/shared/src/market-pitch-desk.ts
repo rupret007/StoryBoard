@@ -398,13 +398,30 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   if (!outreach && outsideWindow(targetOn, scope.dateWindow)) {
     return base("blocked", "Leave this room out of today's pitches.", `The recorded target date ${targetOn} is outside this market's date window. A date outside the window is not cleared by silence.`, "qualified_prospect", targetOn, main.href);
   }
+  const due = Boolean(followUpDueOn && followUpDueOn <= today);
+  // A draft or approval may predate a newly conflicting alias. Preserve
+  // the wait after a send, but check identity before recommending outreach.
+  if (pending || due || !(providerSentOn || manualReportOn)) {
+    if (new Set(records.filter(hasAddress).map(row => normalizeMailbox(row.mailbox!))).size > 1) {
+      return base("needs_research", "Check which address takes bookings.", "Saved contacts disagree. Confirm the right inbox before continuing.", "qualified_prospect", main.evidenceOn, main.href);
+    }
+    const market = scope.market;
+    const city = market.city.trim().toLowerCase();
+    const region = market.region?.trim().toLowerCase();
+    const differentMarket = records.some(row =>
+      (city && row.city.trim().toLowerCase() !== city) ||
+      (region && row.region?.trim() && row.region.trim().toLowerCase() !== region)
+    );
+    if (differentMarket) {
+      return base("needs_research", "Check the destination.", "A saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
+    }
+  }
   if (pending) {
     if (pending.pendingApprovalStatus === "approved" && scope.sender.state === "disconnected") {
       return base("blocked", "Reconnect Gmail before anyone executes this draft.", "An approved draft is waiting, but the sender is disconnected. Approval is not a send, and a missing mailbox is not a green light.", "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
     }
     return base("ready_for_review", "Open the approval and decide it.", `A pitch is in Approvals (${pending.pendingApprovalStatus ?? "pending"}). Approval is not a send. Execution rechecks eligibility again, including a reply or opt-out that arrived after approval.`, "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
   }
-  const due = Boolean(followUpDueOn && followUpDueOn <= today);
   if ((providerSentOn || manualReportOn) && due) {
     if (manualReportOn && manualLatest) {
       const olderDraft = draftOn && draftOn < manualReportOn ? " An older Gmail draft is not a send." : "";
@@ -441,19 +458,6 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   // Never borrow an address from an unqualified alias, or a date from a different lead.
   if (!qualified(main) || !hasAddress(main)) {
     return base("needs_research", "Check the booking contact.", "Choose a qualified lead with its own booking email before drafting.", "qualified_prospect", main.evidenceOn, main.href);
-  }
-  if (new Set(records.filter(hasAddress).map(row => normalizeMailbox(row.mailbox!))).size > 1) {
-    return base("needs_research", "Check which address takes bookings.", "Saved contacts disagree. Confirm the right inbox before drafting.", "qualified_prospect", main.evidenceOn, main.href);
-  }
-  const market = scope.market;
-  const city = market.city.trim().toLowerCase();
-  const region = market.region?.trim().toLowerCase();
-  const differentMarket = records.some(row =>
-    (city && row.city.trim().toLowerCase() !== city) ||
-    (region && row.region?.trim() && row.region.trim().toLowerCase() !== region)
-  );
-  if (differentMarket) {
-    return base("needs_research", "Check the destination.", "A saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
   }
   if (scope.sender.state === "disconnected") {
     return base("blocked", "Review the saved booking contact.", "Gmail is disconnected. You can check the venue and buyer here. A saved address is not a green light to send.", "qualified_prospect", main.evidenceOn, main.href);

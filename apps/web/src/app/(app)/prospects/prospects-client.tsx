@@ -253,7 +253,7 @@ export function ProspectsClient({
 // the HTTPS reference preference in the desk. Do not silently change protocol.
 function savedVenueWebsite(value: string | null | undefined) {
   const profile = outreachProfileLink(value);
-  if (profile || !value || !/^http:([/]){2}/i.test(value)) return profile;
+  if (profile || !value || !value.toLowerCase().startsWith("http://")) return profile;
   const href = safeExternalUrl(value);
   if (!href || new URL(href).port || !outreachProfileLink(value.replace(/^http:/i, "https:"))) return null;
   return href;
