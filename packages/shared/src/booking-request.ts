@@ -53,6 +53,10 @@ export function isBookingRequest(text: string) {
   // object itself, never a modifier in "a show promoter" or "gig insurance".
   const continuation = /^(?:in|on|at|near|around|for|by|with|during|from|before|after|this|next|today|tonight|tomorrow|sometime|anytime|please|and|to|as|where|if|any|early|mid|late|weekends?)\b/i;
   if (tail && !/^[.,!?;]/.test(tail) && !continuation.test(tail) && tail.search(dayWord) !== 0 && tail.search(monthWord) !== 0) return false;
+  // Find a show on our schedule is a lookup. A later request to check
+  // conflicts is a separate instruction and does not change the first intent.
+  const object = tail.split(/[.,!?;]|\s+(?:and|then)\s+/i)[0] ?? "";
+  if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   // Only language that describes the booking itself can intervene. "Book a hotel near a show" is travel.
   const modifiers = expandDays(prefix).replace(dayWord, " ").replace(monthWord, " ").split(/[\s,\/–—-]+/);
   if (!modifiers.every(word => /^(?:me|us|an?|some|more|new|another|any|local|opening|support|headline|headlining|weekend|weekday|night|and|or|to|thru|through|this|next|first|last|second|third|fourth|\d{1,2}(?:st|nd|rd|th)?)$/i.test(word) || !word) ||
