@@ -136,3 +136,37 @@ test("exclusions and ranges need a deliberate correction before a month-wide que
     assert.equal(render({...request,days:[5]}).body,undefined,phrase);
   }
 });
+
+test("repeating the same month in an exception preserves the known window and its limit", () => {
+  for (const exception of ["except July 2", "except july 2, 2027", "except July 2 and July 16"]) {
+    const request = parse("Find us an opening slot in Santa Fe on Fridays in July 2027 " + exception + ".");
+    assert.equal(request.month, "July", exception);
+    assert.equal(request.year, "2027");
+    assert.equal(request.city, "Santa Fe");
+    assert.equal(request.limited, true);
+    assert.deepEqual(request.days, []);
+    assert.match(render({ ...request, days: [5] }).question, /specific date/);
+  }
+  assert.equal(parse("Find a Friday opening slot in Santa Fe in July 2027 or August 2027").month, "");
+  assert.equal(parse("Find a Friday opening slot in Santa Fe in July 2027 or July 2028").year, "");
+});
+
+test("a request for support with a draft or a headline does not choose a performance role", () => {
+  for (const extra of ["Please support a draft.", "Write a headline for the poster.", "We need support with promotion.", "Please open the calendar."]) {
+    const result = parse("Find us a Friday gig in Tulsa in March 2027. " + extra);
+    assert.equal(result.slot, "", extra);
+    assert.match(render(result).question, /open or headline/);
+  }
+});
+
+test("when a band can open or headline, ask which role to pitch", () => {
+  const request = "Find us a Friday show in Tulsa in March 2027. ";
+  for (const wording of ["We can open or headline.", "We can headline or open.", "We can open and headline.", "Open / headline.", "Opening or headlining."]) {
+    assert.match(render(parse(request + wording)).question, /open or headline/, wording);
+  }
+  for (const wording of ["We can open.", "We want to open.", "An opening slot.", "A support slot."]) {
+    assert.equal(parse(request + wording).slot, "opening", wording);
+  }
+  assert.equal(parse(request + "We want to headline.").slot, "headline");
+  assert.equal(parse(request + "A headline slot. Please support the draft.").slot, "headline");
+});

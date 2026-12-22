@@ -111,6 +111,8 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     const preview = await button("Preview pitch").boundingBox();
     const navigation = await page.getByTestId("band-tab-bar").boundingBox();
     expect(preview!.y + preview!.height).toBeLessThanOrEqual(navigation!.y);
+    const close = await button("Close plan").boundingBox();
+    expect(close!.y + close!.height).toBeLessThanOrEqual(navigation!.y);
     const choice = wholeMonth.locator("..");
     const hitArea = await choice.boundingBox();
     expect(hitArea!.height).toBeGreaterThanOrEqual(44);
