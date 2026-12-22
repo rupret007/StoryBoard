@@ -364,3 +364,16 @@ test("a blocker or approval must open the record behind that decision, even with
     }
   }
 });
+
+test("a second city or state in the group needs review even when the documented room sorts first", () => {
+  const preferred = room({ name: "Alpha Hall", hasReference: true });
+  for (const patch of [{ city: "Different City" }, { region: "NE" }]) {
+    const other = room({ name: "Beta Hall", recordId: "beta", href: "/prospects#prospect-beta", ...patch });
+    for (const pair of [[preferred, other], [other, preferred]]) {
+      const result = only(pair);
+      assert.equal(result.bucket, "needs_research");
+      assert.match(result.action, /destination/);
+      assert.equal(only([...pair, room({ optedOut: true })]).bucket, "blocked");
+    }
+  }
+});
