@@ -201,3 +201,35 @@ test("May needs date context so uncertainty does not choose or erase the month",
   assert.equal(parse(phrase + " in May or June 2027").month, "");
   assert.equal(parse(phrase + " in March or May 2027").month, "");
 });
+
+test("a later clause about a night never adds availability to the opening ask", () => {
+  const start = "Find us a Friday opening slot in Tulsa in March 2027";
+  for (const extra of [". We cannot play Saturdays.", ". We're busy Saturdays.", ". We're booked Saturdays.",
+    ". We cant play Saturdays", ". We rehearse on Saturdays.", "; Saturdays clash with rehearsals",
+    ", Saturdays conflict with my job", " and Saturdays are impossible", " not Sat", " (busy Sat.)",
+    ". We have family plans every Friday.", ". Please send a follow-up Tuesday.", " and cannot play Saturdays"]) {
+    const result = parse(start + extra);
+    assert.equal(result.limited, true, extra);
+    assert.deepEqual(result.days, [], extra);
+    assert.match(render({...result, days:[5]}).question, /specific date/, extra);
+  }
+  assert.deepEqual(parse(start + ". Please help us promote the show if we get booked.").days,[5]);
+});
+
+test("short weekday and month names mean the same thing on a phone", () => {
+  for (const text of ["Find us a Fri or Sat opening slot in OKC in Mar 2027",
+    "Find us a Fri. or Sat. opening slot in OKC in Mar. 2027",
+    "Find us a Fri/Sat opening slot in OKC Mar 2027"]) {
+    assert.equal(shared.isBookingRequest(text),true,text);
+    assert.deepEqual(parse(text),goal,text);
+  }
+  assert.equal(parse("Find us a Fri opening slot in Tulsa Mar 2027").city,"Tulsa");
+  assert.equal(parse("Find us a Fri opening slot in Tulsa where we have friends in March 2027").city,"Tulsa");
+  assert.equal(parse("Find us a Fri opening slot in Mar del Plata in March 2027").city,"Mar del Plata");
+});
+
+test("looking for a gig bag or a show recap is not a booking request", () => {
+  for (const query of ["I need a gig bag", "Get me a show recap", "I need a gig poster", "Find us a show recording"]) {
+    assert.equal(shared.isBookingRequest(query),false,query);
+  }
+});
