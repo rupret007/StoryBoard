@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- Draft transport timeouts return a failed approval with unknown execution. Check both fields before recording the mailbox outcome in quiet-venues.
 - A draft timeout stayed blocked after the mailbox check. Exercise uncertain, found and absent outcomes through the reconciliation service for answers and reminders in quiet-venues. No automatic retry and no receipt notes in the response.
 - A phone or text reply has no email sender. Exercise the real manual logging service after a counter, with and without a linked delivery. Keep refusing imported messages missing a sender. See deal-flow.
 - A later venue confirmation can arrive after an unavailable date. Check that stale consent creates no event, then submit the current reply ID from the inbox in deal-flow. Verify its phone link in booking-answer.

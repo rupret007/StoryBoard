@@ -473,7 +473,9 @@ for (const nudge of [false, true]) for (const found of [false, true]) {
     ctx.mailbox.draftMessage = async () => { attempts++; throw new Error("timeout"); };
     const review = afterReview(ctx.approvals, ctx.owner.id);
     await review.approve(artistId, approval.id, ctx.owner.email);
-    await assert.rejects(review.executeApproved(artistId, approval.id, ctx.owner.email));
+    const failed = await review.executeApproved(artistId, approval.id, ctx.owner.email);
+    assert.equal(failed.executionState, "unknown");
+    assert.equal(failed.status, "failed");
     const receipt = outcome => ctx.approvals.recordReconciliation(artistId, approval.id, {
       outcome, observedAt: new Date().toISOString(), idempotencyKey: randomUUID(),
       note: "Reviewed the simulated folder", checkedLocation: "Test folder",
