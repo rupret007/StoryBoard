@@ -226,3 +226,10 @@ test("the manager drawer preserves the original chat route for schedule lookups"
 test("a search for a show from a date stays out of the booking editor", () => {
   assert.equal(route.classifyManagerAssistant("Find a show from March 2025").route,"chat");
 });
+
+test("the drawer keeps city punctuation in a search and nights in a booking question", () => {
+  for (const city of ["Tulsa, OK", "St. Louis"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in " + city + " from 2025").route,"chat");
+    assert.equal(route.classifyManagerAssistant("Find us a Friday and Saturday opening slot in " + city + ". Check our next show.").route,"ask");
+  }
+});

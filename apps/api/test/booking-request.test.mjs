@@ -133,3 +133,20 @@ test("a secondary conflict check cannot take over the first request", () => {
   assert.equal(answerModule.askIntent(pitch + " and make sure it doesn't clash with our next show.").kind,"booking_request");
   assert.equal(answerModule.askIntent("Find our next show").kind,"next_show");
 });
+
+for (const city of ["Tulsa, OK", "St. Louis", "Ft. Worth, TX", "Oklahoma City, OK"]) {
+  test("history lookup keeps the full name of " + city, () => {
+    assert.equal(answerModule.askIntent("Find a show in " + city + " from 2025").kind,"overview");
+    assert.equal(answerModule.askIntent("Find a show in " + city + " on our schedule").kind,"overview");
+    assert.equal(answerModule.askIntent("Find a show in " + city + " in May 2027").kind,"booking_request");
+  });
+}
+
+for (const text of [
+  "Find us a Friday and Saturday opening slot in Tulsa in March 2027. Check for conflicts with our next show.",
+  "Find us a Friday opening slot in Tulsa in March 2027 that doesn't clash with our next show.",
+  "Find us a Friday, Saturday or Sunday show in St. Louis, MO in March 2027 and check our next show.",
+  "Find us a gig in Tulsa in March 2027 without conflicting with our next gig."
+]) {
+  test("preserve the booking goal in " + text, () => assert.equal(answerModule.askIntent(text).kind,"booking_request"));
+}

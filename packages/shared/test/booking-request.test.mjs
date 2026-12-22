@@ -398,3 +398,18 @@ test("additional markets stay unresolved with or without a second preposition", 
     assert.equal(render({...plan,days:[5]}).body,undefined);
   }
 });
+
+for (const suffix of [". Our backup city is Austin.", ", maybe Austin.", ", alternatively Austin.",
+  ". Our second choice is Austin.", ". Austin is our fallback.", ", or possibly Austin.", ". Our alternative is Austin on Friday."]) {
+  test("keep alternate destination unresolved for " + suffix, () => {
+    const request = parse("Find us a Friday opening slot in Tulsa in March 2027" + suffix);
+    assert.equal(request.city,"");
+    assert.equal(render({...request,days:[5],limited:false}).body,undefined);
+  });
+}
+
+test("polite sign-offs do not remove the only city", () => {
+  for (const suffix of ["Thanks!", "Thank you.", "Thanks so much!", "Thank you very much."]) {
+    assert.deepEqual(parse("Find us a Friday or Saturday opening slot in OKC in March 2027. " + suffix),goal,suffix);
+  }
+});
