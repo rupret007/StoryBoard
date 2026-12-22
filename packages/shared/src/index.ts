@@ -105,6 +105,7 @@ export * from "./booking-organization";
 export * from "./deliverable-email";
 export * from "./google-connect-notice";
 export * from "./ask-storyboard";
+export * from "./booking-request";
 export * from "./manager-assistant";
 export * from "./advance-reply";
 export * from "./observability";

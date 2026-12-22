@@ -71,6 +71,7 @@ export class ManagerAssistantService {
     if (plan.route === "ask") {
       const asked = await this.questions.ask(artistId, operator, input.message);
       return {
+        ...(asked.bookingPlan ? { bookingPlan: { ...asked.bookingPlan, bandName: asked.bandName } } : {}),
         answer: asked.answer,
         mode: asked.mode,
         records: asked.citations,

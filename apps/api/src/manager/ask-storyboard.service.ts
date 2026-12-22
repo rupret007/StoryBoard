@@ -1,6 +1,7 @@
+import { AnalyticsService } from "../observability/analytics.service";
 import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
-import { bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
+import { parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -222,7 +223,8 @@ export class AskStoryBoardService {
     private readonly followUps: BookingFollowUpsService,
     private readonly quietVenues: QuietVenuesService,
     @Optional() private readonly marketPitchDesk?: MarketPitchDeskService,
-    @Optional() private readonly festivals?: FestivalDiscoveryService
+    @Optional() private readonly festivals?: FestivalDiscoveryService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
@@ -231,6 +233,39 @@ export class AskStoryBoardService {
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    if (intent.kind === "booking_request") {
+      const record = (outcome?: "prepared" | "failed") => {
+        const actor = { id: operator.id, devBypass: operator.devBypass };
+        try {
+          if (outcome) this.analytics?.captureFor(actor, artistId, "booking_request_outcome", { outcome });
+          else this.analytics?.captureFor(actor, artistId, "booking_request_started", {});
+        } catch {
+          // Private plans remain usable when analytics is unavailable.
+        }
+      };
+      record();
+      try {
+        const [zone, voice] = await Promise.all([
+          venueTimeZone(this.prisma.client, artistId),
+          loadBandVoiceContext(this.prisma.client, artistId)
+        ]);
+        await this.audit.log({
+          artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
+          actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: intent.kind }
+        });
+        const result: AskStoryBoardAnswer = {
+          bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
+          answer: "Check your booking plan. Nothing has been sent or booked.",
+          bookingPlan: { request: parseBookingRequest(question), today: bandDay(now, zone),
+            signOff: voice.preferences.defaultSignOff }
+        };
+        record("prepared");
+        return result;
+      } catch (error) {
+        record("failed");
+        throw error;
+      }
+    }
     if (intent.kind === "festivals") {
       const {radius,market} = intent;
       if (!this.festivals || radius < 1 || radius > 500) throw new BadRequestException("Choose a radius from 1 to 500 miles.");

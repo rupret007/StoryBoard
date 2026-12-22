@@ -185,3 +185,106 @@ test("asking Duder for the weekly plan reads the open band and offers review lin
   assert.deepEqual(reply.proposals, []);
   assert.equal(route.classifyManagerAssistant("Remember that our weekly plan starts Monday").route, "chat");
 });
+
+test("the drawer keeps a private booking plan, including the verified band, without a handoff", async () => {
+  const bookingPlan = { request:{ city:"",month:"",year:"",slot:"",days:[] }, today:"2027-01-04", signOff:"Thanks," };
+  const service = new serviceMod.ManagerAssistantService({
+    ask:async () => ({bookingPlan, bandName:"Example Act",answer:"Check your plan.", mode:"deterministic",citations:[]})
+  }, {}, {});
+  for (const message of ["Book a show", "Find us an opening slot in Tulsa and draft a venue email"]) {
+    const reply = await service.reply("a1",operator,{message},true);
+    assert.deepEqual(reply.bookingPlan,{...bookingPlan,bandName:"Example Act"});
+    assert.deepEqual(reply.proposals,[]);
+    assert.equal(reply.suggestGrokBot,false);
+  }
+});
+
+test("show calendar requests keep the booking research command", () => {
+  for (const text of ["Find the show calendar","Find a show calendar","Find a gig on Ticketmaster"]) {
+    assert.equal(route.classifyManagerAssistant(text).commandIntent, "research_booking_intel", text);
+  }
+});
+
+test("transport and cancellation requests stay in chat", () => {
+  for (const message of ["I need to cancel Friday's show", "Book a hotel near Friday's show"]) {
+    assert.equal(route.classifyManagerAssistant(message).route, "chat", message);
+  }
+});
+
+test("finding someone else to open for the band stays in chat", () => {
+  for (const message of ["Find us an opener in Tulsa on a Friday in March 2027", "We need an opener for our Friday show"]) {
+    assert.equal(route.classifyManagerAssistant(message).route,"chat",message);
+  }
+});
+
+test("the manager drawer preserves the original chat route for schedule lookups", () => {
+  for (const text of ["Find a show on our schedule", "Find a gig on our calendar"]) {
+    assert.equal(route.classifyManagerAssistant(text).route, "chat", text);
+  }
+});
+
+test("a search for a show from a date stays out of the booking editor", () => {
+  assert.equal(route.classifyManagerAssistant("Find a show from March 2025").route,"chat");
+});
+
+test("the drawer keeps city punctuation in a search and nights in a booking question", () => {
+  for (const city of ["Tulsa, OK", "St. Louis"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in " + city + " from 2025").route,"chat");
+    assert.equal(route.classifyManagerAssistant("Find us a Friday and Saturday opening slot in " + city + ". Check our next show.").route,"ask");
+  }
+});
+
+test("an abbreviated region followed by a history filter stays in chat", () => {
+  for (const city of ["Washington, D.C.", "Tulsa, Okla."]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in " + city + " from 2025").route,"chat",city);
+  }
+});
+
+test("hometown, prior gigs and timing checks leave the booking request in front", () => {
+  for (const message of [
+    "Find us a Friday opening slot in Tulsa in March 2027. We're from Dallas.",
+    "Book us a headline show in Tulsa in March 2027. We played there last year.",
+    "Find us a Friday opening slot in Tulsa in March 2027 and see if it fits our schedule.",
+    "Find us an opening slot in St. Paul in May 2027. Compare dates with gigs from last year.",
+    "Find us an opening slot in New York in May 2027. Our last gig was great.",
+    "Find us a show in March 2027. Research venues and check our calendar."
+  ]) {
+    assert.equal(route.classifyManagerAssistant(message).route,"ask",message);
+  }
+});
+
+test("a second request about the booking contact or holds never starts a command", () => {
+  for (const message of [
+    "Book us a Friday opening slot in Tulsa in March 2027. Check any holds.",
+    "Find us a Friday opening slot in Tulsa in March 2027 and draft an email to the booking contact."
+  ]) {
+    const result = route.classifyManagerAssistant(message);
+    assert.equal(result.route,"ask",message);
+    assert.equal(result.commandIntent,null);
+    assert.equal(result.suggestGrokBot,false);
+  }
+});
+
+test("the drawer keeps last summer and last March in chat", () => {
+  for (const when of ["summer","March"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in Tulsa last " + when).route,"chat",when);
+  }
+});
+
+test("past actions keep the original chat route", () => {
+  for (const action of ["did","headlined"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show that we " + action + " in Tulsa in 2025").route,"chat",action);
+  }
+});
+
+test("passive history queries in the drawer stay in chat", () => {
+  for (const detail of ["that sold out in Tulsa in 2025","that was cancelled"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show " + detail).route,"chat",detail);
+  }
+});
+
+test("the drawer keeps payment history out of private booking plans", () => {
+  for (const clause of ["that paid $500 in Tulsa in 2025", "where we made $500 in 2025"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show " + clause).route,"chat",clause);
+  }
+});
