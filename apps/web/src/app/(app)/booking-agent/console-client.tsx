@@ -87,7 +87,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
     try {
       const result = await fetchBand<{ engaged: boolean }>("/booking-agent/kill-switch", { method: "POST", json: { engaged: next } });
       setOverride({ source: status, engaged: result.engaged });
-      setSwitchFeedback(result.engaged ? "All automation paused." : "Automation can run again.");
+      setSwitchFeedback(result.engaged ? "Booking agent paused." : "Booking agent kill switch off.");
     } catch (error) {
       setSwitchFeedback(error instanceof Error ? error.message : "Could not verify the kill switch change.");
     } finally {
@@ -99,7 +99,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
   const ready = status?.settings.enabled === true && engaged === false && !status.realSendingEnabled;
   async function runOnce() {
     if (!isOwner || !ready || runBusy || switchBusy ||
-      !window.confirm("Run the booking agent once? Real sending is off. This run uses practice mode and may prepare drafts, approval requests, or internal booking updates.")) return;
+      !window.confirm("Run the booking agent once? Email is simulated. This run can prepare drafts, request approval and create, confirm or release holds in your band calendar.")) return;
     setRunBusy(true);
     setRunFeedback("");
     try {
@@ -124,15 +124,19 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
       <div>
         <h2 className="text-lg font-semibold">{!status ? "Agent status unavailable" : !status.settings.enabled ? "Agent OFF" :
           engaged ? "Agent stopped" : `Agent enabled · ${autonomy[status.settings.autonomyLevel]}`}</h2>
-        {engaged !== undefined && <p>{engaged ? "All automation paused" : "Automation can run again"}</p>}
+        {engaged !== undefined && <p>{engaged ? "Booking agent paused" : "Booking agent kill switch off"}</p>}
       </div>
       {canManage && (engaged !== true || isOwner) && <button className={engaged ? "sb-btn-secondary" : "sb-btn-primary"}
         type="button" disabled={switchBusy} onClick={() => void changeSwitch(!engaged)}>
         {engaged ? "Disengage kill switch" : "Engage kill switch"}
       </button>}
     </div>
+    <p className="text-sm leading-relaxed">
+      Agent emails are simulated. When enabled, the agent can create, confirm or release holds in your band calendar.
+      It can settle existing holds even during a channel pause. The booking agent has its own kill switch.
+    </p>
     {overview && status && <>
-      <p>Real sending: {status.realSendingEnabled ? "ON (deployment flag)" : "OFF (practice mode)"} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
+      <p>Live email flag: {status.realSendingEnabled ? "ON (deployment flag)" : "OFF (practice mode)"} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
       <h3 className="font-semibold">Today · {status.settings.timeZone}</h3>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {Object.entries({ "First pitches evaluated": status.today.pitched, Drafted: status.today.drafted,

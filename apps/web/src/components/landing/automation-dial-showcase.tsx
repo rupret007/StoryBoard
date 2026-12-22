@@ -30,7 +30,7 @@ const examples: Example[] = [
       approve: { status: "Waiting for your tap", body: "Review the practice reply in Approvals. The booking agent cannot email the venue." },
       auto: { status: "Simulated reply", body: "Preview the suggested response and check availability. No live email goes out." }
     },
-    hold: "Review fees, contracts and disputes yourself."
+    hold: "An enabled booking agent can create, confirm or release holds in your band calendar. It has a separate kill switch."
   },
   {
     icon: <Megaphone className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
@@ -41,7 +41,7 @@ const examples: Example[] = [
       approve: { status: "Waiting for your tap", body: "Review the caption. Check that your connected account supports live publishing. Check each account in Social after approval." },
       auto: { status: "Eligible for publishing", body: "This post fits the daily limit and falls outside quiet hours. Check each account in Social for the result." }
     },
-    hold: "Pause all blocks new automatic posts in one tap."
+    hold: "Pause channels to stop new automatic posts."
   },
   {
     icon: <MessageCircle className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
@@ -62,7 +62,7 @@ const guardrails = [
   "Opt-out checks for outreach",
   "Money, contract, and dispute holds",
   "Activity log for automation decisions",
-  "Pause new automatic actions"
+  "Pause automatic posts and replies"
 ];
 
 export function AutomationDialShowcase() {

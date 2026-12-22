@@ -241,7 +241,7 @@ test("top banner copy separates paused, human only, and Auto channels held by ca
   assert.match(quiet.detail, /Every Auto channel is held by the daily cap or quiet hours/);
   const capped = automationTopBannerCopy(describeAutomationState({ settings: all, today: { ...today, social_posts: 5 }, inQuietHours: false }));
   assert.match(capped.detail, /^2 of 3 Auto channels are within their limits/);
-  assert.equal(automationTopBannerCopy(describeAutomationState({ settings: { ...all, pausedAll: true }, today, inQuietHours: false })).title, "All automation paused");
+  assert.equal(automationTopBannerCopy(describeAutomationState({ settings: { ...all, pausedAll: true }, today, inQuietHours: false })).title, "Channel automation paused");
   assert.equal(automationTopBannerCopy(describeAutomationState({ settings: defaultBandAutomationSettings, today, inQuietHours: false })).title, "Human approval on all channels");
   for (const copy of [live, quiet, capped]) assert.doesNotMatch(copy.title + copy.detail, /[\u2013\u2014]/);
 });

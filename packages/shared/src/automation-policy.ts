@@ -366,8 +366,8 @@ export function formatAutomationRiskReason(reason: string): string {
 
 /** Plain-English summary of which channels can send on their own right now. */
 export function automationTopBannerCopy(state: Pick<ReturnType<typeof describeAutomationState>, "top" | "autoChannels" | "channels">) {
-  if (state.top === "paused") return { title: "All automation paused", detail: "Automatic runs are suspended on every channel. After you resume, eligible items can run on their own again." };
-  if (state.top === "human_only") return { title: "Human approval on all channels", detail: "Nothing sends on its own. Pause all locks automation if you need it off for sure." };
+  if (state.top === "paused") return { title: "Channel automation paused", detail: "Automatic posts and replies are paused." };
+  if (state.top === "human_only") return { title: "Human approval on all channels", detail: "No automatic posts or replies are enabled." };
   const total = state.channels.length;
   const active = state.channels.filter(row => row.state === "auto_active").length;
   const limits = "Booking email and social comment replies are simulated. Social posts need a connected account with live publishing enabled.";
@@ -424,7 +424,7 @@ export function describeAutomationChannelState(input: {
   }
   if (settings.pausedAll) {
     return { ...base, state: "paused", label: "Paused", autoSending: false,
-      explanation: "Pause all is on. Automatic runs are suspended." + limit };
+      explanation: "Automatic posts and replies are paused." + limit };
   }
   if (level === "APPROVE_FIRST") {
     return { ...base, state: "approve_first", label: "Approve first", autoSending: false,

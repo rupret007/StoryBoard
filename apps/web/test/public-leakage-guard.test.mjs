@@ -95,6 +95,7 @@ test("public automation examples distinguish simulations and approval from publi
     assert.doesNotMatch(copy, /one tap from you sends|tap approve, and it posts|posted inside your rules|dial any channel up|routine work goes out/i);
   }
   assert.doesNotMatch(read("feature-stories"), /pilot/i);
+  assert.match(dial, /booking agent can create, confirm or release holds/i);
   assert.match(dial, /nothing here sends or publishes/i);
   for (const copy of [dial, read("faq")]) {
     assert.match(copy, /check each account in Social/i);

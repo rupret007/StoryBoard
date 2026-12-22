@@ -53,13 +53,13 @@ test("overview shows default OFF, killed and enabled states and the server flags
   const { html, reads } = await render("owner");
   assert.deepEqual(reads, ["/setup-status", "/booking-agent/status", "/booking-profile/open-dates"]);
   assert.match(html, /<time dateTime="2030-06-07">.*<time dateTime="2030-06-08">/);
-  assert.match(html, /Agent OFF.*All automation paused.*Real sending: OFF \(practice mode\).*Scheduler: OFF/);
+  assert.match(html, /Agent OFF.*Booking agent paused.*Live email flag: OFF \(practice mode\).*Scheduler: OFF/);
   assert.match(html, /First pitches evaluated.*Sent \(mock\) \/ daily cap.*0 \/ 10.*Open escalations.*Follow-ups due now/);
   assert.match(html, /Disengage kill switch.*disabled="">Run once now/);
-  assert.match((await render("owner", { ...live, killSwitchEngaged: true })).html, /Agent stopped.*All automation paused/);
+  assert.match((await render("owner", { ...live, killSwitchEngaged: true })).html, /Agent stopped.*Booking agent paused/);
   assert.match((await render("owner", live)).html, /Agent enabled · Draft only.*Engage kill switch.*>Run once now/);
   assert.match((await render("owner", live, {}, { realSendingEnabled: true, schedulerEnabled: true })).html,
-    /Real sending: ON.*Scheduler: ON.*disabled="">Run once now/);
+    /Live email flag: ON.*Scheduler: ON.*disabled="">Run once now/);
 });
 
 test("stop and run controls respect roles, including failed status reads", async () => {
@@ -192,4 +192,15 @@ test("only owners see the collapsible sending health card, and Check now reads c
   await button.props.onClick();
   assert.equal(reads, 1);
   assert.match(renderToStaticMarkup(harness.render(props)), /DKIM.*pass.*SPF.*warn.*Set the sending IP.*DMARC.*fail.*Publish a DMARC record/);
+});
+
+test("booking agent separates mock mail from real internal changes at both controls", async () => {
+  for (const tab of ["settings", "overview"]) {
+    const { html } = await render("owner", live, { tab });
+    assert.match(html, /Agent emails are simulated/);
+    assert.match(html, /create, confirm or release holds/);
+    assert.match(html, /channel pause/i);
+    assert.doesNotMatch(html, /All automation paused|sends only when|human to send from Approvals/);
+    if (tab === "settings") assert.match(html, /Auto within limits - simulate eligible emails/);
+  }
 });

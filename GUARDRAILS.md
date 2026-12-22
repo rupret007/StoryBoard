@@ -662,3 +662,5 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Count social Auto approvals under the existing daily cap even on failure. Never label an approval as publication. Test the audit record, missing proof, simulated accounts in live bands and mixed targets. Direct owners to Social for each result.
 - Keep the Pro reply cell explicit about simulation even when read alone.
 - Name disposable workspace creation in the browser proof. Only the settings refresh is stubbed. Keep genuine settings changes and provider calls out of the test.
+- Simulated booking email can still lead to persistent hold changes. Disclose creation, confirmation and release on the demo, at the Settings pause control and before running or enabling Booking Agent. Never promise delivery in the autonomy menu.
+- A channel pause and the agent kill switch cover different work. Verify both labels including the Home summary and the agent control. Neither may claim to stop all automation.

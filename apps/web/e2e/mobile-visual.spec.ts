@@ -423,7 +423,7 @@ test("Home wraps long answers and shows paused, viewer and unavailable states", 
     const paused = await page.request.post(api + "/automation/pause", { headers: { origin: web, "x-artist-id": id } });
     expect(paused.ok(), await paused.text()).toBe(true);
     await page.reload();
-    await expect(hub.getByText("All automation paused")).toBeVisible();
+    await expect(hub.getByText("Channel automation paused")).toBeVisible();
     await capture("00-paused");
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2', ["viewer", id]);
     await page.reload();

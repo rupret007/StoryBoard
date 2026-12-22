@@ -37,12 +37,12 @@ test("a failed load offers a one-tap Retry that re-fetches /automation", () => {
 
 test("the top banner distinguishes paused, auto active, and human approval only", () => {
   const policy = readFileSync(new URL("../../../packages/shared/src/automation-policy.ts", import.meta.url), "utf8");
-  assert.match(policy, /"All automation paused"/);
+  assert.match(policy, /"Channel automation paused"/);
   assert.match(policy, /`Auto active on \$\{state\.autoChannels\} of \$\{total\} channels`/);
   assert.match(card, /automationTopBannerCopy\(state\)\.title/);
   assert.match(card, /automationTopBannerCopy\(state\)\.detail/);
-  assert.match(card, /Pause all automation/);
-  assert.match(card, /Resume automation/);
+  assert.match(card, /Pause channels/);
+  assert.match(card, /Resume channels/);
   assert.match(card, /Quiet hours active now/);
 });
 
@@ -106,4 +106,10 @@ test("an Auto post claim is an approval even if execution later fails", () => {
   }
   assert.equal(receiptStatus({ action, delivery: "simulated" }).label, "Simulation only");
   assert.equal(receiptStatus({ action, delivery: "sent" }).label, "Sent");
+});
+
+test("Settings describes the separate booking switch and persistent effects even while paused", () => {
+  assert.match(card, /booking agent can create, confirm or release holds/i);
+  assert.match(card, /separate kill switch/i);
+  assert.doesNotMatch(card, /Pause all automation|All automation paused/);
 });

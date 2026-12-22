@@ -336,17 +336,21 @@ export function ControlledAutomationCard({
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               {automationTopBannerCopy(state).detail}
             </p>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              The booking agent can create, confirm or release holds in your calendar. Pausing these channels
+              still lets an enabled agent settle existing holds. Stop it with its separate kill switch in Booking Agent.
+            </p>
           </div>
           {canEdit ? (
             paused ? (
               <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busy}
-                onClick={() => send("/automation/resume", { method: "POST" }, "Automation resumed.")}>
-                <Play className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Resume automation"}
+                onClick={() => send("/automation/resume", { method: "POST" }, "Channel automation resumed.")}>
+                <Play className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Resume channels"}
               </button>
             ) : (
               <button type="button" className="sb-btn-secondary min-h-11 w-full sm:w-auto" disabled={busy}
-                onClick={() => send("/automation/pause", { method: "POST" }, "All automation paused.")}>
-                <Pause className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Pause all automation"}
+                onClick={() => send("/automation/pause", { method: "POST" }, "Channel automation paused.")}>
+                <Pause className="h-4 w-4" aria-hidden /> {busy ? "Saving..." : "Pause channels"}
               </button>
             )
           ) : null}

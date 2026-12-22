@@ -98,6 +98,10 @@ test("a disposable owner workspace shows reply limits and distinguishes approval
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(card.getByTestId("automation-kill-switch")).toContainText("replies are simulated", { timeout: 1200 });
   }).toPass({ timeout: 12000 });
+  const pause = card.getByTestId("automation-kill-switch");
+  await expect(pause).toContainText("separate kill switch");
+  await pause.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-scope.png" });
   await expect(booking).toContainText("No message reaches");
   await expect(card.getByTestId("automation-explain-social_posts")).toContainText("live publishing");
   await expect(card.getByTestId("automation-explain-social_replies")).toContainText("No message reaches");
@@ -112,4 +116,13 @@ test("a disposable owner workspace shows reply limits and distinguishes approval
   await recent.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-receipt.png" });
+
+  await page.goto("/booking-agent?tab=settings");
+  const notice = page.getByText("Agent emails are simulated", { exact: false });
+  await expect(notice).toContainText("create, confirm or release holds");
+  await expect(notice).toContainText("channel pause");
+  await expect(page.locator('select[name="autonomyLevel"]')).toContainText("simulate eligible emails");
+  await notice.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/claims-booking.png" });
 });
