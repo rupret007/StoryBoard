@@ -247,3 +247,40 @@ test("two methods on one band day keep the time, recipient and evidence kind tog
     }
   }
 });
+
+for (const uncertain of [false, true]) {
+  test("the latest " + (uncertain ? "uncertain" : "failed") + " attempt stays paired with its campaign", async () => {
+    const attempt = (id, iso, unknown) => {
+      const createdAt = new Date(iso);
+      return {
+        id, status: "ready", followUpDueAt: null, followUpCount: 0, manualSendReportedAt: null, updatedAt: createdAt,
+        contact: { artistId: "band-a", email: "booker@example.test" }, opportunity: null,
+        campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+        replies: [], deliveries: [{ status: unknown ? "pending" : "failed", sentAt: null, createdAt,
+          approval: { id: "ap-" + id, artistId: "band-a", status: unknown ? "approved" : "executed",
+            payload: {}, executionAttemptedAt: createdAt } }]
+      };
+    };
+    const latest = attempt("current", "2026-06-14T22:00Z", uncertain);
+    const old = attempt("prior", "2026-06-10T22:00Z", uncertain);
+    old.updatedAt = new Date("2026-06-15T00:00Z");
+    const other = attempt("older-today", "2026-06-14T17:00Z", uncertain);
+    const extra = uncertain ? [attempt("known", "2026-06-15T06:00Z", false)] : [];
+    const alias = prospect({ id: "alias", name: "A duplicate", campaignRecipients: [other], websiteUrl: "https://musicbrainz.org/artist" });
+    for (const campaignRecipients of [[old, latest, ...extra], [...extra, latest, old]]) {
+      const venue = prospect({ campaignRecipients });
+      for (const rows of [[venue], [venue, alias], [alias, venue]]) {
+        const { client: db, writes } = client(fixturesFor(rows));
+        const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T15:00Z"));
+        const [action] = desk.venues;
+        assert.equal(action.bucket, "blocked");
+        assert.equal(action.href, "/booking?tab=campaigns#campaign-recipient-current");
+        assert.equal(action.venueName, venue.name);
+        assert.equal(action.evidenceDate, "2026-06-14");
+        assert.match(action.reason, uncertain ? /unconfirmed/ : /failed/);
+        assert.doesNotMatch(JSON.stringify(desk), /T22:00|blockedAttemptAt/);
+        assert.deepEqual(writes, []);
+      }
+    }
+  });
+}
