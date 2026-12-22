@@ -42,10 +42,8 @@ function reviewableReply(row: ApprovalLifecycleItem) {
   const data = row.payload;
   if (row.status !== "approved" || row.actionType !== "outbound_email_batch" || row.executionAttemptedAt ||
       !["none", "pending"].includes(row.executionState) || !isRecord(data) || data.bookingAgentCompliance ||
-      !(data.bookingReplyId || data.quietNudgeFor) || data.campaign || !Array.isArray(data.drafts) || data.drafts.length !== 1) return null;
-  const draft = data.drafts[0];
-  const message = isRecord(draft) ? draft.message : null;
-  return isRecord(message) && typeof message.body === "string" && message.body.length <= 10000 ? message.body : null;
+      !(typeof data.bookingReplyId === "string" || typeof data.quietNudgeFor === "string") || data.campaign || !Array.isArray(data.drafts) || data.drafts.length !== 1) return false;
+  return true;
 }
 
 export function ApprovalsClient({
@@ -144,13 +142,11 @@ export function ApprovalsClient({
   }
 
   async function returnToReview(row: ApprovalLifecycleItem) {
-    const body = reviewableReply(row);
-    if (!body) return;
+    if (!reviewableReply(row)) return;
     const failure = "Refresh Approvals to check this draft before trying again.";
     await runAction(row.id, "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.", async () => {
       const result = await apiFetch<{ outcome: string; approval?: ApprovalRequest }>(`/approvals/${row.id}/content`, {
-        method: "PATCH", headers: reviewedAction(row, "return-to-review").headers,
-        json: { expectedRevision: row.revision, body }
+        ...reviewedAction(row, "return-to-review", { returnToReview: true }), method: "PATCH"
       });
       if (!["applied", "duplicate"].includes(result.outcome) || result.approval?.id !== row.id ||
           result.approval?.revision !== row.revision + 1 || result.approval?.status !== "pending") throw new Error(failure);

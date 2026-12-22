@@ -333,7 +333,12 @@ export class ApprovalsController {
     const artistId = await this.artistId(operator.id, req, header);
     await this.authorize(operator, artistId, id, "edit");
     const key = req.headers?.["idempotency-key"];
-    const parsed = approvalContentEditSchema.safeParse(key ? { ...(body as object), idempotencyKey: key } : body);
+    const data = key ? { ...(body as object), idempotencyKey: key } : body;
+    const reset = reviewSchema.extend({ returnToReview: z.literal(true) }).strict().safeParse(data);
+    if (reset.success) {
+      return this.present(operator.id, artistId, await this.approvals.decisions.returnToReview(artistId, id, operator, reset.data));
+    }
+    const parsed = approvalContentEditSchema.safeParse(data);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.present(operator.id, artistId, await this.approvals.decisions.edit(artistId, id, operator, parsed.data));
   }
