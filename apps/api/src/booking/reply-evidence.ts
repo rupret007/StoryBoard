@@ -1,4 +1,4 @@
-import { isLoggedReplyThread, parseQuietNudgeSourceKey } from "@storyboard/shared";
+import { LOGGED_REPLY_THREAD_PREFIX, isLoggedReplyThread, parseQuietNudgeSourceKey } from "@storyboard/shared";
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -33,7 +33,7 @@ export function replyScope(artistId: string): Prisma.BookingReplyWhereInput {
 export const answerSelect = {
   id: true, artistId: true, opportunityId: true, deliveryId: true, recipientId: true,
   providerThreadId: true, providerMessageId: true, receivedAt: true, fromEmail: true,
-  answerRecord: true, processingStatus: true, updatedAt: true,
+  createdAt: true, analysisMode: true, answerRecord: true, processingStatus: true, updatedAt: true,
   recipient: { select: {
     campaign: { select: { artistId: true } }, prospect: { select: { artistId: true, name: true } },
     contact: { select: { artistId: true, fullName: true, email: true } },
@@ -41,6 +41,17 @@ export const answerSelect = {
   } }
 } as const;
 type Reply = Prisma.BookingReplyGetPayload<{ select: typeof answerSelect }>;
+
+export const replyOrder = [{ receivedAt: "desc" }, { createdAt: "desc" }, { id: "asc" }] satisfies Prisma.BookingReplyOrderByWithRelationInput[];
+type Stamp = Pick<Reply, "receivedAt" | "createdAt" | "analysisMode" | "providerMessageId">;
+const logged = (r: Stamp) => r.analysisMode === "logged" && r.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX);
+
+// Backdated entries share a noon timestamp. Only local records can use entry
+// order to break a tie. A provider timestamp never implies a delivery order.
+export function replyAfter(next: Stamp, prior: Stamp) {
+  return next.receivedAt > prior.receivedAt || (next.receivedAt.getTime() === prior.receivedAt.getTime() &&
+    logged(next) && logged(prior) && next.createdAt > prior.createdAt);
+}
 
 export function contactAddress(email: string | null | undefined) {
   return email?.trim().toLowerCase() || null;
@@ -110,7 +121,7 @@ function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
   // Two older drafts can be reconciled sequentially, never through a single report.
   const pair = followUp && remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
   const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
-  const state = stored.invalid ? "changed" : newer ? "newer" : tied || ambiguous ? "uncertain"
+  const state = newer ? "newer" : stored.invalid ? "changed" : tied || ambiguous ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt, a.resolution])]);
   // A person can report an answer independently of multiple known drafts. Do not
@@ -215,23 +226,26 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
       }
     }
   }
-  const latest = new Map<string, number>();
-  const tied = new Set<string>();
-  const keys = (r: Reply) => [JSON.stringify([r.recipientId, r.providerThreadId]), ...(r.opportunityId ? [r.opportunityId] : [])];
+  const groups = new Map<string, Reply[]>();
   for (const r of replies) {
-    const at = r.receivedAt.getTime();
-    for (const key of keys(r)) {
-      const prior = latest.get(key);
-      if (prior === at) tied.add(key);
-      if (prior === undefined || prior < at) {
-        latest.set(key, at);
-        tied.delete(key);
-      }
+    for (const key of [JSON.stringify([r.recipientId, r.providerThreadId]), r.opportunityId]) {
+      if (!key) continue;
+      const group = groups.get(key) ?? [];
+      group.push(r);
+      groups.set(key, group);
     }
   }
+  const superseded = new Set<string>();
+  const tied = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const newest = group.reduce((a, b) => replyAfter(b, a) ? b : a);
+    const candidates = group.filter(r => !replyAfter(newest, r));
+    for (const r of group) if (replyAfter(newest, r)) superseded.add(r.id);
+    if (candidates.length > 1) for (const r of candidates) tied.add(r.id);
+  }
   return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [],
-    keys(r).some(key => latest.get(key)! > r.receivedAt.getTime()),
-    keys(r).some(key => tied.has(key) && latest.get(key) === r.receivedAt.getTime()))]));
+    superseded.has(r.id), tied.has(r.id))]));
 }
 
 export async function lockReply(tx: Db, artistId: string, id: string) {
@@ -247,12 +261,12 @@ function assertScope(artistId: string, r: Reply) {
 }
 
 export async function assertLatest(tx: Db, artistId: string, r: Reply) {
-  const newer = await tx.bookingReply.findFirst({ where: {
+  const others = await tx.bookingReply.findMany({ where: {
     artistId, id: { not: r.id }, receivedAt: { gte: r.receivedAt },
     OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
       ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
-  }, select: { id: true } });
-  if (newer) throw new ConflictException("This conversation changed. Check the latest message.");
+  }, select: { receivedAt: true, createdAt: true, providerMessageId: true, analysisMode: true } });
+  if (others.some(other => !replyAfter(r, other))) throw new ConflictException("This conversation changed. Check the latest message.");
 }
 
 /** An approved reply must still belong to the original question before the provider claim. */

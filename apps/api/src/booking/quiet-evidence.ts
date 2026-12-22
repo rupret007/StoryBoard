@@ -2,7 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import { isLoggedReplyThread, parseQuietNudgeSourceKey, quietDecision, QUIET_NUDGE_PREFIX, type QuietDecision, type QuietStage } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
-import { answerSelect, contactAddress, draftState, lockReply, replyScope, reportsOf } from "./reply-evidence";
+import { answerSelect, contactAddress, draftState, lockReply, replyOrder, replyAfter, replyScope, reportsOf } from "./reply-evidence";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
 type Tx = Prisma.TransactionClient;
@@ -39,7 +39,7 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
     select: {
       ...answerSelect, subject: true
     },
-    orderBy: [{ receivedAt: "desc" }, { id: "asc" }]
+    orderBy: replyOrder
   });
   const approvals = await db.approvalRequest.findMany({
     where: {
@@ -58,7 +58,7 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
     const latest = own[0] ?? null;
     const stored = latest && reportsOf(latest);
     // Reports belong to one inbound. Never transfer an answer to another date or thread.
-    const ambiguous = latest && own[1]?.receivedAt.getTime() === latest.receivedAt.getTime();
+    const ambiguous = latest && own.some(other => other.id !== latest.id && !replyAfter(latest, other));
     const last = !stored?.invalid && !ambiguous ? stored?.reports.at(-1) : null;
     const lastOurAt = last ? new Date(last.at) : null;
     const nudgesSent = own.reduce((n, reply) => n + Math.max(0, reportsOf(reply).reports.length - 1), 0);

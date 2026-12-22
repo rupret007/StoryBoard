@@ -1,4 +1,4 @@
-import { answerEvidence, answerSelect, checkReplyDraft, lockReply, replyScope } from "./reply-evidence";
+import { answerEvidence, answerSelect, checkReplyDraft, lockReply, replyOrder, replyScope } from "./reply-evidence";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
@@ -55,7 +55,7 @@ export class ReplyTriageService {
           ...answerSelect, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
           confidence: true, analysisMode: true
         },
-        orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+        orderBy: replyOrder,
         take: READ_LIMIT
       }),
       db.bookingAgentReply.findMany({
@@ -75,11 +75,12 @@ export class ReplyTriageService {
     );
 
     return [
-      ...campaignReplies.map((reply) => {
+      // Earlier questions remain in the inbox history. Only the current one needs a decision.
+      ...campaignReplies.filter(reply => answers.get(reply.id)?.view.state !== "newer").map((reply) => {
         const { view } = answers.get(reply.id)!;
         const decision = triageCampaignReply({
           id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
-          answer: view.state === "waiting" ? "waiting" : view.state === "answered" || (view.state === "newer" && view.last) ? "answered" : "none", proposedDate: reply.proposedDate
+          answer: view.state === "waiting" ? "waiting" : view.state === "answered" ? "answered" : "none", proposedDate: reply.proposedDate
         });
         const read = readReplyIntent({
           source: "campaign", stored: reply.intent, confidence: reply.confidence,
@@ -98,7 +99,6 @@ export class ReplyTriageService {
         }, read);
         // Uncertain intent must not erase a warning about an existing draft.
         if (view.state === "none" || view.state === "answered" || view.state === "waiting" || reply.processingStatus === "archived") return item;
-        if (view.state === "newer") return { ...item, canPrepareReply: false, nextStep: view.next };
         return { ...item, state: "needs_you" as const, canPrepareReply: false, nextStep: view.next };
       }),
       ...agentReplies.map((reply) => {

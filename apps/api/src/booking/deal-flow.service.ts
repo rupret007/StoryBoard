@@ -31,7 +31,7 @@ import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generat
 import { ApprovalsService } from "../approvals/approvals.service";
 import { eventLocalDate } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
-import { answerSelect, assertLatest, contactAddress, replyScope } from "./reply-evidence";
+import { answerSelect, assertLatest, contactAddress, replyAfter, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
 import { releaseBookingHold } from "./booking-holds.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
@@ -177,7 +177,7 @@ export class DealFlowService {
     // Only a member-logged record has a local message ID and no email sender.
     const sameSender = (row: typeof source) => contactAddress(row.fromEmail) === contactAddress(to) ||
       (row.analysisMode === "logged" && row.fromEmail === "" && row.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX));
-    if (source.id !== current.id && (source.receivedAt >= current.receivedAt ||
+    if (source.id !== current.id && (!replyAfter(current, source) ||
         current.recipientId !== source.recipientId || current.deliveryId !== source.deliveryId ||
         current.providerThreadId !== source.providerThreadId || !sameSender(current) || !sameSender(source))) {
       throw new ConflictException("Check who replied and which conversation it belongs to. Open the latest message in Booking before replying manually.");
