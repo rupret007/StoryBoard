@@ -32,6 +32,8 @@ test("visitors see delivery limits before joining, at each setting and beside Pr
   await expect(dial.getByText("Simulated reply", { exact: true })).toHaveCount(2);
   await expect(dial).toContainText("Check the receipt");
   await dial.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.evaluate(() => window.scrollBy({ top: -64, behavior: "instant" }));
+  expect((await dial.getByText("Controlled Automation", { exact: true }).boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(70);
   await shot("auto");
   const pricing = page.locator("#pricing");
   await expect(pricing).toContainText("Simulated booking email and social comment replies");

@@ -658,3 +658,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - An example post held under Auto within rules needs a reason. Show the daily limit and the required human review together.
 - Keep the Terms and Privacy explanations of social publishing together. Test both pages on a phone for the default review step, standing owner approval and the live connection requirement.
 - Settings must distinguish a configured Auto rule from a live delivery. Keep both reply channels labeled as simulated at every level, including pause, caps and quiet hours. Check the owner banner and actual phone screen.
+- Check approval wording in the legal page test as well as the landing page test. Keep the phone capture below the sticky header so the automation label is visible.
