@@ -484,3 +484,22 @@ test("planning outreach, replies and later promotion keeps the original market a
   assert.match(render(missing).question,/year/i);
   assert.deepEqual(render({...missing,year:"2027"}),render(goal));
 });
+
+test("May as a bare month remains a choice in any pair", () => {
+  for (const month of shared.bookingMonths.filter(month => month !== "May")) {
+    for (const window of ["May or " + month, "May and " + month, month + " or May", "May/" + month]) {
+      const plan = parse("Find us a Friday opening slot in Tulsa " + window + " 2027");
+      assert.equal(plan.month,"",window);
+      assert.equal(render(plan).body,undefined,window);
+    }
+  }
+  assert.match(render(parse("Find us a Friday opening slot in Tulsa May or June 2027")).question,/which month/i);
+});
+
+for (const after of ["maybe Austin", "plus Austin", "possibly Austin", "also Austin", "perhaps Austin", "alternatively Austin"]) {
+  test("a second place needs no comma: " + after, () => {
+    const plan = parse("Find us an opening slot in Tulsa in March 2027 " + after);
+    assert.equal(plan.city,"");
+    assert.equal(render({...plan,days:[5]}).body,undefined);
+  });
+}

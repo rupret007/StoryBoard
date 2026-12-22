@@ -189,3 +189,9 @@ test("secondary booking and hold words cannot trigger a proposal instead of a pr
     assert.notEqual(answerModule.askIntent(message).kind,"booking_request",message);
   }
 });
+
+test("lookups from last season or last month keep their prior intent", () => {
+  for (const when of ["summer","spring","winter","autumn","fall","March","May","November","Friday","weekend"]) {
+    assert.equal(answerModule.askIntent("Find a show in Tulsa last " + when).kind,"overview",when);
+  }
+});

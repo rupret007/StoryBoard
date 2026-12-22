@@ -264,3 +264,9 @@ test("a second request about the booking contact or holds never starts a command
     assert.equal(result.suggestGrokBot,false);
   }
 });
+
+test("the drawer keeps last summer and last March in chat", () => {
+  for (const when of ["summer","March"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show in Tulsa last " + when).route,"chat",when);
+  }
+});
