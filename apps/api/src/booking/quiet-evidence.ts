@@ -2,7 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import { isLoggedReplyThread, parseQuietNudgeSourceKey, quietDecision, QUIET_NUDGE_PREFIX, type QuietDecision, type QuietStage } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
-import { answerSelect, draftState, lockReply, replyScope, reportsOf } from "./reply-evidence";
+import { answerSelect, contactAddress, draftState, lockReply, replyScope, reportsOf } from "./reply-evidence";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
 type Tx = Prisma.TransactionClient;
@@ -44,9 +44,9 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
   const approvals = await db.approvalRequest.findMany({
     where: {
       artistId, actionType: "outbound_email_batch",
-      OR: [{ opportunityId: { in: ids } }, { sourceKey: { startsWith: QUIET_NUDGE_PREFIX } }]
+      sourceKey: { startsWith: QUIET_NUDGE_PREFIX }
     },
-    select: { id: true, status: true, executionState: true, payload: true, sourceKey: true, opportunityId: true }
+    select: { id: true, status: true, executionState: true, payload: true, sourceKey: true }
   });
   const blocked = await doNotContactVenues(db, artistId, opportunities.map((row) => row.venueId));
   return opportunities.map((opportunity) => {
@@ -63,15 +63,12 @@ export async function quietCandidates(db: Tx, artistId: string, now: Date, oppor
     let openNudge = false;
     for (const approval of approvals) {
       const nudge = parseQuietNudgeSourceKey(approval.sourceKey);
-      if (nudge?.opportunityId === opportunity.id) {
-        nudgeAttempts = Math.max(nudgeAttempts, nudge.step);
-      }
+      if (nudge?.opportunityId !== opportunity.id) continue;
+      nudgeAttempts = Math.max(nudgeAttempts, nudge.step);
       const payload = approval.payload;
-      if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
-      // A counter or another booking draft is not an attempt to follow up on this message.
-      if (nudge?.opportunityId === opportunity.id) {
-        if (payload.quietReplyId && payload.quietReplyId !== latest?.id) continue;
-      } else if (!latest || approval.opportunityId !== opportunity.id || payload.bookingReplyId !== latest.id) continue;
+      // Legacy attempts without a reply ID still need review before retrying.
+      if (payload && typeof payload === "object" && !Array.isArray(payload) &&
+          payload.quietReplyId && payload.quietReplyId !== latest?.id) continue;
       if (approval.id === excludeApproval || counted.has(approval.id)) continue;
       if (draftState(approval)) openNudge = true;
     }
@@ -117,7 +114,7 @@ export async function assertQuietDraftCurrent(
   const reply = current?.reply;
   if (!current || !reply?.email || current.decision.state !== "quiet" || current.decision.step !== payload.step ||
       current.stage !== payload.quietStage || current.revision !== payload.answerRevision ||
-      reply.id !== payload.quietReplyId || reply.email !== messages[0]?.to ||
+      reply.id !== payload.quietReplyId || !messages[0] || contactAddress(reply.email) !== contactAddress(messages[0].to) ||
       (isLoggedReplyThread(reply.providerThreadId) ? undefined : reply.providerThreadId) !== messages[0].threadId) throw stale();
   await assertVenuesContactable(tx, artistId, [current.venueId], "Nothing was sent.");
   await assertRecipientsContactable(tx, artistId, [reply.recipientId], "Nothing was sent.");

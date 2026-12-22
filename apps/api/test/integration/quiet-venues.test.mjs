@@ -323,5 +323,14 @@ test("reply claim: a subsequent deal counter on the same inbound does not count 
   const list = await ctx.quiet.list(artistId, now);
   assert.equal(list.quiet.length, 1);
   assert.equal(list.quiet[0].daysQuiet, 5);
-  assert.equal((await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now)).step, 1);
+  const row = await client.bookingReply.findFirstOrThrow({ where: { artistId, id: reply.id }, select: answerSelect });
+  assert.equal((await answerEvidence(client, artistId, [row])).get(reply.id).view.state, "answered");
+  const { approval, step } = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
+  assert.equal(step, 1);
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+  await afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+  await record(ctx, reply, new Date(), "follow_up");
+  const next = await ctx.quiet.list(artistId, new Date(now.getTime() + 6 * DAY));
+  assert.deepEqual(next.quiet.map(item => item.step), [2]);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
 });

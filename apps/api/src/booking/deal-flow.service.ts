@@ -10,6 +10,7 @@ import {
   dealDay,
   dealNextStep,
   dealTaskKey,
+  isLoggedReplyThread,
   isOpenDealStatus,
   OFFER_TRAVEL_CATEGORY,
   offerChecks,
@@ -525,7 +526,7 @@ export class DealFlowService {
         title: `Draft counter to ${deal.title}`,
         actionType: "outbound_email_batch",
         payload: {
-          drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(thread ? { threadId: thread.providerThreadId } : {}) } }],
+          drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(thread && !isLoggedReplyThread(thread.providerThreadId) ? { threadId: thread.providerThreadId } : {}) } }],
           ...(thread ? { bookingReplyId: thread.id } : {}),
           dealCounterFor: deal.id
         },
@@ -638,7 +639,7 @@ export class DealFlowService {
           title: `Draft acceptance to ${deal.title}`,
           actionType: "outbound_email_batch",
           payload: {
-            drafts: [{ message: { to, subject: preview.subject, body: preview.body, ...(thread ? { threadId: thread.providerThreadId } : {}) } }],
+            drafts: [{ message: { to, subject: preview.subject, body: preview.body, ...(thread && !isLoggedReplyThread(thread.providerThreadId) ? { threadId: thread.providerThreadId } : {}) } }],
             ...(thread ? { bookingReplyId: thread.id } : {})
           },
           opportunityId: deal.opportunityId,

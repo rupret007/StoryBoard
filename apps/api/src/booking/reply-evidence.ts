@@ -42,10 +42,14 @@ export const answerSelect = {
 } as const;
 type Reply = Prisma.BookingReplyGetPayload<{ select: typeof answerSelect }>;
 
+export function contactAddress(email: string | null | undefined) {
+  return email?.trim().toLowerCase() || null;
+}
+
 function bindingOf(r: Reply) {
   const c = r.recipient;
   return hash([r.artistId, r.id, r.opportunityId, r.deliveryId, r.recipientId, r.providerThreadId,
-    r.providerMessageId, r.receivedAt, r.fromEmail, c.opportunityId, c.contactId, c.prospectId, c.contact?.email]);
+    r.providerMessageId, r.receivedAt, r.fromEmail, c.opportunityId, c.contactId, c.prospectId, contactAddress(c.contact?.email)]);
 }
 
 export function reportsOf(r: Reply) {
@@ -92,7 +96,9 @@ const instructions = {
 function evidence(r: Reply, rows: Draft[], newer: boolean) {
   const stored = reportsOf(r);
   const last = stored.reports.at(-1);
-  const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id));
+  // Once answered, only a follow-up to this question can advance its reminder clock.
+  const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id) &&
+    (!last || envelope.safeParse(row.payload).data?.quietReplyId === r.id));
   const draft = remaining[0];
   const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
   const state = stored.invalid ? "changed" : newer ? "newer" : remaining.length > 1 ? "uncertain"
@@ -181,7 +187,8 @@ export async function assertReplyDraftCurrent(tx: Db, artistId: string, id: stri
   assertScope(artistId, r);
   await assertLatest(tx, artistId, r);
   const thread = isLoggedReplyThread(r.providerThreadId) ? undefined : r.providerThreadId;
-  if (messages.length !== 1 || messages[0]?.threadId !== thread || messages[0]?.to !== r.recipient.contact?.email ||
+  if (messages.length !== 1 || messages[0]?.threadId !== thread || !contactAddress(messages[0]?.to) ||
+      contactAddress(messages[0]?.to) !== contactAddress(r.recipient.contact?.email) ||
       r.opportunityId !== opportunityId || r.processingStatus === "archived") {
     throw new ConflictException("This conversation changed. Check the contact and thread before drafting.");
   }
