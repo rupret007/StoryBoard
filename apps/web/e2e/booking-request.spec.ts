@@ -85,6 +85,10 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await button("Ask").click();
     await expect(panel).toContainText("Which year");
     await expect(button("Preview pitch")).toBeDisabled();
+    const thursday = button("Thursday");
+    await expect(thursday).toHaveAttribute("aria-pressed", "true");
+    expect((await thursday.boundingBox())!.height).toEqual((await button("Wednesday").boundingBox())!.height);
+    expect(await thursday.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await shot("year");
     await panel.getByRole("textbox", { name: "Year", exact: true }).fill(year);
     await button("Preview pitch").click();
