@@ -208,3 +208,45 @@ test("profile promo and writing preferences survive unrelated partial updates", 
   const { profile } = await service.get("band-a");
   for (const [key, value] of Object.entries(promo)) assert.deepEqual(profile[key], value);
 });
+
+test("source suggestions require a fresh, unambiguous city and name match and never enrich a pitch", async () => {
+  const { possibleArtistSource } = require("../dist/booking/public-artist-sources.js");
+  const now = new Date("2026-12-21T12:00:00Z");
+  assert.ok(possibleArtistSource("  STEPMOM ", "Oklahoma City", now));
+  assert.equal(possibleArtistSource("stepmom", "Austin", now), null);
+  assert.equal(possibleArtistSource("stepmom", null, now), null);
+  assert.equal(possibleArtistSource("stepmom trio", "Oklahoma City", now), null);
+  assert.equal(possibleArtistSource("stepmom", "Oklahoma City", new Date("2028-01-01")), null);
+  const data = [
+    { id: "1", artistId: "a", name: "stepmom", homeCity: "Oklahoma City", kind: "band" },
+    { id: "2", artistId: "a", name: "Tar Creek", homeCity: "Oklahoma City", kind: "promoter" },
+    { id: "3", artistId: "a", name: "terrible thieves", homeCity: "Oklahoma City", kind: "band", link: "https://bandcamp.com/" },
+    { id: "4", artistId: "a", name: "Tar Creek", homeCity: "Oklahoma City", kind: "band", contact: { email: "a@fixture.example.test", artistId: "a" } },
+    { id: "5", artistId: "b", name: "Foreign", homeCity: "Oklahoma City", kind: "band", link: "https://musicbrainz.org/" }
+  ];
+  const empty = { findMany: () => [] };
+  const api = new OutreachIntelligenceService({ client: {
+    artist: { findUniqueOrThrow: () => ({ name: "Example Act", slug: "fixture" }) },
+    bookingProspect: { findMany: () => [{ id: "hall", name: "Hall", city: "Example City", websiteUrl: "https://bandcamp.com/music",
+      venue: { artistId: "b", capacity: 101, genres: ["Foreign"] }, campaignRecipients: [] }] },
+    networkConnection: { findMany: ({ where }) => data.filter(row => row.artistId === where.artistId)
+      .map(row => ({ ...row, genres: ["rock"], touches: [] })) },
+    bookingOptOut: empty, venue: empty, bookingCampaignRecipient: empty
+  } });
+  const { plan } = await api.workspace("a", now);
+  const rows = [...plan.wave1, ...plan.wave2];
+  const byId = id => rows.find(row => row.id === id);
+  assert.equal(byId("1").possibleSource.url, "https://stepmomband.com/about");
+  assert.deepEqual(byId("1").genres, ["rock"]);
+  const { generateTailoredPitch } = require("@storyboard/shared");
+  const pitch = generateTailoredPitch(byId("1"), { bandName: "Example Act" });
+  assert.doesNotMatch(pitch.subject + pitch.body, /stepmomband|art punk/i);
+  assert.equal(byId("2").possibleSource, null);
+  assert.equal(byId("3").possibleSource, null);
+  assert.equal(byId("3").savedLink, "https://bandcamp.com/");
+  assert.equal(byId("4").sample, true);
+  assert.equal(byId("4").possibleSource, null);
+  assert.equal(byId("hall").savedLink, "https://bandcamp.com/music");
+  assert.equal(byId("hall").capacity, null);
+  assert.doesNotMatch(JSON.stringify(rows), /Foreign|musicbrainz/);
+});

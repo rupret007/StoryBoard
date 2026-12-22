@@ -1,3 +1,4 @@
+import { safeExternalUrl } from "./provenance";
 import { bandDay, bandTimeZone } from "./band-time";
 import type { ArtistBookingProfileInput } from "./schemas/booking-acquisition";
 import { dateTimeLocalToIso } from "./zoned-date-time";
@@ -10,6 +11,9 @@ export type OutreachTarget = {
   city?: string | null;
   genres?: string[];
   capacity?: number | null;
+  sample?: boolean;
+  savedLink?: string | null;
+  possibleSource?: { url: string; checked: string; style: string } | null;
   notes?: string | null;
   oversizedHeadlinerRoom?: boolean;
   hasEmail?: boolean;
@@ -23,6 +27,16 @@ export type OutreachTarget = {
   followUpDueAt?: string | null;
   window?: string;
 };
+
+/** A profile is an intentional outbound click. Never forward credentials, tokens or local destinations. */
+export function outreachProfileLink(value: string | null | undefined): string | null {
+  if (!value || !/^https:\/\//i.test(value) || /[?#\\]/.test(value) || /\p{Cc}/u.test(value)) return null;
+  const href = safeExternalUrl(value);
+  if (!href) return null;
+  const { hostname, port } = new URL(href);
+  if (port || !/\.[a-z]{2,}$/i.test(hostname) || /\.(?:local|lan|internal|home|arpa|onion)$/i.test(hostname)) return null;
+  return href;
+}
 
 export const outreachStages = {
   queued: "Ready for review",

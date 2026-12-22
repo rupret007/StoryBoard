@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Copy } from "lucide-react";
-import { describeTaskDueDate, outreachStages, type OutreachWorkspace } from "@storyboard/shared";
+import { describeTaskDueDate, outreachProfileLink, outreachStages, type OutreachWorkspace } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { scopedApiFetch } from "@/lib/api";
 
@@ -25,6 +25,63 @@ function statusLabel(row: Lead) {
     if (row.status === "approval_requested") return "Waiting for approval";
   }
   return outreachStages[row.stage];
+}
+
+/** Keep the user's place in the wave. Opening a profile never calls the draft endpoint. */
+function leadProfile(row: Lead) {
+  const saved = row.sample ? null : outreachProfileLink(row.savedLink);
+  const source = !saved && !row.sample && row.kind === "band" ? row.possibleSource : null;
+  const href = saved ?? outreachProfileLink(source?.url);
+  const { genreFit, roomFit, contactQuality, swapPotential } = row.breakdown;
+  const factors: [number, string][] = [
+    [genreFit, genreFit === 30 ? "Matching genre tag" : genreFit === 10 ? "Genre unknown" : "No matching genre tag"],
+    [roomFit, roomFit === 15 ? "Capacity or target unknown" : roomFit === 30 ? "Room size fits" : "Outside target size"],
+    [contactQuality, row.hasEmail ? "Email on file" : row.hasContact ? "Contact on file" : "No contact on file"],
+    [swapPotential, row.showSwap ? "Show trade request on file" : swapPotential === 20 ? "Your show swap preference" : swapPotential ? "Potential show swap" : "No show swap signal"]
+  ];
+  return (
+    <details className="min-w-0" data-testid="outreach-profile">
+      <summary
+        className="min-h-11 cursor-pointer content-center py-2 font-semibold text-[var(--accent)]"
+        aria-label={`Profile for ${row.name}`}
+      >
+        {row.name}
+        {row.sample && <span className="ml-2 text-xs text-[var(--warning)]">Sample data</span>}
+        <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">
+          {[kinds[row.kind], row.city || "Location unknown", row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" \u00b7 ")}
+        </span>
+      </summary>
+      <div className="mb-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-sm">
+        {source && href && (
+          <div>
+            <p className="font-semibold">{source.style}</p>
+            <p className="text-xs text-[var(--text-secondary)]">Possible match by name and city. Artist page checked {source.checked}. Verify before pitching.</p>
+          </div>
+        )}
+        {href ? (
+          <a
+            className="inline-flex min-h-11 max-w-full items-center text-[var(--accent)] underline"
+            href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+          >
+            <span>{saved ? "Saved link" : "Artist page"} · {new URL(href).hostname} <span aria-hidden>↗</span>
+              <span className="sr-only"> (opens in a new tab)</span>
+            </span>
+          </a>
+        ) : <p>No verified public link available.</p>}
+        <p>Saved genres · {row.genres?.join(", ") || "Unknown"}</p>
+        {row.kind === "venue" && <p>Capacity · {row.capacity ?? "Unknown"}</p>}
+        <div className="space-y-1 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
+          <details>
+            <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--text-primary)]">Why this rank · {row.score}/100</summary>
+            {factors.map(([points, label]) => (
+              <p key={label} className="flex justify-between gap-2"><span>{label}</span><span>{points} pts</span></p>
+            ))}
+            <p>Based on saved details. Missing details earn partial credit. This score does not predict interest or availability.</p>
+          </details>
+        </div>
+      </div>
+    </details>
+  );
 }
 
 export function OutreachPlanner({
@@ -119,13 +176,8 @@ export function OutreachPlanner({
           return (
             <li key={row.id} className="flex min-w-0 flex-col gap-3 py-4 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="font-semibold">{row.name}</strong>
-                  {!pitch && <Badge variant={row.stage === "follow_up_due" ? "warning" : "neutral"}>{statusLabel(row)}</Badge>}
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {[kinds[row.kind], row.city, pitch && `Fit ${row.score}/100`, row.providerThreadId && "Gmail conversation"].filter(Boolean).join(" · ")}
-                </p>
+                {leadProfile(row)}
+                {!pitch && <Badge variant={row.stage === "follow_up_due" ? "warning" : "neutral"}>{statusLabel(row)}</Badge>}
                 {row.replySummary && <p>{row.replySummary}</p>}
                 {row.reason && <p className="text-[var(--text-secondary)]">{row.reason}</p>}
                 {!closed && due && (

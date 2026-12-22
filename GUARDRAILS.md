@@ -650,3 +650,9 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.
 - Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.
 - A saved post reference survives disabling every target, with no platform coverage implied. Resync can leave an older target ID, so show a single mismatch for review instead of two apparent campaigns.
+
+## Outreach profiles
+- A fit score reflects saved tags, contact fields, capacity defaults and preferences. Show the breakdown and partial credit for unknowns. Never present it as a booking probability or actual availability.
+- Expand a lead without requesting a draft or leaving the wave. Keep profile reads separate from editor actions, show missing links and sample labels, and test phone and keyboard behavior.
+- Keep saved links and possible public matches separate. Require exact name and city for a dated artist suggestion, respect the saved source, and omit ambiguous, stale or sample matches. No contact inference, profile write, pitch personalization or score change.
+- Exclude unsafe profile URLs on output and again before rendering. Never embed third-party content or send the referring page. Retain the existing membership checks and reject unrelated venue details.

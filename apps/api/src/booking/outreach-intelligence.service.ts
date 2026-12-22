@@ -1,3 +1,4 @@
+import { possibleArtistSource } from "./public-artist-sources";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
@@ -6,7 +7,9 @@ import {
   generateTailoredPitch,
   isBookingOptedOut,
   isLoggedReplyThread,
+  outreachProfileLink,
   outreachStages,
+  isSampleRecord,
   outreachWritingRulesSchema,
   planOutreachWaves,
   type OutreachProfile,
@@ -29,7 +32,7 @@ export class OutreachIntelligenceService {
     const [artist, prospects, connections, optOuts, blockedRooms] = await Promise.all([
       db.artist.findUniqueOrThrow({
         where: { id: artistId },
-        select: { name: true, bookingProfile: true, managerSettings: { select: { timezone: true } } }
+        select: { name: true, slug: true, bookingProfile: true, managerSettings: { select: { timezone: true } } }
       }),
       db.bookingProspect.findMany({
         where,
@@ -105,6 +108,8 @@ export class OutreachIntelligenceService {
         name: p.name,
         kind: person?.artistId === artistId && person.contactKind === "promoter" ? "promoter" : "venue",
         city: p.city,
+        savedLink: outreachProfileLink(p.websiteUrl),
+        sample: isSampleRecord({ artistSlug: artist.slug, email: person?.artistId === artistId ? person.email : null, notes: p.notes }),
         window,
         genres: venue?.genres ?? [],
         capacity: p.capacity ?? venue?.capacity ?? null,
@@ -127,10 +132,16 @@ export class OutreachIntelligenceService {
     for (const connection of connections) {
       const touch = connection.touches[0];
       const details = quality(connection.contact);
+      const sample = isSampleRecord({ artistSlug: artist.slug, notes: connection.notes,
+        email: connection.contact?.artistId === artistId ? connection.contact.email : null });
       targets.push({
         id: connection.id,
         name: connection.name,
         city: connection.homeCity,
+        sample,
+        savedLink: outreachProfileLink(connection.link),
+        possibleSource: !sample && !connection.link && connection.kind === "band"
+          ? possibleArtistSource(connection.name, connection.homeCity, now) : null,
         kind: connection.kind === "band" || connection.kind === "promoter" ? connection.kind : "venue",
         genres: connection.genres,
         notes: connection.notes,

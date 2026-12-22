@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+
+test("opening lead details keeps the wave in place and never starts a pitch", async ({ page }) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Profile fixture " + Date.now() }
+  });
+  expect(created.ok()).toBe(true);
+  const { artistId } = await created.json();
+  const headers = { origin, "x-artist-id": artistId };
+  expect((await page.request.post(api + "/auth/session/artist", { headers, data: { artistId } })).ok()).toBe(true);
+  for (const data of [
+    { kind: "band", name: "Example Quartet", homeCity: "Example City", genres: ["folk", "rock"], link: "https://bandcamp.com/" },
+    { kind: "promoter", name: "Example Presenter", homeCity: "Example City" }
+  ]) {
+    expect((await page.request.post(api + "/networking/connections", { headers, data })).ok()).toBe(true);
+  }
+  const writes: string[] = [];
+  page.on("request", r => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() === "POST" && /booking-outreach|networking|approvals/.test(path)) writes.push(path);
+  });
+  await page.goto("/booking-campaigns");
+  await page.locator("main summary").filter({ hasText: "Wave 2" }).click();
+  const lead = page.getByTestId("outreach-profile").filter({ hasText: "Example Quartet" });
+  const name = lead.locator("summary").first();
+  expect((await name.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await name.press("Enter");
+  const link = lead.getByRole("link");
+  await expect(link).toHaveAttribute("href", "https://bandcamp.com/");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link).toHaveAttribute("target", "_blank");
+  expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await lead.locator("summary").filter({ hasText: "Why this rank" }).click();
+  await expect(lead).toContainText("Missing details earn partial credit");
+  await lead.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-band.png" });
+  await name.click();
+  await expect(link).toBeHidden();
+  const other = page.getByTestId("outreach-profile").filter({ hasText: "Example Presenter" });
+  await other.locator("summary").first().click();
+  await expect(other).toContainText("No verified public link available.");
+  await other.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/profile-missing.png" });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

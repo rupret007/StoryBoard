@@ -7,6 +7,7 @@ const { outreachStages, planOutreachWaves } = createRequire(import.meta.url)("@s
 function mount(path, name, imports = {}) {
   let mounted;
   const components = loadWebModule("../src/app/(app)/" + path + ".tsx", {
+    globals: { URL },
     imports: {
       react: {
         useState: (initial) => mounted.useState(initial),
@@ -138,4 +139,21 @@ test("activity filters older booking and reply events by their action and orders
   assert.deepEqual(titles(), ["Booking profile saved", "Venue update"]);
   rows().find((node) => node.type === "button" && node.props.children === "Replies").props.onClick();
   assert.deepEqual(titles(), ["Booking reply recorded"]);
+});
+
+test("profile summaries keep links separate from editing, omit private notes and fail closed on bad links", () => {
+  const planner = mount("booking-campaigns/outreach-planner", "OutreachPlanner");
+  const profile = { bandName: "Example Band" };
+  const plan = planOutreachWaves([
+    { id: "p", kind: "promoter", name: "P", savedLink: "javascript:alert(1)" },
+    { id: "b", kind: "band", name: "B", possibleSource: { style: "Folk", url: "https://musicbrainz.org/artist", checked: "2026-12-21" } },
+    { id: "v", kind: "venue", name: "V", notes: "private profile detail", savedLink: "https://bandcamp.com/" }
+  ], profile, { now: new Date("2026-12-21") });
+  const nodes = planner({ workspace: { plan, profile, counts: {} }, artistId: "sample", canManage: false });
+  assert.equal(nodes.filter(n => n.props["data-testid"] === "outreach-profile").length, 3);
+  const links = nodes.filter(n => n.type === "a" && n.props.target === "_blank");
+  assert.deepEqual(links.map(n => n.props.href).sort(), ["https://bandcamp.com/", "https://musicbrainz.org/artist"]);
+  assert.ok(links.every(n => n.props.rel === "noopener noreferrer" && n.props.referrerPolicy === "no-referrer"));
+  assert.ok(!nodes.some(n => n.props.children === "Review pitch draft"));
+  assert.doesNotMatch(JSON.stringify(nodes), /private profile detail|javascript:alert/);
 });
