@@ -94,7 +94,7 @@ const instructions = {
   none: ""
 };
 
-function evidence(r: Reply, rows: Draft[], newer: boolean) {
+function evidence(r: Reply, rows: Draft[], newer: boolean, tied: boolean) {
   const stored = reportsOf(r);
   const last = stored.reports.at(-1);
   // Once answered, only a follow-up to this question can advance its reminder clock.
@@ -105,19 +105,28 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
   // Two older drafts can be reconciled sequentially, never through a single report.
   const pair = followUp && remaining.length === 2 && draft?.earlier === 1 && remaining[1]?.earlier === 2;
   const ambiguous = (remaining.length > 1 && !pair) || draft?.mismatch;
-  const state = stored.invalid ? "changed" : newer ? "newer" : ambiguous ? "uncertain"
+  const state = stored.invalid ? "changed" : newer ? "newer" : tied || ambiguous ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
-  const canReport = state === "none" || state === "saved" || state === "test";
+  // A person can report an answer independently of multiple known drafts. Do not
+  // infer which one was used, dismiss a pending approval or resolve unknown execution.
+  const multiple = !last && remaining.length > 1;
+  const knownDrafts = multiple && remaining.every(row => draftState(row) !== "uncertain") &&
+    remaining.some(row => draftState(row) === "saved" || draftState(row) === "test");
+  const canReport = state === "none" || state === "saved" || state === "test" ||
+    (state === "uncertain" && !tied && knownDrafts);
+  const next = tied ? "Messages arrived at the same time. Check the conversation before acting."
+    : multiple && canReport ? "Multiple drafts. Check the conversation and any pending approvals before reporting your answer."
+    : draft?.earlier && canReport ? `Earlier follow-up draft ${draft.earlier}. ${instructions[state]}`
+    : instructions[state];
   const view = {
-    state, version, canUndo: Boolean(last && !newer), next: draft?.earlier && canReport
-      ? `Earlier follow-up draft ${draft.earlier}. ${instructions[state]}` : instructions[state],
+    state, version, canUndo: Boolean(last && !newer && !tied), next,
     last: last ? { channel: last.channel, at: last.at } : null,
     followUps: Math.max(0, stored.reports.length - 1),
     report: canReport && !last && !followUp ? "answer" as const
       : canReport && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
   };
-  return { view, stored, draftId: draft?.id ?? null };
+  return { view, stored, draftId: multiple ? null : draft?.id ?? null };
 }
 
 /** A legacy approval has no reply ID. Only reconcile against an already reported answer.
@@ -197,12 +206,22 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
     }
   }
   const latest = new Map<string, number>();
+  const tied = new Set<string>();
   const keys = (r: Reply) => [JSON.stringify([r.recipientId, r.providerThreadId]), ...(r.opportunityId ? [r.opportunityId] : [])];
   for (const r of replies) {
-    for (const key of keys(r)) latest.set(key, Math.max(latest.get(key) ?? 0, r.receivedAt.getTime()));
+    const at = r.receivedAt.getTime();
+    for (const key of keys(r)) {
+      const prior = latest.get(key);
+      if (prior === at) tied.add(key);
+      if (prior === undefined || prior < at) {
+        latest.set(key, at);
+        tied.delete(key);
+      }
+    }
   }
   return new Map(replies.map(r => [r.id, evidence(r, byReply.get(r.id) ?? [],
-    keys(r).some(key => latest.get(key)! > r.receivedAt.getTime()))]));
+    keys(r).some(key => latest.get(key)! > r.receivedAt.getTime()),
+    keys(r).some(key => tied.has(key) && latest.get(key) === r.receivedAt.getTime()))]));
 }
 
 export async function lockReply(tx: Db, artistId: string, id: string) {
