@@ -175,7 +175,8 @@ test("asking the market question does not call a model", async () => {
 });
 
 test("a public reference distinguishes saved aliases without leaking a private link or calling it verified", async () => {
-  for (const url of ["https://example.test/booking", "https://example.test/booking?key=private"]) {
+  const publicUrl = "https://musicbrainz.org/artist";
+  for (const url of [publicUrl, publicUrl + "?key=private", "https://example.test/booking"]) {
     const { client: db, writes, reads } = client(fixturesFor([
       prospect({ id: "first", name: "A duplicate" }),
       prospect({ id: "last", name: "Z room", websiteUrl: url }),
@@ -185,7 +186,7 @@ test("a public reference distinguishes saved aliases without leaking a private l
     const desk = await service.read("band-a", "operator-a", new Date("2026-06-15T16:00:00Z"));
     assert.equal(desk.venues.length, 1);
     const row = desk.venues[0];
-    assert.equal(row.recordId, url.includes("?") ? "first" : "last");
+    assert.equal(row.recordId, url === publicUrl ? "last" : "first");
     assert.equal(row.href, "/prospects#prospect-" + row.recordId);
     assert.equal(row.evidenceDate, null);
     assert.doesNotMatch(JSON.stringify(desk), /https:|private|Another band|verified contact/i);
