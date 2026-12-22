@@ -39,9 +39,18 @@ const expandMonths = (text: string) => text.replace(shortMonth, (_, name: string
   bookingMonths.find(month => month.toLowerCase().startsWith(name.toLowerCase())) ?? name);
 const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
+// End the main request at a sentence or instruction, keeping compound
+// nights, city abbreviations and state codes together for both routers.
+export function bookingRequestClause(text: string) {
+  const sentence = text.split(/[!?;]|(?<!\bSt|\bFt|\bMt|\bFri|\bSat|\bSun|\bMon|\bTue|\bWed|\bThu)\.(?:\s+|$)/i, 1)[0] ?? "";
+  const instruction = /(?:,\s*|\s+(?:and|then)\s+)(?=(?:please\s+)?(?:check|help|look|make|plan|prepare|draft|see|tell|find|show me|review|compare|write|post|promote|send|ask|avoid|ensure|verify|confirm|use)\b)/i;
+  const condition = /\s+(?:that|which|without|but|so|as long as|if|while|to avoid)\s+(?=.*\b(?:clash\w*|overlap\w*|conflict\w*|interfer\w*|next (?:gig|show|rehearsal))\b)/i;
+  return (sentence.split(instruction, 1)[0] ?? "").split(condition, 1)[0]?.trim() ?? "";
+}
+
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
-  const value = text.trim().replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
+  const value = bookingRequestClause(text).replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
   const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need(?: to book)?|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
   if (!verb) return false;
   const target = value.slice(verb[0].length);
@@ -55,7 +64,7 @@ export function isBookingRequest(text: string) {
   if (tail && !/^[.,!?;]/.test(tail) && !continuation.test(tail) && tail.search(dayWord) !== 0 && tail.search(monthWord) !== 0) return false;
   // Find a show on our schedule is a lookup. A later request to check
   // conflicts is a separate instruction and does not change the first intent.
-  const object = tail.split(/[.,!?;]|\s+(?:and|then)\s+/i)[0] ?? "";
+  const object = tail;
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
@@ -137,14 +146,18 @@ export function parseBookingRequest(input: string): BookingRequest {
     return option.search(dayWord) !== 0 && option.search(monthWord) !== 0 &&
       !/^(?:\d{4}|weekends?|weekdays?|open(?:ing)?|support|headlin(?:e|ing))\b/i.test(option);
   });
-  const alternatePlace = otherOption || notes.some(note => {
+  // Punctuation inside the resolved place is already gone. Treat an
+  // unclassified comma suffix like a note, including one after a date.
+  const choices = [...request.split(/,\s*/).slice(1), ...notes];
+  const alternatePlace = otherOption || choices.some(note => {
     const choice = note.trim();
-    if (!choice) return false;
+    if (!choice || /^(?:thanks|thank you)(?: (?:so|very) much)?$/i.test(choice)) return false;
+    if (/\b(?:back[- ]?up|fallback|alternative|second choice|plan b|other (?:option|market|city))\b/i.test(choice)) return true;
     const date = choice.replace(/^(?:or|maybe|alternatively)[, ]+/i, "");
-    if (date.search(monthWord) === 0 || /^\d{4}\b/.test(date)) return false;
+    if (date.search(monthWord) === 0 || /^\d{1,4}\b/.test(date)) return false;
     if (/^(?:or|maybe|alternatively)\b|\b(?:also|too|as well|instead|another option|would consider)\b/i.test(choice)) return true;
     if (choice.search(dayWord) !== -1 || /\b(?:open|opening|opener|headline|headlining|support)\b/i.test(choice)) return false;
-    return !/^(?:please|check|find|look|plan|prepare|draft|reach out|help|make sure|we may|may we|write|our)\b/i.test(choice);
+    return !/^(?:please|check|find|look|plan|prepare|draft|reach out|help|make sure|we may|may we|write)\b/i.test(choice);
   });
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);

@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { bookingRequestClause, isBookingRequest, asksToChangeDealOrHold, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -57,7 +57,7 @@ export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
   // Resolve an explicit first booking request on its own, before search
   // words in later instructions. Keep the full text for limits and edits.
-  const first = value.split(/(?<!\bSt|\bFt|\bMt)[.!?;]\s+|,? and |, /i, 1)[0] ?? "";
+  const first = bookingRequestClause(value);
   if (first !== value && isBookingRequest(first) && !asksToChangeDealOrHold(value) &&
       singleIntent(first).kind === "booking_request") return { kind: "booking_request" };
   return singleIntent(value);
