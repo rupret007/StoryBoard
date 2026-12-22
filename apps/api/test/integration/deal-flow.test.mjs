@@ -786,3 +786,37 @@ for (const mode of ["phone", "text", "manual", "empty sender"]) {
     assert.equal(ctx.mailbox.realProviderCalls, 0);
   });
 }
+
+for (const mode of ["automatic reply", "contact changed"]) {
+  test(`record without email: ${mode} never replaces the reviewed offer`, async () => {
+    const ctx = await band("bookonly");
+    const artistId = ctx.artist.id;
+    const { reply, opportunity, contact } = await offerReply(ctx, "Example Hall");
+    const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+    const inbound = (intent, offset) => client.bookingReply.create({ data: {
+      artistId, opportunityId: opportunity.id, recipientId: reply.recipientId, providerMessageId: randomUUID(),
+      providerThreadId: reply.providerThreadId, fromEmail: reply.fromEmail,
+      receivedAt: new Date(reply.receivedAt.getTime() + offset), intent
+    } });
+    const accept = reviewedReplyId => ctx.deals.accept(artistId, deal.id,
+      { basis: "their_offer", reviewedReplyId }, ctx.actor);
+    if (mode === "automatic reply") {
+      const notice = await inbound("out_of_office", 2);
+      await assert.rejects(accept(notice.id), e => [400, 409].includes(e.getStatus()));
+    } else {
+      await client.contact.update({ where: { id: contact.id }, data: { email: "new@example.test" } });
+    }
+    await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor), e => e.getStatus() === 409);
+    const later = await inbound("interested", 1);
+    await assert.rejects(accept(reply.id), e => e.getStatus() === 409);
+    assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+    const result = await accept(later.id);
+    assert.equal(result.deal.status, "accepted");
+    assert.equal(result.approval, null);
+    assert.equal(result.preview, null);
+    assert.match(result.draftSkipped, mode === "automatic reply" ? /automatic reply/i : /contact/i);
+    assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+    assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+    assert.equal(ctx.mailbox.realProviderCalls, 0);
+  });
+}
