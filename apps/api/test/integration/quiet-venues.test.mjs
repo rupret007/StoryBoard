@@ -289,8 +289,10 @@ test("a reported answer can be corrected and a later inbound invalidates a pendi
     } });
     if (change === "contact") await client.contact.update({ where: { id: contact.id }, data: { email: "changed@example.test" } });
     if (change === "booking") await client.bookingOpportunity.update({ where: { id: opportunity.id }, data: { stage: "hold" } });
-    await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
-      /booking or answer changed/);
+    for (const dryRun of [true, false]) {
+      await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email,
+        { actorOperatorId: ctx.owner.id, dryRun }), /booking or answer changed/);
+    }
     const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
     assert.equal(row.executionAttemptedAt, null, change);
   }
@@ -334,3 +336,50 @@ test("reply claim: a subsequent deal counter on the same inbound does not count 
   assert.deepEqual(next.quiet.map(item => item.step), [2]);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+for (const mode of ["one", "two", "other thread", "other contact", "older", "pending"]) {
+  test(`upgrade: reconcile pre-report quiet drafts for the exact question only · ${mode}`, async () => {
+    const ctx = await band("upgrade");
+    const artistId = ctx.artist.id;
+    const { reply, opportunity } = await thread(ctx, "Example Room", { answeredDaysAgo: null });
+    const view = async () => {
+      const row = await client.bookingReply.findFirstOrThrow({ where: { id: reply.id, artistId }, select: answerSelect });
+      return (await answerEvidence(client, artistId, [row])).get(reply.id).view;
+    };
+    for (let step = 1; step <= (mode === "two" ? 2 : 1); step++) {
+      await client.approvalRequest.create({ data: {
+        artistId, title: "Follow up", actionType: "outbound_email_batch", opportunityId: opportunity.id,
+        status: mode === "pending" ? "pending" : "executed", sourceKey: `quiet-nudge:${opportunity.id}:${step}`,
+        createdAt: mode === "older" ? daysAgo(16) : daysAgo(11 - step),
+        payload: { quietNudgeFor: opportunity.id, step, drafts: [{ message: {
+          to: mode === "other contact" ? "separate@example.test" : reply.fromEmail,
+          threadId: mode === "other thread" ? "other" : reply.providerThreadId, subject: "Re: Friday", body: "Hi"
+        } }], ...(mode === "pending" ? {} : { executionResult: { gmailMode: "mock",
+          drafts: [{ providerMode: "mock", draftId: "example" + step }] } }) }
+      } });
+    }
+    assert.equal((await view()).report, "answer");
+    assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 0);
+    await record(ctx, reply, daysAgo(9));
+    if (mode === "older") {
+      assert.equal((await view()).report, null);
+      assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 1);
+    } else if (mode === "one" || mode === "two") {
+      for (let step = 1; step <= (mode === "two" ? 2 : 1); step++) {
+        assert.equal((await view()).report, "follow_up");
+        assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 0);
+        await record(ctx, reply, daysAgo(9 - step), "follow_up");
+      }
+      assert.equal((await view()).report, null);
+      const later = daysAgo(-10);
+      assert.deepEqual((await ctx.quiet.list(artistId, later)).quiet.map(item => item.step), mode === "two" ? [] : [2]);
+      await record(ctx, reply, now, "undo");
+      assert.equal((await view()).report, "follow_up");
+    } else {
+      assert.equal((await view()).state, mode === "pending" ? "waiting" : "uncertain");
+      assert.equal((await view()).report, null);
+      assert.equal((await ctx.quiet.list(artistId, now)).quiet.length, 0);
+    }
+    assert.equal(ctx.mailbox.outbound.size, 0);
+  });
+}

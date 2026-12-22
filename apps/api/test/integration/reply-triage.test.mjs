@@ -400,8 +400,10 @@ for (const operation of ["patch", "analyze", "stale undo", "stale draft"]) {
       receivedAt: new Date(), fromEmail: reply.fromEmail, intent: "needs_info"
     } });
     if (approval) {
-      await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.operator.email,
-        { actorOperatorId: ctx.operator.id }), /conversation changed/);
+      for (const dryRun of [true, false]) {
+        await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.operator.email,
+          { actorOperatorId: ctx.operator.id, dryRun }), /conversation changed/);
+      }
       const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
       assert.equal(row.executionAttemptedAt, null);
       assert.equal(ctx.mailbox.outbound.size, 0);
