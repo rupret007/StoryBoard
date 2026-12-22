@@ -650,3 +650,10 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.
 - Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.
 - A saved post reference survives disabling every target, with no platform coverage implied. Resync can leave an older target ID, so show a single mismatch for review instead of two apparent campaigns.
+
+## Booking reply eligibility
+- Keep named dates as evidence. Only eligible invitations may supply a date for a hold. Recheck cancellations, revised times, fees, negation, quoted offers, opt-outs and automated replies in campaign-reply-read.test.mjs and logged-reply.test.mjs.
+- A vacancy created by another act is actionable only with a clear invitation and one eligible date. Reject ambiguous or mixed changes, including unrelated requests to take photos.
+- Preserve the active hold on schedule changes and inferred passes. Test sync, re-analysis, opt-outs, absence of drafts and direct hold refusal in booking-replies.test.mjs. Keep the model failure path covered with an actionable offer.
+- A cancellation fee is not a performance guarantee. Check both the message and stored terms before coaching an offer. See offer-coach.test.mjs.
+- In inbox-reader.test.mjs, an old subject cannot reinstate an offer, confirmation or hold when the body reports a disruption. Unrelated order cancellations stay out of Booking.

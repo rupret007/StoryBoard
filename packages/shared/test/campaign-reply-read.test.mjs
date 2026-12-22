@@ -164,7 +164,7 @@ test("a confident rules read routes to a suggested step, and evidence stays shor
   assert.equal(routed.route, "suggest");
   assert.ok(result.evidence.length <= 5);
   assert.ok(result.evidence.every((line) => line.length <= 500));
-  assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v1");
+  assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v2");
 });
 test("a clear yes plus a follow-up question is still a yes", () => {
   // New wording: a booking yes is not demoted by a later draw or bill question.
@@ -473,7 +473,8 @@ test("a named night that does not work is not an offered date", () => {
   const noWork = read("June 8 doesn't work.");
   assert.equal(noWork.kind, "unclear");
   assert.deepEqual(noWork.dates, ["2027-06-08"]);
-  assert.equal(noWork.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.equal(noWork.proposedDate, null, "a rejected night stays in dates only");
+  assert.deepEqual(noWork.offeredDates, []);
   const notOpen = read("August 21 is not available.");
   assert.equal(notOpen.kind, "unclear");
   assert.deepEqual(notOpen.dates, ["2027-08-21"]);
@@ -684,7 +685,8 @@ test("a named night they already have a show on is not an offered date", () => {
   const haveShow = read("We already have a show June 8.");
   assert.equal(haveShow.kind, "unclear");
   assert.deepEqual(haveShow.dates, ["2027-06-08"]);
-  assert.equal(haveShow.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.equal(haveShow.proposedDate, null, "a rejected night stays in dates only");
+  assert.deepEqual(haveShow.offeredDates, []);
   const wedding = read("June 8 we have a wedding.");
   assert.equal(wedding.kind, "unclear");
   assert.deepEqual(wedding.dates, ["2027-06-08"]);
@@ -3792,3 +3794,64 @@ test("a reschedule that says take us off is not an opt-out, and an unclear one g
   }
 });
 
+
+test("a disrupted night remains evidence, never a booking action or an offer of money", () => {
+  for (const body of [
+    "We have to cancel your March 19 set. We can pay $300 for cancellation.",
+    "We haven't canceled your March 19 set.",
+    "Your March 19 set moves from 8 to 9.",
+    "March 19 fell through.",
+    "Our headliner canceled March 19. We are figuring things out.",
+    "Our opener canceled. Could you take photos on March 19?",
+    "We are cancelling the March 19 afterparty. Your main set is still on.",
+    "Please don't cancel March 19. We're just moving doors back an hour.",
+    "Scratch March 19. March 26 may work.",
+    "We are postponing March 19. Could we reschedule for March 26?"
+  ]) {
+    const r = read(body + PITCH);
+    assert.equal(r.needsScheduleReview, true, body);
+    assert.ok(r.dates.includes("2027-03-19"), body);
+    assert.deepEqual(r.offeredDates, [], body);
+    assert.deepEqual(r.holds, [], body);
+    assert.equal(r.proposedDate, null, body);
+    assert.equal(r.proposedFeeMinor, null, body);
+    assert.equal(r.suggestedReply, null, body);
+    assert.equal(r.repitch, null, body);
+    assert.match(r.recommendedNextAction, /promotion/, body);
+  }
+});
+
+test("clear invitations survive distinct cancellations, unavailable nights and stale quoted dates", () => {
+  for (const [body, day] of [
+    ["Our opener canceled. Can you take March 19?", "19"],
+    ["We lost a band on March 19. Could you take the opening spot?", "19"],
+    ["March 19 is booked solid, but could you do March 26 instead?", "26"],
+    ["Yes, March 13 is open for support.\n\nOn Monday, Example wrote:\n> Can you cancel March 19?", "13"]
+  ]) {
+    const r = read(body);
+    assert.equal(r.needsScheduleReview, false, body);
+    assert.deepEqual(r.offeredDates, ["2027-03-" + day], body);
+  }
+});
+
+test("a pass ends this pitch, an opt-out stops outreach and an automatic reply offers nothing", () => {
+  for (const [body, kind] of [
+    ["We're passing this time." + PITCH, "not_booking"],
+    ["That weekend no longer works for us." + PITCH, "not_booking"],
+    ["We've decided to go with a local opener this time.", "not_booking"],
+    ["Remove us from your list. March 19 is still open.", "opt_out"],
+    ["We have room March 6, but stop sending booking emails to this address.", "opt_out"],
+    ["Please remove us from your list. March 19 is canceled.", "opt_out"]
+  ]) {
+    const r = read(body);
+    assert.equal(r.kind, kind, body);
+    assert.equal(r.reviewBeforeClosing, kind === "not_booking", body);
+    assert.equal(r.proposedDate, null, body);
+    assert.deepEqual(r.offeredDates, [], body);
+    assert.equal(r.repitch, null, body);
+  }
+  const auto = read("Automatic reply: I'm away through March 15. For March 19 questions, contact our office.");
+  assert.ok(["out_of_office", "auto_reply"].includes(auto.kind));
+  assert.deepEqual(auto.offeredDates, []);
+  assert.equal(auto.proposedDate, null);
+});

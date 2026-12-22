@@ -104,3 +104,15 @@ test("summaries are one plain line", () => {
   assert.match(line, /^Offer from Example Hall for Sun, Apr 11: \$400\.00 guarantee\.$/);
   assert.doesNotMatch(line, /\n/);
 });
+
+test("a schedule change under an old offer, hold or confirmation points back to the message", () => {
+  for (const subject of ["Re: Show confirmation", "Hold request", "Re: Offer for Example Hall"]) {
+    const r = classifyInboxMessage(mail({ subject, body: "We have to cancel your March 19 show. We can pay $300 vs 70% of the door." }));
+    assert.equal(r.category, "other", subject);
+    assert.equal(INBOX_NEXT_ACTIONS[r.category].key, "read_it");
+    assert.deepEqual(r.dates, ["2027-03-19"]);
+    assert.equal(r.feeMinor, null);
+    assert.equal(r.dealType, null);
+  }
+  assert.equal(classifyInboxMessage(mail({ subject: "Order", body: "Your order was canceled." })).bookingRelated, false);
+});

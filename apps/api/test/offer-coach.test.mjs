@@ -154,3 +154,7 @@ test("the same band-scoped draft endpoint can review an escalated Booking Agent 
   assert.deepEqual(await controller.prepare("agent", "example-reply", { version }, operator, {}, "example-band"), { approvalId: "agent-review" });
   assert.deepEqual(calls, [["example-band", "agent", "example-reply", version, { actorLabel: operator.email, actorOperatorId: operator.id }]]);
 });
+
+test("a cancellation fee is not a show offer even when an earlier read recorded terms", () => {
+  assert.equal(campaignOfferSource(campaign({ snippet: "We have to cancel your March 13 show. We can pay $300." })), null);
+});

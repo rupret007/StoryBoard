@@ -155,6 +155,11 @@ export function classifyInboxMessage(message: InboxMessageInput): InboxRead {
   else if (BOOKING.test(text)) { category = "other"; confidence = 0.4; }
   else return skip("not_booking");
 
+  // A recycled subject ("Confirmation", "Hold request") cannot turn a
+  // disruption in the new reply into a direction to book the night.
+  const review = read.needsScheduleReview || read.reviewBeforeClosing || read.kind === "opt_out";
+  if (review) { category = "other"; confidence = 0.4; }
+
   return {
     version: INBOX_READER_VERSION,
     bookingRelated: true,
@@ -165,7 +170,7 @@ export function classifyInboxMessage(message: InboxMessageInput): InboxRead {
     feeMinor,
     currency: feeMinor !== null ? read.proposedCurrency ?? "USD" : null,
     feeNeedsReview: read.feeForReview !== null,
-    dealType: dealTypeOf(text, feeMinor)
+    dealType: review ? null : dealTypeOf(text, feeMinor)
   };
 }
 

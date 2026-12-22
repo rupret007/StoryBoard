@@ -140,3 +140,17 @@ test("dates: a night on hold for another band, or taken, is not the offered date
   const held = readLoggedReply("Sounds great. June 8 is already on hold for another band.", today);
   assert.equal(held.proposedDate, null);
 });
+
+test("logged disruptions, old quoted offers and automatic responses cannot prefill terms", () => {
+  for (const body of [
+    "We have to cancel your March 19 set. $300 cancellation fee.",
+    "Please remove us from your list. March 19 is available for $300.",
+    "We're passing this time.\n\nOn Monday, Example wrote:\n> March 19 for $300?",
+    "Automatic reply: Away until March 19."
+  ]) {
+    const reading = readLoggedReply(body, "2027-01-11");
+    assert.equal(reading.proposedDate, null, body);
+    assert.equal(reading.proposedFeeMinor, null, body);
+    assert.equal(reading.repitch, null, body);
+  }
+});

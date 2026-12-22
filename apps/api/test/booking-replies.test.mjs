@@ -800,7 +800,7 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
   const [reply] = state.replies;
   assert.equal(reply.intent, "interested");
   assert.equal(reply.analysisMode, "rules");
-  assert.equal(reply.promptVersion, "booking-reply-rules-v1");
+  assert.equal(reply.promptVersion, "booking-reply-rules-v2");
   assert.equal(reply.proposedDate.toISOString(), "2027-01-15T12:00:00.000Z");
   assert.ok(reply.confidence >= 0.6);
   assert.match(reply.recommendedNextAction, /both bands/);
@@ -1025,17 +1025,17 @@ for (const [source, message, value] of [
 }
 
 test("Analyze fails closed to the rules when the model errors", async () => {
-  const messages = venueReply("Thanks, but we're not booking live music right now.");
+  const messages = venueReply("We can pay $350 flat on March 19.");
   const { service, state } = serviceFixture({
     openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true }, threadMessages: messages
   });
   state.replies.push({ id: "reply-x", artistId: "artist-a", providerMessageId: "reply-rules", providerThreadId: "thread-a", analysisMode: null, opportunityId: null, recipient: { prospect: { name: "A Buyer" } } });
   // The fixture config has no API key reader, so the model call throws before any network use.
   const row = await service.analyze("artist-a", "reply-x", "owner", "operator-a");
-  assert.equal(row.intent, "decline");
+  assert.equal(row.intent, "offer");
   assert.equal(row.analysisMode, "rules");
-  assert.match(row.recommendedNextAction, /no follow-up/);
-  assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v1");
+  assert.equal(row.proposedFeeMinor, 35000);
+  assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v2");
 });
 
 test("a hard bounce blocks the pitched address and leaves the booking where it is", async () => {
@@ -1704,4 +1704,38 @@ test("analyzing an already suppressed hard bounce cannot advance a booking or dr
   assert.equal(analyzed.suggestedReplySubject,null);
   assert.doesNotMatch(analyzed.recommendedNextAction,/Nothing was blocked/);
   assert.equal(state.approvals.length,0);
+});
+
+test("sync and re-analysis never release a live hold for a schedule change or inferred pass", async () => {
+  for (const body of [
+    "We are canceling your March 19 set. We can pay a $300 cancellation fee.",
+    "Your March 19 set moves from 8 to 9.",
+    "We haven't canceled the March 19 show.",
+    "We're passing this time.\n\nOn Monday, Example wrote:\n> Can you open March 19?"
+  ]) {
+    const { service, state } = serviceFixture({
+      openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true },
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body)
+    });
+    assert.equal((await service.sync("artist-a")).created, 1, body);
+    const [reply] = state.replies;
+    const check = (row) => {
+      assert.equal(row.analysisMode, "rules", body);
+      assert.equal(row.proposedDate, null, body);
+      assert.ok(!Array.isArray(row.proposedDates) || !row.proposedDates.length, body);
+      assert.equal(row.proposedFeeMinor, null, body);
+      assert.equal(row.suggestedReplyBody, null, body);
+      assert.ok(row.evidence.every(e => !e?.venueHolds && !e?.confirmedVenueDates), body);
+      assert.equal(state.opportunities[0].stage, "hold", body);
+      assert.equal(state.opportunities[0].holdExpiresOn.toISOString().slice(0, 10), "2027-01-09", body);
+      assert.equal(state.capturedOffers.length, 0, body);
+      assert.equal(state.approvals.length, 0, body);
+      assert.equal(state.optOuts.length, 0, body);
+    };
+    check(reply);
+    await assert.rejects(() => service.placeHold("artist-a", reply.id,
+      { date: "2027-03-19", expiresOn: "2027-03-01" }, "owner", "operator-a"), /didn't offer a date/);
+    check(await service.analyze("artist-a", reply.id, "owner", "operator-a"));
+  }
 });
