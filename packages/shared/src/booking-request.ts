@@ -42,7 +42,7 @@ const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
   const value = text.trim().replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
-  const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
+  const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need(?: to book)?|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
   if (!verb) return false;
   const target = value.slice(verb[0].length);
   const noun = /\b(?:opening slots?|support slots?|shows?|gigs?|headline slots?)\b/i.exec(target);
@@ -69,7 +69,7 @@ export function isBookingRequest(text: string) {
 
 // A date qualifier can follow the city directly or start a separate "in" clause.
 const partialPeriod = /\b(?:early|mid|late|later|around|(?:first|second|latter|last) half|(?:week|beginning|middle|end|start) of)\b/i;
-const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|that|which|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
+const timeBoundary = /(?:^|\s+)(?:the )?(?:sometime|anytime|please|if|where|when|because|that|which|near|at|on|for|during|this|next|today|tomorrow|tonight|upcoming|with|from|by|before|after|starting)\b/i;
 
 function destination(value: string) {
   const cities = value.split(/\s+in\s+/i).slice(1).flatMap(part => {
@@ -111,6 +111,7 @@ export function parseBookingRequest(input: string): BookingRequest {
   }));
   const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
+  const broadDays = /\b(?:weekends?|weekdays?)\b/i.test(dates);
   const laterNight = notes.some(note => note.search(dayWord) !== -1);
   const words = request.replace(dayWord, "").replace(monthWord, "").replace(/\b\d{4}\b/g, "")
     .split(/[\s,\/]+/).filter(Boolean);
@@ -138,7 +139,7 @@ export function parseBookingRequest(input: string): BookingRequest {
     month: months.size === 1 ? bookingMonths.find(name => months.has(name.toLowerCase())) ?? "" : "",
     year: years.length === 1 ? years[0]! : "",
     ...(limited && { limited: true }),
-    days: limited ? [] : bandWeekdays.flatMap((name, i) => days.has(name.toLowerCase()) ? [i] : []),
+    days: limited || broadDays ? [] : bandWeekdays.flatMap((name, i) => days.has(name.toLowerCase()) ? [i] : []),
     slot: either || opening === headline ? "" : opening ? "opening" : "headline"
   };
 }
