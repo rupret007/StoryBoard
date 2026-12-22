@@ -1,6 +1,5 @@
 import {
   checkSocialAccountMatch,
-  socialPostBatchPayloadSchema,
   type SocialPlatform,
   type SocialPostBatchPayload,
   type SocialVoiceKey
@@ -235,15 +234,6 @@ async function sendSocialTargetAsync(input: SocialTargetSendInput): Promise<Soci
     errorMessage: log.errorMessage,
     log
   };
-}
-
-export function parseSocialPostPayload(payload: unknown): SocialPostBatchPayload {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return socialPostBatchPayloadSchema.parse(payload);
-  }
-  const source = { ...payload } as Record<string, unknown>;
-  for (const key of ["dryRunPreview", "executionResult", "executionError", "executionFailedAt"]) delete source[key];
-  return socialPostBatchPayloadSchema.parse(source);
 }
 
 export type SocialPublisherPort = {

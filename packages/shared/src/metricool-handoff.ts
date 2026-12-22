@@ -14,11 +14,11 @@ export const metricoolBandRecordSchema = z.object({
 export type MetricoolBandRecord = z.infer<typeof metricoolBandRecordSchema>;
 
 export const metricoolYoutubeDataSchema = z.object({
-  title: z.string().trim().min(1).max(100),
+  title: z.string().min(1).max(100),
   type: z.enum(["video", "short"]),
-  privacy: z.enum(["public", "unlisted", "private"]),
+  privacy: z.literal("private"),
   madeForKids: z.boolean(),
-  tags: z.array(z.string().trim().min(1).max(40)).max(8)
+  tags: z.array(z.string().min(1).max(40)).max(8)
 });
 
 export const metricoolPostInfoSchema = z.object({
@@ -48,13 +48,15 @@ export type MetricoolCreateScheduledPost = z.infer<typeof metricoolCreateSchedul
 export const metricoolCopyBundleSchema = z.object({
   network: z.enum(["Facebook", "Instagram", "YouTube"]),
   text: z.string(),
-  title: z.string().nullable()
+  title: z.string().nullable(),
+  youtubeData: metricoolYoutubeDataSchema.optional()
 });
 export type MetricoolCopyBundle = z.infer<typeof metricoolCopyBundleSchema>;
 
 export const metricoolHandoffSchema = z.object({
   version: z.literal(METRICOOL_HANDOFF_VERSION),
   blogId,
+  compatible: z.literal(true),
   publishes: z.literal(false),
   autoPublish: z.literal(false),
   payload: metricoolCreateScheduledPostSchema,
@@ -63,6 +65,24 @@ export const metricoolHandoffSchema = z.object({
   notice: z.string()
 });
 export type MetricoolHandoff = z.infer<typeof metricoolHandoffSchema>;
+
+/**
+ * Networks have different approved captions, so one scheduled Metricool post (one shared
+ * `info.text`) cannot represent them without silently picking a winner. No `payload`/`info` is
+ * offered here: each bundle is a manual copy for its own network, never an executable payload.
+ */
+export const metricoolManualCopySchema = z.object({
+  version: z.literal(METRICOOL_HANDOFF_VERSION),
+  blogId,
+  compatible: z.literal(false),
+  publishes: z.literal(false),
+  autoPublish: z.literal(false),
+  bundles: z.array(metricoolCopyBundleSchema).min(2),
+  notice: z.string()
+});
+export type MetricoolManualCopy = z.infer<typeof metricoolManualCopySchema>;
+
+export type MetricoolHandoffResult = MetricoolHandoff | MetricoolManualCopy;
 
 export const metricoolAnalyticsPushSchema = z.object({
   capturedAt: z.string().datetime(),
@@ -168,52 +188,126 @@ function httpsMedia(urls: readonly string[]): string[] {
   }).slice(0, 10);
 }
 
+export class HandoffInputError extends Error {}
+
+const METRICOOL_TEXT_LIMIT = 5000;
+const METRICOOL_YOUTUBE_TITLE_LIMIT = 100;
+
+function requireEnabledSupportedTargets(targets: readonly MetricoolHandoffTarget[]): MetricoolHandoffTarget[] {
+  const enabled = targets.filter((target) =>
+    target.enabled && (METRICOOL_NETWORKS as readonly string[]).includes(target.platform)
+  );
+  if (enabled.length === 0) {
+    throw new HandoffInputError("Choose Facebook, Instagram, or YouTube before building a Metricool handoff.");
+  }
+  const seen = new Set<string>();
+  for (const target of enabled) {
+    if (seen.has(target.platform)) {
+      throw new HandoffInputError(
+        `This drop has two enabled ${NETWORK_LABEL[target.platform as MetricoolNetwork]} targets. ` +
+          "Fix the duplicate before copying a Metricool handoff."
+      );
+    }
+    seen.add(target.platform);
+  }
+  return enabled;
+}
+
+function requireApprovedCaption(target: MetricoolHandoffTarget): string {
+  const label = NETWORK_LABEL[target.platform as MetricoolNetwork];
+  const caption = target.caption;
+  if (!caption.trim()) {
+    throw new HandoffInputError(`${label} has no approved caption. Write one before copying a Metricool handoff.`);
+  }
+  if (caption.length > METRICOOL_TEXT_LIMIT) {
+    throw new HandoffInputError(
+      `${label}'s caption is ${caption.length} characters, over the handoff's ${METRICOOL_TEXT_LIMIT} character limit. ` +
+        "Shorten it before copying a handoff."
+    );
+  }
+  return caption;
+}
+
+function requireYoutubeTitle(caption: string, explicitTitle: string | null | undefined): string {
+  const title = explicitTitle?.trim() ? explicitTitle : caption;
+  if (title.length > METRICOOL_YOUTUBE_TITLE_LIMIT) {
+    throw new HandoffInputError(
+      `The YouTube title is ${title.length} characters, over the ${METRICOOL_YOUTUBE_TITLE_LIMIT} character limit. ` +
+        "Shorten the YouTube title or caption before copying a handoff."
+    );
+  }
+  return title;
+}
+
 /**
  * Turns an already-approved StoryBoard drop into a Metricool MCP payload.
  * autoPublish stays false, so Metricool does not publish it by itself.
+ *
+ * Metricool's `createScheduledPost` carries one shared `info.text` for every network on the post.
+ * When every enabled network has the same approved caption, that is safe and this returns one
+ * schedulable payload (`compatible: true`). When captions differ, a single shared payload would
+ * silently apply one network's approved copy to the others, so this instead returns a manual,
+ * non-executable copy per network (`compatible: false`) and no `payload`/`info`.
  */
 export function buildMetricoolHandoff(input: {
   blogId: string;
   publicationAt: Date;
   timeZone: string;
-  note: string;
   mediaUrls?: readonly string[];
   targets: readonly MetricoolHandoffTarget[];
-}): MetricoolHandoff {
-  const enabled = input.targets.filter((target) =>
-    target.enabled && (METRICOOL_NETWORKS as readonly string[]).includes(target.platform)
-  );
-  if (enabled.length === 0) {
-    throw new Error("Choose Facebook, Instagram, or YouTube before building a Metricool handoff.");
+}): MetricoolHandoffResult {
+  const enabled = requireEnabledSupportedTargets(input.targets);
+  const captions = new Map<MetricoolNetwork, string>();
+  for (const target of enabled) {
+    captions.set(target.platform as MetricoolNetwork, requireApprovedCaption(target));
   }
-  const when = formatMetricoolPublication(input.publicationAt, input.timeZone);
-  const media = httpsMedia(input.mediaUrls ?? []);
   const video = enabled.some((target) => target.mediaKind === "video");
-  const providers: MetricoolPostInfo["providers"] = [];
   const bundles: MetricoolCopyBundle[] = [];
+  const providers: MetricoolPostInfo["providers"] = [];
   let facebookData: MetricoolPostInfo["facebookData"];
   let instagramData: MetricoolPostInfo["instagramData"];
   let youtubeData: MetricoolPostInfo["youtubeData"];
   for (const target of enabled) {
     const network = target.platform as MetricoolNetwork;
-    if (providers.some((row) => row.network === network)) continue;
+    const caption = captions.get(network) as string;
     providers.push({ network });
-    const title = target.title?.trim() || null;
-    bundles.push({ network: NETWORK_LABEL[network], text: target.caption, title });
     if (network === "facebook") facebookData = { type: "POST" };
     if (network === "instagram") instagramData = { type: video ? "REEL" : "POST" };
     if (network === "youtube") {
+      const title = requireYoutubeTitle(caption, target.title);
+      if ((target.tags?.length ?? 0) > 8 || target.tags?.some(tag => !tag.trim() || tag.length > 40)) {
+        throw new HandoffInputError("Review the YouTube tags. Use up to eight tags of up to 40 characters each.");
+      }
       youtubeData = {
-        title: (title || target.caption || input.note).trim().slice(0, 100) || "Show",
+        title,
         type: "video",
-        privacy: "public",
+        privacy: "private",
         madeForKids: false,
-        tags: (target.tags ?? []).map((tag) => tag.trim()).filter(Boolean).slice(0, 8)
+        tags: [...(target.tags ?? [])]
       };
+      bundles.push({ network: NETWORK_LABEL[network], text: caption, title, youtubeData });
+    } else {
+      bundles.push({ network: NETWORK_LABEL[network], text: caption, title: target.title ?? null });
     }
   }
-  const facebook = enabled.find((target) => target.platform === "facebook");
-  const text = (facebook?.caption || enabled[0]?.caption || input.note).slice(0, 5000);
+
+  const distinctCaptions = new Set(captions.values());
+  if (distinctCaptions.size > 1) {
+    return metricoolManualCopySchema.parse({
+      version: METRICOOL_HANDOFF_VERSION,
+      blogId: input.blogId,
+      compatible: false,
+      publishes: false,
+      autoPublish: false,
+      bundles,
+      notice:
+        "These networks have different approved captions. Copy each one into Metricool by hand. Nothing was scheduled."
+    });
+  }
+
+  const when = formatMetricoolPublication(input.publicationAt, input.timeZone);
+  const media = httpsMedia(input.mediaUrls ?? []);
+  const text = [...distinctCaptions][0] as string;
   const info: MetricoolPostInfo = {
     autoPublish: false,
     draft: false,
@@ -233,11 +327,12 @@ export function buildMetricoolHandoff(input: {
   return metricoolHandoffSchema.parse({
     version: METRICOOL_HANDOFF_VERSION,
     blogId: input.blogId,
+    compatible: true,
     publishes: false,
     autoPublish: false,
     payload,
     info,
     bundles,
-    notice: "This is a copy for Metricool. autoPublish is off, so Metricool will not publish it by itself. BandDuder has not marked this drop as posted."
+    notice: "Copy the approved captions into Metricool. Automatic publishing is off in this copy. Nothing was scheduled."
   });
 }
