@@ -418,7 +418,7 @@ function ReplyCard({
                   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
                 })}</time>
               </p>
-              {canManage ? <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
+              {canManage && answer.canUndo ? <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
                 onClick={() => void onAction(reply.id, "answer-report", { action: "undo", version: answer.version })}>
                 Undo report
               </button> : null}

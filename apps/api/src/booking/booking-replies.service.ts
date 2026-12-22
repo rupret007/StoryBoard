@@ -478,10 +478,10 @@ export class BookingRepliesService {
   async patch(artistId: string, id: string, input: { processingStatus?: BookingReplyProcessingStatus | undefined; intent?: BookingReplyIntent | undefined }, actorLabel: string, actorOperatorId: string) {
     await this.get(artistId, id);
     const data = { ...(input.processingStatus !== undefined ? { processingStatus: input.processingStatus } : {}), ...(input.intent !== undefined ? { intent: input.intent } : {}) };
-    const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
+    const row = await this.prisma.client.bookingReply.update({ where: { id, artistId }, data });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.reviewed", actorLabel, actorOperatorId, metadata: input });
     if (input.intent !== undefined) await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-    return row;
+    return publicReply(row);
   }
 
   /** Reviewed labels can advance a conversation. Closing from the inbox requires a tracked decline. */
@@ -510,7 +510,7 @@ export class BookingRepliesService {
         data: { ...data, recommendedNextAction: held ? BOUNCE_REVIEW : read.recommendedNextAction, suggestedReplySubject: null, suggestedReplyBody: null }
       });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { mode: "rules", held } });
-      return row;
+      return publicReply(row);
     }
     // Preserve amounts that require a person to verify the terms.
     let analysis: z.infer<typeof analysisSchema> | null = null;
@@ -528,15 +528,15 @@ export class BookingRepliesService {
       }
     }
     if (!analysis) {
-      const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
+      const row = await this.prisma.client.bookingReply.update({ where: { id, artistId }, data });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, kind: read.kind, read: "rules", promptVersion: CAMPAIGN_REPLY_READ_VERSION } });
       if (!read.needsScheduleReview) await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-      return row;
+      return publicReply(row);
     }
     const draft = applyBandVoiceToDraft({ subject: analysis.suggestedReplySubject, body: analysis.suggestedReplyBody }, context, { preserveSubject: true });
     const holdSummary = read.holds.slice(0, 4).map(campaignReplyHoldLabel).join(" ");
     const row = await this.prisma.client.bookingReply.update({
-      where: { id },
+      where: { id, artistId },
       data: {
         intent: analysis.intent,
         summary: holdSummary ? `${holdSummary} ${analysis.summary}` : analysis.summary,
@@ -556,7 +556,7 @@ export class BookingRepliesService {
     });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, promptVersion: ANALYSIS_PROMPT_VERSION } });
     await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
-    return row;
+    return publicReply(row);
   }
 
   async applyTerms(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {

@@ -1,3 +1,4 @@
+import { assertReplyDraftCurrent } from "../booking/reply-evidence";
 import { assertQuietDraftCurrent } from "../booking/quiet-evidence";
 import { canActOnApproval } from "@storyboard/shared";
 import { cardSource, projectApprovalCard } from "./approval-card.projector";
@@ -2412,6 +2413,11 @@ export class ApprovalsService {
       // Recheck the link at write time too. A read inside the transaction
       // alone cannot prevent a concurrent relink before the claim.
       const networkTouch = await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
+      if (approvalRow.actionType === "outbound_email_batch" && isRecord(approvalRow.payload) &&
+          typeof approvalRow.payload.bookingReplyId === "string") {
+        await assertReplyDraftCurrent(tx, artistId, approvalRow.payload.bookingReplyId, approvalRow.opportunityId,
+          followUpContext?.drafts.map(draft => draft.message) ?? []);
+      }
       if (isRecord(approvalRow.payload) && typeof approvalRow.payload.quietNudgeFor === "string") {
         if (approvalRow.payload.quietNudgeFor !== approvalRow.opportunityId) {
           throw new BadRequestException("The quiet-venue approval no longer matches its booking. Nothing was sent.");

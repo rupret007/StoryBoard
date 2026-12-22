@@ -1,3 +1,4 @@
+import { isLoggedReplyThread } from "@storyboard/shared";
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -94,12 +95,12 @@ function evidence(r: Reply, rows: Draft[], newer: boolean) {
   const remaining = rows.filter(row => !stored.reports.some(item => item.draft === row.id));
   const draft = remaining[0];
   const followUp = !!draft && envelope.safeParse(draft.payload).data?.quietReplyId === r.id;
-  const state = stored.invalid ? "changed" : newer && (!last || draft) ? "newer" : remaining.length > 1 ? "uncertain"
+  const state = stored.invalid ? "changed" : newer ? "newer" : remaining.length > 1 ? "uncertain"
     : draft ? draftState(draft) ?? "uncertain" : last ? "answered" : "none";
   const version = hash([stored.binding, stored.revision, r.updatedAt, rows.map(a => [a.id, a.status, a.executionState, a.updatedAt])]);
   const canReport = state === "none" || state === "saved" || state === "test";
   const view = {
-    state, version, next: instructions[state], last: last ? { channel: last.channel, at: last.at } : null,
+    state, version, canUndo: Boolean(last && !newer), next: instructions[state], last: last ? { channel: last.channel, at: last.at } : null,
     followUps: Math.max(0, stored.reports.length - 1),
     report: canReport && !last && !followUp ? "answer" as const
       : canReport && last && followUp && stored.reports.length < 3 ? "follow_up" as const : null
@@ -172,6 +173,20 @@ async function assertLatest(tx: Db, artistId: string, r: Reply) {
   if (newer) throw new ConflictException("This conversation changed. Check the latest message.");
 }
 
+/** An approved reply must still belong to the original question before the provider claim. */
+export async function assertReplyDraftCurrent(tx: Db, artistId: string, id: string,
+  opportunityId: string | null, messages: { to: string; threadId?: string | undefined }[]) {
+  await lockReply(tx, artistId, id);
+  const r = await tx.bookingReply.findFirstOrThrow({ where: { id, artistId }, select: answerSelect });
+  assertScope(artistId, r);
+  await assertLatest(tx, artistId, r);
+  const thread = isLoggedReplyThread(r.providerThreadId) ? undefined : r.providerThreadId;
+  if (messages.length !== 1 || messages[0]?.threadId !== thread || messages[0]?.to !== r.recipient.contact?.email ||
+      r.opportunityId !== opportunityId || r.processingStatus === "archived") {
+    throw new ConflictException("This conversation changed. Check the contact and thread before drafting.");
+  }
+}
+
 export async function checkReplyDraft(tx: Db, artistId: string, reply: Reply) {
   assertScope(artistId, reply);
   await assertLatest(tx, artistId, reply);
@@ -190,10 +205,10 @@ export async function saveReport(tx: Db, artistId: string, id: string, input: z.
   const undo = input.action === "undo";
   const stale = () => new ConflictException("This conversation changed. Refresh the inbox and check it again.");
   if (input.version !== view.version || (undo ? !view.last : input.action !== view.report)) throw stale();
+  await assertLatest(tx, artistId, r);
   const reports = [...stored.reports];
   if (undo) reports.pop();
   else {
-    await assertLatest(tx, artistId, r);
     if (r.receivedAt >= now || !input.channel) throw stale();
     reports.push({ at: now.toISOString(), channel: input.channel, draft: draftId });
   }

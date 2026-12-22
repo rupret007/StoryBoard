@@ -243,6 +243,7 @@ export type BookingReply = {
     next: string;
     last: { channel: "email" | "phone" | "text" | "other"; at: string } | null;
     followUps: number;
+    canUndo: boolean;
     report: "answer" | "follow_up" | null;
   };
   id: string;

@@ -79,7 +79,7 @@ export class ReplyTriageService {
         const { view } = answers.get(reply.id)!;
         const decision = triageCampaignReply({
           id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
-          answer: view.state === "waiting" ? "waiting" : view.state === "answered" ? "answered" : "none", proposedDate: reply.proposedDate
+          answer: view.state === "waiting" ? "waiting" : view.state === "answered" || (view.state === "newer" && view.last) ? "answered" : "none", proposedDate: reply.proposedDate
         });
         const read = readReplyIntent({
           source: "campaign", stored: reply.intent, confidence: reply.confidence,
