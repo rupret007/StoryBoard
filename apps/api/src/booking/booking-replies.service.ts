@@ -1,4 +1,4 @@
-import { answerEvidence, checkReplyDraft, lockReply, reportInput, saveReport } from "./reply-evidence";
+import { answerEvidence, checkReplyDraft, lockReply, replyScope, reportInput, saveReport } from "./reply-evidence";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft, bandVoicePromptLines, type BandVoiceContext } from "@storyboard/shared";
@@ -245,7 +245,7 @@ export class BookingRepliesService {
   }
 
   async list(artistId: string) {
-    const replies = await this.prisma.client.bookingReply.findMany({ where: { artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
+    const replies = await this.prisma.client.bookingReply.findMany({ where: replyScope(artistId), include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } } }, orderBy: { receivedAt: "desc" }, take: 200 });
     const evidence = await answerEvidence(this.prisma.client, artistId, replies);
     return replies.map(({ answerRecord: _private, ...reply }) => ({ ...reply, answer: evidence.get(reply.id)!.view }));
   }
@@ -255,9 +255,10 @@ export class BookingRepliesService {
   }
 
   async get(artistId: string, id: string) {
-    const row = await this.prisma.client.bookingReply.findFirst({ where: { id, artistId }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } }, delivery: true } });
+    const row = await this.prisma.client.bookingReply.findFirst({ where: { ...replyScope(artistId), id }, include: { recipient: { include: { campaign: true, prospect: true, contact: true, opportunity: true } }, delivery: true } });
     if (!row) throw new NotFoundException("Booking reply not found");
-    return row;
+    const { answerRecord: _private, ...reply } = row;
+    return reply;
   }
 
   async sync(artistId: string, actorLabel = "booking reply sync", actorOperatorId: string | null = null, checked?: (pitch: CheckedCampaignPitch) => void) {

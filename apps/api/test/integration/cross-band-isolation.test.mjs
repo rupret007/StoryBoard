@@ -40,7 +40,7 @@ function captureState(app, db, artists) {
   return async () => {
     const rows = {};
     // JSON-LD exports are generated directly from the artist, event and venue.
-    for (const model of ["bandMemoryRule", "approvalRequest", "approvalDecision", "outreachGuardrailReport",
+    for (const model of ["bookingReply", "bandMemoryRule", "approvalRequest", "approvalDecision", "outreachGuardrailReport",
       "auditEvent", "bandEvent", "venue", "artist"]) {
       rows[model] = await db[model].findMany({
         where: { [model === "artist" ? "id" : "artistId"]: { in: artists } }, orderBy: { id: "asc" }
@@ -275,6 +275,11 @@ test("dual-member foreign writes, exports and guardrails match missing records w
   await db.artistMembership.create({ data: { artistId: a, operatorId: operator.id, role: "owner" } });
   await db.artistMembership.create({ data: { artistId: b, operatorId: operator.id, role: "owner" } });
 
+  const campaign = await db.bookingCampaign.create({ data: { artistId: b, name: "Tour", subjectTemplate: "Show", bodyTemplate: "Hi" } });
+  const prospect = await db.bookingProspect.create({ data: { artistId: b, kind: "venue", name: "Club", city: "Chicago" } });
+  const recipient = await db.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id } });
+  const inbound = await db.bookingReply.create({ data: { artistId: b, recipientId: recipient.id, fromEmail: "buyer@example.test",
+    providerThreadId: randomUUID(), providerMessageId: randomUUID(), receivedAt: new Date() } });
   const bRule = await db.bandMemoryRule.create({ data: { artistId: b, text: "Band B only rule", createdByOperatorId: operator.id } });
   const venue = await db.venue.create({ data: { artistId: b, name: "Club", city: "Chicago" } });
   const event = await db.bandEvent.create({ data: { artistId: b, title: "Private show", type: "gig",
@@ -306,6 +311,7 @@ test("dual-member foreign writes, exports and guardrails match missing records w
       ["GET", "/approvals/:id", bApproval.id],
       ["GET", "/approvals/:id/decisions", bApproval.id],
       ["GET", "/approvals/:id/guardrails", bApproval.id],
+      ["POST", "/booking-replies/:id/answer-report", inbound.id, { action: "answer", channel: "text", version: "a".repeat(64) }],
       ["POST", "/approvals/:id/decide", bApproval.id, { ...review, decision: "approve" }],
       ["POST", "/approvals/:id/execute", executable.id, {
         expectedRevision: executable.revision, contentHash: executable.contentHash, idempotencyKey: randomUUID()

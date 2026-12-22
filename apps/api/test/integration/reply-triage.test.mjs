@@ -315,3 +315,47 @@ test("an external answer is explicit, reversible, scoped to one message and guar
   assert.doesNotMatch(JSON.stringify(auditRows.map(row => row.metadata)), /@|First Hall/);
   assert.equal(ctx.mailbox.outbound.size, 0);
 });
+
+test("a reply with another band's recipient cannot be reported or used to prepare a draft", async () => {
+  const a = await band("scope-a");
+  const b = await band("scope-b");
+  const foreign = await campaignReply(b, "Private Hall", { intent: "interested" });
+  const { BookingRepliesService } = await load("booking/booking-replies.service.js");
+  const inbox = new BookingRepliesService(prisma, {}, {}, audit, a.approvals);
+  const row = await client.bookingReply.create({ data: {
+    artistId: a.artist.id, recipientId: foreign.recipientId, providerMessageId: randomUUID(), providerThreadId: randomUUID(),
+    fromEmail: "test@example.test", intent: "interested", receivedAt: new Date()
+  } });
+  const args = [a.artist.id, row.id];
+  assert.deepEqual(await inbox.list(a.artist.id), []);
+  assert.deepEqual(await a.triage.items(a.artist.id), []);
+  await assert.rejects(inbox.get(...args), e => e.getStatus() === 404);
+  await assert.rejects(inbox.recordAnswer(...args, { action: "answer", channel: "text", version: "a".repeat(64) },
+    a.operator.email, a.operator.id), e => e.getStatus() === 404);
+  await assert.rejects(a.triage.prepareReply(...args, {}, a.operator.email, a.operator.id), e => e.getStatus() === 404);
+  assert.equal(await client.approvalRequest.count({ where: { artistId: a.artist.id } }), 0);
+  assert.equal(await client.auditEvent.count({ where: { artistId: a.artist.id, aggregateId: row.id } }), 0);
+});
+
+test("report limits separate actors and bands, and telemetry never includes the conversation or changes the result", async () => {
+  const { BookingRepliesController } = await load("booking/booking-replies.controller.js");
+  const events = [];
+  let count = 0;
+  const controller = new BookingRepliesController(
+    { async recordAnswer() { count++; return { recorded: true }; } },
+    { async resolveArtistId(_op, _session, h) { return h; } },
+    { async assertCanMutateWorkflow() {} },
+    { captureFor(_actor, _band, event, props) { events.push([event, props]); throw new Error("telemetry failed"); } }
+  );
+  const report = (band, id) => controller.reportAnswer("private-reply", { version: "v".repeat(64), action: "answer", channel: "phone" },
+    { id, email: "private@example.test" }, {}, band);
+  try {
+    for (let i = 0; i < 60; i++) assert.equal((await report("a", "one")).recorded, true);
+    await assert.rejects(report("a", "one"), e => e.getStatus() === 429);
+    await report("b", "one");
+    await report("a", "two");
+    assert.equal(count, 62);
+    assert.deepEqual(events.slice(0, 2), [["booking_answer_started", {}], ["booking_answer_outcome", { outcome: "recorded" }]]);
+    assert.doesNotMatch(JSON.stringify(events), /private|phone|vvvv|@/);
+  } finally { controller.onModuleDestroy(); }
+});

@@ -141,8 +141,11 @@ export function BookingInboxClient({
       if (path === "answer-report" || path === "prepare-approval") router.refresh();
     } catch (error) {
       const text = error instanceof Error ? error.message : "Action failed";
-      if (path === "answer-report") setAnswerNotice({ id, text });
-      else setNotice(text);
+      if (path === "answer-report") {
+        // A write may have raced a newer message. Read once, never replay the action.
+        await reload(text, id);
+        router.refresh();
+      } else setNotice(text);
     } finally {
       setBusy(null);
     }
@@ -259,6 +262,11 @@ export function BookingInboxClient({
       )}
     </div>
   );
+}
+
+function focusAnswerResult(node: HTMLParagraphElement | null) {
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: "nearest" });
 }
 
 function ReplyCard({
@@ -406,8 +414,8 @@ function ReplyCard({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-0)] px-3 py-2">
               <p className="text-[var(--text-secondary)]">
                 {answer.followUps ? "Follow-up" : "Answer"} reported · {answer.last.channel === "other" ? "other channel" : answer.last.channel}
-                <br /><time dateTime={answer.last.at}>{new Date(answer.last.at).toLocaleString("en-US", {
-                  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short"
+                <br /><time suppressHydrationWarning dateTime={answer.last.at}>{new Date(answer.last.at).toLocaleString("en-US", {
+                  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
                 })}</time>
               </p>
               {canManage ? <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
@@ -421,7 +429,7 @@ function ReplyCard({
               <summary className="min-h-11 cursor-pointer content-center font-semibold text-[var(--accent)]">
                 {answer.report === "follow_up" ? "I already followed up" : "I already answered"}
               </summary>
-              <p className="mb-2 text-[var(--text-secondary)]">How did you reply? Choose one to record it for the band. Nothing will be sent.</p>
+              <p className="mb-2 mt-2 text-[var(--text-secondary)]">How did you reply? Choose one to record it for the band. Nothing will be sent.</p>
               <div className="grid grid-cols-2 gap-2">
                 {(["email", "phone", "text", "other"] as const).map(channel => (
                   <button key={channel} type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
@@ -432,7 +440,7 @@ function ReplyCard({
               </div>
             </details>
           ) : null}
-          {answerNotice ? <p role="status">{answerNotice}</p> : null}
+          {answerNotice ? <p ref={focusAnswerResult} tabIndex={-1} role="status" className="scroll-my-24 rounded-lg p-1">{answerNotice}</p> : null}
         </div>
       ) : null}
 

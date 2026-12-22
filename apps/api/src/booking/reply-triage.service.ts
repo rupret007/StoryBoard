@@ -1,4 +1,4 @@
-import { answerEvidence, answerSelect, checkReplyDraft, lockReply } from "./reply-evidence";
+import { answerEvidence, answerSelect, checkReplyDraft, lockReply, replyScope } from "./reply-evidence";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
@@ -50,7 +50,7 @@ export class ReplyTriageService {
     const db = this.prisma.client;
     const [campaignReplies, agentReplies] = await Promise.all([
       db.bookingReply.findMany({
-        where: { artistId },
+        where: replyScope(artistId),
         select: {
           ...answerSelect, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
           confidence: true, analysisMode: true

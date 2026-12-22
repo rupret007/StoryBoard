@@ -3,6 +3,8 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking reply evidence
+- A stale report error left old buttons on the screen. Refresh once without repeating the write and return focus to the result. Check both behaviors in booking-answer.spec.ts.
+- Test a foreign reply ID on the actual HTTP route and a recipient belonging to another band in cross-band-isolation and reply-triage. Reject either without a write. Bound repeated reports and keep outcome analytics content-free even on capture failure.
 - Older messages could still offer an answer after a new question arrived. Exercise the stale card, refresh, undo and new question in booking-answer.spec.ts and block the obsolete action server-side in reply-triage.test.mjs.
 - Queue and message loaded independently could offer conflicting actions. Read the draft status on the message itself and test a manual report without queue data in booking-inbox-sync.test.mjs. Never imply receipt in the quiet card. Check the wording in quiet-venues-card.test.mjs.
 - A second draft entry bypassed the inbox lock. Race both routes and require exactly one approval in reply-triage.test.mjs.

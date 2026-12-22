@@ -70,6 +70,7 @@ test("a saved draft still needs attention until the band reports an answer", asy
     await expect(answer).toContainText("phone");
     await expect(queue).toContainText("No replies need you");
     expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(answer.getByRole("status")).toBeFocused();
     await capture("reported");
     await page.reload();
     await expect(undo).toBeVisible();
@@ -84,10 +85,30 @@ test("a saved draft still needs attention until the band reports an answer", asy
         'needs_info',NOW(),NOW())`, [id, id + "-later"]);
     await phone.click();
     await expect(answer.getByRole("status")).toContainText("conversation changed");
+    await expect(prompt).toHaveCount(0);
+    await expect(queue).toContainText("March 19");
+    await expect(answer.getByRole("status")).toBeFocused();
     await capture("stale");
     await page.reload();
     await expect(queue).toContainText("March 19");
     await expect(queue).toContainText("0 handled");
+    await expect(answer).toContainText("newer message");
+    await expect(prompt).toHaveCount(0);
+    await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2 AND "artistId"=$2', ["viewer", id]);
+    await page.reload();
+    await expect(queue).toContainText("March 19");
+    await expect(page.getByText("I already answered", { exact: true })).toHaveCount(0);
+    await capture("viewer");
+    await page.setViewportSize({ width: 1360, height: 940 });
+    await capture("desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await capture("zoom");
+    await db.query('DELETE FROM "BookingReply" WHERE "artistId"=$1', [id]);
+    await page.reload();
+    await expect(queue).toContainText("No replies need you");
+    await queue.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/answer-empty.png" });
     expect(writes).toHaveLength(3);
     expect(writes.every(path => path.endsWith("/booking-replies/" + id + "/answer-report"))).toBe(true);
   } finally {

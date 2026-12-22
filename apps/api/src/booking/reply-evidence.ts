@@ -16,6 +16,19 @@ export const reportInput = z.object({
   version: z.string().length(64), action: z.enum(["undo", "answer", "follow_up"]), channel: channel.optional()
 }).strict().refine(value => (value.action === "undo") === !value.channel);
 
+export function replyScope(artistId: string): Prisma.BookingReplyWhereInput {
+  return {
+    artistId,
+    recipient: {
+      campaign: { artistId }, prospect: { artistId },
+      AND: [{ OR: [{ contactId: null }, { contact: { artistId } }] },
+        { OR: [{ opportunityId: null }, { opportunity: { artistId } }] }]
+    },
+    AND: [{ OR: [{ opportunityId: null }, { opportunity: { artistId } }] },
+      { OR: [{ deliveryId: null }, { delivery: { artistId } }] }]
+  };
+}
+
 export const answerSelect = {
   id: true, artistId: true, opportunityId: true, deliveryId: true, recipientId: true,
   providerThreadId: true, providerMessageId: true, receivedAt: true, fromEmail: true,
@@ -74,7 +87,7 @@ const instructions = {
   uncertain: "Check the draft status before trying again.",
   newer: "There is a newer message. Check it before using any earlier draft.",
   changed: "The contact or booking changed. Check the answer record before following up.",
-  answered: "Answer recorded by a person. Check the thread for new messages.",
+  answered: "Check the thread for new messages.",
   none: ""
 };
 
@@ -126,7 +139,9 @@ export async function answerEvidence(db: Db, artistId: string, replies: Reply[])
 
 export async function lockReply(tx: Db, artistId: string, id: string) {
   const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
-  if (!locked.length) throw new NotFoundException("Booking reply not found");
+  if (!locked.length || !await tx.bookingReply.findFirst({ where: { ...replyScope(artistId), id }, select: { id: true } })) {
+    throw new NotFoundException("Booking reply not found");
+  }
 }
 
 function assertScope(artistId: string, r: Reply) {
@@ -140,7 +155,7 @@ async function assertLatest(tx: Db, artistId: string, r: Reply) {
     OR: [{ recipientId: r.recipientId, providerThreadId: r.providerThreadId },
       ...(r.opportunityId ? [{ opportunityId: r.opportunityId }] : [])]
   }, select: { id: true } });
-  if (newer) throw new ConflictException("This conversation changed. Refresh the inbox and check the latest message.");
+  if (newer) throw new ConflictException("This conversation changed. Check the latest message.");
 }
 
 export async function checkReplyDraft(tx: Db, artistId: string, reply: Reply) {

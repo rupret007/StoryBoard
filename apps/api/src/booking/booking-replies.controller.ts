@@ -1,5 +1,6 @@
+import { RedisFixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
 import { reportInput } from "./reply-evidence";
-import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, HttpException, Optional, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { holdPlaceSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -37,14 +38,32 @@ export class BookingRepliesController {
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = patchSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); const row = await this.replies.patch(artistId, id, parsed.data, op.email, op.id); if (parsed.data.intent) this.analytics?.captureFor(op, artistId, "reply_classified", { category: parsed.data.intent, source: "person" }); return row; }
   @Post(":id/analyze") async analyze(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const row = await this.replies.analyze(artistId, id, op.email, op.id); if (row.intent) this.analytics?.captureFor(op, artistId, "reply_classified", { category: row.intent, source: row.analysisMode === "openai" ? "model" : "rules" }); return row; }
   @Post(":id/apply-terms") async applyTerms(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.applyTerms(artistId, id, op.email, op.id); }
+  private readonly reportRate = new RedisFixedWindowRateLimiter("booking-answer", { limit: 60, windowMs: 60000, maxKeys: 10000 });
+  onModuleDestroy() { this.reportRate.onModuleDestroy(); }
+
   @Post(":id/answer-report")
   async reportAnswer(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator,
     @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     const artistId = await this.artistId(op.id, req, h);
     await this.roles.assertCanMutateWorkflow(op.id, artistId);
+    if (!await this.reportRate.allow(JSON.stringify([artistId, op.id]))) throw new HttpException("Try again in a minute.", 429);
     const parsed = reportInput.safeParse(body);
     if (!parsed.success) throw new BadRequestException("Check which answer you are recording.");
-    return this.replies.recordAnswer(artistId, id, parsed.data, op.email, op.id);
+    const track = (outcome?: "recorded" | "corrected" | "failed") => {
+      try {
+        if (outcome) this.analytics?.captureFor(op, artistId, "booking_answer_outcome", { outcome });
+        else this.analytics?.captureFor(op, artistId, "booking_answer_started", {});
+      } catch { /* Optional telemetry must never change the report. */ }
+    };
+    track();
+    try {
+      const saved = await this.replies.recordAnswer(artistId, id, parsed.data, op.email, op.id);
+      track(parsed.data.action === "undo" ? "corrected" : "recorded");
+      return saved;
+    } catch (error) {
+      track("failed");
+      throw error;
+    }
   }
   @Post(":id/prepare-approval") async prepare(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = draftSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return this.replies.prepareApproval(artistId, id, parsed.data, op.email, op.id); }
   @Post(":id/prepare-confirmation") async prepareConfirmation(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.prepareConfirmation(artistId, id, op.email, op.id); }
