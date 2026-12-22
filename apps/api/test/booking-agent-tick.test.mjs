@@ -123,16 +123,22 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         const reply = replies.find((row) => row.artistId === where.artistId && row.id === where.id && row.status === where.status);
         return reply && { ...reply, action: rows.find((row) => row.artistId === where.artistId && row.id === reply.actionId) };
       },
-      findMany: async ({ where, skip = 0, take }) => replies.filter((row) => row.artistId === where.artistId &&
-        (!where.status || row.status === where.status) &&
-        (!where.threadId || (row.threadId === where.threadId && row.fromEmail === where.fromEmail &&
-          where.OR.some(match => Object.entries(match).every(([key, value]) => row[key] === value)) &&
-          rows.some(action => action.id === row.actionId &&
-            Object.entries(where.action).every(([key, value]) => action[key] === value)))) &&
-        (!where.escalationReason ||
-          (where.escalationReason.in.includes(row.escalationReason) && rows.some((action) =>
-            action.artistId === where.action.artistId && action.id === row.actionId && action.venueKey === where.action.venueKey))))
-        .slice(skip, take === undefined ? undefined : skip + take)
+      findMany: async ({ where, skip = 0, take, select }) => {
+        if (where.threadId) {
+          assert.equal(take, 1, "only one conflict witness per locked decision");
+          assert.deepEqual(select, { id: true });
+        }
+        return replies.filter((row) => row.artistId === where.artistId &&
+          (!where.status || row.status === where.status) &&
+          (!where.threadId || (row.threadId === where.threadId && row.fromEmail === where.fromEmail &&
+            where.OR.some(match => Object.entries(match).every(([key, value]) => row[key] === value)) &&
+            rows.some(action => action.id === row.actionId &&
+              Object.entries(where.action).every(([key, value]) => action[key] === value)))) &&
+          (!where.escalationReason ||
+            (where.escalationReason.in.includes(row.escalationReason) && rows.some((action) =>
+              action.artistId === where.action.artistId && action.id === row.actionId && action.venueKey === where.action.venueKey))))
+          .slice(skip, take === undefined ? undefined : skip + take);
+      }
     },
     task: {
       findMany: async ({ where }) => tasks.filter((row) => row.artistId === where.artistId && where.sourceKey.in.includes(row.sourceKey)),
