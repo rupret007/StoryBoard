@@ -708,13 +708,13 @@ export function SocialClient({
           <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
             <button
               type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 sm:w-auto"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
               onClick={() => void approveAndPost()}
               disabled={!approveEnabled}
               data-testid="social-approve-and-post"
             >
               <ShieldCheck className="h-4 w-4" />
-              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
+              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
             </button>
             <button
               type="button"
@@ -858,7 +858,7 @@ function CopyCaption({ network, text }: { network: string; text: string }) {
     <>
       <button type="button" className="sb-btn-secondary mt-2 min-h-11" aria-label={`Copy ${network} caption`}
         onClick={() => void copy()}>Copy caption</button>
-      <p role="status" className="text-xs">{status}</p>
+      <p role="status" className="text-sm empty:hidden mt-2">{status}</p>
     </>
   );
 }
@@ -867,6 +867,12 @@ function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string 
   const [copy, setCopy] = useState<MetricoolHandoffResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Combine only identical approved copy. Keep titles and YouTube settings tied
+  // to the individual destination even when the caption can be copied once.
+  const shared = copy?.compatible && copy.bundles.length > 1 &&
+    copy.bundles.every(row => row.text === copy.info.text);
+  const groups = !copy ? [] : shared ? [copy.bundles] : copy.bundles.map(row => [row]);
 
   async function prepare() {
     if (loading) return;
@@ -898,22 +904,30 @@ function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string 
       {copy ? (
         <div data-testid="social-metricool-handoff-text" className="mt-3 space-y-3 text-sm text-[var(--text-secondary)]">
           <p role="status">{copy.notice}</p>
-          {copy.bundles.map(row => (
-            <div key={row.network} className="rounded-lg border border-[var(--border)] p-3 [overflow-wrap:anywhere]">
-              <p className="font-semibold text-[var(--text-primary)]">{row.network}</p>
-              {row.title ? <p className="mt-1 whitespace-pre-wrap">Title: {row.title}</p> : null}
-              <p className="mt-1 whitespace-pre-wrap select-text">{row.text}</p>
-              {row.youtubeData && (
-                <div className="mt-1 space-y-1">
-                  <p>Keep the upload private in YouTube.</p>
-                  {row.youtubeData.tags.length > 0 && (
-                    <p className="whitespace-pre-wrap select-text">Tags: {row.youtubeData.tags.join(", ")}</p>
-                  )}
-                </div>
-              )}
-              <CopyCaption network={row.network} text={row.text} />
-            </div>
-          ))}
+          {groups.map(group => {
+            const first = group[0]!;
+            const names = group.map(row => row.network).join(", ");
+            return (
+              <section key={names} className="rounded-lg border border-[var(--border)] p-3 [overflow-wrap:anywhere]">
+                <h3 className="font-semibold text-[var(--text-primary)]">{names}</h3>
+                <p className="mt-2 whitespace-pre-wrap select-text">{first.text}</p>
+                {group.map(row => row.title || row.youtubeData ? (
+                  <div key={row.network} className="mt-2 space-y-1">
+                    {row.title ? <p className="whitespace-pre-wrap select-text">{shared ? row.network + " title" : "Title"}: {row.title}</p> : null}
+                    {row.youtubeData && (
+                      <>
+                        <p>Keep the upload private in YouTube.</p>
+                        {row.youtubeData.tags.length > 0 && (
+                          <p className="whitespace-pre-wrap select-text">Tags: {row.youtubeData.tags.join(", ")}</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : null)}
+                <CopyCaption network={shared ? "shared" : first.network} text={first.text} />
+              </section>
+            );
+          })}
           {copy.compatible && (
             <details>
               <summary className="min-h-11 cursor-pointer content-center font-semibold">Metricool details</summary>

@@ -57,6 +57,19 @@ test("the social hub composes three platforms, shows a connect error, and copies
 
   await page.getByTestId("social-metricool-handoff").click();
   const sharedCopy = page.getByTestId("social-metricool-handoff-text");
+  await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
+  await expect(page.getByTestId("social-approve-and-post")).toHaveText("Simulation complete");
+  await expect(sharedCopy.getByRole("button")).toHaveCount(1);
+  const sharedNames = sharedCopy.getByRole("heading");
+  for (const label of ["Facebook", "Instagram", "YouTube"]) await expect(sharedNames).toContainText(label);
+  await expect(sharedCopy).toContainText("YouTube title: Friday at the room");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => { document.body.dataset.sharedCaption = text; }
+    } });
+  });
+  await sharedCopy.getByRole("button", { name: "Copy shared caption" }).click();
+  expect(await page.evaluate(() => document.body.dataset.sharedCaption)).toBe("Friday at the room.");
   await expect(sharedCopy.locator("pre")).toBeHidden();
   await expect(sharedCopy).toContainText("Keep the upload private in YouTube.");
   await sharedCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
@@ -99,6 +112,8 @@ test("the social hub composes three platforms, shows a connect error, and copies
   const manualCopy = page.getByTestId("social-metricool-handoff-text");
   await expect(manualCopy).toContainText("different approved captions");
   await expect(manualCopy).toContainText("by hand");
+  await expect(manualCopy.getByRole("button")).toHaveCount(3);
+  await expect(manualCopy.getByRole("button", { name: "Copy shared caption" })).toHaveCount(0);
   await expect(manualCopy).toContainText("Doors open at noon.");
   await expect(manualCopy).toContainText("See you at the matinee.");
   await expect(manualCopy).toContainText("Title: Saturday matinee");
