@@ -77,23 +77,24 @@ function validCity(value: string) {
 export function parseBookingRequest(input: string): BookingRequest {
   const text = expandMonths(input.trim().replace(/\s+/g, " "));
   const place = destination(text);
-  const city = pitchCity(place);
   // A weekday in the place name is not an instruction. Remove the entered spelling before expanding aliases.
   const at = place ? text.toLowerCase().indexOf(" in " + place.toLowerCase()) : -1;
+  // A hometown or tour stop mentioned later cannot supply a missing destination.
+  const city = at >= 0 && !/[.!?;]/.test(expandDays(text.slice(0, at))) ? pitchCity(place) : "";
   const dates = expandDays(at < 0 ? text : text.slice(0, at) + " " + text.slice(at + 4 + place.length));
-  // Distinguish a month from the verb in "we may be free" or "may we bring a guest?"
-  const months = new Set([...dates.matchAll(monthWord)].flatMap(match => {
-    const name = match[0].toLowerCase();
-    if (name !== "may") return [name];
-    const before = dates.slice(0, match.index);
-    const after = dates.slice(match.index + name.length);
-    const dateContext = /\b(?:in|on|for|of|during|from|until|through|to|or|and|early|late|mid|around)[ -]$/i;
-    return dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
-  }));
-  const years = [...new Set(text.match(/\b\d{4}\b/g) ?? [])];
   // Recognize only a simple, affirmative date request. A weekday in another
   // sentence or mixed with free prose may be a conflict, rehearsal or deadline.
   const [request = "", ...notes] = dates.split(/[.!?;]+/);
+  // Distinguish a month from the verb in "we may be free" or "may we bring a guest?"
+  const months = new Set([...request.matchAll(monthWord)].flatMap(match => {
+    const name = match[0].toLowerCase();
+    if (name !== "may") return [name];
+    const before = request.slice(0, match.index);
+    const after = request.slice(match.index + name.length);
+    const dateContext = /\b(?:in|on|for|of|during|from|until|through|to|or|and|early|late|mid|around)[ -]$/i;
+    return dateContext.test(before) || /^,? \d{1,4}\b/.test(after) ? [name] : [];
+  }));
+  const years = [...new Set(request.match(/\b\d{4}\b/g) ?? [])];
   const days = new Set([...request.matchAll(dayWord)].map(m => m[1]!.toLowerCase()));
   const laterNight = notes.some(note => note.search(dayWord) !== -1);
   const words = request.replace(dayWord, "").replace(monthWord, "").replace(/\b\d{4}\b/g, "")
@@ -102,11 +103,14 @@ export function parseBookingRequest(input: string): BookingRequest {
     /^(?:please|can|could|would|you|find|look|for|get|book|help|me|us|we|we['’]re|i|are|looking|need|to|an?|any|some|another|more|new|local|opening|opener|support|headlin(?:e|ing)|slots?|shows?|gigs?|on|in|during|sometime|anytime|or|and|only|nights?|evenings?|weekends?|weekdays?)$/i.test(word));
   // Request a performance role explicitly. Support with a draft, an open calendar
   // and a poster headline are unrelated. Mixed roles need a choice before drafting.
-  const opening = /\b(?:(?:opening|support) (?:slots?|shows?|gigs?|acts?|sets?)|opener)\b/i.test(text) ||
-    /\b(?:can|could|to|will) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(text);
-  const headline = /\b(?:headline|headlining) (?:slots?|shows?|gigs?|sets?)\b/i.test(text) ||
-    /\b(?:can|could|to|will) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(text);
-  const either = /\b(?:open(?:ing)?|opener|support|headlin(?:e|ing))\s*(?:\bor\b|\band\b|\/)\s*(?:open(?:ing)?|opener|support|headlin(?:e|ing))\b/i.test(text);
+  const roles = [request, ...notes.filter(note =>
+    /^(?:(?:we|i) (?:can|could|will|want to|would like to)|(?:an? )?(?:opening|support|headline|headlining) (?:slot|set)|(?:open|headline) (?:or|and) )\b/i.test(note.trim())
+  )].join(". ");
+  const opening = /\b(?:(?:opening|support) (?:slots?|shows?|gigs?|acts?|sets?)|opener)\b/i.test(roles) ||
+    /\b(?:can|could|to|will) open(?=$|[.,!?;]| (?:for|on|in|or|and)\b)/i.test(roles);
+  const headline = /\b(?:headline|headlining) (?:slots?|shows?|gigs?|sets?)\b/i.test(roles) ||
+    /\b(?:can|could|to|will) headline(?=$|[.,!?;]| (?:on|in|or|and)\b)/i.test(roles);
+  const either = /\b(?:open(?:ing)?|opener|support|headlin(?:e|ing))\s*(?:\bor\b|\band\b|\/)\s*(?:open(?:ing)?|opener|support|headlin(?:e|ing))\b/i.test(roles);
   // Only explicit, unrestricted weekday lists may skip review. Ranges and exceptions stay in the original.
   const range = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\s*(?:[-–—]|to\b|thr(?:u|ough)\b)/i;
   const limited = laterNight || (days.size > 0 && !simpleNights) || range.test(dates) || partialPeriod.test(dates) ||
