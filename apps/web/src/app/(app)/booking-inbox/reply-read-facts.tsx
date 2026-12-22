@@ -95,7 +95,7 @@ export function ReplyReadFacts({ reply, id, canHold, onHold, busy, holdExpiresOn
   const defaultExpiry = (date: string) => replyHoldExpiresOn(date, holdExpiresOn, new Date());
   return (
     <section aria-labelledby={`reply-read-${id}`} className="mt-4 wrap-anywhere rounded-lg border border-[var(--border)] p-3" data-testid={`reply-read-${id}`}>
-      <h3 id={`reply-read-${id}`} className="text-sm font-medium">{heading}</h3>
+      <h3 id={`reply-read-${id}`} className={logged ? "sr-only" : "text-sm font-medium"}>{heading}</h3>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">{reply.summary}</p>
       {reply.confidence != null && !logged ? (
         <p className="mt-1 text-xs text-[var(--text-muted)]">{`How sure: ${Math.round(reply.confidence * 100)}%${reply.confidence < 0.6 ? ". Below the line, so read it yourself." : ""}`}</p>

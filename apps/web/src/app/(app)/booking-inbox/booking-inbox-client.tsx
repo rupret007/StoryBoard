@@ -271,62 +271,17 @@ function ReplyCard({
 
   const hasOpportunity = Boolean(reply.recipient.opportunity?.id);
   const next = bookingReplyNextAction(reply);
-
-  return (
-    <SurfaceCard id={`reply-${reply.id}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="font-semibold text-[var(--text-primary)]">
-              {reply.recipient.prospect.name}
-            </h2>
-            <Badge variant={reply.processingStatus === "unread" ? "warning" : "neutral"}>
-              {REPLY_STATUS_LABELS[reply.intent ?? reply.processingStatus] ?? reply.intent ?? reply.processingStatus}
-            </Badge>
-          </div>
-          <p className="mt-1 text-xs text-[var(--text-muted)] wrap-anywhere">
-            {reply.fromName ?? reply.fromEmail} · {new Date(reply.receivedAt).toLocaleString()} · {reply.recipient.campaign.name}
-          </p>
-          <ProvenanceBadge provenance={replyProvenance(reply, artistSlug)} />
-        </div>
-        {aiEnabled && !reply.analyzedAt ? (
-          <button
-            type="button"
-            className="sb-btn-secondary"
-            disabled={!canManage || busy !== null}
-            onClick={() => void onAction(reply.id, "analyze")}
-          >
-            <Sparkles className="h-4 w-4" />
-            Analyze reply
-          </button>
-        ) : null}
-      </div>
-
-      {reply.analysisMode !== "logged" || !reply.summary ? (
-        <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
-          {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
-        </p>
-      ) : null}
-
-      {offerCheck ? <OfferCheckCard key={offerCheck.version} check={offerCheck} artistId={artistId} canManage={canManage} /> : null}
-
-      <ReplyReadFacts
-        reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }}
-        id={reply.id}
-        canHold={canManage && hasOpportunity}
-        busy={busy}
-        onHold={(date, expiresOn) => void onAction(reply.id, "place-hold", { date, expiresOn })}
-      />
-
-      <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
-        Next: {next.nextAction}
-      </p>
+  const reviewOnly = Boolean(reply.analyzedAt && !reply.suggestedReplyBody &&
+    (reply.intent === "unknown" || reply.intent === "decline" || reply.intent === "out_of_office"));
+  const provenance = replyProvenance(reply, artistSlug);
+  const controls = (
+    <>
       <AskGrokBot
         artistId={artistId}
         defaultKind="negotiate"
         replyId={reply.id}
         defaultSummary={`Reply from ${reply.recipient.prospect.name}: ${reply.summary ?? reply.snippet ?? ""}`.slice(0, 2000)}
-        suggested={reply.intent === "unknown" || (reply.analyzedAt != null && (reply.confidence ?? 0) < GROKBOT_LOW_CONFIDENCE)}
+        suggested={reply.analysisMode !== "logged" && (reply.intent === "unknown" || (reply.analyzedAt != null && (reply.confidence ?? 0) < GROKBOT_LOW_CONFIDENCE))}
         disabled={!canManage}
       />
       {next.code === "apply_terms" ? (
@@ -380,6 +335,66 @@ function ReplyCard({
           Preview & request approval
         </button>
       </div>
+    </>
+  );
+
+  return (
+    <SurfaceCard id={`reply-${reply.id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="wrap-anywhere font-semibold text-[var(--text-primary)]">
+              {reply.recipient.prospect.name}
+            </h2>
+            <Badge variant={reply.processingStatus === "unread" ? "warning" : "neutral"}>
+              {reviewOnly && reply.intent === "unknown" ? "Needs review" : REPLY_STATUS_LABELS[reply.intent ?? reply.processingStatus] ?? reply.intent ?? reply.processingStatus}
+            </Badge>
+          </div>
+          <p className="mt-1 text-xs text-[var(--text-muted)] wrap-anywhere">
+            {reply.fromName ?? reply.fromEmail} · {new Date(reply.receivedAt).toLocaleString()} · {reply.recipient.campaign.name}
+          </p>
+          <ProvenanceBadge provenance={reply.analysisMode === "logged" && !provenance.actionHref
+            ? { ...provenance, noLinkExplanation: "No original link saved" }
+            : provenance} />
+        </div>
+        {aiEnabled && !reply.analyzedAt ? (
+          <button
+            type="button"
+            className="sb-btn-secondary"
+            disabled={!canManage || busy !== null}
+            onClick={() => void onAction(reply.id, "analyze")}
+          >
+            <Sparkles className="h-4 w-4" />
+            Analyze reply
+          </button>
+        ) : null}
+      </div>
+
+      {reply.analysisMode !== "logged" || !reply.summary ? (
+        <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
+          {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
+        </p>
+      ) : null}
+
+      {offerCheck ? <OfferCheckCard key={offerCheck.version} check={offerCheck} artistId={artistId} canManage={canManage} /> : null}
+
+      <ReplyReadFacts
+        reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }}
+        id={reply.id}
+        canHold={canManage && hasOpportunity}
+        busy={busy}
+        onHold={(date, expiresOn) => void onAction(reply.id, "place-hold", { date, expiresOn })}
+      />
+
+      <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
+        Next: {next.nextAction}
+      </p>
+      {reviewOnly ? (
+        <details className="mt-3">
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">More options and reply draft</summary>
+          {controls}
+        </details>
+      ) : controls}
     </SurfaceCard>
   );
 }

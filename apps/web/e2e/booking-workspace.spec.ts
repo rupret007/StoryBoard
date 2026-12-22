@@ -145,7 +145,10 @@ test("a logged cancellation is one clear review task on a phone, with no confirm
   await expect(card).toBeVisible();
   await expect(card.getByText(text, { exact: true })).toHaveCount(1);
   await expect(card.getByTestId("booking-reply-next-" + reply.id)).toContainText("Review the booking and planned promotion");
-  await expect(card.getByRole("button", { name: /Apply reviewed terms|Confirm booking|Place hold/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /Apply reviewed terms|Confirm booking|Place hold/, includeHidden: true })).toHaveCount(0);
+  await expect(card.getByLabel("Reply body")).toBeHidden();
+  await expect(card).toContainText("Needs review");
+  await expect(card).toContainText("No original link saved");
   await expect(card.getByTestId("reply-hold-" + reply.id)).toHaveCount(0);
   const rows = await request("/booking-replies");
   expect(rows.find((row: { id: string }) => row.id === reply.id).recipient.opportunity.id).toEqual(opportunity.id);
@@ -154,5 +157,13 @@ test("a logged cancellation is one clear review task on a phone, with no confirm
   await fits(page);
   await expect(card.getByTestId("booking-reply-next-" + reply.id)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-review-change.png", scale: "css" });
+  const options = card.getByText("More options and reply draft");
+  expect((await options.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await options.press("Enter");
+  await expect(card.getByLabel("Reply body")).toBeVisible();
+  await card.getByLabel("Reply body").fill("Check the venue first.");
+  await options.press("Space");
+  await options.press("Enter");
+  await expect(card.getByLabel("Reply body")).toHaveValue("Check the venue first.");
   expect(writes).toEqual([]);
 });
