@@ -11,6 +11,7 @@ import {
   dealNextStep,
   dealTaskKey,
   isLoggedReplyThread,
+  LOGGED_REPLY_THREAD_PREFIX,
   isOpenDealStatus,
   OFFER_TRAVEL_CATEGORY,
   offerChecks,
@@ -167,16 +168,20 @@ export class DealFlowService {
     }
     const rows = await tx.bookingReply.findMany({
       where: { ...replyScope(artistId), opportunityId, id: { in: [replyId, reviewedId ?? replyId] } },
-      select: { ...answerSelect, subject: true }
+      select: { ...answerSelect, subject: true, analysisMode: true }
     });
     const source = rows.find(row => row.id === replyId);
     const current = rows.find(row => row.id === (reviewedId ?? replyId));
     if (!source || !current || current.processingStatus === "archived" ||
         contactAddress(current.recipient.contact?.email) !== contactAddress(to)) throw stale();
+    // Only a member-logged record has a local message ID and no email sender.
+    const sameSender = (row: typeof source) => contactAddress(row.fromEmail) === contactAddress(to) ||
+      (row.analysisMode === "logged" && row.fromEmail === "" && row.providerMessageId.startsWith(LOGGED_REPLY_THREAD_PREFIX));
     if (source.id !== current.id && (source.receivedAt >= current.receivedAt ||
         current.recipientId !== source.recipientId || current.deliveryId !== source.deliveryId ||
-        current.providerThreadId !== source.providerThreadId || contactAddress(current.fromEmail) !== contactAddress(to) ||
-        contactAddress(source.fromEmail) !== contactAddress(to))) throw stale();
+        current.providerThreadId !== source.providerThreadId || !sameSender(current) || !sameSender(source))) {
+      throw new ConflictException("Check who replied and which conversation it belongs to. Open the latest message in Booking before replying manually.");
+    }
     await assertLatest(tx, artistId, current);
     return current;
   }
