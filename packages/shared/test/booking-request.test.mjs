@@ -503,3 +503,24 @@ for (const after of ["maybe Austin", "plus Austin", "possibly Austin", "also Aus
     assert.equal(render({...plan,days:[5]}).body,undefined);
   });
 }
+
+test("all named months stay alternatives in a separate note", () => {
+  for (const month of shared.bookingMonths.filter(name => name !== "March")) {
+    for (const lead of ["Or ", "Or in ", "Maybe ", "What about ", ""]) {
+      const plan = parse("Find us a Friday opening slot in Tulsa in March 2027. " + lead + month + ".");
+      assert.equal(plan.month,"",lead + month);
+      assert.equal(render(plan).body,undefined);
+    }
+  }
+  for (const text of ["We may be free.", "May we bring a guest?", "The venue may have dates."]) {
+    assert.equal(parse("Find us a Friday opening slot in Tulsa in March 2027. " + text).month,"March");
+  }
+});
+
+test("unknown text after a year cannot silently select the first city", () => {
+  for (const connector of ["as well as", "&", "+", "along with", "then", "vs", "barring that", "failing that", "and potentially"]) {
+    const plan = parse("Find us an opening slot in Tulsa in March 2027 " + connector + " Austin.");
+    assert.equal(plan.city,"",connector);
+    assert.equal(render({...plan,days:[5],limited:false}).body,undefined,connector);
+  }
+});

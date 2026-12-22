@@ -270,3 +270,9 @@ test("the drawer keeps last summer and last March in chat", () => {
     assert.equal(route.classifyManagerAssistant("Find a show in Tulsa last " + when).route,"chat",when);
   }
 });
+
+test("past actions keep the original chat route", () => {
+  for (const action of ["did","headlined"]) {
+    assert.equal(route.classifyManagerAssistant("Find a show that we " + action + " in Tulsa in 2025").route,"chat",action);
+  }
+});

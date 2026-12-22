@@ -195,3 +195,9 @@ test("lookups from last season or last month keep their prior intent", () => {
     assert.equal(answerModule.askIntent("Find a show in Tulsa last " + when).kind,"overview",when);
   }
 });
+
+test("lookups with a completed action stay out of the private planner", () => {
+  for (const action of ["did","headlined","opened","booked","cancelled","played","performed","attended","had"]) {
+    assert.equal(answerModule.askIntent("Find a show that we " + action + " in Tulsa in 2025").kind,"overview",action);
+  }
+});
