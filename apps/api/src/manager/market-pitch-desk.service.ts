@@ -229,6 +229,7 @@ export class MarketPitchDeskService {
       pendingApprovalId: pending?.approval.id ?? null,
       pendingApprovalStatus: pending && OPEN_APPROVAL.has(pending.approval.status) ? pending.approval.status as "proposed" | "pending" | "approved" : null,
       replyOn: bandInstantDay(reply?.receivedAt ?? null, zone),
+      replyReceivedAt: reply?.receivedAt.toISOString() ?? null,
       holdExpiresOn: bandCalendarDay(opportunity?.holdExpiresOn ?? null, zone),
       onHold: stage === "hold",
       confirmedBooking: stage === "confirmed" || recipients.some((row) => row.status === "booked") || eventConfirmed,

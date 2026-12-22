@@ -79,6 +79,8 @@ export type MarketPitchRecord = {
   pendingApprovalId: string | null;
   pendingApprovalStatus: "proposed" | "pending" | "approved" | null;
   replyOn: string | null;
+  /** Ordering only. Public results keep the band's calendar day. */
+  replyReceivedAt?: string | null;
   holdExpiresOn: string | null;
   onHold: boolean;
   confirmedBooking: boolean;
@@ -266,12 +268,28 @@ function primaryRecord(records: readonly MarketPitchRecord[]) {
   )[0]!;
 }
 
-function hrefFor(records: readonly MarketPitchRecord[], kind: "reply" | "approval" | "recipient" | "opportunity" | "prospect") {
+// Once the venue replies, the lead under review is the one that owns the
+// latest reply. A better documented alias is useful only for a new pitch.
+function sourceForAction(records: readonly MarketPitchRecord[]) {
+  const replies = records.filter(row => row.replyOn);
+  if (replies.length) return replies.sort((a, b) =>
+    b.replyOn!.localeCompare(a.replyOn!) ||
+    (b.replyReceivedAt ?? "").localeCompare(a.replyReceivedAt ?? "") ||
+    a.recordId.localeCompare(b.recordId)
+  )[0]!;
+  const booked = records.filter(row => row.confirmedBooking);
+  if (booked.length) return primaryRecord(booked);
+  const held = records.filter(row => row.onHold || row.holdExpiresOn);
+  if (held.length) return held.sort((a, b) =>
+    (b.holdExpiresOn ?? "").localeCompare(a.holdExpiresOn ?? "") || a.recordId.localeCompare(b.recordId)
+  )[0]!;
+  return primaryRecord(records);
+}
+
+function hrefFor(records: readonly MarketPitchRecord[], kind: "approval" | "recipient" | "prospect") {
   const ranked = [...records].sort((left, right) => left.recordId.localeCompare(right.recordId));
-  if (kind === "reply") return ranked.find((row) => row.replyHref)?.replyHref ?? ranked.find((row) => row.replyOn)?.href ?? primaryRecord(records).href;
   if (kind === "approval") return ranked.find((row) => row.approvalHref)?.approvalHref ?? primaryRecord(records).href;
   if (kind === "recipient") return ranked.find((row) => row.recipientHref)?.recipientHref ?? primaryRecord(records).href;
-  if (kind === "opportunity") return ranked.find((row) => row.opportunityHref)?.opportunityHref ?? primaryRecord(records).href;
   return primaryRecord(records).href;
 }
 
@@ -297,24 +315,23 @@ function groupedNote(records: readonly MarketPitchRecord[]) {
   return records.length > 1 ? " Saved names and mailboxes for the same room or mailbox are grouped, so this is the one next action." : "";
 }
 
-function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope): Decision {
-  const main = primaryRecord(records);
+function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, main: MarketPitchRecord): Decision {
   const states = evidenceStates(records);
   const note = groupedNote(records);
   const today = scope.bandLocalDay;
   const base = (bucket: MarketPitchBucket, action: string, reason: string, evidenceKind: MarketPitchEvidenceKind, evidenceDate: string | null, href: string): Decision => ({
     bucket, action, reason: `${reason}${note}`, evidenceKind, evidenceDate, href, recordId: main.recordId
   });
-  const replyOn = latest(records, (row) => row.replyOn);
+  const replyOn = main.replyOn;
   if (replyOn) {
-    return base("blocked", "Review the reply before any further pitch.", "A reply is recorded. Do not send an earlier draft. Silence is not how this reply was inferred.", "reply", replyOn, hrefFor(records, "reply"));
+    return base("blocked", "Review the reply before any further pitch.", "A reply is recorded. Do not send an earlier draft. Silence is not how this reply was inferred.", "reply", replyOn, main.replyHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.confirmedBooking)) {
-    return base("blocked", "Open the confirmed booking.", "A confirmed booking is recorded. A hold is not this state, and this room is not a new pitch.", "confirmed_booking", latest(records, (row) => row.evidenceOn), hrefFor(records, "opportunity"));
+  if (main.confirmedBooking) {
+    return base("blocked", "Open the confirmed booking.", "A confirmed booking is recorded. A hold is not this state, and this room is not a new pitch.", "confirmed_booking", main.evidenceOn, main.opportunityHref ?? main.href);
   }
-  if (anyFlag(records, (row) => row.onHold || Boolean(row.holdExpiresOn))) {
-    const expires = latest(records, (row) => row.holdExpiresOn);
-    return base("blocked", "Open the hold and confirm or release it.", `A hold is recorded${expires ? ` through ${expires}` : ""}. A hold is not a confirmed booking and is not a reason to pitch again.`, "hold", expires ?? latest(records, (row) => row.evidenceOn), hrefFor(records, "opportunity"));
+  if (main.onHold || main.holdExpiresOn) {
+    const expires = main.holdExpiresOn;
+    return base("blocked", "Open the hold and confirm or release it.", `A hold is recorded${expires ? ` through ${expires}` : ""}. A hold is not a confirmed booking and is not a reason to pitch again.`, "hold", expires ?? main.evidenceOn, main.opportunityHref ?? main.href);
   }
   if (anyFlag(records, (row) => row.optedOut)) {
     return base("blocked", "Do not pitch this room.", "This mailbox is on the opt-out list. An opt-out is not a green light.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
@@ -478,11 +495,12 @@ export function buildMarketPitchDesk(input: MarketPitchDeskInput): MarketPitchDe
   const own = input.records.filter((record) => record.artistId === scope.artistId);
   if (!own.length) return blank("empty");
   const actions = groupRecords(own).map((records) => {
-    const decision = decide(records, scope);
+    const source = sourceForAction(records);
+    const decision = decide(records, scope, source);
     const evidenceDate = decision.evidenceDate;
     const action: MarketPitchAction = {
       ...decision,
-      venueName: primaryRecord(records).name,
+      venueName: source.name,
       states: evidenceStates(records),
       sender: senderText(scope),
       stale: stale(evidenceDate, scope.bandLocalDay)
