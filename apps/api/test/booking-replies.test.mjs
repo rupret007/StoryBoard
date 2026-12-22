@@ -88,6 +88,10 @@ function serviceFixture({
             where.artistId_providerMessageId.providerMessageId
         ) ?? null,
       findFirst: async ({ where }) => {
+        if (where?.intent?.in) {
+          return state.replies.find(row => row.artistId === where.artistId && row.opportunityId === where.opportunityId &&
+            row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte && where.intent.in.includes(row.intent)) ?? null;
+        }
         if (where?.receivedAt) {
           return state.replies.find((row) => row.artistId === where.artistId &&
             row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte &&
@@ -531,6 +535,7 @@ test("apply terms refuses closed opportunities and is idempotent after the first
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: 100000,
     proposedCurrency: "USD",
@@ -556,6 +561,7 @@ test("apply terms refuses closed opportunities and is idempotent after the first
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: 100000,
     proposedCurrency: "USD",
@@ -593,6 +599,7 @@ test("apply terms keeps recorded fee and conditions when analysis fields are nul
     recipientId: "recipient-a",
     opportunityId: "opp-a",
     analyzedAt: new Date().toISOString(),
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     proposedFeeMinor: null,
     proposedCurrency: null,
@@ -621,7 +628,7 @@ test("applying reply terms keeps the held night or asks the operator to move the
   const offeredFirst = new Date("2027-01-15T12:00:00.000Z");
   const reply = {
     id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
-    analyzedAt: new Date(), termsAppliedAt: null,
+    intent: "offer", receivedAt: new Date(), analyzedAt: new Date(), termsAppliedAt: null,
     proposedDate: offeredFirst, proposedDates: ["2027-01-15", "2027-01-22"],
     proposedFeeMinor: 50000, proposedCurrency: "USD"
   };
@@ -687,6 +694,7 @@ test("prepare confirmation requires applied terms", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: null,
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -718,6 +726,7 @@ test("prepare confirmation rejects closed opportunities", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: new Date().toISOString(),
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -751,6 +760,7 @@ test("prepare confirmation creates idempotent approval payload", async () => {
     opportunityId: "opp-a",
     providerThreadId: "thread-a",
     fromEmail: "buyer@example.test",
+    intent: "offer", receivedAt: new Date(),
     termsAppliedAt: new Date().toISOString(),
     recipient: {
       prospect: { id: "prospect-a", name: "A Buyer" },
@@ -1752,5 +1762,47 @@ test("historical money on a refusal or redirect stays out of booking terms", asy
     assert.equal(reply.proposedCurrency, null, body);
     assert.equal(reply.proposedDate, null, body);
     assert.equal(state.capturedOffers.length, 0);
+  }
+});
+
+test("terms and confirmation reject non-offers even when a previous read saved terms", async () => {
+  for (const intent of ["decline", "unknown", "needs_info", "out_of_office", null]) {
+    const { state, service } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" }
+    });
+    const reply = { id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+      analyzedAt: new Date(), termsAppliedAt: null, intent, proposedFeeMinor: 45000, proposedCurrency: "USD",
+      recipient: { prospect: { name: "Example Room" } } };
+    state.replies.push(reply);
+    const args = ["artist-a", reply.id, "owner", "operator-a"];
+    await assert.rejects(service.applyTerms(...args), /Review this reply/);
+    assert.equal(reply.termsAppliedAt, null);
+    reply.termsAppliedAt = new Date();
+    await assert.rejects(service.prepareConfirmation(...args), /Review this reply/);
+    assert.equal(state.approvals.length, 0);
+    assert.equal(state.opportunities[0].stage, "hold");
+    assert.notEqual(state.opportunities[0].proposedFeeMinor, 45000);
+  }
+});
+
+
+test("a newer review or pass for this opportunity blocks actions on the old offer only", async () => {
+  for (const intent of ["unknown", "decline"]) {
+    const { state, service } = serviceFixture({ existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" } });
+    const offer = { id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+      receivedAt: new Date("2027-01-04"), analyzedAt: new Date(), termsAppliedAt: null, intent: "offer",
+      proposedDate: new Date("2027-03-19T12:00:00Z"), recipient: { prospect: { name: "Example Room" } } };
+    const later = { ...offer, id: "reply-b", intent, receivedAt: new Date("2027-01-06") };
+    state.replies.push(offer, later);
+    const args = ["artist-a", offer.id, "owner", "operator-a"];
+    await assert.rejects(service.applyTerms(...args), /latest replies/);
+    await assert.rejects(service.placeHold("artist-a", offer.id, { date: "2027-03-19", expiresOn: "2027-03-05" }, "owner", "operator-a"), /latest replies/);
+    offer.termsAppliedAt = new Date();
+    await assert.rejects(service.prepareConfirmation(...args), /latest replies/);
+    assert.equal(state.approvals.length, 0);
+    offer.termsAppliedAt = null;
+    later.artistId = "another-artist";
+    state.replies.push({ ...later, artistId: "artist-a", opportunityId: "another-opportunity" });
+    assert.ok((await service.applyTerms(...args)).termsAppliedAt);
   }
 });

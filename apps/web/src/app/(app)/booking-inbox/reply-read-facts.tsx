@@ -1,4 +1,4 @@
-import { zonedDay } from "@storyboard/shared";
+import { bookingReplyCanAdvance, zonedDay } from "@storyboard/shared";
 import type { BookingReply } from "@/lib/types";
 
 type ReadReply = Pick<BookingReply, "summary" | "confidence" | "proposedDate" | "proposedDates" | "proposedFeeMinor" | "proposedCurrency" | "materialConditions" | "questions" | "analysisMode" | "evidence" | "intent"> & {
@@ -91,7 +91,7 @@ export function ReplyReadFacts({ reply, id, canHold, onHold, busy, holdExpiresOn
   }
   if (money) facts.push(["Money", money]);
   if (reply.materialConditions) facts.push(["Deal in their words", reply.materialConditions]);
-  const holdLike = Boolean(firstOffered) && (reply.intent === "interested" || reply.intent === "offer");
+  const holdLike = Boolean(firstOffered) && bookingReplyCanAdvance(reply.intent);
   const defaultExpiry = (date: string) => replyHoldExpiresOn(date, holdExpiresOn, new Date());
   return (
     <section aria-labelledby={`reply-read-${id}`} className="mt-4 rounded-lg border border-[var(--border)] p-3" data-testid={`reply-read-${id}`}>

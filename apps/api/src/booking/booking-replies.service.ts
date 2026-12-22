@@ -25,7 +25,7 @@ import { configuredScopedModel, openAiSdkOptions } from "../integrations/openai-
 import { AuditService } from "../audit/audit.service";
 import { BookingHoldsService } from "./booking-holds.service";
 import { DealFlowService } from "./deal-flow.service";
-import { assertVenueHoldCanConfirm } from "./venue-hold-review";
+import { assertBookingReplyCanAdvance, assertVenueHoldCanConfirm } from "./venue-hold-review";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
@@ -555,6 +555,7 @@ export class BookingRepliesService {
           if (!fresh) throw new NotFoundException("Booking reply not found");
           if (fresh.termsAppliedAt) return false;
           if (!fresh.opportunityId) throw new BadRequestException("Link an opportunity before applying negotiation terms");
+          await assertBookingReplyCanAdvance(tx, artistId, fresh);
           const opportunity = await tx.bookingOpportunity.findFirst({ where: { id: fresh.opportunityId, artistId } });
           if (!opportunity) throw new NotFoundException("Booking opportunity not found");
           if (opportunity.stage === BookingStage.closed) throw new BadRequestException("Cannot apply terms to a closed opportunity");
@@ -634,6 +635,7 @@ export class BookingRepliesService {
     if (!offered.includes(input.date)) {
       throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");
     }
+    await assertBookingReplyCanAdvance(this.prisma.client, artistId, reply);
     const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId }, undefined, onPlaced);
     await this.audit.log({
       artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.hold_placed",
@@ -651,6 +653,7 @@ export class BookingRepliesService {
     if (!reply.termsAppliedAt) {
       throw new BadRequestException("Apply terms before confirming this booking");
     }
+    await assertBookingReplyCanAdvance(this.prisma.client, artistId, reply);
     const opportunity = await this.prisma.client.bookingOpportunity.findFirst({ where: { id: reply.opportunityId, artistId } });
     if (!opportunity) {
       throw new NotFoundException("Booking opportunity not found");

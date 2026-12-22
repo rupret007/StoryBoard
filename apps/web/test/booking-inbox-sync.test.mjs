@@ -219,3 +219,22 @@ test("a successful draft request survives a failed inbox refresh without repeati
   assert.equal(requests.filter(({ options }) => options?.method === "POST").length, 1);
   assert.equal(requests[0].path, "/booking-replies/reply-1/prepare-approval");
 });
+
+test("a decline or a possible schedule change keeps its review action, never Apply or Confirm", () => {
+  for (const intent of ["decline", "unknown", "out_of_office", "needs_info", null, "offer", "interested"]) {
+    for (const applied of [false, true]) {
+      const reply = {
+        ...longReply, intent, analyzedAt: longReply.receivedAt,
+        termsAppliedAt: applied ? longReply.receivedAt : null, recommendedNextAction: "Check with the room.",
+        recipient: { ...longReply.recipient, opportunity: { id: "opp-a" } }
+      };
+      const { render, mount } = load({ initialReplies: [reply] });
+      const card = elements(render()).find((node) => node.props?.reply === reply);
+      const tree = mount(card.type)(card.props);
+      const actionable = ["offer", "interested"].includes(intent);
+      assert.equal(Boolean(button(tree, "Apply reviewed terms")), actionable && !applied, intent);
+      assert.equal(Boolean(button(tree, "Confirm booking from this reply")), actionable && applied, intent);
+      if (!actionable) assert.match(text(tree), /Check with the room/);
+    }
+  }
+});

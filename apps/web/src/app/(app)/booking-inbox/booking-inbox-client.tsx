@@ -270,7 +270,6 @@ function ReplyCard({
   const [body, setBody] = useState(reply.suggestedReplyBody ?? "");
 
   const hasOpportunity = Boolean(reply.recipient.opportunity?.id);
-  const hasTerms = Boolean(reply.termsAppliedAt);
   const next = bookingReplyNextAction(reply);
 
   return (
@@ -328,7 +327,7 @@ function ReplyCard({
         suggested={reply.intent === "unknown" || (reply.analyzedAt != null && (reply.confidence ?? 0) < GROKBOT_LOW_CONFIDENCE)}
         disabled={!canManage}
       />
-      {hasOpportunity && reply.analyzedAt && !reply.termsAppliedAt ? (
+      {next.code === "apply_terms" ? (
         <button
           type="button"
           className="sb-btn-secondary mt-3"
@@ -339,7 +338,7 @@ function ReplyCard({
           Apply reviewed terms
         </button>
       ) : null}
-      {hasOpportunity && hasTerms ? (
+      {next.code === "confirm_booking" ? (
         <>
           <button
             type="button"
