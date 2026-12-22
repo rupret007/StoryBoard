@@ -827,3 +827,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - “Or May” in a separate note lost a date choice. Exercise all named months in later notes while keeping modal uses of “may” separate in packages/shared/test/booking-request.test.mjs.
 - Unlisted connectors after a year could drop a market. Inspect all remaining words and test conjunctions, punctuation and uncommon phrases before allowing a preview.
 - Completed actions such as “a show that we did” must stay in search. Assert Home and drawer behavior across past actions in both API routing suites.
+- Checking unknown date suffixes must keep a known city for “but not Saturdays”, parenthesized availability and “if possible”. Keep the explicit date, unavailable night and polite ending tests in the shared suite.

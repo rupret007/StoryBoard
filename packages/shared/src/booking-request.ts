@@ -67,7 +67,7 @@ export function isBookingRequest(text: string) {
   if (/\b(?:on|in|from|at|within)\b.*\b(?:calendars?|schedules?|itinerary|diary|records?|database|history|pipeline|spreadsheet|list|inbox|archives?)\b/i.test(object)) return false;
   if (/^(?:find|look for) $/i.test(verb[0]) && /\bfrom\b/i.test(object)) return false;
   if (/\b(?:played|performed|past|previous|ago|last (?:year|month|week|season|night)|used to)\b/i.test(object)) return false;
-  if (/\b(?:that |which |where )?(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|\w+ed)\b/i.test(object)) return false;
+  if (/\b(?:that |which |where )?(?:we|i|our band|the band) (?:did|had|were|went|saw|sang|won|lost|(?!need\b)\w+ed)\b/i.test(object)) return false;
   const previous = /\blast\s+(.+)/i.exec(object)?.[1] ?? "";
   if (previous && (previous.search(monthWord) === 0 || previous.search(dayWord) === 0 ||
     /^(?:summer|spring|fall|autumn|winter|weekend)\b/i.test(previous))) return false;
@@ -173,9 +173,9 @@ export function parseBookingRequest(input: string): BookingRequest {
     // Require every word to be accounted for. Neither a familiar task
     // prefix nor a leading weekday can excuse an unknown destination.
     const rest = choice.replace(dayWord, " ").replace(monthWord, " ").replace(/\b\d{1,4}(?:st|nd|rd|th)?\b/g, " ");
-    const terms = rest.split(/[\s,\/–—-]+/).filter(Boolean);
+    const terms = rest.replace(/[()]/g, " ").split(/[\s,\/–—-]+/).filter(Boolean);
     return terms.some(term =>
-      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
+      !/^(?:an?|the|our|my|we|us|me|i|you|it|on|in|for|with|if|to|at|and|or|of|as|then|but|possible|can|could|will|would|like|want|need|are|is|we're|may|be|have|who|any|only|there|every)$/i.test(term) &&
       !/^(?:open(?:ing)?|opener|headlin(?:e|ing)|support|slots?|shows?|sets?|gigs?|band|local|weekends?|weekdays?|nights?|evenings?|next|last|first|second|third|fourth|fifth|except|excluding|avoid|not|cannot|cant|can't|busy|booked|unavailable|rehearse|rehearsals?|family|plans?|job|play|impossible|clash|conflicts?|free|through|thru)$/i.test(term) &&
       !/^(?:please|also|check|see|fits|schedule|calendar|contacts?|venues?|know|reach|out|find|outreach|handle|replies|once|prepare|help|plan|draft|pitch|promote|promotion|poster|posts?|holds?|write|send|follow|up|make|sure|doesn't|get|booking|email|instagram|missing|lyrics|average|pay|works?)$/i.test(term));
   });
