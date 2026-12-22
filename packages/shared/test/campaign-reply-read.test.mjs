@@ -3879,3 +3879,19 @@ test("a specific new proposal can change the suggested date while an existing se
     assert.equal(r.needsScheduleReview, true, body);
   }
 });
+
+test("a mixed pass stays in review without claiming an existing performance changed", () => {
+  for (const message of [
+    "We're passing this time. We had a $300 guarantee last year.",
+    "We're passing this time. Take me off the guest list."
+  ]) {
+    const r = read(message);
+    assert.equal(r.kind, "unclear", message);
+    assert.equal(r.needsScheduleReview, true, message);
+    assert.match(r.summary, /Possible pass/, message);
+    assert.doesNotMatch(r.summary, /existing show/, message);
+    assert.equal(r.proposedFeeMinor, null);
+    assert.deepEqual(r.offeredDates, []);
+    assert.equal(r.repitch, null);
+  }
+});
