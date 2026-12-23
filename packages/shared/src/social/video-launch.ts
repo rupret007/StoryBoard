@@ -107,6 +107,30 @@ function phrase(text: string): string {
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
+// A dotted @handle is a profile. A domain inside punctuation is still a link.
+function containsLink(text: string): boolean {
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  return /(?:https?:\/\/|www\.|(?:^|[^\p{L}\p{N}_.@])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*|\b))/iu.test(visible);
+}
+
+function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
+  return previous.some((part) => {
+    const old = " " + part + " ";
+    if (!words.includes(old)) return false;
+    // Exempt an old title inside its longer replacement, never the reverse.
+    // Inspect every occurrence so a second, standalone old title still blocks.
+    const longer = current.map(value => " " + value + " ").filter(value => value.includes(old));
+    for (let pos = words.indexOf(old); pos >= 0; pos = words.indexOf(old, pos + 1)) {
+      const covered = longer.some(value => {
+        const start = words.lastIndexOf(value, pos);
+        return start >= 0 && start + value.length >= pos + old.length;
+      });
+      if (!covered) return true;
+    }
+    return false;
+  });
+}
+
 function sameProfile(intended: string, observed: string): boolean {
   // Do not conflate handles with display names or fold punctuation and lookalikes.
   const clean = (text: string) => text.trim().normalize("NFC").toLowerCase();
@@ -141,27 +165,22 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   const generated = draftLaunchCopy(fields);
   const check = (id: string, label: string, value: string, compareHistory = false) => {
     const words = " " + phrase(value) + " ";
-    // A longer current title can legitimately contain its old title. Remove
-    // current phrases before looking for earlier versions in human edits.
-    const remaining = current.slice().sort((a, b) => b.length - a.length)
-      .reduce((text, part) => text.replaceAll(" " + part + " ", " "), words);
     if ((retired && words.includes(" " + retired + " ")) ||
-        (compareHistory && previous.some(part => remaining.includes(" " + part + " ")))) {
+        (compareHistory && hasEarlierWords(words, previous, current))) {
       flag("retired-" + id, "Old wording still appears in " + label + ".");
     }
   };
   check("title", "the title", fields.title);
   check("hook", "the opening line", fields.hook);
   check("external", "the external draft", fields.external, true);
-  const containsLink = /(?:https?:\/\/|www\.|(?:^|[\s(<])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*|\b))/i;
-  if ([fields.title, fields.hook].some(text => containsLink.test(text))) {
+  if ([fields.title, fields.hook].some(text => containsLink(text))) {
     flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
   }
   for (const key of launchKeys(fields)) {
     const target = targets[key];
     const label = launchLabels[key];
     check(key, label, copy[key], copy[key] !== generated[key]);
-    if (containsLink.test(copy[key])) flag("link-" + key, "Keep links out of " + label + " until the video is public.");
+    if (containsLink(copy[key])) flag("link-" + key, "Keep links out of " + label + " until the video is public.");
     if (key === "youtube" && (/[<>]/.test(copy[key]) || new TextEncoder().encode(copy[key]).length > 5000)) {
       flag("description", "Keep the YouTube description within 5,000 UTF-8 bytes and remove angle brackets.");
     }

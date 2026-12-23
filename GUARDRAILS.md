@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Shortening an opening or title used to hide stale edits. In video-launch.test.mjs check both directions and repeated occurrences against outside and hand-edited drafts.
+- Check links touching punctuation and invisible characters without rejecting dotted handles. Refresh the release clock on return to the launch tab and check it again at copy time.
+
 - Planning a teaser must never trigger Auto. Exercise a launch without connected accounts or a show. Reject outbound writes and third-party requests in `video-launch.spec.ts`.
 - A linked personal profile can be selected by a provider automatically. Keep personal sharing optional and block blank, different, stale, hidden-character or duplicate profiles. Require a fresh check for unintended cross-posts, Stories and existing versions.
 - Changing a hook leaves old words in hand edits, rendered clips and outside drafts. Update untouched copy only. Remember completed titles, openings and handles across successive edits. Never retire individual keystrokes or let a shortened link bypass review. Check retired wording across the title, descriptions, captions and pasted draft. Renew manual video and queue checks. Cover punctuation, revisions and opted-out profiles in `video-launch.test.mjs`.

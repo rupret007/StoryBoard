@@ -71,6 +71,7 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
   useEffect(() => {
     if (!visible) return;
     const refresh = () => setNow(Date.now());
+    refresh();
     const timer = window.setInterval(refresh, 15_000);
     window.addEventListener("focus", refresh);
     return () => {

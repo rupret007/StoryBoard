@@ -214,5 +214,12 @@ test("desktop revisions check each completed opening, including an edited title 
   await expect(field("old")).toHaveValue("");
   await field("matches").scrollIntoViewIfNeeded();
   await page.screenshot({ path: "e2e-artifacts/video-launch-desktop.png", scale: "css" });
+  await button("Brief").click();
+  await expect(field("embargo")).toBeVisible();
+  await page.getByRole("tab", { name: "Compose", exact: true }).click();
+  await page.clock.setFixedTime(new Date("2032-12-20T23:00:00Z"));
+  await page.getByRole("tab", { name: "Video launch" }).click();
+  await expect(field("embargo")).toHaveCount(0);
+  await expect(field("issues")).toContainText(/time has passed/i);
   expect(forbidden).toEqual([]);
 });

@@ -131,3 +131,32 @@ test("custom copy cannot keep an earlier title, channel handle or shortened link
     assert.ok(ids(editLaunchCopy(next, "facebook", "Watch " + url)).includes("link-facebook"));
   }
 });
+
+test("shortening a title or opening does not hide stale copy in edits and outside drafts", () => {
+  const long = editLaunch(ready(), { title: "Back Steps Live", hook: "Our amp took a snow day" });
+  const cut = editLaunch(editLaunchCopy(long, "facebook", long.copy.facebook + "!"), {
+    title: "Back Steps", hook: "snow day"
+  });
+  for (const oldText of ["Back Steps Live", "Our amp took a snow day"]) {
+    const state = editLaunch(editLaunchCopy(cut, "facebook", oldText), { external: oldText });
+    for (const key of ["facebook", "external"]) assert.ok(ids(state).includes("retired-" + key));
+    assert.ok(!ids(state).includes("retired-instagram"));
+  }
+  const longer = editLaunch(rememberLaunchWording(ready()), { title: "Back Steps Live" });
+  assert.ok(!ids(editLaunchCopy(longer, "facebook", "Back Steps Live! Back Steps Live!")).includes("retired-facebook"));
+  assert.ok(ids(editLaunchCopy(longer, "facebook", "Back Steps Live! Back Steps!")).includes("retired-facebook"));
+});
+
+test("punctuation and invisible characters do not hide a link, dotted handles remain usable", () => {
+  for (const url of ['Watch:bit.ly/private', '"youtu.be/abc"', "[youtu.be/abc]", "—bit.ly/watch", "Watch-bit.ly/watch", "bit.\u200Bly/private"]) {
+    const state = ready();
+    state.copy.facebook = url;
+    assert.ok(ids(state).includes("link-facebook"), url);
+    assert.equal(launchBrief(state, "owner", now), "");
+    state.fields.hook = url;
+    assert.ok(ids(state).includes("link"), url);
+  }
+  for (const handle of ["@example.band", "@big.example.band"]) {
+    assert.ok(!ids(editLaunchCopy(ready(), "facebook", "Watch on " + handle + ".")).includes("link-facebook"));
+  }
+});
