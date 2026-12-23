@@ -50,7 +50,7 @@ export function currentReminder(saved: ReminderDates | undefined, current: Remin
         // A market heading before the exact line may contain a place name,
         // never an additional numeric date or another line of text.
         const rest = index < parts.length - 1
-          ? part.replace(/(?:^|\n)[ \t]*open dates we can offer in [\p{L}\p{M},.'’ -]+:\s*$/iu, "")
+          ? part.replace(/(?:^|\n)[ \t]*open dates we can offer in [^\p{N}\r\n]+(?:\r?\n[ \t]*)*$/iu, "")
           : part;
         if (/(?:open dates we can offer|(?:a date|dates) to discuss:)[\s\p{P}]*[^\s\p{P}]/iu.test(rest)) return false;
       }
