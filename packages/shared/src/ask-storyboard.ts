@@ -12,6 +12,7 @@ export type AskStoryBoardProposal =
   | { kind: "quiet_venue_follow_up"; opportunityId: string; label: string };
 
 export type AskStoryBoardAnswer = {
+  unansweredDays?: number;
   bookingPlan?: import("./booking-request").BookingPlan;
   approvalId?: string;
   approvalCard?: ApprovalCardReference;

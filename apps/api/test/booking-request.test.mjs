@@ -217,3 +217,31 @@ test("a search described by a prior performance stays a lookup regardless of the
   }
   assert.equal(answerModule.askIntent("Find us a show where we can open in March").kind,"booking_request");
 });
+
+test("Hey Duder keeps a greeting with a private booking request out of provider chat", async () => {
+  const audit = [];
+  const service = new serviceModule.AskStoryBoardService({ client: {
+    artist: { findUniqueOrThrow: async () => ({ name: "River Crossing" }) },
+    managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) }
+  } }, { log: async event => audit.push(event) },
+  { answerRecordedQuestion: async () => assert.fail("never forward a private booking request") }, {}, {});
+  for (const prefix of ["Hey Duder! ", "hey duder, ", "Hey Duder "]) {
+    assert.equal(answerModule.askIntent(prefix + question).kind, "booking_request");
+    const result = await service.ask("one", { id: "member", email: "member@example.test" }, prefix + question);
+    assert.deepEqual(result.bookingPlan.request, { city: "Oklahoma City", month: "March", year: "2027", slot: "opening", days: [5,6] });
+  }
+  assert.doesNotMatch(JSON.stringify(audit), /Oklahoma City|opening slot|Check who we know/i);
+});
+
+test("asking for an opener gets a clarification before looking up records or offering a pitch", async () => {
+  const service = new serviceModule.AskStoryBoardService({ client: {
+    artist: { findUniqueOrThrow: async () => ({ name: "River Crossing" }) }
+  } }, { log: async () => {} }, {}, {}, {});
+  const result = await service.ask("one", { id: "member", email: "member@example.test" },
+    "Can we get an opener in OKC next March, Friday or Saturday nights?");
+  assert.match(result.answer, /open for another act/);
+  assert.equal(result.mode, "deterministic");
+  assert.equal(result.bookingPlan, undefined);
+  assert.equal(result.proposal, null);
+  assert.deepEqual(result.citations, []);
+});

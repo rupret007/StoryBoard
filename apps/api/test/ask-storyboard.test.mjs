@@ -1056,3 +1056,14 @@ test("booking pipeline and holds stay on this band, use the band's day, and refu
   await askService(client).ask(artistId, operator, "pipeline: add Example Hall", now);
   assert.equal(queries.length, counted);
 });
+
+test("Hey Duder distinguishes waiting on others from owing them an answer", () => {
+  for (const text of ["Who hasn’t answered?", "Who are we waiting to hear back from?",
+    "Hey Duder, who hasn't gotten back to us yet?", "Who hasn't answered us in 7 days?"]) {
+    assert.deepEqual(askIntent(text), { kind: "silence", days: 7 }, text);
+  }
+  assert.deepEqual(askIntent("Who hasn’t answered in 10 days?"), { kind: "silence", days: 10 });
+  for (const text of ["Who haven't we answered?", "Who do I need to answer?", "Who hasn't answered the poll?", "Who hasn't answered my calls?"]) {
+    assert.notEqual(askIntent(text).kind, "silence", text);
+  }
+});

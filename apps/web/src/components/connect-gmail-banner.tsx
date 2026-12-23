@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Mail } from "lucide-react";
 import { apiBaseUrl, apiFetch } from "@/lib/api";
 import { GMAIL_COMPOSE_SCOPE, gmailBannerState } from "@/lib/google-gmail-state";
@@ -19,6 +20,7 @@ export type GmailStatus = {
 export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true }: {
   artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean;
 }) {
+  const pathname = usePathname();
   const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -87,7 +89,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
         : canConnectBand
           ? "Connect your Gmail or band Gmail before approving a send."
           : "Connect your Gmail or ask a band owner to connect band Gmail before approving a send.";
-  return (
+  const banner = (
     <aside data-app-chrome data-testid="connect-gmail-banner" className="mb-4 wrap-anywhere rounded-lg border border-cyan-500/30 bg-[var(--surface-2)] px-4 py-3 text-sm">
       <div className="flex items-center gap-2">
         <Mail className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
@@ -119,4 +121,11 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
       {error && <p role="alert" className="mt-2">{error}</p>}
     </aside>
   );
+  if (pathname === "/duder" && band === "absent" && !personal && !error && !busy) {
+    return <details className="mb-2 text-sm" data-app-chrome>
+      <summary className="min-h-11 cursor-pointer content-center text-[var(--text-secondary)]">Email · Optional</summary>
+      {banner}
+    </details>;
+  }
+  return banner;
 }

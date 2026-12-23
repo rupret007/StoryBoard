@@ -583,3 +583,21 @@ test("dotted postal codes stay attached to the requested place", () => {
     assert.match(render(request).body,/Washington, DC on a Friday in March 2027/);
   }
 });
+
+test("Hey Duder revises just the stated part of this private plan", () => {
+  const revise = text => shared.reviseBookingRequest(goal, text);
+  for (const text of ["Actually, Saturdays only", "Just Saturdays!", "Make it Sat instead", "Saturday nights please"]) {
+    assert.deepEqual(revise(text), { ...goal, days: [6] }, text);
+  }
+  assert.deepEqual(revise("Make it Friday or Saturday instead"), goal);
+  assert.deepEqual(revise("Thursdays and Fridays"), { ...goal, days: [4, 5] });
+  assert.deepEqual(revise("April instead"), { ...goal, month: "April" });
+  assert.deepEqual(revise("Move it to May 2028"), { ...goal, month: "May", year: "2028" });
+  assert.deepEqual(revise("Let's headline instead."), { ...goal, slot: "headline" });
+  for (const text of ["don't change it", "not Fridays", "except Saturday", "Saturday the 13th",
+    "Saturday and send it", "Saturday?", "Saturday and", "either April or May", "first Friday",
+    "are Saturdays available?", "actually Saturdays in April", "no Fridays please", "we already booked it"]) {
+    assert.equal(revise(text), null, text);
+  }
+  assert.equal(shared.reviseBookingRequest({ ...goal, limited: true }, "Saturdays only"), null);
+});

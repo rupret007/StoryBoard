@@ -2,6 +2,16 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Hey Duder
+- At 200% text Undo squeezed the revision into a column one letter wide and the first question sat below the screen. Wrap the action onto its own line when needed and test readable width and initial visibility. Check the bottom edge of the enabled Ask button against fixed navigation at 200% after typing.
+- Optional Gmail setup took priority over chat for a band without an account. Keep setup expandable on Duder and leave connected sender details, reconnection warnings and errors visible. Exercise account states in the banner tests and the disclosure on a phone.
+- Earlier answers must disappear after a membership denial. Revoke the role after switching the shared session in another tab, assert a real 403 and check that the previous reply, question and history clear. A temporary network failure keeps the question available for retry.
+- The phone question box was below the first screen. Check the full input, selected band name and saved chat destination at 390 × 844 in `hey-duder.spec.ts`. Keep the band name optional on Home and build both variants with strict optional props.
+- “Hey Duder!” could send a private pitch request through general record search. Ignore the greeting for booking detection and extraction together. The booking service test forbids a provider call or the request text in the audit.
+- “Can we get an opener?” returned unrelated records. Ask which band should open before reading opportunities or proposing a pitch. Keep the manager drawer’s existing chat and hold protections.
+- “Actually, Saturdays only” lost the request. Limit a revision to one recognized change, keep the rest local, preserve custom edits and offer undo. The shared and browser tests reject exceptions, uncertain dates and delivery instructions.
+- “Who hasn’t answered?” returned a general list. Check outgoing pitches with a visible age window and a mailbox reminder. The follow-up window uses a fresh read. Test reply direction, no repeated actions and clearing this page’s history on a band switch.
+
 ## Booking follow-up recipients
 - A missing Gmail message ID stored as `unknown` could qualify a reminder when the same placeholder appeared in the delivery and result. Treat it as unconfirmed. The scheduled legacy pitch cases in the cadence suite verify the original mailbox control and stop missing IDs before preparation and again at claim, with no provider call.
 - A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.

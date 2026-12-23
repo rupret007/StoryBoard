@@ -41,9 +41,11 @@ const expandMonths = (text: string) => text.replace(shortMonth, (_, name: string
   bookingMonths.find(month => month.toLowerCase().startsWith(name.toLowerCase())) ?? name);
 const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
+const withoutGreeting = (text: string) => text.trim().replace(/^hey duder[,.!]?\s+/i, "");
+
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
-  const value = text.trim().replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
+  const value = withoutGreeting(text).replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
   const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need(?: to book)?|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
   if (!verb) return false;
   const target = value.slice(verb[0].length);
@@ -153,7 +155,7 @@ function contextOnly(note: string) {
 }
 
 export function parseBookingRequest(input: string): BookingRequest {
-  const normalized = expandMonths(input.trim().replace(/\s+/g, " ")
+  const normalized = expandMonths(withoutGreeting(input).replace(/\s+/g, " ")
     .replace(/, ([A-Z])\.([A-Z])\.(?=\s|$)/g, ", $1$2"));
   const text = normalized.replace(/([.!?;]) ([^.!?;]+)/g, (clause, separator: string, note: string) =>
     contextOnly(note) ? separator : clause);
@@ -275,4 +277,25 @@ export function bookingRequestPitch(plan: BookingRequest, bandName: string, toda
     body: ["Hi,", "We're " + bandName + ". We're looking for " + request + ". " + question,
       (signOff.trim() || "Thanks,") + "\n" + bandName].join("\n\n")
   };
+}
+
+/** Change only one explicit constraint on an existing local draft. Never drop exceptions. */
+export function reviseBookingRequest(current: BookingRequest, message: string): BookingRequest | null {
+  if (current.limited || message.length > 400) return null;
+  const value = message.trim().toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ")
+    .replace(/[.!]$/, "").replace(/^actually,? /, "").replace(/^please /, "")
+    .replace(/^(?:make it|move it to|change it to|switch to|let's) /, "")
+    .replace(/,? please$/, "").replace(/ instead$/, "");
+  const when = /^([a-z]+)(?: (20\d{2}))?$/.exec(value);
+  const month = bookingMonths.find(name => name.toLowerCase() === when?.[1]);
+  if (month) return { ...current, month, year: when?.[2] ?? current.year };
+  if (/^(?:open|(?:an? )?(?:opening|support) slot)$/.test(value)) return { ...current, slot: "opening" };
+  if (/^(?:a )?headline(?: show| slot)?$/.test(value)) return { ...current, slot: "headline" };
+
+  const nights = expandDays(value.replace(/^(?:just|only) /, "").replace(/ only$/, ""))
+    .toLowerCase().split(/ (?:and|or) |, (?:and |or )?| ?[&/] ?/);
+  const days = nights.map(word => bandWeekdays.findIndex(day =>
+    day.toLowerCase() === word.replace(/ (?:nights?|evenings?)$/, "").replace(/s$/, "")));
+  if (days.includes(-1)) return null;
+  return { ...current, days: [...new Set(days)].sort((a, b) => a - b) };
 }

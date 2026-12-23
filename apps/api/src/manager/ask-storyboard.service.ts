@@ -233,6 +233,13 @@ export class AskStoryBoardService {
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    // An opener may be the support act the user wants to recruit. Ask before searching band records.
+    if (intent.kind === "overview" && /^(?:hey duder[,.!]?\s+)?(?:can we get|could we get|find us|we need) an opener\b/i.test(question.trim())) {
+      return {
+        bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
+        answer: "Do you want to open for another act or find a band to open for you? If you want to play, start with “Find us an opening slot” and include the city, nights, month and year."
+      };
+    }
     if (intent.kind === "booking_request") {
       const record = (outcome?: "prepared" | "failed") => {
         const actor = { id: operator.id, devBypass: operator.devBypass };
@@ -321,6 +328,7 @@ export class AskStoryBoardService {
       ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts), bandVoicePromptLines(context)), facts)
       : null;
     const result: AskStoryBoardAnswer = {
+      ...(intent.kind === "silence" && { unansweredDays: intent.days }),
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };

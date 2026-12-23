@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-function fixture(status) {
+function fixture(status, path = "/dashboard") {
   let component, effect;
   const { ConnectGmailBanner } = loadWebModule("../src/components/connect-gmail-banner.tsx", {
     imports: {
+      "next/navigation": { usePathname: () => path },
       "@/lib/api": { apiBaseUrl: () => "https://api.example.test", apiFetch: async (path) => typeof status === "function" ? status(path) : status },
       "lucide-react": { Mail: () => null },
       react: { useState: (initial) => component.useState(initial), useEffect: (fn) => { effect = fn; } }
@@ -164,4 +165,14 @@ test("seeded shell status renders immediately and a missing seed still waits for
   assert.match(tree, /Sending as band@example.test/);
   const loading = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false } });
   assert.equal(loading.render(props), null);
+});
+
+test("Hey Duder keeps optional setup compact and shows sender problems right away", async () => {
+  for (const [status, compact] of [["absent", true], ["reconnect_required", false], ["active", false]]) {
+    const f = fixture({ googleConnection: { status, hasEncryptedSecrets: status !== "absent" }, googleOauthConfigured: true }, "/duder");
+    f.render(props); f.effect(); await settle();
+    const tree = f.render(props);
+    assert.equal(tree.type, compact ? "details" : "aside", status);
+    if (compact) assert.ok(!tree.props.open);
+  }
 });
