@@ -38,8 +38,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     setBusy("ask");
     setError(null);
     // Carry only the verified topic into a new read. Never replay a proposal or an approval.
-    const days = result?.unansweredDays ? pitchWindowDays(text) : null;
-    if (days !== null && (days < 1 || days > 365)) {
+    const days = result?.unansweredDays !== undefined ? pitchWindowDays(text) : null;
+    if (days === "clarify") {
       setBusy(null);
       setError("Choose a window between 1 and 365 days.");
       return;

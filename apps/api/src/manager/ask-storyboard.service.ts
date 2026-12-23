@@ -1,7 +1,7 @@
 import { AnalyticsService } from "../observability/analytics.service";
 import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
-import { parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
+import { stripDuderGreeting, parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -234,11 +234,16 @@ export class AskStoryBoardService {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
     // An opener may be the support act the user wants to recruit. Ask before searching band records.
-    if (intent.kind === "overview" && /^(?:hey duder[,.!]?\s+)?(?:can we get|could we get|find us|we need) an opener\b/i.test(question.trim())) {
+    if (intent.kind === "clarify_window" ||
+        (intent.kind === "overview" && /^(?:can we get|could we get|find us|we need) an opener\b/i.test(stripDuderGreeting(question)))) {
       await this.audit.log({
         artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
-        actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: "clarify_opener" }
+        actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: intent.kind === "clarify_window" ? "clarify_window" : "clarify_opener" }
       });
+      if (intent.kind === "clarify_window") return {
+        bandName: artist.name, mode: "deterministic", proposal: null, citations: [], unansweredDays: null,
+        answer: "How far back should I check for unanswered pitches? Choose a window between 1 and 365 days. You can also say “two weeks”."
+      };
       return {
         bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
         answer: "Do you want to open for another act or find a band to open for you? If you want to play, start with “Find us an opening slot” and include the city, nights, month and year."

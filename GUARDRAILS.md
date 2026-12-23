@@ -3,6 +3,8 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Hey Duder
+- A comma after Hey or a colon after Duder could route a private pitch through ordinary lookup and record its text. Use the same greeting cleanup for routing and parsing. The service test covers punctuation, spacing, no provider call and metadata-only audit. The phone uses the comma variant.
+- Unsupported month windows could show unrelated results or substitute seven days. Ask for a valid day or week count before reading, including follow-ups and out-of-range initial questions. Check the audit and request count.
 - A path-aware email disclosure broke the disconnected preview test. Both banner fixtures provide a pathname and verify disconnected setup stays optional.
 - Never show a previous Home answer as the result of a failed new question. Exercise an interrupted second request separately from the labeled history and retry in Hey Duder.
 - A follow-up in weeks returned an unrelated overview. Test “two weeks” as a new 14-day read, and reject 1000 days before another question request. Preserve typed limits across both initial and follow-up reads.

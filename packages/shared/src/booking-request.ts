@@ -41,11 +41,13 @@ const expandMonths = (text: string) => text.replace(shortMonth, (_, name: string
   bookingMonths.find(month => month.toLowerCase().startsWith(name.toLowerCase())) ?? name);
 const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
-const withoutGreeting = (text: string) => text.trim().replace(/^hey duder[,.!]?\s+/i, "");
+/** Keep classification and date extraction in sync, including dictated punctuation. */
+export const stripDuderGreeting = (text: string) =>
+  text.trim().replace(/^(?:hey|hi|hello)(?:\s+|,\s*)duder\b[\s,.!?:;…—–-]+/i, "");
 
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {
-  const value = withoutGreeting(text).replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
+  const value = stripDuderGreeting(text).replace(/\s+/g, " ").replace(/^(?:please )?(?:(?:can|could|would) you (?:please )?)?/i, "");
   const verb = /^(?:find|look for|get (?:me|us)|book|(?:we |I )?need(?: to book)?|help (?:me|us) (?:find|book)|we(?:'re| are) looking for) /i.exec(value);
   if (!verb) return false;
   const target = value.slice(verb[0].length);
@@ -155,7 +157,7 @@ function contextOnly(note: string) {
 }
 
 export function parseBookingRequest(input: string): BookingRequest {
-  const normalized = expandMonths(withoutGreeting(input).replace(/\s+/g, " ")
+  const normalized = expandMonths(stripDuderGreeting(input).replace(/\s+/g, " ")
     .replace(/, ([A-Z])\.([A-Z])\.(?=\s|$)/g, ", $1$2"));
   const text = normalized.replace(/([.!?;]) ([^.!?;]+)/g, (clause, separator: string, note: string) =>
     contextOnly(note) ? separator : clause);

@@ -12,7 +12,8 @@ export type AskStoryBoardProposal =
   | { kind: "quiet_venue_follow_up"; opportunityId: string; label: string };
 
 export type AskStoryBoardAnswer = {
-  unansweredDays?: number;
+  /** null asks for a corrected window without running a search. */
+  unansweredDays?: number | null;
   bookingPlan?: import("./booking-request").BookingPlan;
   approvalId?: string;
   approvalCard?: ApprovalCardReference;
@@ -25,12 +26,15 @@ export type AskStoryBoardAnswer = {
 };
 
 /** A short continuation of the current unanswered-pitch question. No new action or subject. */
-export function pitchWindowDays(input: string): number | null {
+export function pitchWindowDays(input: string): number | "clarify" | null {
   const text = input.trim().toLowerCase().replace(/\s+/g, " ");
-  const count = /^(?:what about |how about |make it )?(\d+|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (days?|weeks?)[?!.]?$/.exec(text);
+  const count = /^(?:what about |how about |make it )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)[?!.]?$/i.exec(text);
   if (!count) return null;
   const number = count[1]!;
+  const unit = count[2]!;
+  if (!/^(day|week)/.test(unit)) return "clarify";
   const words = ["a","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
   const amount = number === "a" ? 1 : /^\d+$/.test(number) ? Number(number) : words.indexOf(number);
-  return amount * (count[2]!.startsWith("week") ? 7 : 1);
+  const days = amount * (unit.startsWith("week") ? 7 : 1);
+  return days >= 1 && days <= 365 ? days : "clarify";
 }

@@ -62,7 +62,7 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
       return button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
     })).toBe(true);
     await large.evaluate(el => { el.parentNode?.removeChild(el); });
-    const goal = "Hey Duder! Find us a Friday or Saturday opening slot in OKC in March " + year;
+    const goal = "Hey, Duder! Find us a Friday or Saturday opening slot in OKC in March " + year;
     await input.fill(goal);
     await input.press("Enter");
     await expect(body).toHaveValue(/Friday or Saturday/);
@@ -103,6 +103,11 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await input.fill("What about two weeks?");
     await input.press("Enter");
     await expect(panel).toContainText("14 days old");
+    await input.fill("What about two months?");
+    await input.press("Enter");
+    await expect(panel.getByRole("alert")).toContainText("365");
+    await expect(panel).toContainText("14 days old");
+    expect(calls).toEqual(Array(4).fill("/manager/ask"));
     await input.fill("What about 1000 days?");
     await input.press("Enter");
     await expect(panel.getByRole("alert")).toContainText("365");
