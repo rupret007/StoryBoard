@@ -112,7 +112,7 @@ test("a phone launch catches the wrong profile and stale copy before owner revie
     expect(await field(key).inputValue()).not.toContain(hook);
   }
   await expect(field("instagram")).toHaveValue(custom);
-  await expect(field("old")).toHaveValue(hook);
+  await expect(field("old")).toHaveValue("");
   await expect(field("matches")).toContainText(/Instagram/i);
   await expect(field("matches")).toContainText(/external/i);
   await capture("revision", field("matches"));
@@ -192,5 +192,27 @@ test("a launch without personal sharing keeps private copy and profiles out of t
   await button("Clear draft").press("Enter");
   await expect(field("title")).toHaveValue("");
   await expect(field("hook")).toHaveValue("");
+  expect(forbidden).toEqual([]);
+});
+
+test("desktop revisions check each completed opening, including an edited title and a second change", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { field, button, forbidden } = await openLaunch(page);
+  await button("Draft launch copy").click();
+  await field("external").fill("Outside version. " + hook);
+  await field("new").fill(revision);
+  await expect(field("matches")).toContainText("external draft");
+  await field("external").fill("Outside version. " + revision);
+  await expect(field("matches")).not.toContainText("Old wording");
+  await field("facebook").fill(title + " " + revision);
+  await button("Idea").click();
+  await field("title").fill("From the roof");
+  await field("hook").fill("Play it for the whole block.");
+  await button("Draft launch copy").click();
+  await expect(field("matches")).toContainText("external draft");
+  await expect(field("matches")).toContainText("Facebook");
+  await expect(field("old")).toHaveValue("");
+  await field("matches").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "e2e-artifacts/video-launch-desktop.png", scale: "css" });
   expect(forbidden).toEqual([]);
 });

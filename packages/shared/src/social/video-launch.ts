@@ -17,6 +17,8 @@ export type LaunchTarget = { intended: string; observed: string; clear: boolean 
 export type LaunchCopy = Record<LaunchKey, string>;
 export type LaunchState = {
   fields: LaunchFields;
+  /** In-memory baselines of finished edits, never included in the assistant prompt. */
+  reviewedWords: string[];
   copy: LaunchCopy;
   targets: Record<LaunchKey, LaunchTarget>;
   teaserChecked: boolean;
@@ -62,7 +64,7 @@ export function createLaunchState(timeZone: string): LaunchState {
   const fields = { title: "", hook: "", watch: "", local: "", timeZone, retired: "", external: "", personal: false };
   const target = () => ({ intended: "", observed: "", clear: false });
   return {
-    fields, copy: draftLaunchCopy(fields), ...unchecked,
+    fields, reviewedWords: [], copy: draftLaunchCopy(fields), ...unchecked,
     targets: { youtube: target(), instagram: target(), facebook: target(), personal: target() }
   };
 }
@@ -77,15 +79,9 @@ function invalidateChecks(state: LaunchState): LaunchState {
 export function editLaunch(state: LaunchState, patch: Partial<LaunchFields>): LaunchState {
   const fields = { ...state.fields, ...patch };
   const before = draftLaunchCopy(state.fields);
-  // Remember the previous opening once a copy has left the generated drafts.
-  // Keep it stable while the user types the replacement, without storing a history.
-  const previous = state.fields.hook.trim();
-  if (patch.hook !== undefined && previous && fields.hook.trim() !== previous &&
-      !fields.retired.trim() && patch.retired === undefined &&
-      (state.teaserChecked || state.fields.external.trim() ||
-        launchKeys(state.fields).some(key => state.copy[key] !== before[key] || state.targets[key].clear))) {
-    fields.retired = previous;
-  }
+  // Pasting an outside version establishes a comparison point. Typing an
+  // opening, title or handle by itself must never retire individual letters.
+  if (patch.external !== undefined) state = rememberLaunchWording(state);
   const copy = draftLaunchCopy(fields);
   for (const key of all) {
     if (state.copy[key] !== before[key]) copy[key] = state.copy[key];
@@ -93,8 +89,17 @@ export function editLaunch(state: LaunchState, patch: Partial<LaunchFields>): La
   return invalidateChecks({ ...state, fields, copy });
 }
 
+export function rememberLaunchWording(state: LaunchState): LaunchState {
+  const { title, hook, watch } = state.fields;
+  const words = new Set(state.reviewedWords);
+  for (const item of [title, hook, watch]) {
+    if (phrase(item)) words.add(item.trim());
+  }
+  return words.size === state.reviewedWords.length ? state : { ...state, reviewedWords: [...words] };
+}
+
 export function editLaunchCopy(state: LaunchState, key: LaunchKey, value: string): LaunchState {
-  return invalidateChecks({ ...state, copy: { ...state.copy, [key]: value } });
+  return invalidateChecks({ ...rememberLaunchWording(state), copy: { ...state.copy, [key]: value } });
 }
 
 function phrase(text: string): string {
@@ -131,22 +136,31 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
     flag("channel", "The YouTube handle in the teaser must match the intended channel.");
   }
   const retired = phrase(fields.retired);
-  const check = (id: string, label: string, value: string) => {
-    if (retired && (" " + phrase(value) + " ").includes(" " + retired + " ")) {
+  const current = [fields.title, fields.hook, fields.watch].map(phrase).filter(Boolean);
+  const previous = state.reviewedWords.map(phrase).filter(word => word && !current.includes(word));
+  const generated = draftLaunchCopy(fields);
+  const check = (id: string, label: string, value: string, compareHistory = false) => {
+    const words = " " + phrase(value) + " ";
+    // A longer current title can legitimately contain its old title. Remove
+    // current phrases before looking for earlier versions in human edits.
+    const remaining = current.slice().sort((a, b) => b.length - a.length)
+      .reduce((text, part) => text.replaceAll(" " + part + " ", " "), words);
+    if ((retired && words.includes(" " + retired + " ")) ||
+        (compareHistory && previous.some(part => remaining.includes(" " + part + " ")))) {
       flag("retired-" + id, "Old wording still appears in " + label + ".");
     }
   };
   check("title", "the title", fields.title);
   check("hook", "the opening line", fields.hook);
-  check("external", "the external draft", fields.external);
-  const containsLink = /(?:https?:\/\/|www\.|(?:youtu\.be|youtube\.com|drive\.google\.com)\/)/i;
+  check("external", "the external draft", fields.external, true);
+  const containsLink = /(?:https?:\/\/|www\.|(?:^|[\s(<])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*|\b))/i;
   if ([fields.title, fields.hook].some(text => containsLink.test(text))) {
     flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
   }
   for (const key of launchKeys(fields)) {
     const target = targets[key];
     const label = launchLabels[key];
-    check(key, label, copy[key]);
+    check(key, label, copy[key], copy[key] !== generated[key]);
     if (containsLink.test(copy[key])) flag("link-" + key, "Keep links out of " + label + " until the video is public.");
     if (key === "youtube" && (/[<>]/.test(copy[key]) || new TextEncoder().encode(copy[key]).length > 5000)) {
       flag("description", "Keep the YouTube description within 5,000 UTF-8 bytes and remove angle brackets.");

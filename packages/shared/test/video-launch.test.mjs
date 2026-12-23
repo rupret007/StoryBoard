@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createLaunchState, draftLaunchCopy, editLaunch, editLaunchCopy, launchBrief, launchKeys, launchPreflight
+  createLaunchState, draftLaunchCopy, editLaunch, editLaunchCopy, launchBrief, launchKeys, launchPreflight, rememberLaunchWording
 } from "../dist/index.js";
 
 const now = Date.parse("2032-12-20T22:59:59Z");
@@ -40,9 +40,10 @@ test("a hook change refreshes untouched text, preserves edits, and clears all co
   state.copy.facebook = custom;
   state.fields.external = "They’re playing on the stairs!";
   state.externalChecked = true;
-  const started = editLaunch(state, { hook: "On the roof" });
+  const started = editLaunch(rememberLaunchWording(state), { hook: "On the roof" });
   const revised = editLaunch(started, { hook: "On the roof this time." });
-  assert.equal(revised.fields.retired, idea.hook);
+  assert.equal(revised.fields.retired, "");
+  assert.ok(revised.reviewedWords.includes(idea.hook));
   assert.equal(revised.copy.facebook, custom);
   for (const k of ["youtube", "instagram", "personal"]) assert.match(revised.copy[k], /On the roof/);
   assert.ok(ids(revised).includes("retired-facebook"));
@@ -99,4 +100,34 @@ test("assistant prompts omit profiles, schedules, pasted drafts, sensitive links
   assert.match(prompt, /Do not post/);
   assert.match(prompt, /\[redacted\]/);
   assert.doesNotMatch(prompt, /stagecrew|write@|555|example|secret|fakeCredential|external private|private caption|2032|Chicago/i);
+});
+
+test("successive revisions catch both superseded hooks without retiring typed fragments", () => {
+  let state = editLaunch(createLaunchState("America/Chicago"), { external: "Earlier outside draft." });
+  for (const hook of ["A", "A q", "A quiet take"]) state = editLaunch(state, { hook });
+  assert.deepEqual(state.reviewedWords, []);
+  assert.ok(!ids(state).some(id => id.startsWith("retired-")));
+  state = editLaunch(state, { external: "A quiet take." });
+  state = editLaunch(state, { hook: "Try it louder." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "Try it louder!" });
+  state = editLaunch(state, { hook: "Last take." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "A quiet take." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "Last take." });
+  assert.ok(!ids(state).includes("retired-external"));
+});
+
+test("custom copy cannot keep an earlier title, channel handle or shortened link", () => {
+  const saved = editLaunchCopy(ready(), "facebook", "Edited. Back Steps at @ExampleAct");
+  const next = editLaunch(saved, { title: "Back Steps Live", watch: "@OtherAct" });
+  assert.ok(ids(next).includes("retired-facebook"));
+  assert.ok(!ids(next).includes("retired-instagram"));
+  assert.ok(ids(editLaunchCopy(next, "facebook", "Back Steps Live at @ExampleAct")).includes("retired-facebook"));
+  assert.ok(ids(editLaunchCopy(next, "facebook", "Back Steps at @OtherAct")).includes("retired-facebook"));
+  assert.ok(!ids(editLaunchCopy(next, "facebook", "Back Steps Live at @OtherAct")).includes("retired-facebook"));
+  for (const url of ["bit.ly/watch", "dropbox.com/s/private"]) {
+    assert.ok(ids(editLaunchCopy(next, "facebook", "Watch " + url)).includes("link-facebook"));
+  }
 });

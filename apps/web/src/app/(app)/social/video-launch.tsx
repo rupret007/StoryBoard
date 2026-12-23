@@ -2,7 +2,7 @@
 
 import {
   createLaunchState, draftLaunchCopy, editLaunch, editLaunchCopy,
-  launchBrief, launchKeys, launchLabels, launchPreflight,
+  launchBrief, launchKeys, launchLabels, launchPreflight, rememberLaunchWording,
   type LaunchFields, type LaunchKey, type LaunchState, type LaunchTarget
 } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
@@ -93,6 +93,7 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
   const issues = customPending ? [...review.issues, { id: "custom", message: "Review the edited captions that omit the current hook." }] : review.issues;
 
   function go(next: Step) {
+    setState(rememberLaunchWording);
     setResetting(false);
     setNow(Date.now());
     setStep(next);
@@ -134,7 +135,7 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
       <SurfaceCard padding="sm" className="min-w-0 space-y-4">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold" tabIndex={-1} ref={heading}>Video launch</h2>
+            <h2 className="scroll-mt-20 text-lg font-semibold" tabIndex={-1} ref={heading}>Video launch</h2>
             <Badge variant="neutral">Unsaved draft</Badge>
           </div>
           <p className={muted}>Plan a full video and two Reels for {bandName}. Nothing here posts or schedules.</p>
@@ -206,11 +207,11 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
               <Field name="external" label="External draft (optional)" value={fields.external} rows={3}
                 hint="Paste public copy only." change={(external) => edit({ external })} />
               <div role="status" className={muted} data-testid="launch-matches">
-                {fields.retired.trim() ? retired.length ? (
+                {retired.length ? (
                   <ul className="space-y-1 text-[var(--warning)]">
                     {retired.map((issue) => <li key={issue.id}>{issue.message}</li>)}
                   </ul>
-                ) : "No old wording found in the text. Check the video itself too." : "Enter an old phrase to check every draft here."}
+                ) : "We check earlier titles, hooks and handles in edited text. Add another phrase above and watch the teaser too."}
               </div>
             </div>
           </div>
