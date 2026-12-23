@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Profile fields can also carry pasted credentials. Check owner brief destinations, prefixed and suffixed variable names and bot token shapes. Limit assistant input to short prose, checking local paths and media filenames with numeric extensions in video-launch.test.mjs.
+- A former title of “Live” collided with the default YouTube question. Exercise a renamed video with a hand-edited description.
+
 - Prefixed and quoted credential fields must stay out of an optional assistant prompt and block the owner handoff. Exercise both outputs with synthetic credentials in video-launch.test.mjs.
 - A hyphenated dotted profile is a valid destination. Exercise full handles alongside paths, international domains, ideographic and full-width periods and links inside underscores in the same suite.
 

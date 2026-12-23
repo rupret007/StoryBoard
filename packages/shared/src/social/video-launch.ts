@@ -49,7 +49,7 @@ export function draftLaunchCopy(fields: LaunchFields): LaunchCopy {
   const watch = title ? "Watch “" + title + "”" + where + "." : "";
   const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
   return {
-    youtube: lines(hook, title, title ? "Which part should we play live?" : ""),
+    youtube: lines(hook, title, title ? "Which part should we play at our next show?" : ""),
     instagram: lines(hook, watch),
     facebook: lines(title ? "Here’s a clip from “" + title + "”." : "", hook,
       title ? "Watch the full video" + where + ". What would you like to hear next?" : ""),
@@ -119,7 +119,9 @@ function containsLink(text: string): boolean {
 // Do not try to guess the end of a secret. A quoted value may contain spaces.
 function hasCredential(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  return /(?:api[\s_-]*key|access[\s_-]*key|token|password|passwd|secret|authorization)["']?\s*[=:]|\bbearer\s+\S|(?:github_pat_|gh[pousr]_|xox[baprs]-|(?:sk|rk)[-_])[a-z0-9_-]{8,}/iu.test(visible);
+  // Reject assignments, including variable names with unexpected prefixes or
+  // suffixes, and common labelled secrets. Do not treat a time as a bot token.
+  return /[\p{L}\p{N}_-]["']?\s*=|(?:key|token|password|pass(?:wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:|\bbearer\s+\S|(?:github_pat_|gh[pousr]_|xox[baprs]-|(?:sk|rk)[-_]|AIza|AKIA|ASIA|ya29\.)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu.test(visible);
 }
 
 function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
@@ -185,8 +187,8 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   if ([fields.title, fields.hook].some(text => containsLink(text))) {
     flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
   }
-  if ([fields.title, fields.hook, ...launchKeys(fields).map(key => copy[key])].some(hasCredential)) {
-    flag("credentials", "Remove possible credentials from the title, opening line or captions.");
+  if ([fields.title, fields.hook, ...launchKeys(fields).flatMap(key => [copy[key], targets[key].intended])].some(hasCredential)) {
+    flag("credentials", "Remove possible credentials from the title, opening line, captions or profiles.");
   }
   for (const key of launchKeys(fields)) {
     const target = targets[key];
@@ -214,18 +216,19 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
 }
 
 function assistantText(value: string) {
-  const cleaned = scrubCopiedField(value.normalize("NFKC").replace(/\p{Cf}/gu, ""))
-    .replace(/\[redacted\][a-z0-9_-]*/gi, "[redacted]");
-  // Keep the beginning of a line when possible. Cut off the entire remaining
-  // field before a suspicious token, including any quoted continuation.
-  let safe = cleaned;
-  if (hasCredential(value) || hasCredential(cleaned)) {
-    // Preserve only the opening sentence. On doubt omit the entire field.
-    const first = cleaned.match(/^[^.!?]*[.!?](?=\s)/u)?.[0];
-    safe = first && !hasCredential(first) ? first + " [redacted]" : "[redacted]";
+  const raw = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  // Only short, ordinary prose is useful to a writing assistant. Leave out
+  // an entire field or its remaining sentences when it includes file paths,
+  // filenames, assignments, handles, credentials or other technical content.
+  function prose(text: string) {
+    return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
+      !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|[\p{L}\p{N}]{32,}/u.test(text) &&
+      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(text);
   }
-  if (containsLink(safe)) return "[redacted]";
-  return safe.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, "[profile]");
+  const cleaned = scrubCopiedField(raw);
+  if (prose(raw) && prose(cleaned)) return cleaned;
+  const first = raw.match(/^[^.!?]*[.!?](?=\s)/u)?.[0];
+  return first && prose(first) && prose(scrubCopiedField(first)) ? scrubCopiedField(first) + " [redacted]" : "[redacted]";
 }
 
 /** No automatic model request, even when a band has connected an account. */

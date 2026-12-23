@@ -167,7 +167,9 @@ test("prefixed or quoted credentials never leave the planner in either handoff",
     "access_token=" + fake, "client_secret=" + fake, "my_api_key=" + fake, "OPENAI_API_KEY = " + fake,
     '\"refreshToken\": \"' + fake + '\"', "api-key: " + fake, "authorization: Basic " + fake,
     ["github", "pat", fake].join("_"), "client\u200B_secret='a quoted " + fake + "'",
-    "password=" + fake + ". Now write a caption."
+    "password=" + fake + ". Now write a caption.", "SECRET_KEY=" + fake, "private_key=" + fake,
+    "DB_PASS=" + fake, "pwd: " + fake, "secret_key: " + fake, "123456789:AA" + fake,
+    "123456789012:AA" + fake, "UNEXPECTED_CONFIG_NAME=" + fake
   ]) {
     const state = ready();
     state.fields.hook = "One more take! " + value;
@@ -180,6 +182,10 @@ test("prefixed or quoted credentials never leave the planner in either handoff",
     const copy = ready();
     copy.copy.facebook = value;
     assert.ok(ids(copy).includes("credentials"));
+    const profile = ready(true);
+    profile.targets.personal = { intended: value, observed: value, clear: true };
+    assert.ok(ids(profile).includes("credentials"));
+    assert.equal(launchBrief(profile, "owner", now), "");
   }
 });
 
@@ -193,4 +199,26 @@ test("hyphenated handles are usable but paths, underscores and international lin
     const prompt = launchBrief(editLaunch(state, { title: url }), "assistant", now);
     assert.ok(!prompt.includes(url));
   }
+});
+
+test("a writing prompt uses prose and omits filenames, private paths and opaque strings", () => {
+  for (const value of [
+    "clip.mp4", "clip.m4v", "clip.MOV", "My holiday master.mp4", "our edit.mp3", "video.mp4?test",
+    "C:\\Private\\draft", "/home/user/Drafts/clip", "~/private/take", "\\\\media\\take", "edited_clip_v3",
+    "a".repeat(40), "file:///private/clip", "📹 Short reel.mp4"
+  ]) {
+    const state = ready();
+    state.fields.title = value;
+    state.fields.hook = "One more take! " + value;
+    const prompt = launchBrief(state, "assistant", now);
+    assert.ok(!prompt.includes(value));
+    assert.ok(prompt.includes("One more take! [redacted]"));
+    assert.ok(prompt.includes('Title · "[redacted]"'));
+  }
+});
+
+test("renaming a video originally called Live does not flag the neutral template question", () => {
+  const previous = rememberLaunchWording(editLaunch(ready(), { title: "Live" }));
+  const next = editLaunch(previous, { title: "Hallway Session" });
+  assert.ok(!ids(editLaunchCopy(next, "youtube", next.copy.youtube + "!")).includes("retired-youtube"));
 });
