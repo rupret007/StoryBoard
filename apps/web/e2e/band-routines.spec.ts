@@ -197,3 +197,32 @@ test("cancel, empty clarification and mocked failure or denied states stay inspe
     data: { artistId: band.sourceArtistId }
   });
 });
+
+test("a slow start cannot accept and then lose a routine sentence", async ({ page }) => {
+  const band = await dedicatedBand(page, `Routine Start ${Date.now()}`);
+  let resume!: () => void;
+  const loading = new Promise<void>((resolve) => { resume = resolve; });
+  const scripts = /\/_next\/static\/.*\.js(?:\?.*)?$/;
+  await page.route(scripts, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  const box = page.getByLabel("Routine sentence");
+  const review = page.getByRole("button", { name: "Review routine" });
+  try {
+    await page.goto("/duder/routines", { waitUntil: "commit" });
+    await expect(box).toBeAttached();
+    await expect(box).toBeDisabled();
+  } finally {
+    resume();
+  }
+  await expect(box).toBeEditable();
+  await box.fill(sentence);
+  await expect(page.getByText("No routines yet")).toBeVisible();
+  await expect(box).toHaveValue(sentence);
+  await expect(review).toBeEnabled();
+  await page.unroute(scripts);
+  await page.request.post(`${api}/auth/session/artist`, {
+    headers: { origin: web }, data: { artistId: band.sourceArtistId }
+  });
+});
