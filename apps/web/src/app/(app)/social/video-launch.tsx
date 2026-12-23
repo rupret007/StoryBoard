@@ -87,7 +87,7 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
   const review = launchPreflight(state, now);
   const retired = review.issues.filter((issue) => issue.id.startsWith("retired-"));
   const timeIssue = review.issues.find((issue) => issue.id === "time");
-  const invalidProfile = (key: LaunchKey) => review.issues.some((issue) => issue.id === "profile-" + key);
+  const profileIssue = (key: LaunchKey) => review.issues.find((issue) => issue.id === "profile-" + key)?.message;
   const ideaIssues = review.issues.filter((issue) => issue.id === "watch" || (issue.id === "title" && fields.title));
   const customPending = Boolean(custom.length && !customChecked);
   const ready = review.ready && !customPending;
@@ -233,12 +233,12 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
                   value={targets[key].intended} change={(intended) => destination(key, { intended })} />
                 <Field name={key + "-observed"} label="Profile shown in composer"
                   value={targets[key].observed} change={(observed) => destination(key, { observed })} />
-                {invalidProfile(key) && targets[key].intended.trim() && targets[key].observed.trim() ? (
+                {profileIssue(key) && targets[key].intended.trim() && targets[key].observed.trim() ? (
                   <p role="alert" className="text-sm text-[var(--warning)]">
-                    Profiles differ. Check which account is open before continuing.
+                    {profileIssue(key)}
                   </p>
                 ) : null}
-                <Check name={key + "-clear"} disabled={invalidProfile(key)}
+                <Check name={key + "-clear"} disabled={Boolean(profileIssue(key))}
                   label="I verified this profile and found no duplicate in uploads, drafts or scheduled posts."
                   checked={targets[key].clear} change={(clear) => destination(key, { clear })} />
               </fieldset>

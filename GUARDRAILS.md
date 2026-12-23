@@ -4,6 +4,22 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Read the whole label before a separator for plural or qualified passwords, PINs and codes. Allow music headings and word equations in assistant text without stripping arbitrary separators. Pair these checks with time signatures, numbered takes and area codes in video-launch.test.mjs.
+
+- Credential qualifiers can follow the label. Require both handoffs to block suffixed stream keys, sessions and tokens even with repeated qualifiers, while allowing numbered session titles, decades and short dates in video-launch.test.mjs.
+
+- Check stream keys, app secrets and database passes in joined, camel, hyphen and underscore forms in both handoffs. Use a backstage pass year as a benign counterexample in video-launch.test.mjs.
+- A slash in a band's display name does not imply a URL. Put matching tribute and genre names alongside URL paths and handle queries in the profile tests.
+
+- Phone keyboards insert smart quotes around credential labels. Exercise quoted passwords, compound passcodes and PIN numbers in both handoffs. Check dress codes, punctuated dates, years and names ending in “key” as ordinary titles in video-launch.test.mjs.
+
+- Spaced equations cannot excuse short passwords, tokens, PINs or door codes. Check both handoffs for those labels alongside ordinary session dates and genres in video-launch.test.mjs.
+- Matching pasted profile links used to report a mismatch. Use the preflight message beside the fields. Exercise identical links and legitimate dotted display names in the phone and shared launch tests.
+
+- “Wrong key = jazz”, “Jam session = therapy”, “Asia-Pacific” and a profile ending a question with “?!” used to block an owner brief. In video-launch.test.mjs pair these cases with actual assignments, opaque examples and profile paths.
+- A safe title with a colon or a spaced equation could disappear from the assistant preview. Check both reviewed outputs and keep compact assignments and links excluded. Never copy an outside draft into either prompt.
+- An old one-word title could be hard to find in custom copy. Name the triggering word without quoting the pasted line. Keep the prior wording gate active until corrected.
+
 - Long session names, equations in jokes and questions ending in a handle are ordinary band copy. Keep a completed owner brief test alongside real path and assignment rejections in video-launch.test.mjs.
 
 - Ordinary titles such as “Session: Live” and short titles inside a stock sentence must work. Check the same title separately outside that sentence, international phone spacing and explicit password hints in video-launch.test.mjs.

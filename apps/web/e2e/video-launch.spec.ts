@@ -93,6 +93,11 @@ test("a phone launch catches the wrong profile and stale copy before owner revie
   await button("Review brief").press("Enter");
   await expect(button("Copy checked brief")).toBeDisabled();
   await button("Checks").press("Enter");
+  for (const side of ["intended", "observed"]) await field("facebook-" + side).fill("https://example.invalid/profile");
+  const profile = panel.getByRole("group", { name: "Facebook", exact: true });
+  await expect(profile.getByRole("alert")).toContainText("instead of a link");
+  await expect(field("facebook-clear")).toBeDisabled();
+  await field("facebook-intended").fill(profiles.facebook);
   await field("facebook-observed").fill(profiles.facebook);
   await expect(field("facebook-clear")).toBeEnabled();
   await expect(field("facebook-clear")).not.toBeChecked();
@@ -221,5 +226,25 @@ test("desktop revisions check each completed opening, including an edited title 
   await page.getByRole("tab", { name: "Video launch" }).click();
   await expect(field("embargo")).toHaveCount(0);
   await expect(field("issues")).toContainText(/time has passed/i);
+  expect(forbidden).toEqual([]);
+});
+
+test("a phone can locate the retired one-word title without exposing the rest of an outside draft", async ({ page }) => {
+  const { field, button, capture, forbidden } = await openLaunch(page);
+  await field("title").fill("Live");
+  await button("Draft launch copy").click();
+  await field("external").fill("Come see us live tonight.");
+  await button("Idea").click();
+  await field("title").fill("Asia-Pacific Tour: Instrumental");
+  await field("hook").fill("Wrong key = jazz");
+  await button("Draft launch copy").click();
+  await expect(field("matches")).toContainText("Check “live”");
+  await expect(field("matches")).not.toContainText("tonight");
+  await capture("one-word", field("matches"));
+  await button("Brief").click();
+  await button("Assistant prompt").click();
+  await expect(field("preview")).toHaveValue(/Asia-Pacific Tour: Instrumental/);
+  await expect(field("preview")).toHaveValue(/Wrong key = jazz/);
+  await expect(field("preview")).not.toHaveValue(/tonight/);
   expect(forbidden).toEqual([]);
 });

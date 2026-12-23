@@ -123,29 +123,55 @@ function phrase(text: string): string {
 // Examine a domain ending directly so punctuation and Unicode cannot hide it.
 function containsLink(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/。/gu, ".");
-  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#]\S)/iu.test(visible)) return true;
+  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#][\p{L}\p{N}_=/%-])/iu.test(visible)) return true;
   const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
   return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);
 }
 
 // Do not try to guess the end of a secret. A quoted value may contain spaces.
 function hasCredential(text: string): boolean {
-  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  // Reject assignments, including variable names with unexpected prefixes or
-  // suffixes, and common labelled secrets. Do not treat a time as a bot token.
-  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|key|token|pass(?:word|wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)["']?\s*=/iu;
-  const label = /(?:password|passwd|pwd|authorization|credential|api[_ -]?key|private[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
-  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?([a-z0-9_+./-]{12,})/giu;
-  const opaqueValue = Array.from(visible.matchAll(ambiguousLabel), match => match[1]!).some(value =>
-    value.length >= 28 || /[0-9_+/]/u.test(value) || /[a-z][A-Z]/u.test(value));
-  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_]|AIza|AKIA|ASIA)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
-  return assignment.test(visible) || label.test(visible) || opaqueValue ||
-    token.test(visible) || /\bya29\.[\w-]{8,}/u.test(visible);
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[“”‘’"']/gu, "");
+  // Use a separate label check for passcodes, where even four digits can
+  // grant access. Ordinary dress instructions do not name an access code.
+  // Split common config naming conventions before checking the label.
+  // Keep the raw text for provider key and opaque-value tests below.
+  const normalized = visible.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/[_-]+/gu, " ")
+    .replace(/\b(?:dress|area|zip|postal)\s+codes?\b/giu, "public detail")
+    .replace(/\btime\s+signatures?\b/giu, "meter")
+    .replace(/\bbackstage pass\s+(?:19|20)\d{2}\b/giu, "backstage admission");
+  // Check the full label side of every separator. Passwords for a venue
+  // often have several words before the value, or multiple values per label.
+  const sensitiveLabel = /\b(?:pass(?:\s*(?:word|wd|code|phrase))|pwd|pin|code|otp|token|api\s*key|stream\s*key|private\s*key|client\s*secret|credential|authorization)s?\b/iu;
+  if (normalized.split(/[\r\n]/u).some(line => {
+    const separator = Math.max(line.lastIndexOf(":"), line.lastIndexOf("="));
+    return separator >= 0 && sensitiveLabel.test(line.slice(0, separator));
+  })) return true;
+  const access = /\b(?:pass(?:[\s_-]*(?:word|wd|code|phrase))?|pin(?:[\s_-]*(?:number|code))?|pwd|code|otp)(?:\s*[:=]|\s+is\b|\s+#?\d{3,})/iu;
+  const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
+  const configLabel = /\b(?:api|stream|streaming|app|application|client|account|auth|oauth|access|refresh|private|secret|service|db|database|wifi|encryption|signing|session|bot|pass|user|provider)\s*(?:key|secret|pass|password|token|pin|code)(?:\s*[:=]|\s+is\b)/iu;
+  // A qualifier can come on either side of the sensitive field name.
+  const configName = /(?:key|secret|token|session|pass(?:word|code|phrase)?|cookie|signature|bearer|pin)[_-][\w-]+\s*[:=]/iu;
+  const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+)\s*[:=]|(?:key|secret|pass|session)(?:\s*=\S|=)|\bsecret\s*=/iu;
+  // A session title may start with a year, a date or a genre pair.
+  // These exceptions do not apply to explicit passwords or keys.
+  const labels = /\b([a-z0-9_-]*?(?:key|secret|session|pass))\s*[:=]\s*([a-z0-9_+./-]+)/giu;
+  const opaqueValue = Array.from(visible.matchAll(labels)).some(match => {
+    const value = match[2]!.replace(/\.+$/u, "");
+    const label = match[1]!.toLowerCase();
+    const musicHeading = label === "session" || (label !== "key" && label.endsWith("key"));
+    if (musicHeading && /^(?:\d{1,4}(?:s|st|nd|rd|th)?|take\d{1,3}|\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
+    return value.length >= 28 || /[0-9_+]/u.test(value) || (value.length >= 8 && /[a-z][A-Z]/u.test(value));
+  });
+  const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
+  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_])[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
+  return access.test(normalized) || configLabel.test(normalized) || configName.test(visible) || namedAssignment.test(visible) ||
+    field.test(normalized) || opaqueValue ||
+    token.test(visible) || providerKey.test(visible);
 }
 
-function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
+function earlierWords(words: string, previous: string[], current: string[]): string | undefined {
   const context = [...current, ...Object.values(template).map(phrase)];
-  return previous.some((part) => {
+  return previous.find((part) => {
     const old = " " + part + " ";
     if (!words.includes(old)) return false;
     // Exempt an old title inside its longer replacement, never the reverse.
@@ -196,9 +222,12 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   const generated = draftLaunchCopy(fields);
   const check = (id: string, label: string, value: string, compareHistory = false) => {
     const words = " " + phrase(value) + " ";
-    if ((retired && words.includes(" " + retired + " ")) ||
-        (compareHistory && hasEarlierWords(words, previous, current))) {
-      flag("retired-" + id, "Old wording still appears in " + label + ".");
+    const match = retired && words.includes(" " + retired + " ") ? retired :
+      compareHistory ? earlierWords(words, previous, current) : undefined;
+    if (match) {
+      // Name the isolated word that needs attention without repeating pasted lines.
+      const detail = /^\p{L}{1,20}$/u.test(match) ? " Check “" + match + "”." : "";
+      flag("retired-" + id, "Old wording still appears in " + label + "." + detail);
     }
   };
   check("title", "the title", fields.title);
@@ -219,7 +248,13 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
       flag("description", "Keep the YouTube description within 5,000 UTF-8 bytes and remove angle brackets.");
     }
     if (!copy[key].trim()) flag("copy-" + key, "Add copy for " + label + ".");
-    if (!sameProfile(target.intended, target.observed)) {
+    // Display names may include dots. A path, URL scheme or handle with a
+    // query is not a profile label even if copied identically to both fields.
+    const profile = target.intended.normalize("NFKC").trim();
+    if (/(?:www\.|:\/\/|[\p{L}\p{N}]\.[\p{L}\p{N}-]{2,}[/?#])/iu.test(profile.replace(/。/gu, ".")) ||
+        (profile.includes("@") && containsLink(profile))) {
+      flag("profile-" + key, label + " needs a name or @handle instead of a link.");
+    } else if (!sameProfile(target.intended, target.observed)) {
       flag("profile-" + key, label + " needs matching intended and displayed profiles.");
     } else if (!target.clear) {
       flag("queue-" + key, "Check existing uploads, drafts and scheduled posts on " + label + ".");
@@ -241,9 +276,15 @@ function assistantText(value: string) {
   // an entire field or its remaining sentences when it includes file paths,
   // filenames, assignments, handles, credentials or other technical content.
   function prose(text: string) {
+    // Do not remove arbitrary labels from the character check. Only allow
+    // colon punctuation in a music heading, and a single spaced equation
+    // made of words. Otherwise keep the original strict prose boundary.
+    const punctuation = text.replace(/\b(tour|show|session|video|concert|rehearsal|take|medley|set|live|song|album|release):\s+/giu, "$1 ");
+    const words = /^[\p{L}\p{M}]+(?:[ +\-]+[\p{L}\p{M}]+)+ = [\p{L}\p{M} ]+$/u.test(punctuation)
+      ? punctuation.replace(/[+=]/gu, " ") : punctuation;
     return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
       !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|(?:\d[\s().-]*){9}|[\p{L}\p{N}]{32,}/u.test(text) &&
-      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(text);
+      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(words);
   }
   const cleaned = scrubCopiedField(raw);
   if (prose(raw) && prose(cleaned)) return cleaned;
