@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- A separate musician credit after “on YouTube” is safe. In video-launch.test.mjs check it alongside a standalone channel on the next line, parenthesized tags, “channel is” and reverse “at … on YouTube” wording.
+
 - A YouTube @handle in a Reel can open a local profile. Generate plain search words for band and member captions, keep the exact channel in owner checks, and flag direct YouTube mentions without changing edits. Cover dotted names, separate artist credits, renamed channels and a phone correction in video-launch.test.mjs and video-launch.spec.ts.
 - A scheduled ID can differ from a public Reel link. The owner brief must request independent publication checks for personal shares and band posts before any replacement. Check this reminder in video-launch.test.mjs.
 

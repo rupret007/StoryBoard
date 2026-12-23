@@ -197,8 +197,12 @@ function earlierWords(words: string, previous: string[], current: string[]): str
 // production notes alone. Never rewrite a member's edited caption.
 function misdirectedChannel(value: string): boolean {
   const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  return /\b(?:youtube|yt)\b[\s:→\-–—]*(?:(?:at|for|is|channel)\b[\s:→\-–—]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu.test(text) ||
-    /(?:^|\b(?:follow|find|watch|search for|look up|subscribe to|check out)\s+)@[\p{L}\p{M}\p{N}_.-]+\s+on\s+(?:youtube|yt)\b/imu.test(text);
+  // Across a line break, only a standalone channel is a clear destination.
+  // A credit such as "@Sam on drums" can start the next paragraph.
+  const direct = /\b(?:youtube|yt)\b[ \t:→(–—-]*(?:channel\b[ \t:→(–—-]*)?(?:(?:at|for|is)\b[ \t:→(–—-]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu;
+  const nextLine = /\b(?:youtube|yt)\b[ \t:→–—-]*\r?\n\s*@[\p{L}\p{M}\p{N}_.-]+[!?]*[ \t]*$/imu;
+  const reverse = /(?:^|\b(?:at|follow|find|watch|search for|look up|subscribe to|check out)\s+)@[\p{L}\p{M}\p{N}_.-]+\s+on\s+(?:youtube|yt)\b/imu;
+  return direct.test(text) || nextLine.test(text) || reverse.test(text);
 }
 
 function sameProfile(intended: string, observed: string): boolean {

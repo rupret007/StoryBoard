@@ -367,7 +367,8 @@ test("Reel search words never turn the verified YouTube destination into a local
 test("clearly misdirected teaser mentions need review while artist credits and channel labels stay intact", () => {
   for (const key of ["instagram", "facebook", "personal"]) {
     for (const caption of ["Full video on YouTube at @ExampleAct.", "YT: @Different", "YouTube\n@ExampleAct",
-      "Follow ＠ExampleAct on YouTube!", "Search YouTube for “@ExampleAct”", "YouTube → @ExampleAct"]) {
+      "Follow ＠ExampleAct on YouTube!", "Search YouTube for “@ExampleAct”", "YouTube → @ExampleAct",
+      "Full video at @ExampleAct on YouTube", "YouTube (@ExampleAct)", "YouTube channel is @ExampleAct"]) {
       const state = ready(true);
       state.copy[key] = caption;
       assert.deepEqual(ids(state), ["mention-" + key], caption);
@@ -388,4 +389,14 @@ test("clearly misdirected teaser mentions need review while artist credits and c
   assert.ok(ids(next).includes("retired-instagram"));
   assert.ok(next.copy.facebook.includes("NewChannel Back Steps"));
   assert.equal(next.copy.instagram, older.copy.instagram);
+});
+
+test("a separate musician credit line is not the linked channel", () => {
+  for (const credit of ["@Sam on drums", "@Rae sang the harmony", "@Lou on keys"]) {
+    const state = ready(true);
+    state.copy.instagram = "Full video on YouTube\n\n" + credit;
+    state.copy.facebook = "Full video on YouTube\r\n" + credit;
+    assert.deepEqual(ids(state), []);
+    assert.ok(launchBrief(state, "owner", now).includes(credit));
+  }
 });
