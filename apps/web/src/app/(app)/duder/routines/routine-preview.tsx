@@ -67,6 +67,8 @@ export function RoutinePreview({ artistId, canManage }: { artistId: string; canM
   const api = scopedApiFetch(artistId);
   const requestGen = useRef(0);
   const actionGen = useRef(0);
+  const [readyArtist, setReadyArtist] = useState<string | null>(null);
+  const ready = readyArtist === artistId;
   const [text, setText] = useState("");
   const [routines, setRoutines] = useState<Routine[] | null>(null);
   const [listError, setListError] = useState("");
@@ -104,7 +106,10 @@ export function RoutinePreview({ artistId, canManage }: { artistId: string; canM
   useEffect(() => {
     requestGen.current += 1;
     const generation = requestGen.current;
+    // Accept typing only after this band's editor has attached its handlers
+    // and cleared the previous draft. The list may still be loading.
     setText("");
+    setReadyArtist(artistId);
     setRoutines(null);
     setListError("");
     resetDraft();
@@ -124,6 +129,7 @@ export function RoutinePreview({ artistId, canManage }: { artistId: string; canM
 
   async function compile(event?: FormEvent, campaignId?: string) {
     event?.preventDefault();
+    if (!ready) return;
     if (!canManage) {
       setError("Viewers can read routines. Ask a member to compile or try one.");
       return;
@@ -261,16 +267,17 @@ export function RoutinePreview({ artistId, canManage }: { artistId: string; canM
                 <span className="sb-label">Routine sentence</span>
                 <textarea
                   className={field}
-                  value={text}
+                  disabled={!ready}
+                  value={ready ? text : ""}
                   maxLength={280}
-                  placeholder={EXAMPLE}
+                  placeholder={ready ? EXAMPLE : "Loading routine editor…"}
                   onChange={(event) => editText(event.target.value)}
                   onKeyDown={onSentenceKey}
                   aria-describedby="routine-help"
                 />
               </label>
               <p id="routine-help" className="sr-only">Preview only. Nothing is scheduled.</p>
-              <button className={primary} type="submit" disabled={busy || !text.trim()}>Review routine</button>
+              <button className={primary} type="submit" disabled={!ready || busy || !text.trim()}>Review routine</button>
             </form>
           ) : (
             <p role="status" className="text-sm text-[var(--text-secondary)]">Viewers can read routines. Compiling and trials stay with members.</p>

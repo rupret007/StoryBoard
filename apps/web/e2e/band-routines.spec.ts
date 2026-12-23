@@ -211,8 +211,12 @@ test("a slow start cannot accept and then lose a routine sentence", async ({ pag
   const review = page.getByRole("button", { name: "Review routine" });
   try {
     await page.goto("/duder/routines", { waitUntil: "commit" });
-    await expect(box).toBeAttached();
+    await expect(box).toBeVisible();
     await expect(box).toBeDisabled();
+    await expect(review).toBeDisabled();
+    await expect(box).toHaveAttribute("placeholder", "Loading routine editor…");
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({ path: `${dir}/routine-loading.png`, scale: "css" });
   } finally {
     resume();
   }
@@ -221,6 +225,9 @@ test("a slow start cannot accept and then lose a routine sentence", async ({ pag
   await expect(page.getByText("No routines yet")).toBeVisible();
   await expect(box).toHaveValue(sentence);
   await expect(review).toBeEnabled();
+  await noOverflow(page);
+  await tapTargets(page);
+  await page.screenshot({ path: `${dir}/routine-entered.png`, scale: "css" });
   await page.unroute(scripts);
   await page.request.post(`${api}/auth/session/artist`, {
     headers: { origin: web }, data: { artistId: band.sourceArtistId }
