@@ -97,7 +97,7 @@ export async function currentStages(
   return new Map(rows.map((row) => [row.id, stages.get(row.opportunityId ?? row.prospect.opportunityId ?? "") ?? null]));
 }
 
-type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed" | "reply_tracking_unavailable";
+type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed" | "pitch_unverified" | "reply_tracking_unavailable";
 
 const REASON_TEXT: Record<ExecutionStopReason, string> = {
   replied: "a venue replied",
@@ -114,6 +114,7 @@ const REASON_TEXT: Record<ExecutionStopReason, string> = {
   stale: "another follow-up came first",
   missing: "a venue is no longer in the campaign",
   reply_tracking_unavailable: "the sender does not match the original mailbox or requires a manual reply check",
+  pitch_unverified: "the original pitch could not be verified, check the original mailbox",
   pitch_recipient_changed: "the original pitch recipient has changed"
 };
 
@@ -213,8 +214,10 @@ export async function assertFollowUpStillAllowed(
         reason = "pitch_recipient_changed";
       else {
         const pitch = originalFollowUpTarget(sentPitches, artistId, followUp.campaignId, recipientId, adapterMode === "mock" && !tracking);
-        if (!pitch || pitch.threadId !== messages[index]!.threadId || pitch.address.toLowerCase() !== to.trim().toLowerCase() ||
+        if (!pitch || pitch.threadId !== messages[index]!.threadId ||
             (followUp.scheduledPitchSentAt && pitch.sentAt?.getTime() !== Date.parse(followUp.scheduledPitchSentAt))) {
+          reason = "pitch_unverified";
+        } else if (pitch.address.toLowerCase() !== to.trim().toLowerCase()) {
           reason = "pitch_recipient_changed";
         }
       }

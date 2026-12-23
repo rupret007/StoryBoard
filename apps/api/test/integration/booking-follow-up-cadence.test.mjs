@@ -863,3 +863,47 @@ test("a mock pitch cannot become a live follow-up even if the adapter changes be
   await afterReview(ctx.approvals).approve(ctx.artist.id, id, ctx.operator.email, ctx.operator.id);
   await assertRefusedUnclaimed(ctx, id, [venue], /recipient has changed|original pitch/);
 });
+
+test("missing original evidence stops a scheduled draft without claiming the booker changed", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const now = new Date(bandToday(new Date(), "America/Chicago") + "T16:00:00.000Z");
+  const venue = await pitchedVenue(ctx, "Missing evidence", { daysAgo: 10 });
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id } });
+  const result = await ctx.followUps.prepareScheduled(artistId, [{
+    deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>"
+  }], now);
+  const id = result.approvals[0].approval.id;
+  await afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id);
+  await client.approvalRequest.update({ where: { id: delivery.approvalId }, data: { payload: {} } });
+  await assertRefusedUnclaimed(ctx, id, [venue], /original pitch could not be verified.*original mailbox/i);
+});
+
+test("a draft in a real mailbox or two originals require manual review", async () => {
+  const ctx = await setup("draft_only");
+  const artistId = ctx.artist.id;
+  const drafted = await pitchedVenue(ctx, "Draft", { status: "drafted" });
+  const ambiguous = await pitchedVenue(ctx, "Duplicate");
+  for (const venue of [drafted, ambiguous]) {
+    const recipientId = venue.recipient.id;
+    const pitch = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId }, include: { approval: true } });
+    const payload = pitch.approval.payload;
+    if (venue === drafted) {
+      payload.campaign.deliveryMode = "draft_only";
+      payload.executionResult = { gmailMode: "real" };
+      await client.approvalRequest.update({ where: { id: pitch.approvalId }, data: { payload, actionType: "outbound_email_batch" } });
+      await client.bookingCampaignDelivery.update({ where: { id: pitch.id }, data: { status: "drafted", sentAt: null } });
+    } else {
+      const second = await client.approvalRequest.create({ data: {
+        artistId, title: "Another pitch", actionType: "outbound_email_send_batch", status: "executed", payload
+      } });
+      await client.bookingCampaignDelivery.create({ data: {
+        artistId, recipientId, approvalId: second.id, status: "sent", sentAt: pitch.sentAt, providerThreadId: "different-thread"
+      } });
+    }
+  }
+  const rows = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.deepEqual([row.due, row.preview, row.reason], [false, undefined, "reply_tracking_unavailable"]);
+  assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id)).prepared, 0);
+});
