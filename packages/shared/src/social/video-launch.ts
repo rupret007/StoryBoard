@@ -123,7 +123,7 @@ function phrase(text: string): string {
 // Examine a domain ending directly so punctuation and Unicode cannot hide it.
 function containsLink(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/。/gu, ".");
-  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+[/?#]/iu.test(visible)) return true;
+  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#]\S)/iu.test(visible)) return true;
   const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
   return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);
 }
@@ -133,11 +133,13 @@ function hasCredential(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   // Reject assignments, including variable names with unexpected prefixes or
   // suffixes, and common labelled secrets. Do not treat a time as a bot token.
-  const assignment = /[\p{L}\p{N}_-]["']?\s*=/u;
+  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|key|token|pass(?:word|wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)["']?\s*=/iu;
   const label = /(?:password|passwd|pwd|authorization|credential|api[_ -]?key|private[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
-  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?[a-z0-9_+./-]{12,}/iu;
+  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?([a-z0-9_+./-]{12,})/giu;
+  const opaqueValue = Array.from(visible.matchAll(ambiguousLabel), match => match[1]!).some(value =>
+    value.length >= 28 || /[0-9_+/]/u.test(value) || /[a-z][A-Z]/u.test(value));
   const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_]|AIza|AKIA|ASIA)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
-  return assignment.test(visible) || label.test(visible) || ambiguousLabel.test(visible) ||
+  return assignment.test(visible) || label.test(visible) || opaqueValue ||
     token.test(visible) || /\bya29\.[\w-]{8,}/u.test(visible);
 }
 

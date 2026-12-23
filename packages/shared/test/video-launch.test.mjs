@@ -243,3 +243,16 @@ test("spaced phone numbers and password hints are omitted from assistant prose",
     assert.ok(!launchBrief(draft, "assistant", now).includes(words));
   }
 });
+
+test("a long session name, a joke with an equals sign and a question ending in a handle can reach the owner", () => {
+  const state = ready();
+  Object.assign(state.fields, { title: "The Hallway Session: Instrumental", hook: "Four amps + one van = trouble" });
+  state.copy = draftLaunchCopy(state.fields);
+  state.copy.facebook += " Who’s coming to see @HallwayParade?";
+  assert.deepEqual(ids(state), []);
+  assert.ok(launchBrief(state, "owner", now).includes(state.fields.hook));
+  for (const suffix of ["/path", "?key=private", "#private"]) {
+    const edited = editLaunchCopy(state, "instagram", "Watch @HallwayParade" + suffix);
+    assert.ok(ids(edited).includes("link-instagram"));
+  }
+});
