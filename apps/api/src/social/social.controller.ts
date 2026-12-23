@@ -180,6 +180,18 @@ export class SocialController {
     return this.social.processScheduledAutoPosts(artistId);
   }
 
+  @Post("save-draft")
+  async saveDraft(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator, req, artistHeader);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.social.saveDraft(artistId, body, { operatorId: operator.id, label: operator.email });
+  }
+
   @Post("approve-and-post")
   async approveAndPost(
     @Body() body: unknown,

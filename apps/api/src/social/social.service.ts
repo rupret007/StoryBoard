@@ -14,6 +14,7 @@ import {
   SOCIAL_SHOW_NOT_RECORDED,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
+  socialSaveDraftSchema,
   socialDropInputSchema,
   storedAdapterMode,
   isDemoBand,
@@ -389,6 +390,55 @@ export class SocialService {
   }
 
   async getPost(artistId: string, postId: string) {
+    return this.execution.getPost(artistId, postId);
+  }
+
+  async saveDraft(artistId: string, raw: unknown, actor: { label: string; operatorId: string }) {
+    const parsed = socialSaveDraftSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException("Check your draft and destinations.");
+    const { postId, targets, expectedRevision, reviewFingerprint } = parsed.data;
+    const stale = () => new ConflictException("This draft changed. Refresh and review it before saving.");
+    await this.prisma.client.$transaction(async tx => {
+      await assertSocialOwner(tx, artistId, actor.operatorId);
+      const post = await tx.socialPost.findFirst({
+        where: { id: postId, artistId },
+        include: { targets: { include: { account: true } }, mediaAsset: true, approval: true,
+          event: { select: { artistId: true } }, sendLogs: { select: { artistId: true }, take: 1 } }
+      });
+      if (!post?.approval || !ownsPostRelations(artistId, post) ||
+          post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
+          post.approval.sourceKey !== `social_post:${postId}`) throw new BadRequestException("Unknown social draft.");
+      const row = post.approval;
+      if (row.status !== "pending" || row.revision !== expectedRevision || post.status !== "pending_approval" ||
+          post.metricoolPostId || post.sendLogs.length || row.executionClaimId || row.executionAttemptedAt ||
+          post.targets.some(t => t.externalPostId || !["draft", "pending", "skipped"].includes(t.status))) throw stale();
+      const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId },
+        select: { name: true, slug: true, socialAdapterMode: true } });
+      const mode = publishModeFor(artist, socialAdapterMode(this.execution.env()));
+      if (socialReviewFingerprint(post, mode) !== reviewFingerprint) throw stale();
+      const edits = new Map(targets.map(t => [t.id, t]));
+      if (edits.size !== targets.length || edits.size !== post.targets.length ||
+          post.targets.some(t => !edits.has(t.id)) || !targets.some(t => t.enabled) ||
+          targets.some(t => t.includeFacebookEvent || (t.enabled && !t.caption.trim()))) {
+        throw new BadRequestException("Check each destination and its caption.");
+      }
+      const updated = post.targets.map(t => {
+        const edit = edits.get(t.id)!;
+        return { ...t, ...edit, title: edit.title ?? null, tags: edit.tags ?? [],
+          includeFacebookEvent: false, selectedVariantIndex: edit.selectedVariantIndex ?? 0 };
+      });
+      const payload = await this.payloadFromPost({ ...post, targets: updated }, post.voiceKey, mode);
+      await ApprovalDecisionService.saveSocialEdit(tx, row, payload, { id: actor.operatorId, email: actor.label });
+      for (const target of updated) {
+        const changed = await tx.socialPostTarget.updateMany({
+          where: { postId, id: target.id, externalPostId: null, status: target.status },
+          data: { enabled: target.enabled, caption: target.caption, title: target.title, tags: target.tags,
+            selectedVariantIndex: target.selectedVariantIndex, includeFacebookEvent: false,
+            status: target.enabled ? "pending" : "skipped" }
+        });
+        if (changed.count !== 1) throw stale();
+      }
+    });
     return this.execution.getPost(artistId, postId);
   }
 

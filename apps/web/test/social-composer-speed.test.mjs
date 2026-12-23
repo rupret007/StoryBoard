@@ -21,7 +21,7 @@ test("Social composer starts a new drop, media first, before Connect", () => {
 });
 
 test("Approve & post is sticky on a phone and stays off after a recorded send", () => {
-  assert.match(client, /sticky bottom-3/);
+  assert.ok(client.includes("sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))]"));
   assert.match(client, /data-testid="social-already-posted"/);
   assert.match(client, /disabled=\{!approveEnabled\}/);
   assert.match(client, /data-testid="social-recorded-show"/);

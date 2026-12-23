@@ -111,6 +111,7 @@ export class SocialExecutionService implements SocialPublisherPort {
     mediaAsset: { id: string; publicUrl: string; kind: string; filename: string; storageKey?: string | null } | null;
     approval?: {
       id: string;
+      revision?: number;
       status: string;
       approvedAt: Date | null;
       approvedBy: string | null;
@@ -227,6 +228,7 @@ export class SocialExecutionService implements SocialPublisherPort {
       approval: post.approval
         ? {
             id: post.approval.id,
+            revision: post.approval.revision,
             status: post.approval.status,
             approvedAt: post.approval.approvedAt,
             executionAttemptedAt: post.approval.executionAttemptedAt ?? null,

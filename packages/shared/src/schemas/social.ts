@@ -50,6 +50,11 @@ export const socialApproveAndPostSchema = z
   })
   .strict();
 
+export const socialSaveDraftSchema = socialApproveAndPostSchema.extend({
+  expectedRevision: z.number().int().positive(),
+  targets: z.array(socialTargetEditSchema).min(1).max(4)
+});
+
 export const socialMediaInitSchema = z
   .object({
     filename: z.string().trim().min(1).max(240),

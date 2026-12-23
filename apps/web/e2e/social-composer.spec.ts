@@ -146,3 +146,128 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   expect(secondPost.id).not.toBe(firstPost.id);
   expect(secondPost.media?.kind).toBe("video");
 });
+
+test("phone review keeps the edited caption and disabled networks after reopening without approving", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const sourceArtistId = me.memberships.find((membership: { role: string }) => membership.role === "owner").artistId;
+  const createdBand = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId, name: `Test Band Social E2E ${Date.now()}` }
+  });
+  expect(createdBand.ok(), await createdBand.text()).toBe(true);
+  const { artistId } = await createdBand.json();
+  const selected = await page.request.post(`${api}/auth/session/artist`, {
+    headers: { origin: web }, data: { artistId }
+  });
+  expect(selected.ok()).toBe(true);
+  const headers = { origin: web, "x-artist-id": artistId };
+  const demo = await page.request.post(`${api}/social/demo-accounts`, { headers });
+  expect(demo.ok(), await demo.text()).toBe(true);
+
+  const unexpected: string[] = [];
+  page.on("request", request => {
+    const { hostname, pathname } = new URL(request.url());
+    if (hostname.endsWith("metricool.com") || (request.method() !== "GET" &&
+        /approve|publish|schedule|send/.test(pathname))) unexpected.push(pathname);
+  });
+  const note = "A cover for the holiday break";
+  const edited = "Happy holidays. Listen to our cover here\nhttps://example.invalid/cover";
+  const caption = page.getByRole("textbox", { name: "Facebook caption", exact: true });
+  const toggle = (name: string) => page.getByRole("article")
+    .filter({ has: page.getByRole("heading", { name, exact: true }) }).getByRole("checkbox");
+  await page.goto("/social");
+  await page.getByLabel("Note", { exact: true }).fill(note);
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await toggle("Instagram").uncheck();
+  await toggle("YouTube").uncheck();
+  await caption.fill(edited);
+  const capture = async (name: string) => {
+    await caption.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("social-approve-and-post")).toBeInViewport({ ratio: 1 });
+    for (const control of [page.getByRole("button", { name: "Save draft", exact: true }), page.getByTestId("social-approve-and-post")]) {
+      expect(await control.evaluate(node => {
+        const r = node.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && [r.top + 2, r.bottom - 2].every(y =>
+          node.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+      }), "Bottom navigation must not intercept a draft action").toBe(true);
+    }
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/social-review-" + name + ".png", scale: "css" });
+  };
+  await capture("edited");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click({ timeout: 5000 });
+  await expect(page.getByRole("status").filter({ hasText: /draft saved/i })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: note, exact: true }).click();
+  await expect(caption).toHaveValue(edited);
+  await capture("reopened");
+  await expect(toggle("Facebook")).toBeChecked();
+  await expect(toggle("Instagram")).not.toBeChecked();
+  await expect(toggle("YouTube")).not.toBeChecked();
+  await expect(page.getByText(/Approval pending/)).toBeVisible();
+  expect(unexpected).toEqual([]);
+});
+
+test("saving a social review rejects stale, foreign and partial edits and keeps the next decision human", async ({ page }) => {
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.memberships.find((m: { role: string }) => m.role === "owner").artistId;
+  const response = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin: web }, data: { sourceArtistId, name: "Review choices " + Date.now() }
+  });
+  expect(response.ok()).toBeTruthy();
+  const { artistId } = await response.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  expect((await page.request.post(api + "/social/demo-accounts", { headers })).ok()).toBeTruthy();
+  const drop = await page.request.post(api + "/social/drops", {
+    headers, data: { note: "Private single preview", platforms: ["facebook", "instagram"] }
+  });
+  expect(drop.ok()).toBeTruthy();
+  const original = await drop.json();
+  const targets = original.targets.map((row: { id: string; platform: string }) => ({
+    id: row.id, enabled: row.platform === "facebook", caption: "Private caption for " + row.platform
+  }));
+  expect(targets).toHaveLength(2);
+  const input = { postId: original.id, reviewFingerprint: original.reviewFingerprint,
+    expectedRevision: original.approval.revision, targets };
+  const save = (data: object, band = artistId) => page.request.post(api + "/social/save-draft", {
+    headers: { ...headers, "x-artist-id": band }, data
+  });
+  const read = async () => (await page.request.get(api + "/social/posts/" + original.id, { headers })).json();
+  expect([400, 403, 404]).toContain((await save(input, sourceArtistId)).status());
+  expect((await save({ ...input, targets: targets.slice(0, 1) })).status()).toBe(400);
+  expect((await save({ ...input, targets: [targets[0], targets[0]] })).status()).toBe(400);
+  expect((await save({ ...input, targets: [targets[0], { ...targets[1], id: "other-target" }] })).status()).toBe(400);
+  expect((await read()).reviewFingerprint).toBe(original.reviewFingerprint);
+  const results = await Promise.all([save(input), save(input)]);
+  expect(results.filter(r => r.ok())).toHaveLength(1);
+  expect(results.filter(r => r.status() === 409)).toHaveLength(1);
+  const saved = await read();
+  expect(saved.approval.revision).toBe(original.approval.revision + 1);
+  expect(saved.approval.status).toBe("pending");
+  expect(saved.reviewFingerprint).not.toBe(original.reviewFingerprint);
+  expect(saved.targets).toEqual(expect.arrayContaining(targets.map((row: Record<string, unknown>) => expect.objectContaining(row))));
+  expect((await save(input)).status()).toBe(409);
+  expect((await read()).sendLogs).toEqual([]);
+
+  // A stale owner must not publish the old version. The next explicit review
+  // sends only the chosen mock destination. A later edit cannot reopen it.
+  const approve = (reviewFingerprint: string) => page.request.post(api + "/social/approve-and-post", {
+    headers, data: { postId: original.id, reviewFingerprint }
+  });
+  expect((await approve(original.reviewFingerprint)).status()).toBe(409);
+  expect((await read()).sendLogs).toEqual([]);
+  const decision = await approve(saved.reviewFingerprint);
+  expect(decision.ok(), await decision.text()).toBeTruthy();
+  const reviewed = await read();
+  expect(reviewed.sendLogs).toEqual([expect.objectContaining({ platform: "facebook", outcome: "simulated" })]);
+  const late = await save({ ...input, expectedRevision: reviewed.approval.revision,
+    reviewFingerprint: reviewed.reviewFingerprint,
+    targets: targets.map((row: object) => ({ ...row, enabled: true })) });
+  expect(late.status()).toBe(409);
+  const finalPost = await read();
+  expect(finalPost.targets).toEqual(reviewed.targets);
+  expect(finalPost.sendLogs).toEqual(reviewed.sendLogs);
+});
