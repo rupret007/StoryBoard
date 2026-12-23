@@ -4,6 +4,10 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- “Wrong key = jazz”, “Jam session = therapy”, “Asia-Pacific” and a profile ending a question with “?!” used to block an owner brief. In video-launch.test.mjs pair these cases with actual assignments, opaque examples and profile paths.
+- A safe title with a colon or a spaced equation could disappear from the assistant preview. Check both reviewed outputs and keep compact assignments and links excluded. Never copy an outside draft into either prompt.
+- An old one-word title could be hard to find in custom copy. Name the triggering word without quoting the pasted line. Keep the prior wording gate active until corrected.
+
 - Long session names, equations in jokes and questions ending in a handle are ordinary band copy. Keep a completed owner brief test alongside real path and assignment rejections in video-launch.test.mjs.
 
 - Ordinary titles such as “Session: Live” and short titles inside a stock sentence must work. Check the same title separately outside that sentence, international phone spacing and explicit password hints in video-launch.test.mjs.

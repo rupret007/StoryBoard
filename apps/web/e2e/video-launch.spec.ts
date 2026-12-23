@@ -223,3 +223,23 @@ test("desktop revisions check each completed opening, including an edited title 
   await expect(field("issues")).toContainText(/time has passed/i);
   expect(forbidden).toEqual([]);
 });
+
+test("a phone can locate the retired one-word title without exposing the rest of an outside draft", async ({ page }) => {
+  const { field, button, capture, forbidden } = await openLaunch(page);
+  await field("title").fill("Live");
+  await button("Draft launch copy").click();
+  await field("external").fill("Come see us live tonight.");
+  await button("Idea").click();
+  await field("title").fill("Asia-Pacific Tour: Instrumental");
+  await field("hook").fill("Wrong key = jazz");
+  await button("Draft launch copy").click();
+  await expect(field("matches")).toContainText("Check “live”");
+  await expect(field("matches")).not.toContainText("tonight");
+  await capture("one-word", field("matches"));
+  await button("Brief").click();
+  await button("Assistant prompt").click();
+  await expect(field("preview")).toHaveValue(/Asia-Pacific Tour: Instrumental/);
+  await expect(field("preview")).toHaveValue(/Wrong key = jazz/);
+  await expect(field("preview")).not.toHaveValue(/tonight/);
+  expect(forbidden).toEqual([]);
+});

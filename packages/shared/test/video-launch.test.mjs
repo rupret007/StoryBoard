@@ -256,3 +256,45 @@ test("a long session name, a joke with an equals sign and a question ending in a
     assert.ok(ids(edited).includes("link-instagram"));
   }
 });
+
+test("musical equations, a region and punctuation are ordinary launch copy in both briefs", () => {
+  for (const hook of ["Wrong key = jazz", "Jam session = therapy", "Four amps + one van = trouble"]) {
+    const state = ready();
+    Object.assign(state.fields, { title: "Asia-Pacific Tour: Instrumental", hook });
+    state.copy = draftLaunchCopy(state.fields);
+    state.copy.facebook += " Who’s coming to see @HallwayParade?!";
+    assert.deepEqual(ids(state), []);
+    for (const audience of ["owner", "assistant"]) {
+      const text = launchBrief(state, audience, now);
+      assert.ok(text.includes(hook));
+      assert.ok(text.includes(state.fields.title));
+    }
+  }
+});
+
+test("credential fields and profile links remain blocked next to ordinary music copy", () => {
+  for (const pasted of ["session = value123456", "secret key = example", "key=abc", "API key = value", "pass= value",
+    ["AS", "IA", "TESTEXAMPLE00000"].join(""), "client_secret=demo"]) {
+    const state = ready();
+    state.fields.hook = pasted;
+    assert.ok(ids(state).includes("credentials"));
+    assert.equal(launchBrief(state, "owner", now), "");
+    assert.ok(!launchBrief(state, "assistant", now).includes(pasted));
+  }
+  for (const link of ["?private", "#private", "/watch", "?%3D", "?id=example"]) {
+    assert.ok(ids(editLaunchCopy(ready(), "instagram", "@HallwayParade" + link)).includes("link-instagram"));
+    const profile = ready();
+    profile.targets.instagram = { intended: "@HallwayParade" + link, observed: "@HallwayParade" + link, clear: true };
+    assert.ok(ids(profile).includes("profile-instagram"));
+    assert.equal(launchBrief(profile, "owner", now), "");
+  }
+});
+
+test("the old-word warning names a single word without quoting the whole outside draft", () => {
+  const before = rememberLaunchWording(editLaunch(ready(), { title: "Live" }));
+  const next = editLaunch(before, { title: "Back Steps", external: "Come see us live tonight." });
+  const warning = launchPreflight(next, now).issues.find(issue => issue.id === "retired-external");
+  assert.match(warning.message, /“live”/);
+  assert.doesNotMatch(warning.message, /tonight/);
+  assert.equal(launchBrief(next, "owner", now), "");
+});

@@ -123,7 +123,7 @@ function phrase(text: string): string {
 // Examine a domain ending directly so punctuation and Unicode cannot hide it.
 function containsLink(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/。/gu, ".");
-  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#]\S)/iu.test(visible)) return true;
+  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#][\p{L}\p{N}_=/%-])/iu.test(visible)) return true;
   const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
   return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);
 }
@@ -133,19 +133,22 @@ function hasCredential(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   // Reject assignments, including variable names with unexpected prefixes or
   // suffixes, and common labelled secrets. Do not treat a time as a bot token.
-  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|key|token|pass(?:word|wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)["']?\s*=/iu;
-  const label = /(?:password|passwd|pwd|authorization|credential|api[_ -]?key|private[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
-  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?([a-z0-9_+./-]{12,})/giu;
+  // An equation in a joke ("Wrong key = jazz") differs from a pasted
+  // name=value pair. Compact assignments and named credential fields stay blocked.
+  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|(?:api|secret|private|access)[ -]?key|token|password|passwd|pwd|secret|authorization|credential|signature|cookie|bearer)["']?\s*=|(?:key|pass|session)["']?(?:\s*=\S|=)/iu;
+  const label = /(?:password|passwd|pwd|authorization|credential|(?:api|secret|private|access)[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
+  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*[:=]\s*["']?([a-z0-9_+./-]{8,})/giu;
   const opaqueValue = Array.from(visible.matchAll(ambiguousLabel), match => match[1]!).some(value =>
     value.length >= 28 || /[0-9_+/]/u.test(value) || /[a-z][A-Z]/u.test(value));
-  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_]|AIza|AKIA|ASIA)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
+  const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
+  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_])[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
   return assignment.test(visible) || label.test(visible) || opaqueValue ||
-    token.test(visible) || /\bya29\.[\w-]{8,}/u.test(visible);
+    token.test(visible) || providerKey.test(visible);
 }
 
-function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
+function earlierWords(words: string, previous: string[], current: string[]): string | undefined {
   const context = [...current, ...Object.values(template).map(phrase)];
-  return previous.some((part) => {
+  return previous.find((part) => {
     const old = " " + part + " ";
     if (!words.includes(old)) return false;
     // Exempt an old title inside its longer replacement, never the reverse.
@@ -196,9 +199,12 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   const generated = draftLaunchCopy(fields);
   const check = (id: string, label: string, value: string, compareHistory = false) => {
     const words = " " + phrase(value) + " ";
-    if ((retired && words.includes(" " + retired + " ")) ||
-        (compareHistory && hasEarlierWords(words, previous, current))) {
-      flag("retired-" + id, "Old wording still appears in " + label + ".");
+    const match = retired && words.includes(" " + retired + " ") ? retired :
+      compareHistory ? earlierWords(words, previous, current) : undefined;
+    if (match) {
+      // Name the isolated word that needs attention without repeating pasted lines.
+      const detail = /^\p{L}{1,20}$/u.test(match) ? " Check “" + match + "”." : "";
+      flag("retired-" + id, "Old wording still appears in " + label + "." + detail);
     }
   };
   check("title", "the title", fields.title);
@@ -219,8 +225,8 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
       flag("description", "Keep the YouTube description within 5,000 UTF-8 bytes and remove angle brackets.");
     }
     if (!copy[key].trim()) flag("copy-" + key, "Add copy for " + label + ".");
-    if (!sameProfile(target.intended, target.observed)) {
-      flag("profile-" + key, label + " needs matching intended and displayed profiles.");
+    if (containsLink(target.intended) || !sameProfile(target.intended, target.observed)) {
+      flag("profile-" + key, label + " needs matching intended and displayed profiles. Use a name or @handle without links.");
     } else if (!target.clear) {
       flag("queue-" + key, "Check existing uploads, drafts and scheduled posts on " + label + ".");
     }
@@ -243,7 +249,8 @@ function assistantText(value: string) {
   function prose(text: string) {
     return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
       !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|(?:\d[\s().-]*){9}|[\p{L}\p{N}]{32,}/u.test(text) &&
-      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(text);
+      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(
+        text.replace(/:\s+|\s[+=]\s/gu, " "));
   }
   const cleaned = scrubCopiedField(raw);
   if (prose(raw) && prose(cleaned)) return cleaned;
