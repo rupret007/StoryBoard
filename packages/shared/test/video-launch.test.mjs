@@ -340,3 +340,52 @@ test("a slash between profile words is not a link and an actual profile URL stil
     assert.equal(Boolean(launchBrief(state, "owner", now)), ok);
   }
 });
+
+test("Reel search words never turn the verified YouTube destination into a local mention", () => {
+  for (const [watch, expected] of [["@ExampleAct", "ExampleAct"], ["@night.choir", "night choir"], ["@夜の音", "夜の音"], ["", ""]]) {
+    const state = ready(true);
+    state.fields.watch = watch;
+    state.copy = draftLaunchCopy(state.fields);
+    if (watch) state.targets.youtube = { intended: watch, observed: watch, clear: true };
+    const owner = launchBrief(state, "owner", now);
+    assert.deepEqual(ids(state), [], watch);
+    assert.match(owner, /published link can differ from the scheduled ID/);
+    assert.match(owner, /Confirm each live link separately, including any personal share/);
+    assert.ok(owner.includes("YouTube · Full video · " + (watch || "@ExampleAct")));
+    for (const key of ["instagram", "facebook", "personal"]) {
+      assert.ok(state.copy[key].includes("Back Steps"));
+      assert.ok(state.copy[key].includes("YouTube"));
+      assert.ok(!state.copy[key].includes("@"));
+      if (watch) assert.ok(state.copy[key].includes("Search YouTube for “" + expected + " Back Steps”"));
+    }
+  }
+  const prompt = launchBrief(ready(true), "assistant", now);
+  assert.match(prompt, /search YouTube/i);
+  assert.doesNotMatch(prompt, /ExampleAct/);
+});
+
+test("clearly misdirected teaser mentions need review while artist credits and channel labels stay intact", () => {
+  for (const key of ["instagram", "facebook", "personal"]) {
+    for (const caption of ["Full video on YouTube at @ExampleAct.", "YT: @Different", "YouTube\n@ExampleAct",
+      "Follow ＠ExampleAct on YouTube!", "Search YouTube for “@ExampleAct”", "YouTube → @ExampleAct"]) {
+      const state = ready(true);
+      state.copy[key] = caption;
+      assert.deepEqual(ids(state), ["mention-" + key], caption);
+      assert.equal(launchBrief(state, "owner", now), "");
+      assert.equal(state.copy[key], caption);
+    }
+  }
+  const state = ready(true);
+  state.copy.instagram = "Follow @ExampleAct here. Watch the medley on YouTube. Thanks @Sam for the solo!";
+  state.copy.personal = "My favorite part was @ExampleAct on drums. Hear our duet with @Sam on YouTube.";
+  state.copy.youtube = "Watch more from @ExampleAct on YouTube.";
+  state.fields.external = "YouTube account: @ExampleAct";
+  state.externalChecked = true;
+  assert.deepEqual(ids(state), []);
+  assert.ok(launchBrief(state, "owner", now).includes("Thanks @Sam"));
+  const older = editLaunchCopy(ready(true), "instagram", state.copy.facebook + " Catch us tonight.");
+  const next = editLaunch(older, { watch: "@NewChannel" });
+  assert.ok(ids(next).includes("retired-instagram"));
+  assert.ok(next.copy.facebook.includes("NewChannel Back Steps"));
+  assert.equal(next.copy.instagram, older.copy.instagram);
+});

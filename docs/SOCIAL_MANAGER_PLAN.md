@@ -49,7 +49,11 @@ key is needed. A member can also prepare a separate first-person share. Nothing
 in this planner creates a drop, invokes Auto, approves a post or books a slot.
 
 1. Supply the title, opening line and earliest public time with zone. The
-   optional destination in the teaser is a public channel handle.
+   optional YouTube handle stays exact for channel checks. Generated teasers
+   give fans plain search words. Dots become spaces so a name cannot turn into
+   a domain. Instagram can treat a YouTube tag as a local profile. Review
+   edited captions with direct YouTube mentions before copying the owner brief.
+   The check recognizes common English phrasing and leaves musician credits alone.
 2. Review each draft. A revised opening updates untouched text. Check a retired
    phrase against custom edits and any pasted external draft. Watch the actual
    teaser to verify the opening text.
@@ -66,7 +70,10 @@ in this planner creates a drop, invokes Auto, approves a post or books a slot.
 Drafts last through Social tab switches within the same band. Leaving the page
 can lose the draft. Store any needed brief privately before leaving. Verify
 the actual platform status before any manual handoff or retry. Keep a replacement
-on hold until the earlier queue entry is accounted for. Wait for the public
+on hold until the earlier queue entry is accounted for. A scheduled ID may
+differ from the published Reel. Check the live link, caption, account and
+audience on every destination, including a personal cross-share, before
+considering a retry. The planner cannot verify native posts. Wait for the public
 video and embedding permission before enabling a website player.
 
 Rollback removes the planner tab and its in-memory helpers. No migration,

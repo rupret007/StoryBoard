@@ -195,6 +195,11 @@ export function VideoLaunch({ bandName, visible }: { bandName: string; visible: 
                   label={key === "youtube" ? "YouTube description" : key === "personal" ? "Member share" : launchLabels[key] + " Reel"}
                   rows={key === "youtube" ? 5 : 4} value={copy[key]}
                   change={(value) => update(editLaunchCopy(state, key, value), true)} />
+                {review.issues.filter(issue => issue.id === "mention-" + key).map(issue => (
+                  <p key={issue.id} data-testid={"launch-" + issue.id} role="status" className="text-sm text-[var(--warning)]">
+                    {issue.message}
+                  </p>
+                ))}
                 {copy[key] !== drafted[key] ? (
                   <p className="text-xs text-[var(--text-muted)]">
                     {custom.includes(key) ? "Your edit omits the current hook. Review it in Checks." : "Edited by you"}

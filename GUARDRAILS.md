@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- A YouTube @handle in a Reel can open a local profile. Generate plain search words for band and member captions, keep the exact channel in owner checks, and flag direct YouTube mentions without changing edits. Cover dotted names, separate artist credits, renamed channels and a phone correction in video-launch.test.mjs and video-launch.spec.ts.
+- A scheduled ID can differ from a public Reel link. The owner brief must request independent publication checks for personal shares and band posts before any replacement. Check this reminder in video-launch.test.mjs.
+
 - Read the whole label before a separator for plural or qualified passwords, PINs and codes. Allow music headings and word equations in assistant text without stripping arbitrary separators. Pair these checks with time signatures, numbered takes and area codes in video-launch.test.mjs.
 
 - Credential qualifiers can follow the label. Require both handoffs to block suffixed stream keys, sessions and tokens even with repeated qualifiers, while allowing numbered session titles, decades and short dates in video-launch.test.mjs.

@@ -248,3 +248,29 @@ test("a phone can locate the retired one-word title without exposing the rest of
   await expect(field("preview")).not.toHaveValue(/tonight/);
   expect(forbidden).toEqual([]);
 });
+
+test("phone drafts give fans YouTube search wording and catch a pasted local profile tag", async ({ page }) => {
+  const { field, button, capture, forbidden } = await openLaunch(page);
+  await field("personal").press("Space");
+  await button("Draft launch copy").click();
+  const search = "Search YouTube for “HallwayParade The Hallway Session”";
+  for (const id of ["instagram", "facebook", "share"]) {
+    const text = await field(id).inputValue();
+    expect(text).toContain(search);
+    expect(text).not.toContain("@");
+  }
+  const edited = hook + " Watch the full video on YouTube at @HallwayParade. Thanks @Ari!";
+  await field("instagram").fill(edited);
+  await expect(field("mention-instagram")).toContainText("Instagram");
+  await expect(field("instagram")).toHaveValue(edited);
+  await capture("channel-warning", field("mention-instagram"));
+  await button("Review checks").click();
+  await expect(field("issues")).toContainText("local profile");
+  await button("Copy").click();
+  await field("instagram").fill(hook + " " + search + ". Thanks @Ari!");
+  await expect(field("mention-instagram")).toHaveCount(0);
+  await capture("channel-fixed", field("instagram"));
+  await button("Review checks").click();
+  await expect(field("issues")).not.toContainText("local profile");
+  expect(forbidden).toEqual([]);
+});
