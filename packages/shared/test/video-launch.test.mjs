@@ -306,7 +306,7 @@ test("labelled short credentials are never copied into either handoff", () => {
     "“password”: abc", "‘pass code’ = 4821", "PIN: 2027", "Access code 4821", "client_secret: sample",
     "streamKey: ab12-cd34-ef56", "appSecret: 9f8a7b6c5d4e", "stream_key: ab12-cd34-ef56",
     "appSecret=abc123", "passkey=abc123", "dbpass=abc123", "Stream key: example", "dbPass: example",
-    "session-id: 8f3a9c2d7b1e", "token-prod: a1b2c3d4e5f6", "stream-key-prod: abc123", "TOKEN_STAGE: abc"]) {
+    "session-id: 8f3a9c2d7b1e", "token-prod: a1b2c3d4e5f6", "stream-key-prod: abc123", "TOKEN_STAGE: abc", "session-" + "dev-".repeat(40) + "id: example"]) {
     const state = ready();
     state.fields.hook = value;
     assert.ok(ids(state).includes("credentials"), value);

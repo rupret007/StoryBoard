@@ -142,7 +142,7 @@ function hasCredential(text: string): boolean {
   const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
   const configLabel = /\b(?:api|stream|streaming|app|application|client|account|auth|oauth|access|refresh|private|secret|service|db|database|wifi|encryption|signing|session|bot|pass|user|provider)\s*(?:key|secret|pass|password|token|pin|code)(?:\s*[:=]|\s+is\b)/iu;
   // A qualifier can come on either side of the sensitive field name.
-  const configName = /\b[\w-]*(?:key|secret|token|session|pass(?:word|code|phrase)?|cookie|signature|bearer|pin)(?:[_-][\w-]+)+\s*[:=]/iu;
+  const configName = /(?:key|secret|token|session|pass(?:word|code|phrase)?|cookie|signature|bearer|pin)[_-][\w-]+\s*[:=]/iu;
   const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+)\s*[:=]|(?:key|secret|pass|session)(?:\s*=\S|=)|\bsecret\s*=/iu;
   // A session title may start with a year, a date or a genre pair.
   // These exceptions do not apply to explicit passwords or keys.
