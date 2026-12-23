@@ -1173,3 +1173,42 @@ test("after a rejection and a released hold a member can request a fresh review 
   await assert.rejects(prepare(), /follow-up is due/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+test("reminder dates keep the reviewed sixth night after a hold frees an earlier seventh option", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "Sixth Night Hall");
+  const prepare = () => ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  const { approvals: [{ approval }] } = await prepare();
+  const { nights } = approval.payload.followUp.calendar;
+  assert.equal(nights.length, 6);
+  assert.equal(nights.at(-1), "2027-03-27");
+  await client.bookingOpportunity.deleteMany({ where: { artistId, title: "First Saturday" } });
+  const [pending] = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  assert.equal(pending.dateCheck, undefined);
+  assert.equal((await approveAndExecute(ctx, approval.id)).status, "executed");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+  assert.match(ctx.gmail.drafted[0].body, /Mar 27/);
+  assert.doesNotMatch(ctx.gmail.drafted[0].body, /Mar 6,/);
+  await pitchedVenue(ctx, "New Night Hall");
+  const next = (await prepare()).approvals[0].approval.payload;
+  assert.equal(next.followUp.calendar.nights.length, 6);
+  assert.equal(next.followUp.calendar.nights[0], "2027-03-06");
+  assert.doesNotMatch(next.drafts[0].message.body, /Mar 27/);
+});
+
+test("reminder dates omit an empty heading before the sign-off in a custom undated note", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  await client.artistBookingProfile.update({ where: { artistId }, data: { preferredShowDays: [] } });
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { dateWindowStart: null, dateWindowEnd: null } });
+  const bodyTemplate = "Checking in on our inquiry.\nDates to discuss:\n{{openDates}}\nThanks!";
+  await client.documentTemplate.create({ data: { artistId, kind: "pitch_followup", name: "Checking in", bodyTemplate } });
+  await pitchedVenue(ctx, "Undated Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  const body = approval.payload.drafts[0].message.body;
+  assert.doesNotMatch(body, /Dates to discuss/);
+  assert.match(body, /Checking in on our inquiry\.\s+Thanks!/);
+  assert.equal((await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id)).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});

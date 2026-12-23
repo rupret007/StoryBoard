@@ -282,11 +282,15 @@ export class BookingFollowUpsService {
     const facts = pitchFacts(profile);
     return (row: RecipientRow, step: number, pitch: FollowUpTarget) => {
       const { nights } = calendars.get(row.campaignId)!;
-      const openDates = reminderLine(nights);
+      const openDates = reminderLine(nights.slice(0, 6));
       const template = step === 1
         ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
         : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
-      const { subjectTemplate, bodyTemplate } = splitPitchTemplate("pitch_followup", template);
+      // Remove only a standalone heading and its empty template slot. Do
+      // not strip dates or a person's own words from a prepared message.
+      const withoutEmptySlot = openDates ? template : template.replace(
+        /^[ \t]*(?:open dates we can offer|(?:a date|dates) to discuss)[ \t:.,?!–—-]*(?:\r?\n[ \t]*)?{{\s*openDates\s*}}[ \t]*(?=\r?$)/gim, "");
+      const { subjectTemplate, bodyTemplate } = splitPitchTemplate("pitch_followup", withoutEmptySlot);
       const values = {
         artistName: artist.name,
         contactName: row.contact?.fullName ?? "",
@@ -587,7 +591,8 @@ export class BookingFollowUpsService {
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
           const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
-          const calendar = calendars.get(campaign.id)!;
+          const { start: windowStart, end, nights } = calendars.get(campaign.id)!;
+          const calendar = { start: windowStart, end, nights: nights.slice(0, 6) };
           const line = reminderLine(calendar.nights);
           const listsDates = line && drafts.some(({ message }) => message.subject.includes(line) || message.body.includes(line));
           const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;

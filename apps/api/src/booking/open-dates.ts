@@ -69,8 +69,8 @@ export async function profileOpenDates(db: AvailabilityDb & Pick<Prisma.Transact
 
 type CampaignWindow = { dateWindowStart: Date | null; dateWindowEnd: Date | null };
 
-// One calendar read per band. Apply each campaign's local horizon and bounds
-// before selecting six nights, even when a different campaign looks further out.
+// Keep every eligible night for reviewing previous offers. Only a new
+// suggestion is limited to the first six, after each campaign's bounds.
 export async function campaignDateLists(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">,
   artistId: string, weekdays: readonly number[], now: Date, windows: readonly CampaignWindow[]) {
   const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -87,7 +87,7 @@ export async function campaignDateLists(db: AvailabilityDb & Pick<Prisma.Transac
   const dates = await bandOpenDates(db, artistId, { now, timezone: raw ?? null, weekdays, days, limit: 400 });
   return ranges.map(({ start, end, days }) => {
     const last = dateOnly(new Date(today + days * dayMs));
-    const nights = dates.filter(date => (!start || date >= start) && date <= last).slice(0, 6);
+    const nights = dates.filter(date => (!start || date >= start) && date <= last);
     const issue = nights.length || !(start || end) ? null
       : days <= 0 ? "This campaign has no future nights."
       : !weekdays.length ? "Choose the nights your band plays first."
@@ -99,5 +99,5 @@ export async function campaignDateLists(db: AvailabilityDb & Pick<Prisma.Transac
 
 export async function campaignOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
   weekdays: readonly number[], now: Date, window: CampaignWindow) {
-  return (await campaignDateLists(db, artistId, weekdays, now, [window]))[0]!.nights;
+  return (await campaignDateLists(db, artistId, weekdays, now, [window]))[0]!.nights.slice(0, 6);
 }

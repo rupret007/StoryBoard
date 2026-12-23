@@ -39,7 +39,8 @@ test("one and 101 reminder recipients use one band calendar with independent bou
     const many = await check(order);
     assert.deepEqual(many.get("leap"), one.get("leap"));
     assert.deepEqual(many.get("future").nights, ["2028-08-01", "2028-08-02"]);
-    assert.deepEqual(many.get("open").nights, ["2028-02-29", "2028-03-01", "2028-03-02", "2028-03-03", "2028-03-04", "2028-03-05"]);
+    assert.equal(many.get("open").nights.length, 60);
+    assert.deepEqual(many.get("open").nights.slice(0, 6), ["2028-02-29", "2028-03-01", "2028-03-02", "2028-03-03", "2028-03-04", "2028-03-05"]);
     for (const id of ["startOnly", "tooFar"]) {
       assert.deepEqual(many.get(id).nights, []);
       assert.match(many.get(id).issue, /does not cover/);
