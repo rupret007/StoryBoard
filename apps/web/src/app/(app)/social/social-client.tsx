@@ -322,7 +322,7 @@ export function SocialClient({
   }
 
   function canReplaceReview() {
-    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved caption and destination changes?");
+    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved changes to captions, destinations, visibility or release time?");
   }
 
   async function drop() {

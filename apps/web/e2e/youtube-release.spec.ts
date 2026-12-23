@@ -180,9 +180,23 @@ test("phone reuses an existing private upload, then reads back the confirmed sch
   await page.getByRole("radio", { name: /Keep unlisted/ }).check();
   await expect(page.getByTestId("youtube-release-problem")).toContainText("Reconnect");
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
+  // Reconnecting cannot discard a pending visibility edit without the owner's decision.
   scopes = [MANAGE_SCOPE];
-  await page.getByRole("button", { name: "Refresh status", exact: true }).click();
+  const refresh = page.getByRole("button", { name: "Refresh status", exact: true });
+  let warning = "";
+  page.once("dialog", async (dialog) => {
+    warning = dialog.message();
+    await dialog.dismiss();
+  });
+  await refresh.click();
+  expect(warning).toContain("visibility or release time");
+  await expect(page.getByRole("radio", { name: /Keep unlisted/ })).toBeChecked();
+  await expect(useExisting).toBeDisabled();
+  expect([checks, approvals]).toEqual([0, 0]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await refresh.click();
   await expect(useExisting).toBeEnabled();
+  await expect(page.getByRole("radio", { name: /Keep private/ })).toBeChecked();
   await useExisting.check();
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
   await page.getByRole("combobox", { name: /Private upload/ }).selectOption("prior-target");
