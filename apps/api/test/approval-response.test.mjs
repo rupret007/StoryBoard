@@ -40,7 +40,7 @@ test("presentApprovalResponse preserves processing vs published state consistent
   assert.equal(results[1].isDraftOnly, false);
 });
 
-test("presentApprovalResponse preserves externalPostUrl for social execution receipts", () => {
+test("presentApprovalResponse preserves externalPostUrl for a provider-confirmed public video", () => {
   const source = {
     id: "approval",
     actionType: "social_post_batch",
@@ -51,8 +51,9 @@ test("presentApprovalResponse preserves externalPostUrl for social execution rec
         results: [
           {
             platform: "youtube",
-            deliveryState: "private_upload",
-            isDraftOnly: true,
+            deliveryState: "published",
+            youtubeState: "public",
+            isDraftOnly: false,
             externalPostId: "yt_vid_1",
             externalPostUrl: "https://www.youtube.com/watch?v=yt_vid_1"
           }
@@ -62,6 +63,27 @@ test("presentApprovalResponse preserves externalPostUrl for social execution rec
   };
   const projected = presentApprovalResponse(source);
   const row = projected.payload.executionResult.results[0];
+  assert.equal(row.posted, true);
   assert.equal(row.externalPostId, "yt_vid_1");
   assert.equal(row.externalPostUrl, "https://www.youtube.com/watch?v=yt_vid_1");
+});
+
+test("neither link nor ID leaves a private, unlisted, scheduled, stale, simulated or unverified video approval", () => {
+  for (const [deliveryState, youtubeState, youtubeApprovalMismatch = false, socialMode = "real"] of [
+    ["private_upload", undefined], ["private_upload", "private"], ["private_upload", "unlisted"],
+    ["private_upload", "scheduled"], ["processing", "processing"], ["unknown", "public"],
+    ["published", undefined], ["published", "unlisted"], ["published", "public", true],
+    ["published", "public", false, "mock"]
+  ]) {
+    const row = { platform: "youtube", deliveryState, isDraftOnly: deliveryState === "private_upload",
+      ...(youtubeState ? { youtubeState } : {}), youtubeApprovalMismatch,
+      externalPostId: "fixture_only", externalPostUrl: "https://www.youtube.com/watch?v=fixture_only" };
+    const response = presentApprovalResponse({ id: "approval", actionType: "social_post_batch",
+      payload: { executionResult: { socialMode, results: [row] } } });
+    const result = response.payload.executionResult.results[0];
+    assert.equal(result.posted, false);
+    assert.equal("externalPostId" in result, false);
+    assert.equal("externalPostUrl" in result, false);
+    assert.doesNotMatch(JSON.stringify(response), /fixture_only/);
+  }
 });
