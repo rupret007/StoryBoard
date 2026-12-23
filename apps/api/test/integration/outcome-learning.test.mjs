@@ -166,3 +166,62 @@ test("hold and draft shows cannot clear the bar and move the pitch list", async 
   assert.ok(row, "the fresh room is in the pitch list");
   assert.equal(row.reasons.some((reason) => reason.startsWith("Past pitches to this kind of room")), false, "no +5 from holds");
 });
+
+test("a follow-up draft cannot turn an unverified pitch into a result on Home or in venue learning", async () => {
+  const { loadWhatsWorking } = await load("booking/outcome-learning.js");
+  const ctx = await band("mixed");
+  const { artistId, campaign } = ctx;
+  const campaignId = campaign.id;
+  assert.equal(campaign.deliveryMode, "draft_only");
+  const counts = async () => [
+    (await loadWhatsWorking(client, artistId, "America/Chicago")).pitches,
+    (await service.get(artistId)).pitches
+  ];
+  async function pitch(mode) {
+    const prospect = await client.bookingProspect.create({ data: {
+      artistId, kind: "venue", name: "Room " + randomUUID(), city: "Tulsa", status: "qualified"
+    } });
+    const recipient = await client.bookingCampaignRecipient.create({ data: {
+      campaignId, prospectId: prospect.id, status: "sent"
+    } });
+    const recipientId = recipient.id;
+    const messageId = (mode === "mock" ? "mock-sent-" : "") + randomUUID();
+    const approval = await client.approvalRequest.create({ data: {
+      artistId, title: "Opener", status: "executed", actionType: "outbound_email_send_batch", payload: {
+        campaign: { campaignId, deliveryMode: "send_on_execution", recipients: [{ recipientId }] },
+        drafts: [{ message: { to: "buyer@club.live" } }],
+        executionResult: { gmailMode: mode, sent: [{ recipientId, status: "sent", messageId }] }
+      }
+    } });
+    await client.bookingCampaignDelivery.create({ data: {
+      artistId, approvalId: approval.id, recipientId, status: "sent", sentAt: SENT, providerMessageId: messageId
+    } });
+    return recipientId;
+  }
+  async function followUpDraft(recipientId, mode) {
+    const draftId = (mode === "mock" ? "mock-draft-" : "") + randomUUID();
+    const approval = await client.approvalRequest.create({ data: {
+      artistId, title: "Follow up", status: "executed", actionType: "outbound_email_batch", payload: {
+        followUp: { campaignId, deliveryMode: "draft_only", step: 1, recipients: [{ recipientId }] },
+        drafts: [{ message: { to: "buyer@club.live" } }],
+        executionResult: { gmailMode: mode, drafts: [{ draftId, providerMode: mode }] }
+      }
+    } });
+    const attemptedAt = new Date(+SENT + 7 * 86400000);
+    await client.bookingCampaignDelivery.create({ data: {
+      artistId, approvalId: approval.id, recipientId, status: "drafted", providerDraftId: draftId, attemptedAt
+    } });
+    await client.bookingCampaignRecipient.update({
+      where: { id: recipientId }, data: { followUpCount: 1, lastFollowUpAt: attemptedAt }
+    });
+  }
+
+  const first = await pitch("mock");
+  const second = await pitch("mock");
+  assert.deepEqual(await counts(), [0, 0]);
+  await followUpDraft(first, "mock");
+  await followUpDraft(second, "real");
+  assert.deepEqual(await counts(), [0, 0], "neither a test nor a saved reminder proves the first pitch went out");
+  await followUpDraft(await pitch("real"), "mock");
+  assert.deepEqual(await counts(), [1, 1], "the verified first send still counts exactly once");
+});
