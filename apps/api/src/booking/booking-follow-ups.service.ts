@@ -32,6 +32,7 @@ import { profileOpenDates } from "./open-dates";
 import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
+import { bookingSendEvidence, verifiedPitchForMetrics } from "./booking-send-evidence";
 import { pitchFacts } from "./pitch-facts";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
@@ -48,7 +49,7 @@ const recipientInclude = {
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
     where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
-    select: { ...campaignPitchDeliverySelect, approvalId: true },
+    select: { ...campaignPitchDeliverySelect, providerMessageId: true, approvalId: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
@@ -69,6 +70,69 @@ export type FollowUpRow = {
   reason: FollowUpStopReason | "manual_send_reported" | "reply_tracking_unavailable" | "sender_mismatch" | null;
 };
 
+const ASK_LIMIT = 100;
+const DELIVERY_LIMIT = 8;
+
+// Apply the same bounds and ownership checks when reopening a Duder proposal.
+function askScope(artistId: string): Prisma.BookingCampaignRecipientWhereInput {
+  const venue = { OR: [{ venueId: null }, { venue: { artistId } }] };
+  const opportunity = { OR: [{ opportunityId: null }, { opportunity: { artistId, ...venue } }] };
+  return {
+    status: "sent", manualSendReportedAt: null, campaign: { artistId, status: "active" },
+    contact: { artistId, ...venue }, prospect: { artistId, AND: [venue, opportunity] }, ...opportunity,
+    deliveries: { every: { artistId, approval: { artistId } } }
+  };
+}
+
+type AskOptions = { cutoff: Date } | { search: string; opportunities: string[] };
+
+function replyCheck(db: Prisma.TransactionClient, artistId: string) {
+  return db.artistBookingReplySettings.findUnique({
+    where: { artistId }, select: { syncEnabled: true, lastSyncedAt: true, lastSyncError: true }
+  });
+}
+
+type ReplyCheck = Awaited<ReturnType<typeof replyCheck>>;
+
+function askReceipt(row: RecipientRow, sync: ReplyCheck, artistId: string, optOuts: Parameters<typeof isBookingOptedOut>[1], sender?: GmailReplyTracking) {
+  if (row.deliveries.length > DELIVERY_LIMIT) return null;
+  const sent = row.deliveries.filter(d => d.status === "sent");
+  const originals = sent.filter(d => !isFollowUpPayload(d.approval.payload));
+  const [original] = originals;
+  if (originals.length !== 1 || !original?.sentAt || !verifiedPitchForMetrics(original, artistId, row.campaignId, row.id)) return null;
+  const { address } = bookingSendEvidence(original, artistId, row.campaignId, row.id);
+  if (!address || isBookingOptedOut(address, optOuts)) return null;
+
+  let latest = original.sentAt;
+  let sameThread = Boolean(original.providerThreadId?.trim()) && canFollowUpWithGmail(original.approval.payload, sender);
+  let reminders = 0;
+  for (const item of sent) {
+    if (item === original) continue;
+    const receipt = bookingSendEvidence(item, artistId, row.campaignId, row.id);
+    if (receipt.receipt === "simulation") {
+      sameThread = false;
+      continue;
+    }
+    if (!item.sentAt || item.sentAt < original.sentAt || !verifiedPitchForMetrics(item, artistId, row.campaignId, row.id) ||
+        receipt.address?.toLowerCase() !== address.toLowerCase()) return null;
+    if (item.providerThreadId !== original.providerThreadId || !canFollowUpWithGmail(item.approval.payload, sender)) sameThread = false;
+    if (item.sentAt > latest) latest = item.sentAt;
+    reminders++;
+  }
+  // A changed address can never inherit an old thread. A draft or inconsistent
+  // counter calls for checking the original mailbox before another attempt.
+  const notice = row.contact?.email?.trim().toLowerCase() !== address.toLowerCase() ? "Contact changed."
+    : !sameThread || sender?.kind !== "band" ? "Original thread not verified."
+    : !sync?.syncEnabled ? "Reply sync is off."
+    : sync.lastSyncError ? "Last sync was incomplete."
+    : !sync.lastSyncedAt || sync.lastSyncedAt <= latest ? "No sync recorded since this pitch."
+    : null;
+  const canPrepare = !notice && row.campaign.deliveryMode === "draft_only" && row.followUpCount === reminders &&
+    !!row.followUpDueAt && row.followUpDueAt > latest &&
+    !row.deliveries.some(d => d.status === "drafted" || d.status === "unknown" || d.status === "sending");
+  return { latest, canPrepare, notice };
+}
+
 @Injectable()
 export class BookingFollowUpsService {
   constructor(
@@ -76,16 +140,19 @@ export class BookingFollowUpsService {
     private readonly approvals: ApprovalsService
   ) {}
 
-  private async rows(db: Prisma.TransactionClient, artistId: string, where: Prisma.BookingCampaignRecipientWhereInput = {}): Promise<RecipientRow[]> {
+  private async rows(db: Prisma.TransactionClient, artistId: string, where: Prisma.BookingCampaignRecipientWhereInput = {}, forAsk = false): Promise<RecipientRow[]> {
     const rows = await db.bookingCampaignRecipient.findMany({
       where: {
-        AND: [where],
+        AND: forAsk ? [where, askScope(artistId)] : [where],
         campaign: { artistId },
         prospect: { artistId },
         replies: { none: { artistId } },
         status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] }
       },
-      include: recipientInclude,
+      include: forAsk ? {
+        ...recipientInclude, deliveries: { ...recipientInclude.deliveries, take: DELIVERY_LIMIT + 1 }
+      } : recipientInclude,
+      ...(forAsk ? { take: ASK_LIMIT + 1 } : {}),
       orderBy: [{ followUpDueAt: "asc" }, { id: "asc" }]
     });
     // Stage signals land on the recipient's opportunity, else the prospect's: read the same one.
@@ -244,6 +311,42 @@ export class BookingFollowUpsService {
     }
   }
 
+  /** Read-only Duder history. A mailbox-wide timestamp cannot prove a thread was checked. */
+  async askPitches(artistId: string, now: Date, operatorId: string, options: AskOptions) {
+    const db = this.prisma.client as unknown as Prisma.TransactionClient;
+    const filter: Prisma.BookingCampaignRecipientWhereInput = "cutoff" in options
+      ? { deliveries: { some: { artistId, status: "sent", sentAt: { lte: options.cutoff } } } }
+      : { OR: [
+          { prospect: { name: { contains: options.search, mode: "insensitive" } } },
+          { opportunityId: { in: options.opportunities } },
+          { prospect: { opportunityId: { in: options.opportunities } } }
+        ] };
+    const [rows, optOuts, sender, sync] = await Promise.all([
+      this.rows(db, artistId, filter, true),
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+      selectedGmailTracking(db, artistId, operatorId), replyCheck(db, artistId)
+    ]);
+    const limited = rows.length > ASK_LIMIT || rows.some(row => row.deliveries.length > DELIVERY_LIMIT);
+    const blocked = await doNotContactRecipients(db, artistId, rows.map(row => row.id));
+    const pitches = rows.slice(0, ASK_LIMIT).flatMap(row => {
+      const opportunityId = row.opportunityId ?? row.prospect.opportunityId;
+      if ("search" in options && row.prospect.name.trim().toLowerCase() !== options.search.toLowerCase() &&
+          !(opportunityId && options.opportunities.includes(opportunityId))) return [];
+      const decision = this.decide(row, optOuts, blocked, now, sender);
+      if (!decision.due && !["not_due", "approval_pending", "reply_tracking_unavailable", "sender_mismatch"].includes(decision.reason)) return [];
+      const receipt = askReceipt(row, sync, artistId, optOuts, sender);
+      if (!receipt || receipt.latest > now || ("cutoff" in options && receipt.latest > options.cutoff)) return [];
+      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canPrepare
+        ? this.pendingPreview(row, artistId) : null;
+      return [{
+        recipientId: row.id, campaignName: row.campaign.name, prospectName: row.prospect.name,
+        sentAt: receipt.latest, notice: receipt.notice, due: decision.due && receipt.canPrepare && !limited,
+        approvalId: pending && pending.to.trim().toLowerCase() === row.contact?.email?.trim().toLowerCase() ? pending.approvalId : null
+      }];
+    });
+    return { pitches, limited };
+  }
+
   /** Every pitched recipient with its follow-up state; nothing is written. */
   async list(artistId: string, now = new Date(), operatorId?: string | null, previews = false): Promise<FollowUpRow[]> {
     const db = this.prisma.client as unknown as Prisma.TransactionClient;
@@ -398,14 +501,16 @@ export class BookingFollowUpsService {
         ...(input.recipientIds ? { id: { in: input.recipientIds } } : {}),
         ...(input.draftOnly ? { contact: { artistId }, replies: { none: { artistId } } } : {})
       };
-      const [rows, optOuts, sender] = await Promise.all([
-        this.rows(tx, artistId, where),
+      const [rows, optOuts, sender, sync] = await Promise.all([
+        this.rows(tx, artistId, where, Boolean(input.draftOnly)),
         tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
-        actorOperatorId ? selectedGmailTracking(tx, artistId, actorOperatorId) : undefined
+        actorOperatorId ? selectedGmailTracking(tx, artistId, actorOperatorId) : undefined,
+        input.draftOnly ? replyCheck(tx, artistId) : null
       ]);
+      if (input.draftOnly && rows.length > ASK_LIMIT) throw new BadRequestException("Choose specific follow-ups to review.");
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
       const due = rows.flatMap((row) => {
-        if (input.draftOnly && row.campaign.deliveryMode !== BookingCampaignDeliveryMode.draft_only) return [];
+        if (input.draftOnly && !askReceipt(row, sync, artistId, optOuts, sender)?.canPrepare) return [];
         const decision = this.decide(row, optOuts, doNotContact, now, sender);
         return decision.due ? [{ row, step: decision.step }] : [];
       });
