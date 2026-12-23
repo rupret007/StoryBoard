@@ -23,3 +23,14 @@ export type AskStoryBoardAnswer = {
   proposal: AskStoryBoardProposal | null;
   mode: "deterministic" | "openai";
 };
+
+/** A short continuation of the current unanswered-pitch question. No new action or subject. */
+export function pitchWindowDays(input: string): number | null {
+  const text = input.trim().toLowerCase().replace(/\s+/g, " ");
+  const count = /^(?:what about |how about |make it )?(\d+|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (days?|weeks?)[?!.]?$/.exec(text);
+  if (!count) return null;
+  const number = count[1]!;
+  const words = ["a","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
+  const amount = number === "a" ? 1 : /^\d+$/.test(number) ? Number(number) : words.indexOf(number);
+  return amount * (count[2]!.startsWith("week") ? 7 : 1);
+}

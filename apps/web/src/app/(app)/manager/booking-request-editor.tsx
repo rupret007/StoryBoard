@@ -18,6 +18,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const [clarify, setClarify] = useState("");
   const [lastChange, setLastChange] = useState<{ request: BookingRequest; edits: Partial<Pitch>; message: string } | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const revision = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -42,6 +43,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       return;
     }
     if (hasEdits) setPrevious(history => [text, ...history]);
+    revision.current?.focus();
     setLastChange({ request, edits, message: message.trim() });
     setEdits({});
     setRequest(next);
@@ -128,6 +130,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
             {Object.keys(lastChange.edits).length > 0 && " Your wording is in Previous draft."}</p>
           <button type="button" className="sb-btn-ghost min-h-11" onClick={() => {
             if (hasEdits) setPrevious(history => [text, ...history]);
+            revision.current?.focus();
             setRequest(lastChange.request);
             setEdits(lastChange.edits);
             setLastChange(null);
@@ -138,7 +141,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       <form className="space-y-2" onSubmit={event => { event.preventDefault(); revise(); }}>
         <label className="block">
           <span className="font-medium">Change this plan</span>
-          <input type="text" className="sb-input mt-1 min-h-11" value={message} maxLength={400}
+          <input ref={revision} type="text" className="sb-input mt-1 min-h-11" value={message} maxLength={400}
             placeholder={lastChange ? "Try a month or a different slot" : "Actually, Saturdays only"} onChange={event => { setMessage(event.target.value); setClarify(""); }} />
         </label>
         {clarify && <p role="status">{clarify}</p>}

@@ -3,6 +3,11 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Hey Duder
+- A path-aware email disclosure broke the disconnected preview test. Both banner fixtures provide a pathname and verify disconnected setup stays optional.
+- Never show a previous Home answer as the result of a failed new question. Exercise an interrupted second request separately from the labeled history and retry in Hey Duder.
+- A follow-up in weeks returned an unrelated overview. Test “two weeks” as a new 14-day read, and reject 1000 days before another question request. Preserve typed limits across both initial and follow-up reads.
+- Clarifying which act should open skipped the question audit. Test a metadata-only event without the original request or venue details.
+- Update draft and Undo disappeared with keyboard focus. Return focus to the local change field and assert both paths after clicking.
 - At 200% text Undo squeezed the revision into a column one letter wide and the first question sat below the screen. Wrap the action onto its own line when needed and test readable width and initial visibility. Check the bottom edge of the enabled Ask button against fixed navigation at 200% after typing.
 - Optional Gmail setup took priority over chat for a band without an account. Keep setup expandable on Duder and leave connected sender details, reconnection warnings and errors visible. Exercise account states in the banner tests and the disclosure on a phone.
 - Earlier answers must disappear after a membership denial. Revoke the role after switching the shared session in another tab, assert a real 403 and check that the previous reply, question and history clear. A temporary network failure keeps the question available for retry.

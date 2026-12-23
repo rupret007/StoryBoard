@@ -1,6 +1,6 @@
 "use client";
 
-import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
+import { DUDER_LABELS, pitchWindowDays, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
 import { InlineApprovalCard } from "@/components/approval-card/inline-approval-card";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -38,11 +38,15 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     setBusy("ask");
     setError(null);
     // Carry only the verified topic into a new read. Never replay a proposal or an approval.
-    const days = result?.unansweredDays && /^(?:what about |how about |make it )?([1-9]\d{0,2}) days?[?!.]?$/i.exec(text)?.[1];
-    if (days && Number(days) > 365) {
+    const days = result?.unansweredDays ? pitchWindowDays(text) : null;
+    if (days !== null && (days < 1 || days > 365)) {
       setBusy(null);
       setError("Choose a window between 1 and 365 days.");
       return;
+    }
+    if (home) {
+      setResult(null);
+      setApprovalId(null);
     }
     const query = days ? "Which venues haven't replied in " + days + " days?" : text;
     try {

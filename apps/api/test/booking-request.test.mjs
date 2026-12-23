@@ -234,9 +234,10 @@ test("Hey Duder keeps a greeting with a private booking request out of provider 
 });
 
 test("asking for an opener gets a clarification before looking up records or offering a pitch", async () => {
+  const audit = [];
   const service = new serviceModule.AskStoryBoardService({ client: {
     artist: { findUniqueOrThrow: async () => ({ name: "River Crossing" }) }
-  } }, { log: async () => {} }, {}, {}, {});
+  } }, { log: async event => audit.push(event) }, {}, {}, {});
   const result = await service.ask("one", { id: "member", email: "member@example.test" },
     "Can we get an opener in OKC next March, Friday or Saturday nights?");
   assert.match(result.answer, /open for another act/);
@@ -244,4 +245,6 @@ test("asking for an opener gets a clarification before looking up records or off
   assert.equal(result.bookingPlan, undefined);
   assert.equal(result.proposal, null);
   assert.deepEqual(result.citations, []);
+  assert.equal(audit.length, 1);
+  assert.doesNotMatch(JSON.stringify(audit), /OKC|Friday|March/);
 });

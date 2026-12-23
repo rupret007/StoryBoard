@@ -69,7 +69,8 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     const edit = panel.getByRole("textbox", { name: "Change this plan" });
     await body.fill("Keep my personal edit");
     await edit.fill("Actually, Saturdays only");
-    await edit.press("Enter");
+    await button("Update draft").click();
+    await expect.soft(edit).toBeFocused({ timeout: 1000 });
     await expect(body).toHaveValue(new RegExp("opening slot in Oklahoma City on a Saturday in March " + year));
     await expect(body).not.toHaveValue(/Friday/);
     await shot("revision");
@@ -84,6 +85,7 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await expect(panel).toContainText("I kept your draft");
     await expect(body).not.toHaveValue(/Friday/);
     await button("Undo change").click();
+    await expect.soft(edit).toBeFocused({ timeout: 1000 });
     await expect(body).toHaveValue("Keep my personal edit");
     expect(calls).toEqual(["/manager/ask"]);
     await page.goto("/duder");
@@ -98,12 +100,19 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await shot("history");
     expect(calls).toEqual(Array(3).fill("/manager/ask"));
     await panel.locator("summary").filter({ hasText: "Earlier on this page" }).click();
+    await input.fill("What about two weeks?");
+    await input.press("Enter");
+    await expect(panel).toContainText("14 days old");
+    await input.fill("What about 1000 days?");
+    await input.press("Enter");
+    await expect(panel.getByRole("alert")).toContainText("365");
+    expect.soft(calls).toEqual(Array(4).fill("/manager/ask"));
     await page.route("**/manager/ask", route => route.abort(), { times: 1 });
     await input.fill("What about 9 days?");
     await input.press("Enter");
-    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.getByRole("alert")).toContainText("latest records");
     await expect(input).toHaveValue("What about 9 days?");
-    await expect(panel).toContainText("10 days old");
+    await expect(panel).toContainText("14 days old");
     await shot("retry");
     await input.press("Enter");
     await expect(panel).toContainText("9 days old");
@@ -142,4 +151,20 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
   } finally {
     await select(sourceArtistId);
   }
+});
+
+test("Home clears a stale answer if the next question fails", async ({page}) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  await page.goto("/dashboard");
+  const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
+  const input = panel.locator("#storyboard-question");
+  await input.fill("Who hasn't answered?");
+  await input.press("Enter");
+  await expect(panel).toContainText("Pitches sent at least 7 days ago");
+  await page.route("**/manager/ask", route => route.abort(), { times: 1 });
+  await input.fill("What's our next show?");
+  await input.press("Enter");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(panel).not.toContainText("Pitches sent at least 7 days ago");
 });

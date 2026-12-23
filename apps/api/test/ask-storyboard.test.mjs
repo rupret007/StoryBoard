@@ -1067,3 +1067,9 @@ test("Hey Duder distinguishes waiting on others from owing them an answer", () =
     assert.notEqual(askIntent(text).kind, "silence", text);
   }
 });
+
+test("waiting periods in weeks stay on recorded pitch reads", () => {
+  for (const q of ["Who hasn't answered in two weeks?", "Which venues haven't replied in 2 weeks?"]) {
+    assert.deepEqual(askIntent(q), { kind: "silence", days: 14 }, q);
+  }
+});

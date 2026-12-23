@@ -235,6 +235,10 @@ export class AskStoryBoardService {
     const intent = askIntent(question);
     // An opener may be the support act the user wants to recruit. Ask before searching band records.
     if (intent.kind === "overview" && /^(?:hey duder[,.!]?\s+)?(?:can we get|could we get|find us|we need) an opener\b/i.test(question.trim())) {
+      await this.audit.log({
+        artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
+        actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: "clarify_opener" }
+      });
       return {
         bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
         answer: "Do you want to open for another act or find a band to open for you? If you want to play, start with “Find us an opening slot” and include the city, nights, month and year."

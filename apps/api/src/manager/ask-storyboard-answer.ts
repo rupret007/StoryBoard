@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { pitchWindowDays, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -78,9 +78,12 @@ export function askIntent(question: string): AskIntent {
   if (nextGig.test(value)) return { kind: "next_show" };
   // Invite and reply reads stay ahead of rehearsal and task lookups.
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
-  const waitingForReply = /^(?:hey duder[,.!]?\s+)?(?:who (?:hasn't|has not) (?:answered(?: us| me)?|(?:got|gotten) back to (?:us|me))|who (?:are we|am i) waiting to hear back from)(?: yet)?(?: in \d{1,4} days?)?$/i;
-  if (waitingForReply.test(value) || /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
-    const days = Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
+  const waitingForReply = /^(?:hey duder[,.!]?\s+)?(?:who (?:hasn't|has not) (?:answered(?: us| me)?|(?:got|gotten) back to (?:us|me))|who (?:are we|am i) waiting to hear back from)(?: yet)?$/i;
+  const period = / (?:in|for|after) ([a-z0-9]+ (?:days?|weeks?))$/i.exec(value);
+  const windowDays = period ? pitchWindowDays(period[1]!) : null;
+  const subject = period && windowDays !== null ? value.slice(0, period.index) : value;
+  if (waitingForReply.test(subject) || /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
+    const days = windowDays ?? Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
     return { kind: "silence", days: Math.max(1, Math.min(365, days)) };
   }
   // After money, lyrics, deal, show, invites, and replies. Writes stay overview via asksToChangeRecords.
