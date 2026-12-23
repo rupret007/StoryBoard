@@ -93,6 +93,11 @@ test("a phone launch catches the wrong profile and stale copy before owner revie
   await button("Review brief").press("Enter");
   await expect(button("Copy checked brief")).toBeDisabled();
   await button("Checks").press("Enter");
+  for (const side of ["intended", "observed"]) await field("facebook-" + side).fill("https://example.invalid/profile");
+  const profile = panel.getByRole("group", { name: "Facebook", exact: true });
+  await expect(profile.getByRole("alert")).toContainText("instead of a link");
+  await expect(field("facebook-clear")).toBeDisabled();
+  await field("facebook-intended").fill(profiles.facebook);
   await field("facebook-observed").fill(profiles.facebook);
   await expect(field("facebook-clear")).toBeEnabled();
   await expect(field("facebook-clear")).not.toBeChecked();

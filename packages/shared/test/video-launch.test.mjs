@@ -298,3 +298,25 @@ test("the old-word warning names a single word without quoting the whole outside
   assert.doesNotMatch(warning.message, /tonight/);
   assert.equal(launchBrief(next, "owner", now), "");
 });
+
+test("labelled short credentials are never copied into either handoff", () => {
+  for (const value of ["Wifi pass: abc123", "token: abc123", "pass = abc123", "PIN: 1234", "door code: 4821",
+    "code: abc", "session: abc123", "key: a1", "secret: abc123", "client_secret = abc", "PASS = word"]) {
+    const state = ready();
+    state.fields.hook = value;
+    assert.ok(ids(state).includes("credentials"), value);
+    assert.equal(launchBrief(state, "owner", now), "");
+    assert.ok(!launchBrief(state, "assistant", now).includes(value));
+  }
+});
+
+test("a session date, paired genres and a dotted display name are ordinary band details", () => {
+  for (const title of ["Jam Session: 12/20/2032", "Session: 2032-12-20", "Live Session: Rock/Metal"]) {
+    const state = ready();
+    state.fields.title = title;
+    state.copy = draftLaunchCopy(state.fields);
+    state.targets.facebook = { intended: "will.i.am", observed: "will.i.am", clear: true };
+    assert.deepEqual(ids(state), []);
+    assert.ok(launchBrief(state, "owner", now).includes(title));
+  }
+});

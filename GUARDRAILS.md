@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Spaced equations cannot excuse short passwords, tokens, PINs or door codes. Check both handoffs for those labels alongside ordinary session dates and genres in video-launch.test.mjs.
+- Matching pasted profile links used to report a mismatch. Use the preflight message beside the fields. Exercise identical links and legitimate dotted display names in the phone and shared launch tests.
+
 - “Wrong key = jazz”, “Jam session = therapy”, “Asia-Pacific” and a profile ending a question with “?!” used to block an owner brief. In video-launch.test.mjs pair these cases with actual assignments, opaque examples and profile paths.
 - A safe title with a colon or a spaced equation could disappear from the assistant preview. Check both reviewed outputs and keep compact assignments and links excluded. Never copy an outside draft into either prompt.
 - An old one-word title could be hard to find in custom copy. Name the triggering word without quoting the pasted line. Keep the prior wording gate active until corrected.
