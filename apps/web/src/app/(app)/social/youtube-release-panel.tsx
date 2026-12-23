@@ -148,6 +148,12 @@ export function YouTubeReleasePanel({
   const currentUpload = uploads?.find((row) => row.targetId === sourceId);
   const name = `youtube-release-${target.id}`;
   const receipt = target.youtube ?? null;
+  // Use a fixed YouTube origin. An unlisted ID is a usable link, so require
+  // processed public readback and a matching, completed live target first.
+  const watchUrl = live && !editable && target.enabled && target.status === "posted" &&
+    receipt?.state === "public" && receipt.processing === false && !youtubeResultUnconfirmed(target) &&
+    target.externalPostId && /^[a-zA-Z0-9_-]{1,64}$/.test(target.externalPostId)
+    ? "https://www.youtube.com/watch?v=" + target.externalPostId : null;
   // BandDuder marks a new upload "not made for kids". A reused video keeps YouTube's own setting.
   const madeForKids = receipt ? receipt.madeForKids : sourceId ? target.youtubeAudience ?? null : false;
 
@@ -345,12 +351,16 @@ export function YouTubeReleasePanel({
       {receipt ? (
         <div className="space-y-1 text-sm" data-testid="youtube-release-receipt">
           <p className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{youtubeResultDetail(target)}</p>
-          {receipt.state === "public" && !youtubeResultUnconfirmed(target) ? (
-            <p className="text-[var(--text-secondary)]">
-              {receipt.watchPage === "reachable" ? "YouTube returned a public preview. Open the video to check playback." : "The public watch link was not confirmed. Open it to check playback."}
-            </p>
-          ) : null}
           {receipt.restrictions.length ? <p className="text-[var(--warning)]">YouTube limits: {receipt.restrictions.join(", ")}.</p> : null}
+          {watchUrl ? (
+            <div>
+              <p className="text-[var(--text-secondary)]">
+                {receipt.watchPage === "reachable" ? "Preview available. Open the video to check playback." : "Watch page unverified. Check playback on YouTube."}
+              </p>
+              <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline" href={watchUrl}
+                target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {canCheck && !reconnect ? (

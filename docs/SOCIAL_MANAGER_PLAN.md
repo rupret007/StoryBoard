@@ -143,7 +143,8 @@ provider configuration or queue action is involved.
 - `videos.list` decides the recorded state. Public counts only when YouTube says
   public and processed. The public oEmbed endpoint is extra evidence that the
   watch link answers. It does not prove playback everywhere. Blocks, age limits
-  and rejections are recorded separately.
+  and rejections are recorded separately. Use **Watch on YouTube** on a
+  confirmed public receipt to check playback. A schedule has no watch link.
 - **Check YouTube** (`POST /social/posts/:id/youtube-check`) is an owner-only
   read. It settles uncertain results and confirms a passed schedule. It never
   uploads, updates or resends. There is no background poll.

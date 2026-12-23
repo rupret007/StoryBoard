@@ -219,6 +219,8 @@ test("phone reuses an existing private upload, then reads back the confirmed sch
   await page.getByTestId("social-approve-and-post").dblclick();
   const receipt = page.getByTestId("youtube-release-receipt");
   await expect(page.getByTestId("social-metricool-handoff")).toHaveCount(0);
+  const watch = receipt.getByRole("link", { name: "Watch on YouTube" });
+  await expect(watch).toHaveCount(0);
   await expect(receipt).toContainText("YouTube has the release set for");
   await expect(receipt).toContainText("5:00 PM CST (America/Chicago)");
   await expect(page.getByTestId("social-receipt-youtube")).toContainText("Scheduled on YouTube - confirmed, not public yet");
@@ -237,6 +239,8 @@ test("phone reuses an existing private upload, then reads back the confirmed sch
   expect((await check.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await check.click();
   await expect(page.getByTestId("social-receipt-youtube")).toContainText("Public post confirmed");
+  await expect(watch).toHaveAttribute("href", "https://www.youtube.com/watch?v=vid_private1");
+  expect((await watch.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(receipt).toContainText("5:02 PM CST");
   await expect(receipt).toContainText("Playback blocked in 2 countries or regions");
   expect(approvals).toBe(1);

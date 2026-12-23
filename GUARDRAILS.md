@@ -905,6 +905,7 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 
 - Never identify a lost upload from title and time. No recorded ID means no association or automatic retry. Reject partial byte acknowledgments, early completion and foreign upload session locations in youtube-release.test.mjs.
 - Refuse replaying a visibility update after a 401. Verify metadata, channel, exact time, audience and state on readback. Treat missing reads, changed details and early public visibility as unconfirmed even when an ID exists.
+- A reference ID left a phone user unable to check playback. Show a watch link only for a confirmed public, processed, real result. Test the fixed YouTube origin, a 44px minimum tap area, and no links for unlisted, scheduled, uncertain or simulated receipts in the panel and phone suites.
 - Refreshing after reconnect must warn before discarding visibility or timing edits. In youtube-release.spec.ts dismiss first, verify the unchanged choice, then accept and check the saved private default and refreshed permissions.
 - Never let an unverified existing video selection fall through to uploading another file. Test missing scopes, stale sources and the actual account mode. Limit a scheduled batch to YouTube alone and reject duplicate channel targets and oversized metadata before approval.
 - Keep uncertain, historical and nonpublic video IDs out of the browser and public links out of unlisted approvals. Suppress superseded private receipts in Duder. Serialize the check with a claim so a stale read cannot replace a newer release.

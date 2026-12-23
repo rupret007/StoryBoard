@@ -177,3 +177,20 @@ test("mixed or expired YouTube schedules also block Approvals, and ambiguous rea
   assert.match(flat(mismatch.tree()), /differs from your approval/);
   assert.doesNotMatch(flat(mismatch.tree()), /Public since|watch link/);
 });
+
+test("a single safe watch link requires verified public playback status, never an arbitrary provider URL", () => {
+  const receipt = { state: "public", processing: false, publishedAt: "2040-12-23T22:00:00.000Z", restrictions: [], watchPage: "reachable" };
+  const row = { ...target, status: "posted", externalPostId: "test_video1", youtube: receipt, externalPostUrl: "https://elsewhere.invalid/" };
+  const links = (patch, live = true) => mount({ live, editable: false, target: { ...row, ...patch } })
+    .tree().filter(node => node.type === "a" && node.props.children === "Watch on YouTube");
+  const [watch] = links({});
+  assert.equal(watch.props.href, "https://www.youtube.com/watch?v=test_video1");
+  assert.equal(watch.props.rel, "noopener noreferrer");
+  assert.equal(links({}, false).length, 0);
+  for (const patch of [
+    { status: "simulated" }, { status: "unknown" }, { status: "pending" }, { externalPostId: null },
+    { externalPostId: "test_video1&next=abc" }, { youtube: { ...receipt, approvalMismatch: true } },
+    { youtube: { ...receipt, processing: true } }, { youtube: null },
+    ...["private", "unlisted", "scheduled", "processing", "failed"].map(state => ({ youtube: { ...receipt, state } }))
+  ]) assert.equal(links(patch).length, 0);
+});
