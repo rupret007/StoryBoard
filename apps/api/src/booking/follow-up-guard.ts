@@ -5,6 +5,7 @@ import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
 import { canFollowUpWithGmail, savedGmailReplyTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
+import { bookingSendEvidence } from "./booking-send-evidence";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export function isFollowUpPayload(payload: unknown) {
@@ -12,7 +13,7 @@ export function isFollowUpPayload(payload: unknown) {
 }
 
 export const campaignPitchDeliverySelect = {
-  id: true, artistId: true, recipientId: true, status: true, providerThreadId: true, sentAt: true,
+  id: true, artistId: true, recipientId: true, status: true, providerThreadId: true, providerMessageId: true, sentAt: true,
   approval: { select: { artistId: true, actionType: true, status: true, payload: true, executionAttemptedAt: true } }
 } satisfies Prisma.BookingCampaignDeliverySelect;
 
@@ -23,7 +24,7 @@ export function originalTrackedPitch(deliveries: CampaignPitchDelivery[], artist
   const sent = deliveries.findLast((delivery) => delivery.artistId === artistId && delivery.recipientId === recipientId &&
     delivery.status === BookingCampaignDeliveryStatus.sent && delivery.sentAt && !isFollowUpPayload(delivery.approval.payload));
   if (savedGmailReplyTracking(sent?.approval.payload)?.kind === "manual") return null;
-  if (!sent?.sentAt || !sent.providerThreadId || sent.approval.artistId !== artistId ||
+  if (!sent?.sentAt || !sent.providerThreadId?.trim() || sent.approval.artistId !== artistId ||
       sent.approval.actionType !== "outbound_email_send_batch") return null;
   const parsed = outboundEmailBatchPayloadSchema.safeParse(sent.approval.payload);
   if (!parsed.success) return null;
@@ -34,6 +35,31 @@ export function originalTrackedPitch(deliveries: CampaignPitchDelivery[], artist
   const address = drafts[index]!.message.to.trim();
   if (!z.email().safeParse(address).success) return null;
   return { id: sent.id, sentAt: sent.sentAt, threadId: sent.providerThreadId, address };
+}
+
+/** Bind a reminder to the original campaign slot, never a more recent reminder's thread.
+ * Offline rehearsals may reuse an offline envelope only with no linked mailbox.
+ * The claim independently checks the actual adapter before allowing that path. */
+export function originalFollowUpTarget(
+  deliveries: CampaignPitchDelivery[], artistId: string, campaignId: string, recipientId: string, allowSimulation: boolean
+) {
+  const originals = deliveries.filter(d => d.recipientId === recipientId &&
+    (d.status === "sent" || d.status === "drafted") && !isFollowUpPayload(d.approval.payload));
+  const [original] = originals;
+  if (originals.length !== 1 || !original || original.artistId !== artistId || original.approval.artistId !== artistId) return null;
+  const { payload, actionType, status } = original.approval;
+  const evidence = bookingSendEvidence(original, artistId, campaignId, recipientId);
+  if (evidence.receipt === "verified") return originalTrackedPitch([original], artistId, campaignId, recipientId);
+
+  if (!allowSimulation || status !== "executed" || !payload || typeof payload !== "object" || !("executionResult" in payload)) return null;
+  const result = payload.executionResult;
+  if (!result || typeof result !== "object" || !("gmailMode" in result) || result.gmailMode !== "mock" || "gmailReplyTracking" in result) return null;
+  const drafted = original.status === "drafted";
+  const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
+  if (!batch.success || batch.data.campaign?.deliveryMode !== (drafted ? "draft_only" : "send_on_execution") ||
+      actionType !== (drafted ? "outbound_email_batch" : "outbound_email_send_batch") ||
+      !evidence.address || !z.email().safeParse(evidence.address).success) return null;
+  return { address: evidence.address, threadId: original.providerThreadId ?? undefined, sentAt: original.sentAt, id: original.id };
 }
 
 /** Delivery states where the provider may or may not have acted. */
@@ -71,7 +97,7 @@ export async function currentStages(
   return new Map(rows.map((row) => [row.id, stages.get(row.opportunityId ?? row.prospect.opportunityId ?? "") ?? null]));
 }
 
-type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed" | "reply_tracking_unavailable";
+type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed" | "pitch_unverified" | "reply_tracking_unavailable";
 
 const REASON_TEXT: Record<ExecutionStopReason, string> = {
   replied: "a venue replied",
@@ -88,6 +114,7 @@ const REASON_TEXT: Record<ExecutionStopReason, string> = {
   stale: "another follow-up came first",
   missing: "a venue is no longer in the campaign",
   reply_tracking_unavailable: "the sender does not match the original mailbox or requires a manual reply check",
+  pitch_unverified: "the original pitch could not be verified, check the original mailbox",
   pitch_recipient_changed: "the original pitch recipient has changed"
 };
 
@@ -119,7 +146,8 @@ export async function assertFollowUpStillAllowed(
   messages: { to: string; threadId?: string | undefined }[],
   now: Date,
   tracking?: GmailReplyTracking,
-  checkedMailboxId?: string
+  checkedMailboxId?: string,
+  adapterMode?: "real" | "mock"
 ) {
   const ids = followUp.recipients.map((row) => row.recipientId);
   if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
@@ -184,11 +212,14 @@ export async function assertFollowUpStillAllowed(
       if (!decision.due) reason = decision.reason;
       else if (row.contact?.artistId !== artistId || row.contact.email?.trim().toLowerCase() !== to.trim().toLowerCase())
         reason = "pitch_recipient_changed";
-      else if (followUp.scheduledPitchSentAt) {
-        const pitch = originalTrackedPitch(sentPitches, artistId, followUp.campaignId, recipientId);
-        const address = pitch?.address.toLowerCase();
-        if (!pitch || pitch.sentAt.getTime() !== Date.parse(followUp.scheduledPitchSentAt) || pitch.threadId !== messages[index]!.threadId ||
-            address !== to.trim().toLowerCase()) reason = "pitch_recipient_changed";
+      else {
+        const pitch = originalFollowUpTarget(sentPitches, artistId, followUp.campaignId, recipientId, adapterMode === "mock" && !tracking);
+        if (!pitch || pitch.threadId !== messages[index]!.threadId ||
+            (followUp.scheduledPitchSentAt && pitch.sentAt?.getTime() !== Date.parse(followUp.scheduledPitchSentAt))) {
+          reason = "pitch_unverified";
+        } else if (pitch.address.toLowerCase() !== to.trim().toLowerCase()) {
+          reason = "pitch_recipient_changed";
+        }
       }
     }
     if (reason) blocked.push(REASON_TEXT[reason]);

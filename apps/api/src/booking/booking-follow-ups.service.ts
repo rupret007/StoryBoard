@@ -29,7 +29,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
-import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
+import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalFollowUpTarget, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
 import { bookingSendEvidence, verifiedPitchForMetrics } from "./booking-send-evidence";
@@ -45,15 +45,16 @@ const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 const recipientInclude = {
   campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true } },
   prospect: { select: { id: true, name: true, city: true, region: true, country: true, opportunityId: true } },
-  contact: { select: { id: true, fullName: true, email: true } },
+  contact: { select: { id: true, artistId: true, fullName: true, email: true } },
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
     where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
-    select: { ...campaignPitchDeliverySelect, providerMessageId: true, approvalId: true },
+    select: { ...campaignPitchDeliverySelect, approvalId: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
 
+type FollowUpTarget = NonNullable<ReturnType<typeof originalFollowUpTarget>>;
 type RecipientRow = Prisma.BookingCampaignRecipientGetPayload<{ include: typeof recipientInclude }>;
 
 export type FollowUpRow = {
@@ -207,8 +208,14 @@ export class BookingFollowUpsService {
       if (sender && original && !canFollowUpWithGmail(original.approval.payload, sender)) {
         return { due: false as const, reason: "sender_mismatch" as const };
       }
+      const pitch = originalFollowUpTarget(row.deliveries, row.campaign.artistId, row.campaignId, row.id, !sender);
+      if (!pitch || row.contact?.artistId !== row.campaign.artistId ||
+          pitch.address.toLowerCase() !== email?.trim().toLowerCase()) {
+        return { due: false as const, reason: "reply_tracking_unavailable" as const };
+      }
+      return decision.due ? { ...decision, pitch } : { due: false as const, reason: decision.reason, pitch };
     }
-    return decision;
+    return { due: false as const, reason: decision.reason };
   }
 
   async cadence(artistId: string): Promise<BookingFollowUpCadence> {
@@ -273,7 +280,7 @@ export class BookingFollowUpsService {
     if (!artist) throw new BadRequestException("Band not found");
     const { dates } = await profileOpenDates(db, artistId, profile?.preferredShowDays ?? [], now);
     const facts = pitchFacts(profile, dates);
-    return (row: RecipientRow, step: number) => {
+    return (row: RecipientRow, step: number, pitch: FollowUpTarget) => {
       const template = step === 1
         ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
         : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
@@ -287,10 +294,9 @@ export class BookingFollowUpsService {
         pressKitUrl: profile?.pressKitUrl ?? "",
         ...facts
       };
-      const threadId = row.deliveries.find((delivery) =>
-        delivery.providerThreadId && delivery.status !== BookingCampaignDeliveryStatus.pending)?.providerThreadId;
+      const { address, threadId } = pitch;
       return {
-        to: row.contact!.email!,
+        to: address,
         subject: renderBookingPitchText(subjectTemplate, values),
         body: renderBookingPitchText(bodyTemplate, values),
         ...(threadId ? { threadId } : {})
@@ -298,7 +304,7 @@ export class BookingFollowUpsService {
     };
   }
 
-  private pendingPreview(row: RecipientRow, artistId: string) {
+  private pendingPreview(row: RecipientRow, artistId: string, pitch: FollowUpTarget) {
     // A single-recipient button must never authorize other messages in a batch.
     for (const delivery of row.deliveries) {
       const { approval } = delivery;
@@ -310,7 +316,8 @@ export class BookingFollowUpsService {
       const { followUp, drafts } = parsed.data;
       if (followUp?.campaignId !== row.campaignId || drafts.length !== 1 ||
           followUp.recipients.length !== 1 || followUp.recipients[0]?.recipientId !== row.id) continue;
-      const { to, subject, body } = drafts[0]!.message;
+      const { to, subject, body, threadId } = drafts[0]!.message;
+      if (to.trim().toLowerCase() !== pitch.address.toLowerCase() || threadId !== pitch.threadId) continue;
       return { to, subject, body, approvalId: delivery.approvalId };
     }
   }
@@ -343,7 +350,7 @@ export class BookingFollowUpsService {
       // Existing single-recipient work remains reviewable when new drafting
       // is blocked by a sync gap or the campaign's delivery mode.
       const pending = !decision.due && decision.reason === "approval_pending" && receipt.canReview
-        ? this.pendingPreview(row, artistId) : null;
+        ? this.pendingPreview(row, artistId, decision.pitch) : null;
       return [{
         recipientId: row.id, campaignName: row.campaign.name, prospectName: row.prospect.name,
         sentAt: receipt.latest, notice: receipt.notice, due: decision.due && receipt.canPrepare && !limited,
@@ -367,8 +374,8 @@ export class BookingFollowUpsService {
       ? await this.draftRenderer(db, artistId, now) : null;
     return decisions.map(({ row, decision }) => {
       const preview = decision.due && render
-        ? { ...render(row, decision.step), approvalId: null }
-        : previews && !decision.due && decision.reason === "approval_pending" ? this.pendingPreview(row, artistId) : undefined;
+        ? { ...render(row, decision.step, decision.pitch), approvalId: null }
+        : previews && !decision.due && decision.reason === "approval_pending" ? this.pendingPreview(row, artistId, decision.pitch) : undefined;
       return {
         ...(preview ? { preview } : {}),
         recipientId: row.id,
@@ -518,7 +525,7 @@ export class BookingFollowUpsService {
       const due = rows.flatMap((row) => {
         if (input.draftOnly && !askReceipt(row, sync, artistId, optOuts, sender)?.canPrepare) return [];
         const decision = this.decide(row, optOuts, doNotContact, now, sender);
-        return decision.due ? [{ row, step: decision.step }] : [];
+        return decision.due ? [{ row, step: decision.step, pitch: decision.pitch }] : [];
       });
       if (input.recipientIds && due.length !== new Set(input.recipientIds).size) {
         throw new BadRequestException("Choose recipients whose follow-up is due");
@@ -526,7 +533,7 @@ export class BookingFollowUpsService {
       if (!due.length) return { approvals: [], prepared: 0 };
 
       const render = await this.draftRenderer(tx, artistId, now);
-      const groups = new Map<string, { row: RecipientRow; step: number }[]>();
+      const groups = new Map<string, { row: RecipientRow; step: number; pitch: FollowUpTarget }[]>();
       for (const item of due) {
         const key = `${item.row.campaignId}:${item.step}`;
         groups.set(key, [...(groups.get(key) ?? []), item]);
@@ -538,7 +545,7 @@ export class BookingFollowUpsService {
           const batch = items.slice(start, start + BOOKING_FOLLOW_UP_BATCH_LIMIT);
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
-          const drafts = batch.map(({ row }) => ({ message: render(row, step) }));
+          const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
           const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";
           const payload = {

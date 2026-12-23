@@ -1,3 +1,4 @@
+import process from "node:process";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -90,7 +91,15 @@ async function venue(ctx, campaignId, name, { status = "sent", daysAgo = 8, stag
     data: { campaignId, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
       followUpDueAt: new Date(sentAt.getTime() + 7 * DAY), followUpTaskId: task.id }
   });
-  const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+  const pitch = await client.approvalRequest.create({ data: {
+    artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch",
+    payload: {
+      executionResult: { gmailMode: "mock" },
+      drafts: [{ message: { to: contact.email, subject: "Booking inquiry", body: "Hi" } }],
+      campaign: { campaignId, deliveryMode: "send_on_execution",
+        recipients: [{ recipientId: recipient.id, followUpDueAt: recipient.followUpDueAt.toISOString() }] }
+    }
+  } });
   await client.bookingCampaignDelivery.create({
     data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-thread-${recipient.id}`, sentAt }
   });
@@ -323,5 +332,21 @@ test("Today links to the missing advance, exact offer and due promotion step", a
   assert.equal(decision.dueOn, "2030-06-15");
   assert.ok(candidates.every((row) => row.dueOn?.match(/^\d{4}-\d{2}-\d{2}$/)));
   assert.ok(candidates.every((row) => !row.title.includes("canceled") && row.title !== "No longer due"));
+  assert.deepEqual(ctx.sent, []);
+});
+
+test("Today never offers a follow-up if the original envelope is empty", async () => {
+  const ctx = await band("missing-pitch");
+  const artistId = ctx.artist.id;
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "Missing evidence", status: "active", subjectTemplate: "Booking", bodyTemplate: "Hi", deliveryMode: "send_on_execution" }
+  });
+  const row = await venue(ctx, campaign.id, "Example Theatre");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: row.id } });
+  await client.approvalRequest.update({ where: { id: delivery.approvalId }, data: { payload: {} } });
+  assert.ok(!(await ctx.today.today(artistId)).items.some(item => item.kind === "follow_ups_due"));
+  const result = await ctx.today.prepare(artistId, { type: "prepare_follow_ups" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(result.prepared, 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
   assert.deepEqual(ctx.sent, []);
 });

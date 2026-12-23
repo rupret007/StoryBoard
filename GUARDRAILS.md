@@ -2,6 +2,19 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking follow-up recipients
+- A missing Gmail message ID stored as `unknown` could qualify a reminder when the same placeholder appeared in the delivery and result. Treat it as unconfirmed. The scheduled legacy pitch cases in the cadence suite verify the original mailbox control and stop missing IDs before preparation and again at claim, with no provider call.
+- A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.
+- A partially failed batch must preserve a successful recipient's own receipt. The tracked mailbox test in the cadence suite puts a failure first and checks the second address in both preview and preparation.
+- A delayed focus on Recipient took the cursor back from Subject during immediate edits. Focus once when opening the form. The two-tab test in `duder-inline-approval.spec.ts` checks both tabs at each width, the selected field, saved recipient, subject and revision, and the stale tab's unsaved text before approval.
+- Today used an empty approval as proof of a pitch. Give the positive manager-today fixture a matching campaign envelope and separately prove that an empty one offers no reminder or direct preparation.
+- An absent receipt was described as a changed booker. Ask for a mailbox check when proof is missing. The cadence suite invalidates an approved scheduled draft's original receipt, covers two originals and a real draft, and verifies that the blocked claim calls no provider.
+- Direct ESLint checks found implicit process globals in the cadence and do-not-contact fixtures. Keep the explicit Node import alongside the isolated database check and run the no-undef rule on both test files.
+- A replacement contact inherited the former booker's thread before preparation, even when the old address was suppressed. Require the same normalized address in the original campaign slot and current band contact. Exercise both delivery modes, a mixed selection and a new contact record for the same mailbox in `booking-follow-up-cadence.test.mjs`.
+- A saved approval and current contact could agree while the original pitch differed. Recheck the original address and thread before claiming a draft or send. Verify unchanged counters, pending deliveries and zero provider calls in the cadence suite.
+- A wrong result or simulation could qualify a tracked reminder. Match the original recipient, campaign and provider receipt. Preserve isolated mock drafts only on the mock adapter. The cadence suite checks missing, duplicate and mismatched evidence, including an adapter change before review.
+- The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
+
 ## Duder booking follow-ups
 - A new-draft check hid pending approvals when sync stopped or a campaign allowed sending. Keep the existing single-recipient review separate from permission to prepare new work. Exercise scheduled drafts, send approvals and ordinary drafts with sync off and a changed contact in ask-storyboard integration.
 - “Who hasn't replied?” collapsed two shows for the same buyer and cited a campaign list. Keep each recipient and the last verified send date. Exercise the exact link, both campaigns, one reply and a simulated reminder in ask-storyboard integration and open the second recipient by keyboard in market-pitch-source.
