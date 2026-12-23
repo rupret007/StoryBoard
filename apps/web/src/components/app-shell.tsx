@@ -1,3 +1,4 @@
+import { VisibleBandProvider } from "@/components/visible-band";
 import type { ReactNode } from "react";
 import { AskManagerDrawer } from "@/components/ask-manager-drawer";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
@@ -67,7 +68,9 @@ export function AppShell({
           />
         </div>
         <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 md:px-10 lg:px-12 lg:pb-10">
-          <div className="mx-auto max-w-6xl">{children}</div>
+          <div className="mx-auto max-w-6xl">
+            <VisibleBandProvider artistId={currentArtistId ?? null}>{children}</VisibleBandProvider>
+          </div>
         </main>
         <BandTabBar />
       </div>

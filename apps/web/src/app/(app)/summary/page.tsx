@@ -1,5 +1,5 @@
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
-import { serverApiFetch } from "@/lib/api-server";
+import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type {
   ApprovalRequest,
   CommandRun,
@@ -10,57 +10,52 @@ import type {
 } from "@/lib/types";
 import { describeTaskDueDate } from "@storyboard/shared";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
-import { serverBandAccess } from "@/lib/api-server";
 import Link from "next/link";
-import { MonthlyWhatWorkedPanel } from "./monthly-what-worked";
+import { MonthlyWhatWorkedPanel, SummaryForVisibleBand } from "./monthly-what-worked";
 
 export default async function SummaryPage() {
   let summary: WeeklySummary | null = null;
   let insights: DashboardInsights | null = null;
   let monthly: MonthlyWhatWorked | null = null;
   let monthlyLoadError = false;
-  let canDraft = false;
+  let access: Awaited<ReturnType<typeof serverBandAccess>> | null = null;
   let insightsLoadError = false;
-  let error: string | null = null;
   try {
-    const access = await serverBandAccess().catch(() => {
-      canDraft = false;
-      return null;
-    });
-    canDraft = Boolean(access?.canManage);
+    access = await serverBandAccess();
+    const scope = { artistId: access.artistId, cache: "no-store" } as const;
     [summary, insights, monthly] = await Promise.all([
-      serverApiFetch<WeeklySummary>("/weekly-summary", { cache: "no-store" }),
-      serverApiFetch<DashboardInsights>("/dashboard/insights", {
-        cache: "no-store"
-      }).catch(() => {
+      serverApiFetch<WeeklySummary>("/weekly-summary", scope),
+      serverApiFetch<DashboardInsights>("/dashboard/insights", scope).catch(() => {
         insightsLoadError = true;
         return null;
       }),
-      serverApiFetch<MonthlyWhatWorked>("/monthly-summary", { cache: "no-store" }).catch(() => {
+      serverApiFetch<MonthlyWhatWorked>("/monthly-summary", scope).catch(() => {
         monthlyLoadError = true;
         return null;
       })
     ]);
-  } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load summary";
+  } catch {
+    summary = null;
   }
 
-  if (error || !summary) {
+  if (!summary || !access) {
     return (
       <div className="space-y-6">
         <PageHeader title="Weekly summary" description="Could not load data." />
         <SurfaceCard className="border-red-500/25 bg-red-950/20">
-          <p className="text-sm text-red-300">{error}</p>
+          <p role="alert" className="text-sm text-red-300">
+            {access ? "Could not load this band’s summary." : "Could not verify your band."} Reload the page to try again.
+          </p>
         </SurfaceCard>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
+    <SummaryForVisibleBand artistId={access.artistId}>
       <PageHeader
         title="Weekly summary"
-        description={`Generated ${new Date(summary.generatedAt).toLocaleString()} from live Postgres - your manager snapshot.`}
+        description={`${access.artistName} · Updated ${new Date(summary.generatedAt).toLocaleString()}`}
       />
 
       {monthlyLoadError ? (
@@ -70,7 +65,13 @@ export default async function SummaryPage() {
           </p>
         </SurfaceCard>
       ) : monthly ? (
-        <MonthlyWhatWorkedPanel monthly={monthly} canDraft={canDraft} />
+        <MonthlyWhatWorkedPanel
+          key={`${access.artistId}:${monthly.month}:${access.role}`}
+          artistId={access.artistId}
+          artistName={access.artistName}
+          monthly={monthly}
+          canDraft={access.canManage}
+        />
       ) : null}
 
       {insightsLoadError ? (
@@ -295,7 +296,7 @@ export default async function SummaryPage() {
           ) : null}
         </ul>
       </SurfaceCard>
-    </div>
+    </SummaryForVisibleBand>
   );
 }
 
