@@ -121,16 +121,19 @@ function askReceipt(row: RecipientRow, sync: ReplyCheck, artistId: string, optOu
   }
   // A changed address can never inherit an old thread. A draft or inconsistent
   // counter calls for checking the original mailbox before another attempt.
-  const notice = row.contact?.email?.trim().toLowerCase() !== address.toLowerCase() ? "Contact changed."
-    : !sameThread || sender?.kind !== "band" ? "Original thread not verified."
+  const sameContact = row.contact?.email?.trim().toLowerCase() === address.toLowerCase();
+  const canReview = sameContact && sameThread && sender?.kind === "band";
+  const notice = !sameContact ? "Contact changed."
+    : !canReview ? "Original thread not verified."
     : !sync?.syncEnabled ? "Reply sync is off."
     : sync.lastSyncError ? "Last sync was incomplete."
     : !sync.lastSyncedAt || sync.lastSyncedAt <= latest ? "No sync recorded since this pitch."
+    : row.followUpDueAt && row.followUpDueAt <= latest ? "Check the follow-up date."
     : null;
   const canPrepare = !notice && row.campaign.deliveryMode === "draft_only" && row.followUpCount === reminders &&
     !!row.followUpDueAt && row.followUpDueAt > latest &&
     !row.deliveries.some(d => d.status === "drafted" || d.status === "unknown" || d.status === "sending");
-  return { latest, canPrepare, notice };
+  return { latest, canPrepare, canReview, notice };
 }
 
 @Injectable()
@@ -305,7 +308,8 @@ export class BookingFollowUpsService {
       const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
       if (!parsed.success) continue;
       const { followUp, drafts } = parsed.data;
-      if (followUp?.campaignId !== row.campaignId || drafts.length !== 1 || followUp.recipients[0]?.recipientId !== row.id) continue;
+      if (followUp?.campaignId !== row.campaignId || drafts.length !== 1 ||
+          followUp.recipients.length !== 1 || followUp.recipients[0]?.recipientId !== row.id) continue;
       const { to, subject, body } = drafts[0]!.message;
       return { to, subject, body, approvalId: delivery.approvalId };
     }
@@ -336,7 +340,9 @@ export class BookingFollowUpsService {
       if (!decision.due && !["not_due", "approval_pending", "reply_tracking_unavailable", "sender_mismatch"].includes(decision.reason)) return [];
       const receipt = askReceipt(row, sync, artistId, optOuts, sender);
       if (!receipt || receipt.latest > now || ("cutoff" in options && receipt.latest > options.cutoff)) return [];
-      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canPrepare
+      // Existing single-recipient work remains reviewable when new drafting
+      // is blocked by a sync gap or the campaign's delivery mode.
+      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canReview
         ? this.pendingPreview(row, artistId) : null;
       return [{
         recipientId: row.id, campaignName: row.campaign.name, prospectName: row.prospect.name,

@@ -825,11 +825,11 @@ export class AskStoryBoardService {
     const pending = [
       ...[...own.values()].flatMap(row => row.approvals.filter(a => a.actionType.startsWith("outbound_email_"))),
       ...pitches.flatMap(row => row.approvalId
-        ? [{ id: row.approvalId, title: row.prospectName, status: "pending" }] : [])
+        ? [{ id: row.approvalId, title: [row.prospectName, row.campaignName, row.notice].filter(Boolean).join(" · "), status: "pending" }] : [])
     ];
-    if (pending.length) return listed("Existing email for review", [
-      ...this.bookingEvidence(artistId, [...own.values()], recordDate(now)!),
-      ...pending.map(row => this.approvalEvidence(row))
+    if (pending.length) return listed("Existing email for review. Check the original mailbox before acting.", [
+      ...pending.map(row => this.approvalEvidence(row)),
+      ...this.bookingEvidence(artistId, [...own.values()], recordDate(now)!)
     ]);
     const proposals: { proposal: AskStoryBoardProposal; record: AskEvidence }[] = [];
     for (const row of quiet.quiet) {
@@ -850,7 +850,7 @@ export class AskStoryBoardService {
       });
     }
     const [choice] = proposals;
-    if (!choice && history.length) return listed("Check the original mailbox and contact before following up. No draft is ready.", history);
+    if (!choice && history.length) return listed("Check the original mailbox and contact before following up. No new draft was prepared.", history);
     if (!choice) return { answer: "No eligible follow-up draft matches that venue or booking. Check the name and follow-up status in Booking.", evidence: this.bookingEvidence(artistId, [...own.values()], recordDate(now)!) };
     if (proposals.length > 1) return listed("Several follow-ups match. Open the linked booking or campaign to choose one.", proposals.map(({ record }) => record));
     return {

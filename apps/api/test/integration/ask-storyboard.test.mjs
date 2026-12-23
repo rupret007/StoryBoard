@@ -318,6 +318,39 @@ test("mailbox gaps keep the original pitch visible but stop the draft and any st
   assert.ok(record.every(row => !row.metadata.answer && !row.metadata.question));
 });
 
+for (const kind of ["scheduled", "send", "draft"]) {
+  test("Duder resumes the existing " + kind + " review even if a new draft is unavailable", async () => {
+    const artistId = await band("Existing review " + kind);
+    const op = await operator(artistId, "member");
+    const { ask, makePitch } = await pitchFixture(artistId, op);
+    const pitch = await makePitch("Cobalt Room", 13);
+    if (kind !== "draft") await client.bookingCampaign.update({ where: { id: pitch.campaign.id }, data: { deliveryMode: "send_on_execution" } });
+    const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: pitch.id } });
+    const result = kind === "scheduled"
+      ? await followUps.prepareScheduled(artistId, [{
+        deliveryId: delivery.id, subject: "April", inReplyTo: "<pitch@example.test>",
+        mailboxId: mailboxModule.googleMailboxId("synthetic@example.test")
+      }], new Date("2032-05-20T16:00:00Z"))
+      : await followUps.prepare(artistId, { recipientIds: [pitch.id] }, op.email, op.id, now);
+    assert.equal(result.prepared, 1);
+    const { approval } = result.approvals[0];
+    assert.equal(approval.actionType, kind === "send" ? "outbound_email_send_batch" : "outbound_email_batch");
+    const resume = () => ask("Prepare a follow-up for Cobalt Room");
+    if (kind !== "draft") assert.equal((await resume()).approvalId, approval.id);
+    await client.artistBookingReplySettings.update({ where: { artistId }, data: { syncEnabled: false } });
+    const saved = await resume();
+    assert.equal(saved.approvalCard?.approvalId, approval.id);
+    assert.equal(saved.proposal, null);
+    assert.match(saved.answer, /sync is off/i);
+    assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 1);
+    await client.contact.update({ where: { id: pitch.contact.id }, data: { email: "new@cobalt.music" } });
+    const changed = await resume();
+    assert.equal(changed.approvalId, undefined);
+    assert.equal(changed.proposal, null);
+    assert.match(changed.answer, /contact changed/i);
+  });
+}
+
 test("social status stays inside one band, ignores unconfirmed receipts, and does not post", async () => {
   const stalemate = await band("Stalemate");
   const radDad = await band("Rad Dad");
