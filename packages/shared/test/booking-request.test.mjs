@@ -583,3 +583,44 @@ test("dotted postal codes stay attached to the requested place", () => {
     assert.match(render(request).body,/Washington, DC on a Friday in March 2027/);
   }
 });
+
+test("Hey Duder revises just the stated part of this private plan", () => {
+  const revise = text => shared.reviseBookingRequest(goal, text);
+  for (const text of ["Actually, Saturdays only", "Just Saturdays!", "Make it Sat instead", "Saturday nights please"]) {
+    assert.deepEqual(revise(text), { ...goal, days: [6] }, text);
+  }
+  assert.deepEqual(revise("Make it Friday or Saturday instead"), goal);
+  assert.deepEqual(revise("Thursdays and Fridays"), { ...goal, days: [4, 5] });
+  assert.deepEqual(revise("April instead"), { ...goal, month: "April" });
+  assert.deepEqual(revise("Move it to May 2028"), { ...goal, month: "May", year: "2028" });
+  assert.deepEqual(revise("Let's headline instead."), { ...goal, slot: "headline" });
+  for (const text of ["don't change it", "not Fridays", "except Saturday", "Saturday the 13th",
+    "Saturday and send it", "Saturday?", "Saturday and", "either April or May", "first Friday",
+    "are Saturdays available?", "actually Saturdays in April", "no Fridays please", "we already booked it"]) {
+    assert.equal(revise(text), null, text);
+  }
+  assert.equal(shared.reviseBookingRequest({ ...goal, limited: true }, "Saturdays only"), null);
+});
+
+test("reply follow-ups accept an implied single week and clarify ambiguous windows", () => {
+  for (const value of ["What about the last week?", "How about the past week?", "Duder, what about last week?", "in the past week"]) {
+    assert.equal(shared.pitchWindowDays(value), 7, value);
+  }
+  assert.equal(shared.pitchWindowDays("the past day"), 1);
+  assert.equal(shared.pitchWindowDays("What about two weeks or more?"), 14);
+  for (const value of ["What about the last month?", "past year", "last months", "more than two weeks", "the past 0 days"]) {
+    assert.equal(shared.pitchWindowDays(value), "clarify", value);
+  }
+  for (const value of ["Post next week", "Draft a follow-up in 3 days", "What about our show last week?"]) {
+    assert.equal(shared.pitchWindowDays(value), null, value);
+  }
+});
+
+test("a follow-up does not invert a comparison or read only the final word of a number", () => {
+  for (const text of ["in twenty one days", "less than two weeks", "within 10 days", "over two weeks",
+    "in over two weeks", "two weeks ago", "two weeks or less", "one hundred and two days"]) {
+    assert.equal(shared.pitchWindowDays("What about " + text + "?"), "clarify", text);
+  }
+  assert.equal(shared.pitchWindowDays("What about at least 14 days?"), 14);
+  assert.equal(shared.pitchWindowDays("What about our next show in two weeks?"), null);
+});

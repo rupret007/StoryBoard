@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { bandWeekdays, bookingMonths, bookingRequestPitch, type BookingPlan, type BookingRequest } from "@storyboard/shared";
+import { bandWeekdays, bookingMonths, bookingRequestPitch, reviseBookingRequest, type BookingPlan, type BookingRequest } from "@storyboard/shared";
 
 type Pitch = { subject: string; body: string };
 
@@ -14,7 +14,11 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const [editing, setEditing] = useState(() => !render(plan.request).body);
   const [edits, setEdits] = useState<Partial<Pitch>>({});
   const [previous, setPrevious] = useState<Pitch[]>([]);
+  const [message, setMessage] = useState("");
+  const [clarify, setClarify] = useState("");
+  const [lastChange, setLastChange] = useState<{ request: BookingRequest; edits: Partial<Pitch>; message: string } | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const revision = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -26,6 +30,26 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
   const hasEdits = edits.body !== undefined || edits.subject !== undefined;
   const change = (patch: Partial<BookingRequest>) => setFields({ ...fields, ...patch });
   const text = { subject: edits.subject ?? draft.subject ?? "", body: edits.body ?? draft.body ?? "" };
+
+  function revise() {
+    const next = reviseBookingRequest(request, message);
+    const revised = next && render(next);
+    if (!next || !revised?.body) {
+      setClarify((revised?.question ?? "Try one change, like “Just Saturdays”, “April 2028” or “Let’s headline”.") + " I kept your draft as it was.");
+      return;
+    }
+    if (revised.subject === draft.subject && revised.body === draft.body) {
+      setClarify("That’s already in the plan. I kept your wording.");
+      return;
+    }
+    if (hasEdits) setPrevious(history => [text, ...history]);
+    revision.current?.focus();
+    setLastChange({ request, edits, message: message.trim() });
+    setEdits({});
+    setRequest(next);
+    setMessage("");
+    setClarify("");
+  }
 
   const closeControl = confirmClose ? <div className="flex flex-wrap items-center gap-2">
       <p className="w-full">Discard this private plan and its edits?</p>
@@ -46,6 +70,9 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
       event.preventDefault();
       if (!preview.body) return;
       if (hasEdits) setPrevious(history => [text, ...history]);
+      setLastChange(null);
+      setMessage("");
+      setClarify("");
       setRequest(fields);
       setEdits({});
       setEditing(false);
@@ -96,6 +123,30 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
         {draft.body ? <button type="button" className="sb-btn-secondary" onClick={() => setEditing(false)}>Cancel</button> : closeControl}
       </div>
     </form> : <>
+      {lastChange && <div className="space-y-2">
+        <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-[var(--surface-3)] px-3 py-2">{lastChange.message}</p>
+        <div className="flex flex-wrap items-center gap-x-2">
+          <p role="status" className="min-w-0 flex-[1_1_12rem]">Updated the {request.slot} pitch for {request.city} · {request.month} {request.year} · {request.days.map(day => bandWeekdays[day]).join(" or ")}.
+            {Object.keys(lastChange.edits).length > 0 && " Your wording is in Previous draft."}</p>
+          <button type="button" className="sb-btn-ghost min-h-11" onClick={() => {
+            if (hasEdits) setPrevious(history => [text, ...history]);
+            revision.current?.focus();
+            setRequest(lastChange.request);
+            setEdits(lastChange.edits);
+            setLastChange(null);
+            setClarify("");
+          }}>Undo change</button>
+        </div>
+      </div>}
+      <form className="space-y-2" onSubmit={event => { event.preventDefault(); revise(); }}>
+        <label className="block">
+          <span className="font-medium">Change this plan</span>
+          <input ref={revision} type="text" className="sb-input mt-1 min-h-11" value={message} maxLength={400}
+            placeholder={lastChange ? "Try a month or a different slot" : "Actually, Saturdays only"} onChange={event => { setMessage(event.target.value); setClarify(""); }} />
+        </label>
+        {clarify && <p role="status">{clarify}</p>}
+        {message.trim() && <button type="submit" className="sb-btn-primary min-h-11 w-full">Update draft</button>}
+      </form>
       <button type="button" className="sb-btn-secondary w-full whitespace-normal" onClick={() => {
         setFields(request);
         setEditing(true);

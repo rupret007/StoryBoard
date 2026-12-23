@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { stripDuderGreeting, pitchWindowDays, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -9,6 +9,7 @@ type AskIntent =
   | { kind: "pending"; search: string; alias?: string }
   | { kind: "pending_invites" }
   | { kind: "contact"; search: string; weekday: string | null }
+  | { kind: "clarify_window" }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
   | { kind: "booking_request" }
@@ -54,7 +55,7 @@ function asksAboutMissingLyrics(value: string) {
 }
 
 export function askIntent(question: string): AskIntent {
-  const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+  const value = stripDuderGreeting(question).replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
   // Match an explicit booking verb and its direct object before searching
   // for status keywords anywhere in the request. Keep all secondary tasks
   // in the editable brief and never turn a hold or deal change into a plan.
@@ -78,9 +79,16 @@ export function askIntent(question: string): AskIntent {
   if (nextGig.test(value)) return { kind: "next_show" };
   // Invite and reply reads stay ahead of rehearsal and task lookups.
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
-  if (/\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
-    const days = Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
-    return { kind: "silence", days: Math.max(1, Math.min(365, days)) };
+  const waitingForReply = /^(?:who (?:hasn't|has not) (?:answered(?: us| me)?|(?:got|gotten) back to (?:us|me))|who (?:are we|am i) waiting to hear back from)(?: yet)?(?= |$)/i.exec(value);
+  const reply = /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.exec(value);
+  const stem = waitingForReply ?? reply;
+  if (stem) {
+    const remainder = value.slice(stem.index + stem[0].length).trim();
+    const days = pitchWindowDays(remainder);
+    if (days === "clarify") return { kind: "clarify_window" };
+    if (days !== null) return { kind: "silence", days };
+    if (reply && /\b(?:days?|weeks?|months?|years?)\b/i.test(value)) return { kind: "clarify_window" };
+    if (reply || !remainder) return { kind: "silence", days: 7 };
   }
   // After money, lyrics, deal, show, invites, and replies. Writes stay overview via asksToChangeRecords.
   if (asksAboutNextRehearsal(value)) return { kind: "next_rehearsal" };

@@ -123,6 +123,7 @@ test("the gmail strip and banner disable connect when oauth is not configured", 
   let bannerEffect;
   const bannerModule = loadWebModule("../src/components/connect-gmail-banner.tsx", {
     imports: {
+      "next/navigation": { usePathname: () => "/dashboard" },
       react: { useState: (initial) => banner.useState(initial), useEffect: (effect) => { bannerEffect = effect; } },
       "@/lib/api": {
         apiBaseUrl: () => "https://api.example.test",

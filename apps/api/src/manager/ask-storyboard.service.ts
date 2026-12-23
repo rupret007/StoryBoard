@@ -1,7 +1,7 @@
 import { AnalyticsService } from "../observability/analytics.service";
 import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
-import { parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
+import { stripDuderGreeting, parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -233,6 +233,22 @@ export class AskStoryBoardService {
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    // An opener may be the support act the user wants to recruit. Ask before searching band records.
+    if (intent.kind === "clarify_window" ||
+        (intent.kind === "overview" && /^(?:can we get|could we get|find us|we need) an opener\b/i.test(stripDuderGreeting(question)))) {
+      await this.audit.log({
+        artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
+        actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: intent.kind === "clarify_window" ? "clarify_window" : "clarify_opener" }
+      });
+      if (intent.kind === "clarify_window") return {
+        bandName: artist.name, mode: "deterministic", proposal: null, citations: [], unansweredDays: null,
+        answer: "How old should unanswered pitches be? Choose a minimum age between 1 and 365 days, like “at least 14 days”."
+      };
+      return {
+        bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
+        answer: "Do you want to open for another act or find a band to open for you? If you want to play, start with “Find us an opening slot” and include the city, nights, month and year."
+      };
+    }
     if (intent.kind === "booking_request") {
       const record = (outcome?: "prepared" | "failed") => {
         const actor = { id: operator.id, devBypass: operator.devBypass };
@@ -321,6 +337,7 @@ export class AskStoryBoardService {
       ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts), bandVoicePromptLines(context)), facts)
       : null;
     const result: AskStoryBoardAnswer = {
+      ...(intent.kind === "silence" && { unansweredDays: intent.days }),
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
@@ -399,7 +416,7 @@ export class AskStoryBoardService {
     const read = presentSocialStatus({
       artistId,
       now,
-      publishRequest: asksToPublishOrSchedule(question),
+      publishRequest: asksToPublishOrSchedule(stripDuderGreeting(question)),
       ...records,
       metricool: readMetricoolBandRecord(artist?.socialMetadata)
     });

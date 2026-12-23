@@ -1056,3 +1056,61 @@ test("booking pipeline and holds stay on this band, use the band's day, and refu
   await askService(client).ask(artistId, operator, "pipeline: add Example Hall", now);
   assert.equal(queries.length, counted);
 });
+
+test("Hey Duder distinguishes waiting on others from owing them an answer", () => {
+  for (const text of ["Who hasn’t answered?", "Who are we waiting to hear back from?",
+    "Hey Duder, who hasn't gotten back to us yet?", "Who hasn't answered us in 7 days?"]) {
+    assert.deepEqual(askIntent(text), { kind: "silence", days: 7 }, text);
+  }
+  assert.deepEqual(askIntent("Who hasn’t answered in 10 days?"), { kind: "silence", days: 10 });
+  for (const text of ["Who haven't we answered?", "Who do I need to answer?", "Who hasn't answered the poll?", "Who hasn't answered my calls?"]) {
+    assert.notEqual(askIntent(text).kind, "silence", text);
+  }
+});
+
+test("waiting periods in weeks stay on recorded pitch reads", () => {
+  for (const q of ["Who hasn't answered in two weeks?", "Which venues haven't replied in 2 weeks?",
+    "Which venues haven't replied in 2 weeks or more?", "Who hasn't answered in the last two weeks?", "Who hasn't answered over the past 2 weeks?"]) {
+    assert.deepEqual(askIntent(q), { kind: "silence", days: 14 }, q);
+  }
+});
+
+test("explicit unsupported reply windows ask for a correction without querying unrelated records", async () => {
+  const audits = [];
+  const service = new serviceModule.AskStoryBoardService({ client: {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example" }) }
+  } }, { log: async event => audits.push(event) },
+  { answerRecordedQuestion: async () => assert.fail("unexpected model") }, {}, {});
+  const questions = ["Which venues haven't replied in the last two months?", "Who hasn't answered in two months?", "Which venues haven't replied in a month?",
+    "Who hasn't answered in 1000 days?", "Who hasn't replied in 0 days?", "Hey Duder: Who hasn't answered in 53 weeks?"];
+  for (const question of questions) {
+    const answer = await service.ask("one", { id: "member", email: "operator@example.test" }, question);
+    assert.match(answer.answer, /1 and 365 days/);
+    assert.equal(answer.mode, "deterministic");
+    assert.equal(answer.proposal, null);
+    assert.deepEqual(answer.citations, []);
+  }
+  assert.equal(audits.length, questions.length);
+  assert.ok(audits.every(audit => !audit.metadata.question && !audit.metadata.answer));
+  assert.deepEqual(askIntent("Hey, Duder! Who hasn't answered in 2 weeks?"), { kind:"silence", days:14 });
+});
+
+test("reply windows without a count never go to overview or silently substitute a week", () => {
+  for (const q of ["Who hasn't answered in the last week?", "Who hasn't answered this past week?", "Who hasn't answered over the past week?"]) {
+    assert.deepEqual(askIntent(q), { kind: "silence", days: 7 }, q);
+  }
+  for (const q of ["Who hasn't answered in the last month?", "Which venues haven't replied in the last month?",
+    "Who hasn't replied in the past year?", "Which venues haven't replied in more than two weeks?"]) {
+    assert.deepEqual(askIntent(q), { kind: "clarify_window" }, q);
+  }
+});
+
+test("a pitch minimum is never the opposite bound or the tail of a spoken number", () => {
+  for (const window of ["in twenty one days", "in twenty-one days", "in less than two weeks", "within 10 days",
+    "in over two weeks", "over two weeks", "in 2 weeks or less", "two weeks ago", "in one hundred and two days"]) {
+    for (const stem of ["Which venues haven't replied", "Who hasn't answered"]) {
+      const text = stem + " " + window + "?";
+      assert.deepEqual(askIntent(text), { kind: "clarify_window" }, text);
+    }
+  }
+});

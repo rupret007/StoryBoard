@@ -72,6 +72,8 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
   });
   await client.socialInboxItem.create({
     data: {
+      // An opaque ID can contain a time without it appearing in the draft.
+      id: `ctest9pm${suffix}`,
       artistId: stalemate.id,
       platform: "instagram",
       kind: "dm",
@@ -163,9 +165,12 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       method: "POST", url: `/manager/social-inbox/${doors.json().recordedId}/draft-reply`, payload: {}, headers: headers(member.id)
     });
     assert.equal(drafted.statusCode, 200, drafted.body);
-    assert.match(drafted.body, /Doors at seven/);
+    const doorsReply = drafted.json().items.find((item) => item.id === doors.json().recordedId)?.draft;
+    assert.equal(doorsReply?.id, drafted.json().draftId);
+    assert.match(doorsReply.body, /Doors at seven/);
+    assert.doesNotMatch(doorsReply.body, /9\s*(?::00\s*)?p\.?m/i);
     assert.doesNotMatch(drafted.body, new RegExp(token));
-    assert.doesNotMatch(drafted.body, /access_token|Brightside|9pm/);
+    assert.doesNotMatch(drafted.body, /access_token|Brightside/);
     const bookingDraft = await app.inject({
       method: "POST", url: `/manager/social-inbox/${bookingId}/draft-reply`, payload: {}, headers: headers(member.id)
     });

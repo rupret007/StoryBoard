@@ -1,37 +1,77 @@
 "use client";
 
-import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
+import { DUDER_LABELS, pitchWindowDays, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
 import { InlineApprovalCard } from "@/components/approval-card/inline-approval-card";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { BookingRequestEditor } from "./booking-request-editor";
-import { scopedApiFetch } from "@/lib/api";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
-export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId: string; variant?: "default" | "home" }) {
+export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = "default" }: { artistId: string; artistName?: string; savedChat?: boolean; variant?: "default" | "home" }) {
   const input = useRef<HTMLInputElement>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const focusAnswer = useRef(false);
   const home = variant === "home";
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AskStoryBoardAnswer | null>(null);
+  const [asked, setAsked] = useState("");
+  const [earlier, setEarlier] = useState<{ question: string; answer: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"ask" | "draft" | null>(null);
   const api = scopedApiFetch(artistId);
 
-  async function ask(text: string) {
+  useEffect(() => {
+    if (!focusAnswer.current) return;
+    focusAnswer.current = false;
+    if (document.activeElement === document.body) status.current?.focus();
+  }, [result]);
+
+  function handleFailure(failure: unknown, fallback: string) {
+    if (failure instanceof ApiHttpError && (failure.status === 401 || failure.status === 403)) {
+      setQuestion("");
+      setAsked("");
+      setEarlier([]);
+      setResult(null);
+      setApprovalId(null);
+      setError("I can’t verify access to this band. Reload the page to check your access.");
+      return;
+    }
+    setError(failure instanceof ApiHttpError ? failure.message : fallback);
+  }
+
+  async function ask(text: string, fromShortcut = false) {
     if (!text || busy) return;
     setBusy("ask");
     setError(null);
-    setResult(null);
-    setApprovalId(null);
+    // Carry only the verified topic into a new read. Never replay a proposal or an approval.
+    const days = result?.unansweredDays !== undefined ? pitchWindowDays(text) : null;
+    if (days === "clarify") {
+      setBusy(null);
+      setError("Choose a minimum age between 1 and 365 days, like “at least 14 days”.");
+      return;
+    }
+    // Retain the read topic across a network failure, but never retry an earlier action.
+    if (home && days === null) {
+      setResult(null);
+      setApprovalId(null);
+    }
+    const query = days ? "Which venues haven't replied in " + days + " days?" : text;
     try {
       const answer = await api<AskStoryBoardAnswer>("/manager/ask", {
-        method: "POST", json: { question: text }, signal: AbortSignal.timeout(20_000)
+        method: "POST", json: { question: query }, signal: AbortSignal.timeout(20_000)
       });
+      if (!home && result && !result.bookingPlan) {
+        setEarlier(items => [...items.slice(-3), { question: asked, answer: result.answer }]);
+      }
+      setAsked(text);
+      if (!home && !answer.bookingPlan) setQuestion("");
+      focusAnswer.current = fromShortcut && !answer.bookingPlan;
       setResult(answer);
       setApprovalId(answer.approvalCard?.approvalId ?? answer.approvalId ?? null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The question could not be answered.");
+      handleFailure(failure, "I couldn’t check the latest records. Try again when you’re connected.");
     } finally {
       setBusy(null);
     }
@@ -56,39 +96,57 @@ export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId
         setApprovalId(response.approval.id);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The draft could not be prepared.");
+      handleFailure(failure, "I couldn’t confirm the draft. Check Approvals before trying again.");
     } finally {
       setBusy(null);
     }
   }
 
   return (
-    <section className={home ? "px-3 pb-3 wrap-anywhere" : "sb-card space-y-4 p-4 sm:p-5"} aria-labelledby="ask-storyboard-heading">
+    <section className={home ? "px-3 pb-3 wrap-anywhere" : "sb-card min-w-0 space-y-3 p-[16px] wrap-anywhere sm:p-5"} aria-labelledby="ask-storyboard-heading">
       <div className="flex items-center gap-3">
         {!home && <DuderAvatar size="md" />}
-        <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
+        {home ? <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2> :
+          <div className="min-w-0">
+            <h1 id="ask-storyboard-heading" className="text-xl font-semibold">Hey Duder</h1>
+            <p className="text-sm text-[var(--text-secondary)]">{artistName}</p>
+          </div>}
         {home && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--accent)]" href="/duder">More tools</Link>}
       </div>
+      {!home && earlier.length > 0 && <details className="text-sm">
+        <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">Earlier on this page ({earlier.length})</summary>
+        {earlier.map((item, i) => <div key={i} className="mb-3 space-y-2">
+          <p className="font-semibold">{item.question}</p>
+          <p className="whitespace-pre-line text-[var(--text-secondary)]">{item.answer}</p>
+        </div>)}
+      </details>}
       {result?.bookingPlan ? (
-        <BookingRequestEditor key={artistId} plan={result.bookingPlan} bandName={result.bandName} original={question}
+        <BookingRequestEditor key={artistId} plan={result.bookingPlan} bandName={result.bandName} original={asked}
           close={() => { setResult(null); requestAnimationFrame(() => input.current?.focus()); }} />
       ) : <form onSubmit={event => { event.preventDefault(); void ask(question.trim()); }} className="space-y-2">
-        <label htmlFor="storyboard-question" className={home ? "sr-only" : "block text-sm font-medium"}>Question for this band</label>
+        <label htmlFor="storyboard-question" className="sr-only">Question for this band</label>
         <div className="flex flex-wrap gap-2">
-          <input ref={input} id="storyboard-question" className="sb-input min-h-11 min-w-0 flex-1" type="text" required maxLength={400}
-            placeholder={home ? "What needs my attention?" : "What’s pending for OKC?"} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={Boolean(busy)} />
+          <input ref={input} id="storyboard-question" className="sb-input min-h-11 min-w-0 flex-[1_1_12rem]" type="text" required maxLength={400}
+            placeholder={home ? "What needs my attention?" : result?.unansweredDays ? "Try a different time window…" : "Ask Duder…"} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={Boolean(busy)} />
           <button className="sb-btn-primary min-h-11 min-w-11" type="submit" disabled={Boolean(busy) || !question.trim()}>
             {busy === "ask" ? "Checking…" : "Ask"}
           </button>
         </div>
-        {!question.trim() && <button className="sb-btn-secondary" type="button" disabled={Boolean(busy)}
-          onClick={() => void ask("Book a show")}>Book a show</button>}
+        {!home && !result && <p className="text-sm text-[var(--text-secondary)]">Ask about shows, check replies or draft a pitch. No AI key needed.</p>}
+        {!question.trim() && (home || !result) && <div className="flex flex-wrap gap-2">
+          {(home ? ["Book a show"] : ["Book a show", "Who hasn’t answered?", "What’s our next show?"]).map(prompt =>
+            <button key={prompt} className="sb-btn-secondary min-h-11 max-w-full whitespace-normal" type="button" disabled={Boolean(busy)}
+              onClick={() => void ask(prompt, true)}>{prompt}</button>)}
+        </div>}
       </form>}
       {error ? <p className="text-sm text-red-300" role="alert">{error}</p> : null}
-      {result && !result.bookingPlan ? (
+      {/* Home has no history labels. Hide stale results on invalid input, keeping the topic for correction. */}
+      {result && !result.bookingPlan && !(home && (error || busy) && result.unansweredDays !== undefined) ? (
         <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-4">
-          <div role="status">
-            <p className="text-sm font-medium">{result.bandName}</p>
+          {!home && <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-[var(--surface-3)] px-3 py-2 text-sm">{asked}</p>}
+          <div ref={status} tabIndex={-1} role="status">
+            <p className="text-sm font-medium">{result.bandName}{!home && (result.mode === "deterministic" ? " · Band records" : " · AI assisted")}</p>
+            {result.unansweredDays && <p className="text-sm">Pitches sent at least {result.unansweredDays} {result.unansweredDays === 1 ? "day" : "days"} ago</p>}
             <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]">{result.answer}</p>
           </div>
           {result.citations.length ? (
@@ -111,6 +169,7 @@ export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId
           ) : null}
         </div>
       ) : null}
+      {savedChat && !result?.bookingPlan && <a href="#saved-duder-chat" className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline">Open saved band chat</a>}
     </section>
   );
 }

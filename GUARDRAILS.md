@@ -2,6 +2,35 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Social inbox reply evidence
+- An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
+
+## Hey Duder
+- A frame callback could run before the shortcut answer mounted. Move focus after the answer renders only when the user has not moved elsewhere. Exercise shortcut focus twice around the access-denied recovery.
+- “Twenty one days” could shrink to one day and “less than” could become a minimum. Parse the entire duration after the reply question. Ask for clarification on unsupported bounds, compound numbers and “ago”. Test both question paths and keep unrelated follow-ups separate.
+- Home lost the pitch topic after a network failure. Hide the previous answer but keep the topic during a retry. Interrupt a nine-day follow-up and assert the actual retried request is a pitch read.
+- “Two weeks or more” defaulted to seven days. Verify fourteen days for the question and follow-up. Suggest an explicit minimum age for an unsupported strict cutoff.
+- “The last week” lost the topic without an explicit number. Share duration parsing between initial and follow-up questions. Test a single implied week, a day, unsupported months and years, strict cutoffs and unrelated actions. Verify a month correction makes no new request on the phone.
+- Addressing “Duder,” directly could expose a private request to general lookup. Verify bare greetings get the same private plan and metadata-only audit as “Hey Duder”.
+- A greeted request to post omitted the no-post message. Apply the same greeting cleanup to the status answer and test the refusal with zero writes and zero model calls.
+- “In the last two months” silently used seven days. Test last and past windows on the first question and the correction. Hide the previous Home result on invalid input while preserving the topic so the next correction works.
+- Choosing a question shortcut lost keyboard focus when the button disappeared. Test that focus reaches the new answer without opening the keyboard.
+- A comma after Hey or a colon after Duder could route a private pitch through ordinary lookup and record its text. Use the same greeting cleanup for routing and parsing. The service test covers punctuation, spacing, no provider call and metadata-only audit. The phone uses the comma variant.
+- Unsupported month windows could show unrelated results or substitute seven days. Ask for a valid day or week count before reading, including follow-ups and out-of-range initial questions. Check the audit and request count.
+- A path-aware email disclosure broke the disconnected preview test. Both banner fixtures provide a pathname and verify disconnected setup stays optional.
+- Never show a previous Home answer as the result of a failed new question. Exercise an interrupted second request separately from the labeled history and retry in Hey Duder.
+- A follow-up in weeks returned an unrelated overview. Test “two weeks” as a new 14-day read, and reject 1000 days before another question request. Preserve typed limits across both initial and follow-up reads.
+- Clarifying which act should open skipped the question audit. Test a metadata-only event without the original request or venue details.
+- Update draft and Undo disappeared with keyboard focus. Return focus to the local change field and assert both paths after clicking.
+- At 200% text Undo squeezed the revision into a column one letter wide and the first question sat below the screen. Wrap the action onto its own line when needed and test readable width and initial visibility. Check the bottom edge of the enabled Ask button against fixed navigation at 200% after typing.
+- Optional Gmail setup took priority over chat for a band without an account. Keep setup expandable on Duder and leave connected sender details, reconnection warnings and errors visible. Exercise account states in the banner tests and the disclosure on a phone.
+- Earlier answers must disappear after a membership denial. Revoke the role after switching the shared session in another tab, assert a real 403 and check that the previous reply, question and history clear. A temporary network failure keeps the question available for retry.
+- The phone question box was below the first screen. Check the full input, selected band name and saved chat destination at 390 × 844 in `hey-duder.spec.ts`. Keep the band name optional on Home and build both variants with strict optional props.
+- “Hey Duder!” could send a private pitch request through general record search. Ignore the greeting for booking detection and extraction together. The booking service test forbids a provider call or the request text in the audit.
+- “Can we get an opener?” returned unrelated records. Ask which band should open before reading opportunities or proposing a pitch. Keep the manager drawer’s existing chat and hold protections.
+- “Actually, Saturdays only” lost the request. Limit a revision to one recognized change, keep the rest local, preserve custom edits and offer undo. The shared and browser tests reject exceptions, uncertain dates and delivery instructions.
+- “Who hasn’t answered?” returned a general list. Check outgoing pitches with a visible age window and a mailbox reminder. The follow-up window uses a fresh read. Test reply direction, no repeated actions and clearing this page’s history on a band switch.
+
 ## Booking follow-up recipients
 - A missing Gmail message ID stored as `unknown` could qualify a reminder when the same placeholder appeared in the delivery and result. Treat it as unconfirmed. The scheduled legacy pitch cases in the cadence suite verify the original mailbox control and stop missing IDs before preparation and again at claim, with no provider call.
 - A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.

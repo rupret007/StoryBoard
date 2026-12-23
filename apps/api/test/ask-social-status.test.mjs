@@ -206,6 +206,10 @@ test("Ask records social_status without calling ManagerService", async () => {
   assert.match(refused.answer, /Nothing was posted\./);
   assert.equal(audits[1].metadata.intent, "social_status");
   assert.equal(audits[1].metadata.mode, "deterministic");
+  const greeted = await service.ask("stalemate", operator, "Hey Duder, post the Manic clip", now);
+  assert.match(greeted.answer, /Nothing was posted\./);
+  assert.equal(modelCalls, 0);
+  assert.equal(writes.length, 0);
 });
 
 test("a saved calendar reference with pending targets needs verification without leaking owner notes", () => {
