@@ -24,10 +24,11 @@ type Review = {
   sendOnExecution: boolean;
 };
 
-export function FollowUpQueue({ artistId, canManage, rows }: {
+export function FollowUpQueue({ artistId, canManage, rows, hasPaused }: {
   artistId: string;
   canManage: boolean;
   rows: TodayDraft[];
+  hasPaused: boolean;
 }) {
   const router = useRouter();
   const api = scopedApiFetch(artistId);
@@ -85,12 +86,13 @@ export function FollowUpQueue({ artistId, canManage, rows }: {
   }
 
   const remaining = rows.filter((row) => !approved.includes(row.recipientId));
+  // Keep the receipt mounted across refreshes even if only paused reminders remain.
   return (
     <>
       {approved.length > 0 && <p role="status" className="text-sm text-[var(--success)]">Follow-up approved. Nothing was sent.</p>}
       {error && !review && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
-      {!remaining.length && <p className="text-sm text-[var(--text-secondary)]">No individual follow-ups awaiting review.</p>}
-      <ul className="space-y-3">
+      {!remaining.length && !hasPaused && <p className="text-sm text-[var(--text-secondary)]">No individual follow-ups awaiting review.</p>}
+      <ul hidden={!remaining.length} className="space-y-3">
         {remaining.map((row) => {
           const date = describeTaskDueDate(row.followUpDueAt);
           return (

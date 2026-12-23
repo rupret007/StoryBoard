@@ -24,9 +24,7 @@ export async function FollowUpToday({ artistId, canManage }: { artistId: string;
           <p role="alert" className="text-sm text-[var(--danger)]">Follow-ups could not be loaded. Refresh to try again.</p>
         ) : (
           <>
-            {(drafts.length > 0 || !checks.length) && (
-              <FollowUpQueue key={artistId} artistId={artistId} canManage={canManage} rows={drafts} />
-            )}
+            <FollowUpQueue key={artistId} artistId={artistId} canManage={canManage} rows={drafts} hasPaused={checks.length > 0} />
             {checks.length > 0 && (
               <ul aria-label="Reminders paused for dates" className="space-y-2">
                 {checks.map(({ prospectName, recipientId, dateCheck }) => (

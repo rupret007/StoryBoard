@@ -103,13 +103,46 @@ for (const width of [390, 1440]) {
     await expect(confirm).toBeEnabled();
     await expect.poll(async () => (await confirm.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: testInfo.outputPath("approval.png") });
+    // Another venue needs a date check when the approval refreshes the list.
+    // The phone must retain the receipt even after the last ready row leaves.
+    if (width === 390) {
+      const room = await request("/booking-prospects", "POST", {
+        kind: "venue", status: "qualified", name: "Example Lake Hall", city: "Chicago"
+      });
+      await request(`/booking-prospects/${room.id}/contact`, "PUT", {
+        contact: { fullName: "Example Contact", email: "lake@example.test" }
+      });
+      const other = await request("/booking-campaigns", "POST", {
+        name: "Chicago spring", subjectTemplate: "Booking inquiry", bodyTemplate: "Hi {{contactName}}",
+        defaultFollowUpDays: 7, deliveryMode: "draft_only"
+      });
+      const otherPath = "/booking-campaigns/" + other.id;
+      const next = await request(otherPath + "/recipients", "POST", { prospectId: room.id });
+      const { approval } = await request(otherPath + "/prepare-approval", "POST", {});
+      await request(`/approvals/${approval.id}/approve`, "POST", reviewApproval(approval));
+      await request(`/approvals/${approval.id}/execute`, "POST", reviewApproval(approval));
+      await request(otherPath, "PATCH", { dateWindowEnd: "2020-03-31T00:00:00Z" });
+      await request(`${otherPath}/recipients/${next.id}`, "PATCH", { followUpDueAt: "2020-01-01T12:00:00.000Z" });
+    }
     await confirm.click();
+    if (width === 390) await expect(queue).toContainText("Example Lake Hall · Paused");
     await expect(queue.getByRole("status")).toContainText("Follow-up approved. Nothing was sent.");
     await expect(open).toHaveCount(0);
     expect(posts).toEqual(["/booking-campaigns/follow-ups/prepare", `/approvals/${id}/approve`]);
     expect(await request(`/approvals/${id}`)).toMatchObject({ status: "approved", executionAttemptedAt: null });
+    if (width === 390) {
+      await expect(queue).not.toContainText("No individual follow-ups awaiting review");
+      await queue.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.screenshot({ path: "e2e-artifacts/mobile-390/reminder-confirmed.png", scale: "css" });
+    }
     await page.reload();
-    await expect(queue).toContainText("No individual follow-ups awaiting review");
+    if (width === 390) {
+      await expect(queue).toContainText("Example Lake Hall · Paused");
+      await expect(queue.getByRole("status")).toHaveCount(0);
+      await expect(queue).not.toContainText("No individual follow-ups awaiting review");
+    } else {
+      await expect(queue).toContainText("No individual follow-ups awaiting review");
+    }
     await fits(page);
   });
 }
