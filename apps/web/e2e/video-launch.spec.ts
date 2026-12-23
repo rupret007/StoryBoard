@@ -253,7 +253,7 @@ test("phone drafts give fans YouTube search wording and catch a pasted local pro
   const { field, button, capture, forbidden } = await openLaunch(page);
   await field("personal").press("Space");
   await button("Draft launch copy").click();
-  const search = "Search YouTube for “HallwayParade · The Hallway Session”";
+  const search = "Search YouTube for “The Hallway Session · HallwayParade”";
   for (const id of ["instagram", "facebook", "share"]) {
     const text = await field(id).inputValue();
     expect(text).toContain(search);

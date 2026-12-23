@@ -62,7 +62,8 @@ export function draftLaunchCopy(fields: LaunchFields): LaunchCopy {
   // YouTube identity for owner checks, and avoid creating a domain from a dotted name.
   const name = handle.test(channel) ? channel.slice(1).replace(/[.]+/gu, " ").trim() : "";
   const where = " " + template.destination + ".";
-  const search = name && title ? template.search + " “" + name + " · " + title + "”." : "";
+  // Put the title first so its punctuation cannot turn a channel into a credential label.
+  const search = name && title ? template.search + " “" + title + " · " + name + "”." : "";
   const watch = title ? "Watch “" + title + "”" + where : "";
   const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
   return {
@@ -197,12 +198,12 @@ function earlierWords(words: string, previous: string[], current: string[]): str
 // production notes alone. Never rewrite a member's edited caption.
 function misdirectedChannel(value: string): boolean {
   const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  // Across a line break, only a standalone channel is a clear destination.
+  // After a comma or line break, require a standalone channel.
   // A credit such as "@Sam on drums" can start the next paragraph.
-  const direct = /\b(?:youtube|yt)\b[ \t,:→(–—-]*(?:channel\b[ \t:→(–—-]*)?(?:(?:at|for|is)\b[ \t:→(–—-]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu;
-  const nextLine = /\b(?:youtube|yt)\b[ \t.,:→–—-]*\r?\n\s*@[\p{L}\p{M}\p{N}_.-]+[!?]*[ \t]*$/imu;
+  const direct = /\b(?:youtube|yt)\b[ \t:→(–—-]*(?:channel\b[ \t:→(–—-]*)?(?:(?:at|for|is)\b[ \t:→(–—-]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu;
+  const standalone = /\b(?:youtube|yt)\b[ \t.:→–—-]*(?:,|\r?\n)\s*@[\p{L}\p{M}\p{N}_.-]+[!?]*[ \t]*$/imu;
   const reverse = /(?:^|\b(?:(?:video|watch|clip|find us)\s+at|follow|find|watch|search for|look up|subscribe to|check out)\s+)@[\p{L}\p{M}\p{N}_.-]+\s+on\s+(?:youtube|yt)\b/imu;
-  return direct.test(text) || nextLine.test(text) || reverse.test(text);
+  return direct.test(text) || standalone.test(text) || reverse.test(text);
 }
 
 function sameProfile(intended: string, observed: string): boolean {

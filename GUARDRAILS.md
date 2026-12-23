@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Put the title before the channel in search copy. A title colon after a band named MorseCode looked like a private code. Check four valid channels and an actual credential in video-launch.test.mjs, plus standalone destinations versus credits after commas.
+
 - Keep title and hook link guidance consistent with teaser search wording. In video-launch.test.mjs verify the correction omits the at sign, allow a venue credit, and check standalone channel tags after punctuation.
 - A channel ending in “Pass” and a numbered title used to create a false credential warning. Separate channel and title in search copy. Pair the regression with an actual blocked door code in video-launch.test.mjs.
 

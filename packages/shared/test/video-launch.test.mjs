@@ -356,7 +356,7 @@ test("Reel search words never turn the verified YouTube destination into a local
       assert.ok(state.copy[key].includes("Back Steps"));
       assert.ok(state.copy[key].includes("YouTube"));
       assert.ok(!state.copy[key].includes("@"));
-      if (watch) assert.ok(state.copy[key].includes("Search YouTube for “" + expected + " · Back Steps”"));
+      if (watch) assert.ok(state.copy[key].includes("Search YouTube for “Back Steps · " + expected + "”"));
     }
   }
   const prompt = launchBrief(ready(true), "assistant", now);
@@ -387,7 +387,7 @@ test("clearly misdirected teaser mentions need review while artist credits and c
   const older = editLaunchCopy(ready(true), "instagram", state.copy.facebook + " Catch us tonight.");
   const next = editLaunch(older, { watch: "@NewChannel" });
   assert.ok(ids(next).includes("retired-instagram"));
-  assert.ok(next.copy.facebook.includes("NewChannel · Back Steps"));
+  assert.ok(next.copy.facebook.includes("Back Steps · NewChannel"));
   assert.equal(next.copy.instagram, older.copy.instagram);
 });
 
@@ -428,4 +428,24 @@ test("handle punctuation around a YouTube destination differs from recording a s
     state.copy.instagram = value;
     assert.deepEqual(ids(state), ["mention-instagram"]);
   }
+});
+
+test("a title separator cannot turn a channel name into a credential label", () => {
+  for (const watch of ["@MorseCode", "@morse_code", "@Morse.Code", "@RedPin"]) {
+    const state = ready(true);
+    state.fields.title = "Tour: Live";
+    state.fields.watch = watch;
+    state.targets.youtube = { intended: watch, observed: watch, clear: true };
+    state.copy = draftLaunchCopy(state.fields);
+    assert.deepEqual(ids(state), [], watch);
+    assert.ok(launchBrief(state, "owner", now).includes("Tour: Live"));
+    state.copy.personal = "Door code: 365";
+    assert.ok(ids(state).includes("credentials"));
+  }
+});
+
+test("do not confuse a musician credit after a comma with a standalone search destination", () => {
+  const state = ready();
+  state.copy.instagram = "Full video on YouTube, @Sam on drums";
+  assert.deepEqual(ids(state), []);
 });

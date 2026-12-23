@@ -53,7 +53,7 @@ in this planner creates a drop, invokes Auto, approves a post or books a slot.
    give fans plain search words. Dots become spaces so a name cannot turn into
    a domain. Instagram can treat a YouTube tag as a local profile. Review
    edited captions with direct YouTube mentions before copying the owner brief.
-   The check recognizes common English phrasing and leaves musician credits alone.
+   The check recognizes common English phrasing. If a credit is ambiguous, put it in its own sentence.
 2. Review each draft. A revised opening updates untouched text. Check a retired
    phrase against custom edits and any pasted external draft. Watch the actual
    teaser to verify the opening text.
