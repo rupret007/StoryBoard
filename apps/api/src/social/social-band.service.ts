@@ -11,10 +11,12 @@ import {
   readMetricoolBandRecord,
   resolveBandSocialVoice,
   resolveSocialVoice,
+  sameYouTubeRelease,
   sanitizeMetricoolAnalytics,
   SOCIAL_VOICE_KEYS,
   storedAdapterMode,
   withMetricoolBandRecord,
+  youtubeReleaseNeedsOwner,
   type MetaPageCandidate,
   type MetricoolHandoffResult,
   type SocialAdapterMode
@@ -75,7 +77,24 @@ function reviewedHandoff(post: Awaited<ReturnType<SocialExecutionService["requir
       row.id === item.targetId && row.platform === item.platform && row.enabled === item.enabled &&
       row.caption === item.caption && (row.title ?? undefined) === item.title &&
       JSON.stringify(row.tags) === JSON.stringify(item.tags ?? []) &&
+      (item.platform !== "youtube" || !item.enabled || sameYouTubeRelease(row.youtubeRelease, item.youtubeRelease)) &&
       row.account?.externalAccountId === item.accountExternalId));
+}
+
+// Metricool can only prepare a fresh private upload. A native release or an
+// unresolved upload must stay with YouTube, even if it has no video ID yet.
+function guardYouTubeHandoff(post: Awaited<ReturnType<SocialExecutionService["requirePost"]>>, reviewed = false) {
+  const youtube = post.targets.filter((row) => row.enabled && row.platform === "youtube");
+  if (!youtube.length) return;
+  if (post.status === "posting" || post.status === "unknown" ||
+      post.sendLogs.some((log) => log.platform === "youtube" && log.adapterMode !== "mock") ||
+      youtube.some((row) => youtubeReleaseNeedsOwner(row.youtubeRelease) ||
+        row.youtubeReceipt != null || row.youtubeSourceTargetId != null ||
+        !["draft", "pending", "simulated", "scheduled_in_metricool"].includes(row.status) ||
+        (row.status !== "simulated" && row.status !== "scheduled_in_metricool" && (row.externalPostId || row.externalPostUrl))) ||
+      (!reviewed && post.approval?.approvedSnapshot && !reviewedHandoff(post))) {
+    throw new ConflictException("Review this release in YouTube. It cannot be copied or marked scheduled in Metricool.");
+  }
 }
 
 @Injectable()
@@ -247,6 +266,7 @@ export class SocialBandService {
     if (!reviewedHandoff(post)) {
       throw new BadRequestException("Review this post again before copying it. Nothing was scheduled.");
     }
+    guardYouTubeHandoff(post, true);
     const publicationAt = request.publicationAt ? new Date(request.publicationAt) : new Date(Date.now() + 60 * 60 * 1000);
     if (Number.isNaN(publicationAt.getTime()) || publicationAt.getTime() <= Date.now()) {
       throw new BadRequestException("Pick a future time for the Metricool handoff. Nothing was scheduled.");
@@ -302,6 +322,7 @@ export class SocialBandService {
     if (post.status === "posted") {
       throw new ConflictException("This drop is already recorded as posted. Nothing was changed.");
     }
+    if (input.metricoolPostId) guardYouTubeHandoff(post);
     if (input.blogId) {
       const artist = await this.prisma.client.artist.findUniqueOrThrow({
         where: { id: artistId },
@@ -318,17 +339,23 @@ export class SocialBandService {
     const metrics = input.analytics ? sanitizeMetricoolAnalytics(input.analytics.metrics) : null;
     await this.prisma.client.$transaction(async (tx) => {
       if (input.metricoolPostId) {
-        await tx.socialPost.update({
-          where: { id: post.id },
+        // Compete with the native send claim rather than overwriting a
+        // release that started while this sync was checking the band.
+        const changed = "The post changed during sync. Check its current status before recording a reference.";
+        const saved = await tx.socialPost.updateMany({
+          where: { id: post.id, artistId, status: post.status, updatedAt: post.updatedAt },
           data: { status: "scheduled_in_metricool", metricoolPostId: input.metricoolPostId }
         });
+        if (saved.count !== 1) throw new ConflictException(changed);
         for (const target of post.targets) {
           if (!["facebook", "instagram", "youtube"].includes(target.platform) || !target.enabled) continue;
           if (target.externalPostId?.trim()) continue;
-          await tx.socialPostTarget.update({
-            where: { id: target.id },
+          const recorded = await tx.socialPostTarget.updateMany({
+            where: { id: target.id, postId: post.id, status: target.status, updatedAt: target.updatedAt,
+              enabled: true, externalPostId: target.externalPostId },
             data: { externalPostId: input.metricoolPostId, status: "scheduled_in_metricool" }
           });
+          if (recorded.count !== 1) throw new ConflictException(changed);
         }
       }
       if (input.analytics && metrics) {

@@ -24,7 +24,8 @@ export async function loadSocialStatusRecords(db: PrismaService["client"], artis
       where: { artistId },
       select: {
         id: true, artistId: true, note: true, metricoolPostId: true,
-        targets: { select: { id: true, platform: true, status: true, externalPostId: true, enabled: true, accountId: true } },
+        targets: { select: { id: true, platform: true, status: true, externalPostId: true, enabled: true, accountId: true,
+          youtubeRelease: true, youtubeReceipt: true, youtubeSourceTargetId: true } },
         sendLogs: {
           where: { artistId },
           orderBy: [{ attemptedAt: "desc" }, { id: "asc" }],

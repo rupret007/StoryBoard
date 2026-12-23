@@ -15,8 +15,9 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { requireSocialApiUrl, socialConnectProviderSchema } from "@storyboard/shared";
+import { requireSocialApiUrl, socialConnectProviderSchema, YOUTUBE_MANAGE_SCOPE } from "@storyboard/shared";
 import { CurrentOperator } from "../auth/current-operator.decorator";
+import { assertNotDevLogin } from "../auth/dev-login-guard";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -25,9 +26,7 @@ import { signOAuthState } from "../integrations/oauth-state";
 import {
   META_OAUTH_SCOPES,
   TIKTOK_OAUTH_AUTHORIZE,
-  TIKTOK_OAUTH_SCOPES,
-  YOUTUBE_READONLY_SCOPE,
-  YOUTUBE_UPLOAD_SCOPE
+  TIKTOK_OAUTH_SCOPES
 } from "./social.constants";
 import { SocialMediaService } from "./social-media.service";
 import { SocialService } from "./social.service";
@@ -76,6 +75,33 @@ export class SocialController {
     const artistId = await this.artistId(operator, req, artistHeader);
     await this.roles.assertCanRead(operator.id, artistId);
     return this.social.getPost(artistId, id);
+  }
+
+  /** Saved private uploads this band may release again without another upload. No provider call. */
+  @Get("youtube/uploads")
+  async youtubeUploads(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator, req, artistHeader);
+    await this.roles.assertCanRead(operator.id, artistId);
+    return this.social.youtubeUploads(artistId);
+  }
+
+  /** Owner-only provider read for one saved result. It cannot upload, publish or resend. */
+  @Post("posts/:id/youtube-check")
+  async checkYouTube(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    assertNotDevLogin(operator);
+    const artistId = await this.artistId(operator, req, artistHeader);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.social.checkYouTube(artistId, id, body, { label: operator.email, operatorId: operator.id });
   }
 
   @Post("media")
@@ -258,7 +284,8 @@ export class SocialController {
         client_id: clientId,
         redirect_uri: redirect,
         response_type: "code",
-        scope: `${YOUTUBE_UPLOAD_SCOPE} ${YOUTUBE_READONLY_SCOPE}`,
+        // One scope covers channel reads, uploads, visibility updates, captions and thumbnails.
+        scope: YOUTUBE_MANAGE_SCOPE,
         access_type: "offline",
         prompt: "consent",
         state

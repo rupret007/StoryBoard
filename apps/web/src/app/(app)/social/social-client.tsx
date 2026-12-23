@@ -12,7 +12,10 @@ import {
   socialPublishingStatus,
   socialApprovalNotice,
   socialReceiptLabel,
+  hasYouTubeManageScope,
   SOCIAL_APPROVAL_UNCERTAIN,
+  type YouTubeReceipt,
+  type YouTubeRelease,
   type MetricoolHandoffResult,
   type SocialComposerSeed,
   type SocialWeeklyPlanList,
@@ -23,6 +26,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
+import { descriptionBytes, youtubeDecisionLine, YouTubeReleasePanel, youtubeReleaseProblem, youtubeResultDetail } from "./youtube-release-panel";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -40,6 +44,7 @@ export type SocialTarget = {
   captionVariants?: SocialCaptionVariant[];
   selectedVariantIndex?: number;
   accountLabel?: string | null;
+  accountAdapterMode?: "real" | "mock";
   accountExternalId?: string | null;
   includeFacebookEvent: boolean;
   facebookEventName: string | null;
@@ -48,6 +53,14 @@ export type SocialTarget = {
   externalPostUrl: string | null;
   isDraftOnly: boolean;
   lastError: string | null;
+  youtubeRelease?: YouTubeRelease | null;
+  /** Last state YouTube reported. Null until a readback is recorded. */
+  youtube?: (Pick<YouTubeReceipt, "state" | "checkedAt" | "processing" | "madeForKids" | "title" | "restrictions" | "watchPage" | "approvalMismatch"> &
+    { publishAt: string | null; publishedAt: string | null }) | null;
+  /** Review details for a reused upload. Held in this form until approval. */
+  youtubeChoosingUpload?: boolean;
+  youtubeMetadataHash?: string | undefined;
+  youtubeAudience?: boolean | null | undefined;
 };
 
 export type SocialPost = {
@@ -111,6 +124,7 @@ export type SocialWorkspace = {
     provider: string;
     status: string;
     accountLabel: string | null;
+    scopes?: string[];
     healthStatus?: string | null;
     healthCheckedAt?: string | null;
   }>;
@@ -125,6 +139,11 @@ const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
   tiktok: "TikTok"
 };
+
+/** Provider-read YouTube states carry a storage-style prefix. Show words instead. */
+function postStatusText(status: string) {
+  return status.startsWith("youtube_") ? status.replace("youtube_", "YouTube ").replaceAll("_", " ") : status;
+}
 
 export function SocialClient({
   artistId,
@@ -194,8 +213,23 @@ export function SocialClient({
     setEventId(seed.eventId ?? "");
   }
   const approveBlock = socialApproveBlockReason(activePost, drafts);
+  const youtube = drafts.find((target) => target.platform === "youtube");
+  const scheduling = youtube?.enabled && youtube.youtubeRelease?.visibility === "schedule";
+  const connection = workspace?.connections.find((row) => row.provider === "youtube_publish");
+  const review = {
+    live: workspace?.adapterMode === "real" && youtube?.accountAdapterMode === "real",
+    canManageVideos: connection?.status === "active" && hasYouTubeManageScope(connection.scopes),
+    otherDestinations: drafts.filter((row) => row.enabled && row.platform !== "youtube").map((row) => PLATFORM_LABEL[row.platform] ?? row.platform)
+  };
+  // Metricool only supports a fresh private upload. Never stage an existing or attempted YouTube release again.
+  const hideMetricool = youtube?.enabled && (youtube.youtubeRelease?.sourceTargetId ||
+    (youtube.youtubeRelease && youtube.youtubeRelease.visibility !== "private") ||
+    activePost?.sendLogs.some((row) => row.platform === "youtube" && row.adapterMode === "real"));
+  const youtubeProblem = activePost && approvalAllowed && youtube
+    ? youtubeReleaseProblem(youtube, activePost.media, review) : null;
+  const youtubeDecision = approvalAllowed ? youtubeDecisionLine(youtube) : null;
   const approveEnabled = isOwner && busy === null && activePost !== null &&
-    uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed;
+    uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed && youtubeProblem === null;
   const approveBlockReason = socialApproveAndPostBlockReason({
     postStatus: activePost?.status,
     approvalStatus: activePost?.approval?.status
@@ -288,7 +322,7 @@ export function SocialClient({
   }
 
   function canReplaceReview() {
-    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved caption and destination changes?");
+    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved changes to captions, destinations, visibility or release time?");
   }
 
   async function drop() {
@@ -331,8 +365,11 @@ export function SocialClient({
       id: row.id,
       enabled: row.enabled,
       caption: row.caption,
-      title: row.title ?? undefined,
-      tags: row.tags,
+      title: row.enabled ? row.title ?? undefined : undefined,
+      tags: !row.enabled || row.youtubeRelease?.sourceTargetId ? [] : row.tags,
+      ...(row.enabled && row.platform === "youtube" && row.youtubeRelease ? {
+        youtubeRelease: row.youtubeRelease, youtubeMetadataHash: row.youtubeMetadataHash
+      } : {}),
       includeFacebookEvent: row.includeFacebookEvent,
       selectedVariantIndex: row.selectedVariantIndex ?? 0
     }));
@@ -340,6 +377,10 @@ export function SocialClient({
 
   async function saveDraft() {
     if (!activePost?.approval || !isOwner || !canEditDraft || savingRef.current || postingRef.current) return;
+    if (youtube?.enabled && (youtube.youtubeChoosingUpload || youtube.youtubeRelease)) {
+      const issue = youtubeReleaseProblem(youtube, activePost.media, review);
+      if (issue) { setError(issue); return; }
+    }
     savingRef.current = true;
     setBusy("save");
     setError("");
@@ -367,6 +408,9 @@ export function SocialClient({
   async function approveAndPost() {
     if (!approvalAllowed || !activePost || savingRef.current || postingRef.current || uncertainPostId === activePost.id) return;
     if (!approveEnabled) return;
+    // The owner may have left the form open past the chosen time.
+    const issue = youtube && youtubeReleaseProblem(youtube, activePost.media, review);
+    if (issue) { setError(issue); return; }
     postingRef.current = true;
     setBusy("post");
     setError("");
@@ -383,9 +427,12 @@ export function SocialClient({
       keepPost(posted);
       resetComposerForNewDrop();
       setNotice(socialApprovalNotice(posted.targets));
-    } catch {
+    } catch (failure) {
       setUncertainPostId(activePost.id);
-      setError(SOCIAL_APPROVAL_UNCERTAIN);
+      // Keep the cautious guidance, but say why when the server gave a reason such as a passed time.
+      const status = (failure as { status?: number } | null)?.status;
+      const reason = failure instanceof Error && (status === 400 || status === 409) ? failure.message + " " : "";
+      setError(reason + SOCIAL_APPROVAL_UNCERTAIN);
     } finally {
       postingRef.current = false;
       setBusy(null);
@@ -622,7 +669,7 @@ export function SocialClient({
                 Approval {activePost.approval?.status ?? "pending"}
                 {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
                 {" · "}
-                {activePost.status}
+                {postStatusText(activePost.status)}
               </p>
               {activePost.captionNotice ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-caption-notice">
@@ -659,28 +706,29 @@ export function SocialClient({
           ) : <p className="mt-3 text-sm text-[var(--text-muted)]">No media attached to this approval.</p>}
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             {drafts.map((target, index) => (
-              <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
+              <article key={target.id} className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4 [overflow-wrap:anywhere]">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
                   <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
                     <input
                       type="checkbox"
+                      aria-label={`Include ${PLATFORM_LABEL[target.platform]}`}
                       checked={target.enabled}
                       onChange={(event) => {
                         const next = [...drafts];
                         next[index] = { ...target, enabled: event.target.checked };
                         setDrafts(next);
                       }}
-                      disabled={!canEditDraft}
+                      disabled={!canEditDraft || (scheduling && target.platform !== "youtube" && !target.enabled)}
                     />
-                    On
+                    {target.enabled ? "On" : "Off"}
                   </label>
                 </div>
                 <p className="mt-2 text-xs text-[var(--text-secondary)]">
                   Destination: {target.accountLabel ?? "No connected account"}
                   {target.accountExternalId ? ` · ${target.accountExternalId}` : ""}
                 </p>
-                {(target.captionVariants?.length ?? 0) > 1 ? (
+                {(target.captionVariants?.length ?? 0) > 1 && !target.youtubeRelease?.sourceTargetId && !target.youtubeChoosingUpload ? (
                   <div className="mt-3 flex flex-wrap gap-2" data-testid={`social-caption-variants-${target.platform}`}>
                     {target.captionVariants!.map((variant, variantIndex) => (
                       <button
@@ -719,7 +767,7 @@ export function SocialClient({
                       next[index] = { ...target, title: event.target.value };
                       setDrafts(next);
                     }}
-                    disabled={!canEditDraft}
+                    disabled={!canEditDraft || target.youtubeChoosingUpload || Boolean(target.youtubeRelease?.sourceTargetId)}
                     aria-label="YouTube title"
                   />
                 ) : null}
@@ -731,14 +779,38 @@ export function SocialClient({
                     next[index] = { ...target, caption: event.target.value };
                     setDrafts(next);
                   }}
-                  disabled={!canEditDraft}
+                  disabled={!canEditDraft || target.youtubeChoosingUpload || Boolean(target.youtubeRelease?.sourceTargetId)}
                   aria-label={`${PLATFORM_LABEL[target.platform]} caption`}
                 />
                 {target.platform === "youtube" ? (
-                  <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-                    <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p>
-                    {target.tags.length > 0 && <p className="[overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>}
-                  </div>
+                  <>
+                    {canEditDraft && target.enabled && !target.youtubeChoosingUpload && !target.youtubeRelease?.sourceTargetId ? (
+                      <p className="mt-1 text-xs text-[var(--text-muted)]" data-testid="youtube-lengths">
+                        Title {target.title?.length ?? 0}/100 · Description {descriptionBytes(target.caption)}/5,000 bytes
+                      </p>
+                    ) : null}
+                    {target.tags.length > 0 && (
+                      <p className="mt-3 text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>
+                    )}
+                    <YouTubeReleasePanel
+                      key={target.id}
+                      api={apiFetch}
+                      post={activePost}
+                      target={target}
+                      original={activePost.targets.find((row) => row.id === target.id)}
+                      editable={canEditDraft && isOwner && target.enabled}
+                      {...review}
+                      onYouTubeOnly={() => setDrafts((current) => current.map((row) =>
+                        row.platform === "youtube" ? row : { ...row, enabled: false }))}
+                      connectHref={workspace.connect.youtube_publish ? connectHref("youtube_publish") : null}
+                      canCheck={isOwner && review.live && Boolean(target.youtube || target.externalPostId ||
+                        ["unknown", "sending", "private_upload", "youtube_unlisted", "youtube_scheduled", "youtube_release_due"].includes(target.status)) &&
+                        activePost.sendLogs.some((log) => log.platform === "youtube" && log.adapterMode === "real")}
+                      // Uses the latest drafts because the video lookup finishes after other edits.
+                      onChange={(patch) => setDrafts((current) => current.map((row) => row.id === target.id ? { ...row, ...patch } : row))}
+                      onChecked={(checked) => { keepPost(checked); setUncertainPostId(null); setError(""); }}
+                    />
+                  </>
                 ) : null}
                 {target.platform === "tiktok" ? (
                   <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -746,8 +818,8 @@ export function SocialClient({
                   </p>
                 ) : null}
                 <p className="mt-3 text-xs text-[var(--text-secondary)]" data-testid={`social-receipt-${target.platform}`}>
-                  {socialReceiptLabel(target)}
-                  {target.externalPostId ? ` · Reference ID: ${target.externalPostId}` : ""}
+                  {socialReceiptLabel(target.youtube?.approvalMismatch ? { status: "unknown", externalPostId: null } : target)}
+                  {target.externalPostId && !target.youtube?.approvalMismatch ? ` · Reference ID: ${target.externalPostId}` : ""}
                 </p>
                 {target.lastError ? (
                   <p className="mt-3 text-xs text-rose-200">{target.lastError}</p>
@@ -758,33 +830,41 @@ export function SocialClient({
           {changedDraft && isOwner ? (
             <p className="mt-3 text-sm text-[var(--text-secondary)]">Unsaved changes. Save this draft before leaving.</p>
           ) : null}
-          <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-4 flex w-full gap-2 rounded-xl bg-[var(--surface-1)] py-1 sm:static sm:justify-end">
-            {isOwner && activePost.approval?.status === "pending" ? (
-              <button type="button" className="sb-btn-secondary min-h-11 shrink-0 px-3 text-sm"
-                disabled={!canEditDraft || !changedDraft || !drafts.some(row => row.enabled)}
-                onClick={() => void saveDraft()}>
-                {busy === "save" ? "Saving…" : "Save draft"}
-              </button>
+          <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-4 w-full rounded-xl bg-[var(--surface-1)] py-1 sm:static">
+            {youtubeDecision ? (
+              <p className="mb-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere] sm:mb-0"
+                data-testid="youtube-decision">{!review.live ? "Simulation · " : ""}{youtubeDecision}</p>
             ) : null}
-            <button
-              type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
-              onClick={() => void approveAndPost()}
-              disabled={!approveEnabled}
-              data-testid="social-approve-and-post"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
-            </button>
-            <button
-              type="button"
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden
-              disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
-            />
+            <div className="flex items-stretch justify-end gap-2">
+              {isOwner && activePost.approval?.status === "pending" ? (
+                <button type="button" className="sb-btn-secondary min-h-11 shrink-0 px-3 text-sm"
+                  disabled={!canEditDraft || !changedDraft || !drafts.some(row => row.enabled) ||
+                    Boolean(youtube?.enabled && (youtube.youtubeChoosingUpload || youtube.youtubeRelease) && youtubeProblem)}
+                  onClick={() => void saveDraft()}>
+                  {busy === "save" ? "Saving…" : "Save draft"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
+                onClick={() => void approveAndPost()}
+                disabled={!approveEnabled}
+                data-testid="social-approve-and-post"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable"
+                  : scheduling ? review.live ? "Approve & schedule YouTube" : "Simulate YouTube schedule" : "Approve & post"}
+              </button>
+              <button
+                type="button"
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
+              />
+            </div>
           </div>
-          {isOwner && artistId && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
+          {isOwner && artistId && !hideMetricool && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
             <MetricoolCopy
               key={JSON.stringify([artistId, activePost.id, activePost.approvalRequestId, activePost.reviewFingerprint])}
               artistId={artistId}
@@ -834,8 +914,13 @@ export function SocialClient({
                   {post.note}
                 </button>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {post.status} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
+                  {postStatusText(post.status)} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
                 </p>
+                {post.targets.filter((row) => row.youtube).map((row) => (
+                  <p key={row.id} className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]" data-testid="youtube-recent-status">
+                    YouTube: {socialReceiptLabel(row.youtube?.approvalMismatch ? { status: "unknown", externalPostId: null } : row)}. {youtubeResultDetail(row)}
+                  </p>
+                ))}
                 {post.sendLogs.length ? (
                   <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
                     {post.sendLogs.slice(0, 6).map((log) => (
@@ -865,7 +950,7 @@ export function SocialClient({
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
           {[
             { provider: "meta" as const, label: "Facebook / Instagram", ready: workspace.connect.meta },
-            { provider: "youtube_publish" as const, label: "YouTube upload", ready: workspace.connect.youtube_publish }
+            { provider: "youtube_publish" as const, label: "YouTube", ready: workspace.connect.youtube_publish }
           ].map((row) => (
             <div key={row.provider} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <dt className="text-sm font-medium">{row.label}</dt>

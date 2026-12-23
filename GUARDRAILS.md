@@ -886,6 +886,35 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Show one labeled copy control only for exact shared captions. Keep each title, YouTube tags and visibility with its destination. Assert clipboard text, one vs three buttons, no shared action for divergent text and a disabled simulation-complete status in social-hub.spec.ts.
 - Confirm the shared clipboard result in a complete status message. Assert both the announcement and exact clipboard text on a phone in social-hub.spec.ts.
 
+## YouTube release choices
+- A saved pending draft must not lose visibility or substitute an upload for an existing video. Bind source and timing on save, recheck after reopening, and assert zero send logs before an explicit owner action in youtube-release.spec.ts.
+- A visibility change could upload the same video twice. Reuse a saved upload through videos.update with only the status part. Assert zero upload sessions and bytes in youtube-release.test.mjs.
+- An omitted status value is erased by videos.update. Read the video first and return every writable value, including audience and synthetic media. Compare the exact request body in youtube-release.test.mjs.
+- A pasted or foreign video ID could change a personal upload. Accept only a saved target ID, then require this band's live receipt, the same channel and a private video that was never published. Test every rejected record, and check that the browser request contains no video ID in youtube-release.spec.ts.
+- YouTube publishes at once when publishAt is in the past. Resolve the wall time at approval and execution, and check the clock before the update and each upload chunk. Keep the expired upload and daylight saving cases.
+- Two approvals could use one private upload. Claim the source with a unique column, release it only after a definite refusal, and keep it after an uncertain response. Test the double click and the competing claim.
+- A lost response looked like permission to try again. Read back once, record unknown when the answer is not conclusive, and let an owner check later. Require only GET calls and one send log in the check tests.
+- A request for public visibility is not proof. Count a video as posted only after YouTube reports public and processed. A passed schedule asks for a check. Cover Social, Approvals and Duder with the same receipt.
+- A provider preview cannot prove playback. Show restrictions separately and test a public check after its release time. Require a matching, processed public receipt even when a generic adapter says published.
+- A receipt for another video could mark this one live. Match the receipt's video ID to the saved target in youtube-receipt.test.mjs.
+- An upload-only login cannot change visibility. Stop before any provider call and show the reconnect step. Require manage scope and one matching channel even on the private default. Check again on session token refresh.
+- A standing Auto rule must never release a video. Stop on every enabled YouTube target before the rule is consulted.
+- An unlisted video ID is its link. Keep non-public IDs out of audit metadata and omit unlisted links from approval results. Use synthetic IDs and bytes in tests.
+- New status values would break an older API after a rollback. Store provider state in nullable JSON and keep the existing enum values.
+- Show channel, video, audience, action, date, time and zone before approval on a 390px screen. Keep the decision beside the sticky button and test both the upload and reuse paths in youtube-release.spec.ts.
+
+- Never identify a lost upload from title and time. No recorded ID means no association or automatic retry. Reject partial byte acknowledgments, early completion and foreign upload session locations in youtube-release.test.mjs.
+- Refuse replaying a visibility update after a 401. Verify metadata, channel, exact time, audience and state on readback. Treat missing reads, changed details and early public visibility as unconfirmed even when an ID exists.
+- Cross-band send fixtures need a per-destination posting mode. In social-credentials.test.mjs reject a legacy snapshot with zero provider calls before proving a current approval can only reach its own band.
+- A legacy approval test required a private watch URL. Keep its positive link assertion for confirmed public video only. In approval-response.test.mjs also reject IDs and links in historical, private, unlisted, processing, scheduled, simulated and mismatched results.
+- Older read endpoints returned unlisted video IDs. Follow the runbook release-data check before rollback. Preserve source claims and verify redacted Social and approval responses before restoring access.
+- A reference ID left a phone user unable to check playback. Show a watch link only for a confirmed public, processed, real result. Test the fixed YouTube origin, a 44px minimum tap area, and no links for unlisted, scheduled, uncertain or simulated receipts in the panel and phone suites.
+- Refreshing after reconnect must warn before discarding visibility or timing edits. In youtube-release.spec.ts dismiss first, verify the unchanged choice, then accept and check the saved private default and refreshed permissions.
+- Never let an unverified existing video selection fall through to uploading another file. Test missing scopes, stale sources and the actual account mode. Limit a scheduled batch to YouTube alone and reject duplicate channel targets and oversized metadata before approval.
+- Keep uncertain, historical and nonpublic video IDs out of the browser and public links out of unlisted approvals. Suppress superseded private receipts in Duder. Serialize the check with a claim so a stale read cannot replace a newer release.
+- Keep fallback titles intact at the 100-character boundary. Compare and send whole Unicode characters, including emoji. A missing live account mode requires a new review and zero send claims.
+- A second scheduler can duplicate a video. Keep Metricool handoff and sync away from native YouTube attempts, non-private choices and reused videos. Preserve simulated private copy workflows.
+
 ## Booking reply eligibility
 - Keep named dates as evidence. Only eligible invitations may supply a date for a hold. Recheck cancellations, revised times, fees, negation, quoted offers, opt-outs and automated replies in campaign-reply-read.test.mjs and logged-reply.test.mjs.
 - A vacancy created by another act is actionable only with a clear invitation and one eligible date. Reject ambiguous or mixed changes, including unrelated requests to take photos.

@@ -247,8 +247,10 @@ is the record, not a number frozen in this file.
   provider outcomes are never auto-retried.
 - **Gmail reply sync** stays off until restricted-scope Google requirements
   are met. YouTube read-only analytics and Spotify remain mock-only; YouTube
-  private video uploads run through the approval-gated Social adapter when
-  `SOCIAL_ADAPTER=real` and a publishing channel is connected.
+  video uploads run through the approval-gated Social adapter when
+  `SOCIAL_ADAPTER=real` and a publishing channel is connected. They stay private
+  unless an owner chooses unlisted, public now, or a scheduled release for that
+  approval. A release can reuse an earlier private upload without uploading again.
 - **Telegram** is outbound `sendMessage` plus inbound `/start` registration
   only (no command bot). Owner-only settings and tokens.
 - **Observability** ships dark. See [Privacy-first observability](#privacy-first-observability).

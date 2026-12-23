@@ -107,6 +107,7 @@ test("a multi-target post refuses before sending any target when another enabled
     tags: [],
     includeFacebookEvent: false,
     accountExternalId: "page-2",
+    accountAdapterMode: account2.adapterMode,
     accountLabel: "Second",
     accountVoiceKey: "stalemate"
   });
@@ -166,10 +167,9 @@ test("a missing band adapter mode cannot go live even when the server flag is re
 test("a missing account adapter mode cannot send through a live adapter", async () => {
   const h = harness();
   delete h.target.account.adapterMode;
-  const result = await execute(h);
+  await assert.rejects(execute(h), /Account posting mode changed/);
   assert.equal(h.calls.length, 0, "the live adapter stub is not used");
-  assert.equal(h.post.sendLogs[0].adapterMode, "mock");
-  assert.equal(result.executionResult.results[0].posted, false);
+  assert.equal(h.post.sendLogs.length, 0, "a mode change must stop before the claim");
 });
 
 test("a platform id recorded after the read snapshot survives a later send attempt", async () => {

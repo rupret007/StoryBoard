@@ -23,6 +23,22 @@ field validation. Preserve that distinction when continuing.
 
 ## Delivery state (what already exists)
 
+### YouTube release choices
+
+An owner can keep a video private or unlisted, publish it now, or schedule a
+public release, for a new upload or an earlier private upload made by BandDuder.
+Private stays the default for every new and existing draft. Provider readback
+decides what Social, Approvals and Duder report. Rules:
+[`SOCIAL_MANAGER_PLAN.md`](SOCIAL_MANAGER_PLAN.md#youtube-data-api-v3). Deploy,
+rollback and live check:
+[runbook](developer-runbook.md#youtube-release-choices). Files:
+`packages/shared/src/schemas/youtube-release.ts`,
+`packages/shared/src/social/youtube-receipt.ts`,
+`apps/api/src/social/youtube-video.ts`, `social-adapters.ts`,
+`social-execution.service.ts`, and
+`apps/web/src/app/(app)/social/youtube-release-panel.tsx`. Not done here: any
+real provider call, deployment, or live release. Live verification is pending.
+
 ### Social status
 
 Ask StoryBoard answers a social status question from this band's existing

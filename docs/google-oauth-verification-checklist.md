@@ -29,8 +29,12 @@ Source: `apps/api/src/integrations/google-oauth.constants.ts` and
 | `https://www.googleapis.com/auth/gmail.readonly` | Optional inbox reading (reply checks) | **Restricted** | Restricted-scope review plus annual security assessment |
 | `https://www.googleapis.com/auth/calendar.events` | Hold events from an approved `calendar_hold_batch` | Sensitive | Sensitive-scope review |
 | `https://www.googleapis.com/auth/drive.file` | Files BandDuder creates (`drive_ensure_folder`) | Non-sensitive | Brand verification only |
-| `https://www.googleapis.com/auth/youtube.upload` | Approved YouTube uploads | Sensitive | Sensitive-scope review |
-| `https://www.googleapis.com/auth/youtube.readonly` | Read the connected channel id | Sensitive | Sensitive-scope review |
+| `https://www.googleapis.com/auth/youtube.force-ssl` | Approved uploads, visibility and schedule changes, and reading the connected channel and its videos back | Sensitive | Sensitive-scope review |
+
+Connections made before the YouTube release choices hold `youtube.upload` and
+`youtube.readonly`. Ask the owner to reconnect before any real upload or
+visibility change, including the private default. No existing upload changes
+visibility when a channel is connected.
 
 Before submitting, re-check each scope's class in the Google Cloud console.
 Google reclassifies scopes from time to time, and the console is the source of truth.

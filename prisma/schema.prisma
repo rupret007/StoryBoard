@@ -2590,6 +2590,12 @@ model SocialPostTarget {
   externalPostUrl       String?
   isDraftOnly           Boolean            @default(false)
   lastError             String?
+  /// Owner-approved YouTube visibility, wall-clock time and zone. Null means a private upload.
+  youtubeRelease        Json?
+  /// Last state read back from YouTube. Never written from the request alone.
+  youtubeReceipt        Json?
+  /// Prior private upload this release reuses. Unique, so one upload cannot back two releases.
+  youtubeSourceTargetId String?            @unique
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
   post                  SocialPost         @relation(fields: [postId], references: [id], onDelete: Cascade)

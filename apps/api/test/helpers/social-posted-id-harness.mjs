@@ -17,7 +17,7 @@ export function postedIdHarness({ role = "owner", deliveryState = "published", m
     sourceKey: "social_post:post", approvedAt: new Date(), approvedBy: "owner@example.invalid",
     executionAttemptedAt: new Date(), payload: { adapterMode: mode, postId: "post", voiceKey: "stalemate", targets: [{
       targetId: "target", platform: "facebook", enabled: true, caption: target.caption, tags: [],
-      includeFacebookEvent: false, accountExternalId: "page", accountLabel: "Stalemate", accountVoiceKey: "stalemate"
+      includeFacebookEvent: false, accountExternalId: "page", accountAdapterMode: mode, accountLabel: "Stalemate", accountVoiceKey: "stalemate"
     }] } };
   approval.revision = 1; approval.executionClaimId = null;
   approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };

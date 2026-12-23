@@ -20,11 +20,13 @@ export type SocialReceiptLog = {
  */
 export function projectSocialReceiptOutcome(log: SocialReceiptLog): string {
   if (log.adapterMode === "mock" && log.externalPostId) return "simulated";
-  if (log.externalPostId && log.platform === "youtube" && log.outcome === "sent") return "private_upload";
-  if (log.externalPostId && log.platform === "tiktok" && (log.outcome === "sent" || log.outcome === "draft_only")) return "processing";
   const summary = log.requestSummary && typeof log.requestSummary === "object" && !Array.isArray(log.requestSummary)
     ? log.requestSummary as Record<string, unknown>
     : {};
+  // YouTube is public only when a readback after the send said so.
+  if (log.externalPostId && log.platform === "youtube" && log.outcome === "sent" &&
+    (log.adapterMode !== "real" || summary.youtubeState !== "public")) return "private_upload";
+  if (log.externalPostId && log.platform === "tiktok" && (log.outcome === "sent" || log.outcome === "draft_only")) return "processing";
   if (log.outcome === "sent" && (log.adapterMode !== "real" || summary.deliveryState !== "published")) return "unknown";
   return log.outcome;
 }
@@ -49,6 +51,9 @@ export function socialReceiptLabel(target: SocialReceiptTarget): string {
   switch (target.status) {
     case "simulated": return "Simulated - nothing sent";
     case "private_upload": return "Private upload - not public";
+    case "youtube_scheduled": return "Scheduled on YouTube - confirmed, not public yet";
+    case "youtube_release_due": return "Release time passed - check YouTube to confirm it is public";
+    case "youtube_unlisted": return "Unlisted on YouTube - not public";
     case "processing": return "Processing - publication unconfirmed";
     case "draft_only": return "Inbox draft - finish in TikTok";
     case "scheduled_in_metricool": return "Scheduled in Metricool - not posted from BandDuder";

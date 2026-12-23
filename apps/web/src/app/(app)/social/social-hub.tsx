@@ -60,7 +60,7 @@ export function SocialHub({
             disabled={tab === "compose" && id !== tab && reviewState === "busy"}
             onClick={() => {
               if (tab === "compose" && id !== tab && reviewState === "dirty" &&
-                  !window.confirm("Discard unsaved caption and destination changes?")) return;
+                  !window.confirm("Discard unsaved changes to captions, destinations, visibility or release time?")) return;
               if (id === "launch") setLaunchOpened(true);
               setTab(id);
             }}
