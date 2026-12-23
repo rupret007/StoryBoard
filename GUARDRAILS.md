@@ -6,6 +6,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
 ## Hey Duder
+- A frame callback could run before the shortcut answer mounted. Move focus after the answer renders only when the user has not moved elsewhere. Exercise shortcut focus twice around the access-denied recovery.
+- “Twenty one days” could shrink to one day and “less than” could become a minimum. Parse the entire duration after the reply question. Ask for clarification on unsupported bounds, compound numbers and “ago”. Test both question paths and keep unrelated follow-ups separate.
 - Home lost the pitch topic after a network failure. Hide the previous answer but keep the topic during a retry. Interrupt a nine-day follow-up and assert the actual retried request is a pitch read.
 - “Two weeks or more” defaulted to seven days. Verify fourteen days for the question and follow-up. Suggest an explicit minimum age for an unsupported strict cutoff.
 - “The last week” lost the topic without an explicit number. Share duration parsing between initial and follow-up questions. Test a single implied week, a day, unsupported months and years, strict cutoffs and unrelated actions. Verify a month correction makes no new request on the phone.

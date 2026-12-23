@@ -3,7 +3,7 @@
 import { DUDER_LABELS, pitchWindowDays, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
 import { InlineApprovalCard } from "@/components/approval-card/inline-approval-card";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { BookingRequestEditor } from "./booking-request-editor";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
@@ -11,6 +11,7 @@ import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = "default" }: { artistId: string; artistName?: string; savedChat?: boolean; variant?: "default" | "home" }) {
   const input = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLDivElement>(null);
+  const focusAnswer = useRef(false);
   const home = variant === "home";
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AskStoryBoardAnswer | null>(null);
@@ -20,6 +21,12 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"ask" | "draft" | null>(null);
   const api = scopedApiFetch(artistId);
+
+  useEffect(() => {
+    if (!focusAnswer.current) return;
+    focusAnswer.current = false;
+    if (document.activeElement === document.body) status.current?.focus();
+  }, [result]);
 
   function handleFailure(failure: unknown, fallback: string) {
     if (failure instanceof ApiHttpError && (failure.status === 401 || failure.status === 403)) {
@@ -60,12 +67,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
       }
       setAsked(text);
       if (!home && !answer.bookingPlan) setQuestion("");
+      focusAnswer.current = fromShortcut && !answer.bookingPlan;
       setResult(answer);
-      if (fromShortcut && !answer.bookingPlan) {
-        requestAnimationFrame(() => {
-          if (document.activeElement === document.body) status.current?.focus();
-        });
-      }
       setApprovalId(answer.approvalCard?.approvalId ?? answer.approvalId ?? null);
     } catch (failure) {
       handleFailure(failure, "I couldn’t check the latest records. Try again when you’re connected.");

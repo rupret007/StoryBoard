@@ -1104,3 +1104,13 @@ test("reply windows without a count never go to overview or silently substitute 
     assert.deepEqual(askIntent(q), { kind: "clarify_window" }, q);
   }
 });
+
+test("a pitch minimum is never the opposite bound or the tail of a spoken number", () => {
+  for (const window of ["in twenty one days", "in twenty-one days", "in less than two weeks", "within 10 days",
+    "in over two weeks", "over two weeks", "in 2 weeks or less", "two weeks ago", "in one hundred and two days"]) {
+    for (const stem of ["Which venues haven't replied", "Who hasn't answered"]) {
+      const text = stem + " " + window + "?";
+      assert.deepEqual(askIntent(text), { kind: "clarify_window" }, text);
+    }
+  }
+});

@@ -26,27 +26,22 @@ export type AskStoryBoardAnswer = {
   mode: "deterministic" | "openai";
 };
 
-/** Use the same trailing duration for a first pitch question and its short follow-up. */
-export function pitchWindow(input: string) {
-  const text = stripDuderGreeting(input).toLowerCase().replace(/\s+/g, " ").replace(/[?!.]+$/, "").trim();
-  const match = /(?:^| )(?:(?:in|for|after|over) )?(?:((?:(?:the|this) )?(?:last|past)|more than|at least) )?(?:([a-z]+|[+-]?\d+(?:\.\d+)?) )?(days?|weeks?|months?|years?)(?: or more)?$/.exec(text);
-  if (!match) return null;
-  const subject = text.slice(0, match.index);
+/** Parse the entire minimum age, never just the last part of a number or comparison. */
+export function pitchWindowDays(input: string): number | "clarify" | null {
+  const text = stripDuderGreeting(input).toLowerCase().replace(/\s+/g, " ").replace(/[?!.]+$/, "").trim()
+    .replace(/^(?:what about|how about|make it) /, "");
+  const match = /^(?:(?:in|for|after) |over (?=(?:the |this )?(?:last|past) ))?(?:((?:(?:the|this) )?(?:last|past)|at least) )?(?:([a-z]+|[+-]?\d+(?:\.\d+)?) )?(days?|weeks?|months?|years?)(?: or more)?$/.exec(text);
+  if (!match) {
+    // A duration with an unsupported comparison needs a correction. Leave other subjects alone.
+    const duration = /^(?:in|for|after|over|under|within|less|more|fewer|at|up|the|this|last|past|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+(?:ty|teen)|[+-]?\d+)\b/.test(text);
+    return duration && /\b(?:days?|weeks?|months?|years?)(?: ago| or less| or more)?$/.test(text) ? "clarify" : null;
+  }
   const [, modifier, count, unit] = match;
-  // "The last week" implies one. A month has no fixed day count. Never guess a strict cutoff.
   const implied = modifier && /(?:last|past)$/.test(modifier) && (unit === "week" || unit === "day");
   const number = count ?? (implied ? "one" : "");
   const words = ["a","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
   const amount = number === "a" ? 1 : /^\d+$/.test(number) ? Number(number) : words.indexOf(number);
   const days = amount * (unit?.startsWith("week") ? 7 : 1);
-  if (modifier === "more than" || !unit || !/^(day|week)/.test(unit) || days < 1 || days > 365) {
-    return { subject, days: "clarify" as const };
-  }
-  return { subject, days };
-}
-
-/** Only carry the topic when there is no new question or action. */
-export function pitchWindowDays(input: string): number | "clarify" | null {
-  const window = pitchWindow(input);
-  return window && ["", "what about", "how about", "make it"].includes(window.subject) ? window.days : null;
+  if (!unit || !/^(day|week)/.test(unit) || days < 1 || days > 365) return "clarify";
+  return days;
 }

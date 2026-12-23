@@ -615,3 +615,12 @@ test("reply follow-ups accept an implied single week and clarify ambiguous windo
     assert.equal(shared.pitchWindowDays(value), null, value);
   }
 });
+
+test("a follow-up does not invert a comparison or read only the final word of a number", () => {
+  for (const text of ["in twenty one days", "less than two weeks", "within 10 days", "over two weeks",
+    "in over two weeks", "two weeks ago", "two weeks or less", "one hundred and two days"]) {
+    assert.equal(shared.pitchWindowDays("What about " + text + "?"), "clarify", text);
+  }
+  assert.equal(shared.pitchWindowDays("What about at least 14 days?"), 14);
+  assert.equal(shared.pitchWindowDays("What about our next show in two weeks?"), null);
+});

@@ -152,6 +152,7 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await page.reload();
     await button("Who hasn’t answered?").click();
     await expect(panel).toContainText("7 days old");
+    await expect(panel.getByRole("status")).toBeFocused();
     const switcher = page.getByRole("combobox", { name: "Band", exact: true });
     await switcher.selectOption(sourceArtistId);
     await expect(switcher).toHaveValue(sourceArtistId);
