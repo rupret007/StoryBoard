@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createLaunchState, draftLaunchCopy, editLaunch, editLaunchCopy, launchBrief, launchKeys, launchPreflight
+} from "../dist/index.js";
+
+const now = Date.parse("2032-12-20T22:59:59Z");
+const idea = { title: "Back Steps", hook: "They’re playing on the stairs!", local: "2032-12-20T17:00", watch: "@ExampleAct" };
+
+function ready(personal = false) {
+  const state = editLaunch(createLaunchState("America/Chicago"), { ...idea, personal });
+  const profiles = { youtube: "@ExampleAct", instagram: "@example.act", facebook: "Example Act", personal: "One member" };
+  for (const key of launchKeys(state.fields)) {
+    const profile = profiles[key];
+    state.targets[key] = { intended: profile, observed: profile.toLowerCase(), clear: true };
+  }
+  return { ...state, sharingChecked: true, teaserChecked: true };
+}
+const ids = state => launchPreflight(state, now).issues.map(i => i.id);
+
+test("one idea yields distinct editable launch drafts without a show, accounts or a model", () => {
+  const state = ready();
+  assert.deepEqual(launchKeys(state.fields), ["youtube", "instagram", "facebook"]);
+  assert.equal(new Set(Object.values(state.copy)).size, 4);
+  assert.deepEqual(state.copy, draftLaunchCopy(state.fields));
+  assert.deepEqual(ids(state), []);
+  const brief = launchBrief(state, "owner", now);
+  assert.match(brief, /5:00 PM CST \(America\/Chicago\)/);
+  assert.match(brief, /Full video/);
+  assert.match(brief, /Vertical teaser/);
+  assert.doesNotMatch(brief, /member share|posted|scheduled successfully/i);
+  const extended = launchBrief(ready(true), "owner", now);
+  assert.match(extended, /Optional member share/);
+  assert.match(extended, /I wanted to share/);
+});
+
+test("a hook change refreshes untouched text, preserves edits, and clears all confirmations", () => {
+  const state = ready(true);
+  const custom = "They'Re playing   on the STAIRS. A different edit.";
+  state.copy.facebook = custom;
+  state.fields.external = "They’re playing on the stairs!";
+  state.externalChecked = true;
+  const started = editLaunch(state, { hook: "On the roof" });
+  const revised = editLaunch(started, { hook: "On the roof this time." });
+  assert.equal(revised.fields.retired, idea.hook);
+  assert.equal(revised.copy.facebook, custom);
+  for (const k of ["youtube", "instagram", "personal"]) assert.match(revised.copy[k], /On the roof/);
+  assert.ok(ids(revised).includes("retired-facebook"));
+  assert.ok(ids(revised).includes("retired-external"));
+  assert.ok(Object.values(revised.targets).every(row => !row.clear));
+  for (const field of ["teaserChecked", "externalChecked", "sharingChecked"]) assert.equal(revised[field], false);
+  const manual = editLaunchCopy(ready(), "youtube", "A second take.");
+  assert.equal(launchBrief(manual, "owner", now), "");
+  assert.equal(manual.teaserChecked, false);
+  assert.ok(Object.values(manual.targets).every(row => !row.clear));
+});
+
+test("an unrelated linked profile, duplicate member, stale handle, empty queue check or extra story blocks the handoff", () => {
+  for (const [id, mutate] of [
+    ["profile-facebook", s => { s.targets.facebook.observed = "Member page"; }],
+    ["profile-facebook", s => { s.targets.facebook.observed = ""; }],
+    ["profile-youtube", s => { s.targets.youtube.observed = "@Examp\u200BleAct"; }],
+    ["duplicate", s => { s.targets.personal = { ...s.targets.instagram }; }],
+    ["channel", s => { s.fields.watch = "@DifferentGroup"; }],
+    ["queue-instagram", s => { s.targets.instagram.clear = false; }],
+    ["sharing", s => { s.sharingChecked = false; }],
+    ["teaser", s => { s.teaserChecked = false; }],
+    ["external", s => { s.fields.external = "Recheck this version"; }],
+    ["watch", s => { s.fields.watch = "https://example.invalid/private"; }],
+    ["link-facebook", s => { s.copy.facebook = "Watch youtu.be/nonpublic"; }],
+    ["description", s => { s.copy.youtube = "🎸".repeat(1251); }]
+  ]) {
+    const state = ready(true);
+    mutate(state);
+    assert.ok(ids(state).includes(id), id);
+    assert.equal(launchBrief(state, "owner", now), "");
+  }
+});
+
+test("the clock is checked at handoff, including daylight-saving gaps and overlaps", () => {
+  assert.equal(launchBrief(ready(), "owner", now + 1000), "");
+  for (const patch of [{ timeZone: "" }, { timeZone: "Never/Here" }, { local: "2033-03-13T02:30" },
+    { local: "2033-11-06T01:30" }, { local: "2032-12-20T16:59" }]) {
+    const state = ready();
+    Object.assign(state.fields, patch);
+    assert.ok(ids(state).includes("time"));
+    assert.equal(launchBrief(state, "owner", now), "");
+  }
+});
+
+test("assistant prompts omit profiles, schedules, pasted drafts, sensitive links and contact details", () => {
+  const state = ready();
+  state.fields.hook = "One more take! write@example.invalid 202-555-0123 @stagecrew https://example.invalid/secret?x=test " +
+    ["sk", "proj", "fakeCredential0001"].join("-") + " Bearer fakeCredential0002 token=fakeCredential0003";
+  state.fields.external = "External private copy";
+  state.copy.facebook = "Private caption";
+  const prompt = launchBrief(state, "assistant", now);
+  assert.match(prompt, /One more take!/);
+  assert.match(prompt, /Do not post/);
+  assert.match(prompt, /\[redacted\]/);
+  assert.doesNotMatch(prompt, /stagecrew|write@|555|example|secret|fakeCredential|external private|private caption|2032|Chicago/i);
+});

@@ -41,6 +41,36 @@ guides that day.
   record a pasted analytics snapshot. Those writes do not publish. The Social
   page is the only publish path.
 
+## Video launch from one idea
+
+Open **Social → Video launch** to prepare a full video and two posts using
+the same teaser, one for each band profile. No show, connected account or model
+key is needed. A member can also prepare a separate first-person share. Nothing
+in this planner creates a drop, invokes Auto, approves a post or books a slot.
+
+1. Supply the title, opening line and earliest public time with zone. The
+   optional destination in the teaser is a public channel handle.
+2. Review each draft. A revised opening updates untouched text. Check a retired
+   phrase against custom edits and any pasted external draft. Watch the actual
+   teaser to verify the opening text.
+3. Compare the intended profile with the one shown in each composer. Check the
+   page, linked profiles, Stories, existing uploads, drafts and scheduled queue.
+   These are human checks. Matching labels do not establish provider identity.
+4. Copy the exact owner brief after review. An optional assistant prompt uses
+   just the title and opening line with common sensitive patterns removed.
+   Read the preview for names and private details before sharing it. No model
+   call or API credential is required. The existing connected caption tool is
+   a separate flow.
+
+Drafts last through Social tab switches within the same band. Leaving the page
+can lose the draft. Store any needed brief privately before leaving. Verify
+the actual platform status before any manual handoff or retry. Keep a replacement
+on hold until the earlier queue entry is accounted for. Wait for the public
+video and embedding permission before enabling a website player.
+
+Rollback removes the planner tab and its in-memory helpers. No migration,
+provider configuration or queue action is involved.
+
 ## Official limits and permissions (verified 2026-10-15)
 
 ### Facebook Pages (Graph API v23.0)
