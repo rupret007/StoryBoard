@@ -197,19 +197,26 @@ test("phone review keeps the edited caption and disabled networks after reopenin
     await page.screenshot({ path: "e2e-artifacts/mobile-390/social-review-" + name + ".png", scale: "css" });
   };
   await capture("edited");
-  for (const name of ["Refresh status", note]) {
+  for (const name of ["Refresh status", note, "Inbox"]) {
     let prompted = false;
     page.once("dialog", async dialog => {
       prompted = dialog.message().includes("Discard");
       await dialog.dismiss();
     });
-    await page.getByRole("button", { name, exact: true }).click();
+    await page.getByRole(name === "Inbox" ? "tab" : "button", { name, exact: true }).click();
     expect(prompted).toBe(true);
     await expect(caption).toHaveValue(edited);
     await expect(toggle("Instagram")).not.toBeChecked();
   }
   await page.getByRole("button", { name: "Save draft", exact: true }).click({ timeout: 5000 });
   await expect(page.getByRole("status").filter({ hasText: /draft saved/i })).toBeVisible();
+  await page.getByRole("tab", { name: "Inbox", exact: true }).click();
+  await page.getByRole("tab", { name: "Compose", exact: true }).click();
+  await page.getByRole("button", { name: note, exact: true }).click({ timeout: 5000 });
+  await expect(caption).toHaveValue(edited);
+  await expect(toggle("Instagram")).not.toBeChecked();
+  await expect(toggle("YouTube")).not.toBeChecked();
+  await capture("tab-return");
   await page.reload();
   await page.getByRole("button", { name: note, exact: true }).click();
   await expect(caption).toHaveValue(edited);

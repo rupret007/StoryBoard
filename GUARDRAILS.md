@@ -6,6 +6,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The agent test double assumed every opportunity query used a stage list. Keep the negotiation and date window queries distinct. The agent open dates test in `booking-agent-tick.test.mjs` covers holds through their final day, expired and undated expiries, offers, confirmed dates and other bands.
 
 ## Social draft review
+- Compose held a separate list that disappeared on a round trip through Inbox. Keep the updated list in the band-scoped hub, protect unsaved tab changes and test the saved draft on tab return before reloading the page.
 - Refresh and reopening a post replaced unsaved edits. Ask before replacing a changed review. The phone test dismisses each prompt and checks both caption and account choices. The controlled automation integration test enables Auto after a save and checks that neither direct evaluation nor a sweep posts the edit.
 - The post guard also checks for an active save. Keep that exclusion in the existing one-shot assertion in `social-already-posted.test.mjs` alongside posting and uncertain outcomes.
 - Bottom navigation covered actions that were technically in the viewport. Reserve the phone tab bar and safe area. The phone reopen test checks actual tap targets at both edges of Save draft and Approve before and after reopening.

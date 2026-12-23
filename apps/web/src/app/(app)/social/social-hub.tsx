@@ -39,6 +39,7 @@ export function SocialHub({
   tab?: string | undefined;
 }) {
   const [workspace, setWorkspace] = useState(initial);
+  const [reviewState, setReviewState] = useState<"dirty" | "busy" | "clean">("clean");
   const linkedTab = TABS.find(([id]) => id === requestedTab)?.[0];
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
   return (
@@ -53,14 +54,19 @@ export function SocialHub({
             aria-selected={tab === id}
             aria-controls={`social-panel-${id}`}
             className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${tab === id ? "bg-[var(--accent)] text-slate-950" : "border border-[var(--border)] text-[var(--text-primary)]"}`}
-            onClick={() => setTab(id)}
+            disabled={tab === "compose" && id !== tab && reviewState === "busy"}
+            onClick={() => {
+              if (tab === "compose" && id !== tab && reviewState === "dirty" &&
+                  !window.confirm("Discard unsaved caption and destination changes?")) return;
+              setTab(id);
+            }}
           >
             {label}
           </button>
         ))}
       </div>
       <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
-        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} showAccounts={false} /> : null}
+        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} setWorkspace={setWorkspace} onReviewState={setReviewState} showAccounts={false} /> : null}
         {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
         {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} /> : null}
         {tab === "analytics" && artistId ? (
