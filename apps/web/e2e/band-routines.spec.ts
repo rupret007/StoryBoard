@@ -197,3 +197,53 @@ test("cancel, empty clarification and mocked failure or denied states stay inspe
     data: { artistId: band.sourceArtistId }
   });
 });
+
+test("a slow start cannot accept and then lose a routine sentence", async ({ page }) => {
+  const band = await dedicatedBand(page, `Routine Start ${Date.now()}`);
+  let resume!: () => void;
+  const loading = new Promise<void>((resolve) => { resume = resolve; });
+  const scripts = /\/_next\/static\/.*\.js(?:\?.*)?$/;
+  await page.route(scripts, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  const listPath = apiPath("/routines");
+  let releaseList!: () => void;
+  const waitingForList = new Promise<void>((resolve) => { releaseList = resolve; });
+  await page.route(listPath, async (route) => {
+    if (route.request().method() === "GET") await waitingForList;
+    await route.continue();
+  });
+  const box = page.getByLabel("Routine sentence");
+  const review = page.getByRole("button", { name: "Review routine" });
+  try {
+    await page.goto("/duder/routines", { waitUntil: "commit" });
+    await expect(box).toBeVisible();
+    await expect(box).toBeDisabled();
+    await expect(review).toBeDisabled();
+    await expect(box).toHaveAttribute("placeholder", "Loading routine editor…");
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({ path: `${dir}/routine-loading.png`, scale: "css" });
+    resume();
+    await expect(box).toBeEditable();
+    await box.fill(sentence);
+    await expect(review).toBeEnabled();
+    await expect(page.getByText("Loading routines.", { exact: true })).toBeVisible();
+    releaseList();
+    await expect(page.getByText("No routines yet")).toBeVisible();
+    await expect(box).toHaveValue(sentence);
+    await expect(review).toBeEnabled();
+    await noOverflow(page);
+    await tapTargets(page);
+    await page.screenshot({ path: `${dir}/routine-entered.png`, scale: "css" });
+  } finally {
+    resume();
+    releaseList();
+    await page.unroute(scripts);
+    await page.unroute(listPath);
+    const restored = await page.request.post(`${api}/auth/session/artist`, {
+      headers: { origin: web }, data: { artistId: band.sourceArtistId }
+    });
+    expect(restored.ok()).toBe(true);
+  }
+});
