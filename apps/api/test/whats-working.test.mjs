@@ -35,6 +35,13 @@ function delivery(band, index, { kind = "venue", capacity = 120, stage = "outrea
   };
 }
 
+// The band key belongs to the fixture and is absent from the database projection.
+function selectedDelivery(row) {
+  const result = { ...row };
+  delete result.band;
+  return result;
+}
+
 /**
  * A fake Prisma client holding two bands' rows. It filters by `artistId` the
  * way Postgres would and records every query so the test can check scoping.
@@ -47,8 +54,8 @@ function fakeDb(deliveries, audits) {
     bookingCampaignDelivery: {
       findMany: async (args) => {
         calls.push(["bookingCampaignDelivery", args.where, args.select.recipient.select.replies.where]);
-        return deliveries.filter((row) => row.band === args.where.artistId).map(({ band: _band, ...row }) => ({
-          ...row,
+        return deliveries.filter((row) => row.band === args.where.artistId).map((row) => ({
+          ...selectedDelivery(row),
           recipient: { ...row.recipient, replies: row.recipient.replies.filter((reply) => reply.band === args.select.recipient.select.replies.where.artistId) }
         }));
       }
@@ -145,7 +152,7 @@ test("the capped window reads the newest pitches, and each recipient keeps its f
       findMany: async (query) => {
         args = query;
         // Postgres honours orderBy desc: newest first.
-        return [...rows].sort((a, b) => +b.sentAt - +a.sentAt).map(({ band: _band, ...row }) => row);
+        return [...rows].sort((a, b) => +b.sentAt - +a.sentAt).map(selectedDelivery);
       }
     },
     auditEvent: { findMany: async () => [] }
@@ -170,4 +177,31 @@ test("Home and venue learning exclude simulations, missing proof, mismatched mes
   const db = fakeDb(deliveries, []);
   assert.equal((await loadWhatsWorking(db, "band-a", "UTC")).pitches, 1);
   assert.equal((await learningMod.loadOutcomeLearning(db, "band-a", "UTC")).pitches, 1);
+});
+
+test("learning keeps reported pitches separate from test drafts, sample addresses and misbound campaigns", async () => {
+  const row = delivery("band-a", 1);
+  row.status = "drafted";
+  row.sentAt = null;
+  row.attemptedAt = sentAt;
+  row.providerMessageId = null;
+  row.approval.actionType = "outbound_email_batch";
+  const payload = row.approval.payload;
+  payload.campaign.deliveryMode = "draft_only";
+  payload.executionResult = { gmailMode: "mock", drafts: [{ draftId: "mock-draft-1", providerMode: "mock" }] };
+  const db = fakeDb([row], []);
+  const pitches = async () => (await loadWhatsWorking(db, "band-a", "UTC")).pitches;
+  assert.equal(await pitches(), 0, "recipient status alone cannot validate a simulation");
+  row.recipient.manualSendReportedAt = new Date(+sentAt + 86400000);
+  assert.equal(await pitches(), 1, "a person may report an independent send to a real address");
+  payload.drafts[0].message.to = "buyer@example.test";
+  assert.equal(await pitches(), 0, "a report never promotes sample data");
+  payload.drafts[0].message.to = "buyer@club.live";
+  payload.campaign.recipients[0].recipientId = "a-sibling";
+  assert.equal(await pitches(), 0, "never borrow another recipient's report");
+  payload.campaign.recipients[0].recipientId = row.recipient.id;
+  row.recipient.manualSendReportedAt = null;
+  assert.equal(await pitches(), 0, "undo removes the only evidence");
+  payload.executionResult = { gmailMode: "real", drafts: [{ draftId: "real", providerMode: "real" }] };
+  assert.equal(await pitches(), 1, "preserve a real initial draft marked sent in the recipient history");
 });

@@ -1,4 +1,4 @@
-import { verifiedPitchForMetrics } from "./booking-send-evidence";
+import { initialDraftForLearning, verifiedPitchForMetrics } from "./booking-send-evidence";
 import { createHash } from "node:crypto";
 import {
   learnOutcomes, outcomeBooked, outcomeVenueType, whatsWorking,
@@ -84,8 +84,10 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
     const recipient = delivery.recipient;
     if (seen.has(recipient.id)) continue;
     // A failed or simulated row must never consume the first-pitch slot.
-    if (delivery.status === "sent" &&
-        !verifiedPitchForMetrics(delivery, artistId, recipient.campaign.id, recipient.id)) continue;
+    const counts = delivery.status === "sent"
+      ? verifiedPitchForMetrics(delivery, artistId, recipient.campaign.id, recipient.id)
+      : initialDraftForLearning(delivery, artistId, recipient.campaign.id, recipient.id, !!recipient.manualSendReportedAt);
+    if (!counts) continue;
     seen.add(recipient.id);
     const sentAt = pitchedAt(delivery);
     const subject = recipient.campaign.subjectTemplate.trim();

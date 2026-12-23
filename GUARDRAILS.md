@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking pitch receipts
+- A simulated pitch gained credit from a later reminder draft in both What’s working and venue learning. Only count eligible initial drafts with independent evidence. Keep reported sends reversible and exclude reserved destinations. The mixed-history database test in outcome-learning and the report controls in whats-working exercise both paths.
 - The follow-up limit could show an unconfirmed outcome without including it in the evidence list. The shared market-pitch-desk draft-limit test requires matching evidence and no provider claim in the brief.
 - The phone screenshot showed two pitches in What’s working beside one receipt and a test. Use the same verified destination before counting provider mail for venue learning, preserve person-reported drafts and check both cards in market-pitch-source. The whats-working test covers unconfirmed and simulated outcomes.
 - An incomplete test profile stopped the two-show phone replay before reaching the campaign. In market-pitch-source create a complete fictional booking profile and require each setup response to succeed before checking the visible labels.

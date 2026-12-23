@@ -82,9 +82,34 @@ export function recipientSendEvidence<T extends { id: string; status: string; de
   return { ...recipient, sendEvidence };
 }
 
+function publicPitchDestination({ address, sample }: { address: string | null; sample: boolean }) {
+  return !sample && !!address && isDeliverableEmail(address) &&
+    !!safeExternalUrl("https://" + address.split("@")[1]);
+}
+
+/** The caller restricts drafts to reported sends or legacy recipients marked sent or answered. */
+export function initialDraftForLearning(
+  delivery: Delivery, artistId: string, campaignId: string, recipientId: string, reported: boolean
+) {
+  const { approval } = delivery;
+  if (delivery.status !== "drafted" || approval.artistId !== artistId ||
+      approval.actionType !== "outbound_email_batch") return false;
+  const payload = fields(approval.payload);
+  // Older manually marked drafts predate the saved envelope. Only the original
+  // empty object is a legacy case. Never downgrade a malformed batch to one.
+  if (payload === approval.payload && !Object.keys(payload).length) {
+    return approval.status === "approved" || approval.status === "executed";
+  }
+  if (approval.status !== "executed" || "followUp" in payload ||
+      fields(payload.campaign).deliveryMode !== "draft_only") return false;
+  if (!publicPitchDestination(bookingSendEvidence(delivery, artistId, campaignId, recipientId))) return false;
+  // A separate manual report describes a person's own action, including
+  // copying an offline draft. A mock draft by itself proves nothing.
+  return reported || fields(payload.executionResult).gmailMode === "real";
+}
+
 /** Count public destinations only, using the original draft instead of today's contact. */
 export function verifiedPitchForMetrics(delivery: Delivery, artistId: string, campaignId: string, recipientId: string) {
-  const { receipt, address, sample } = bookingSendEvidence(delivery, artistId, campaignId, recipientId);
-  return receipt === "verified" && !sample && !!address && isDeliverableEmail(address) &&
-    !!safeExternalUrl("https://" + address.split("@")[1]);
+  const evidence = bookingSendEvidence(delivery, artistId, campaignId, recipientId);
+  return evidence.receipt === "verified" && publicPitchDestination(evidence);
 }
