@@ -242,6 +242,9 @@ test("a phone explains stopped reminder dates and links to the right contact or 
   };
   await expect(paused).toContainText("This campaign has no future nights.");
   await expect(paused).toContainText("Example Bluebird Hall");
+  const actions = page.getByRole("region", { name: "Next booking actions" });
+  await expect(actions.getByRole("link", { name: "Add targets" })).toBeVisible();
+  await expect(actions).not.toContainText("caught up");
   await expect(page.getByRole("region", { name: "Follow up today" }).getByRole("button", { name: "Approve" })).toHaveCount(0);
   expect(await request("/booking-campaigns/follow-ups/today")).toHaveLength(0);
   const contact = paused.getByRole("link", { name: "View campaign contact" });

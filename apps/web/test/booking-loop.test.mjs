@@ -60,7 +60,10 @@ test("booking previews the first three actions and links to the full weekly loop
       } }
     }
   });
-  const markup = renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve({}) }));
+  const page = await BookingPage({ searchParams: Promise.resolve({}) });
+  assert.deepEqual(elements(page).filter(node => node.props.artistId === artistId).map(node => node.key),
+    ["today-test-band", "holds-test-band", "pipeline-test-band"]);
+  const markup = renderToStaticMarkup(page);
   assert.match(markup, /<section aria-labelledby="next-booking-actions"/);
   assert.match(markup, /href="\/booking\?tab=weekly-loop"[^>]*>See all/);
   assert.match(markup, /\/example\/offers[^]*?Example offers[^]*?\/example\/holds[^]*?\/example\/advance/);

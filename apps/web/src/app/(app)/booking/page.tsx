@@ -120,7 +120,7 @@ function NextBookingActions({ loop }: { loop: BookingLoop | null }) {
           </ul>
         ) : (
           <p className="mt-2 text-sm">
-            You&apos;re caught up. <Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking?tab=venues">Add targets</Link>
+            <Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking?tab=venues">Add targets</Link>
             {" or "}<Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking?tab=campaigns&from=weekly-loop#new-campaign">draft this week&apos;s batch</Link>.
           </p>
         )}
