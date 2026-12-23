@@ -632,6 +632,53 @@ Every stored OAuth secret (`IntegrationConnection.encryptedSecrets.blob`,
   also filters SecretBox blobs and Facebook and TikTok token shapes
   (`apps/api/test/integration-secrets-no-leak.test.mjs`).
 
+### YouTube release choices
+
+`GET /social/youtube/uploads` lists reusable private uploads from saved records
+(any member may read it). `POST /social/posts/:id/youtube-check` with
+`{ "targetId": "..." }` is an owner-only provider read. Dev login cannot use it.
+
+**Deploy**
+
+1. `pnpm db:generate`, then apply `20261223120000_youtube_release_visibility`. It
+   adds three nullable columns and one unique index to `SocialPostTarget`. It
+   publishes nothing and changes no existing row.
+2. Add `youtube.force-ssl` to the Google OAuth consent screen before deploying.
+   Connect requests only that scope for YouTube.
+3. Deploy the API, then the web app.
+4. Each owner with upload-only access must reconnect before any real upload,
+   even a private one. The app checks the channel and reads back the video.
+   Connecting changes no video. Re-review any old approval missing the account
+   mode before live execution.
+
+**Roll back**
+
+- Deploy the previous API and web. Leave the columns. The previous code ignores
+  them and reads every row, because no enum value was added. It shows scheduled
+  and unlisted videos as private uploads.
+- A rollback does not cancel a schedule. YouTube still publishes at the saved
+  time. Cancel it in YouTube Studio.
+- Drafts approved but not carried out with a release choice fail validation on
+  the previous API. Reject them and draft again.
+- `integrationsPaused` for a band stops releases and checks without a deploy.
+
+**Uncertain result.** Use **Check YouTube** on the Social page. Do not draft
+another upload first. Checks require a recorded video ID. If that was lost,
+inspect YouTube Studio on the approved channel. Never associate a video from
+title or time alone. A mismatch can mean an early release. Inspect it in
+Studio immediately. Check the current release, not a historical source row.
+
+**Saved drafts.** Save keeps the selected visibility and time on the pending
+review. It creates no provider job. Reopening a saved existing upload requires
+the owner to verify the video again. Recheck the channel, audience, time and
+zone before approval. Only the owner approval and execution path can release it.
+
+**Live verification (pending).** Use the next approved real release, never a
+test video or a repeat of an earlier one. Record the date, channel owner, choice,
+confirmed time and the readback after release in private notes. Keep links, IDs
+and media out of the repository. A release made in YouTube Studio does not verify
+this path.
+
 ### Rotate the integration secrets key
 
 The rotation script re-encrypts all three columns in batches. Each batch runs

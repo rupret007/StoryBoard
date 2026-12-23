@@ -1,3 +1,5 @@
+import { youtubeReleaseSchema } from "./youtube-release";
+export * from "./youtube-release";
 import { z } from "zod";
 import { SOCIAL_PLATFORMS, SOCIAL_VOICE_KEYS } from "../social/voice";
 
@@ -38,6 +40,9 @@ export const socialTargetEditSchema = z
     title: z.string().max(100).optional(),
     tags: z.array(z.string().trim().max(40)).max(15).optional(),
     includeFacebookEvent: z.boolean().optional(),
+    youtubeRelease: youtubeReleaseSchema.optional(),
+    /** Fingerprint of the existing video the owner reviewed. Required when reusing an upload. */
+    youtubeMetadataHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     selectedVariantIndex: z.number().int().min(0).max(4).optional()
   })
   .strict();
@@ -49,6 +54,9 @@ export const socialApproveAndPostSchema = z
     targets: z.array(socialTargetEditSchema).min(1).optional()
   })
   .strict();
+
+/** Names a saved target. A provider video ID is never accepted from the browser. */
+export const socialYouTubeCheckSchema = z.object({ targetId: z.string().trim().min(1).max(128) }).strict();
 
 export const socialSaveDraftSchema = socialApproveAndPostSchema.extend({
   expectedRevision: z.number().int().positive(),
@@ -91,6 +99,13 @@ export const socialPostBatchPayloadSchema = z
             facebookEventName: z.string().optional(),
             facebookEventStartsAt: z.string().optional(),
             facebookEventPlace: z.string().optional(),
+            youtubeRelease: youtubeReleaseSchema.optional(),
+            youtubePublishAt: z.string().datetime().optional(),
+            youtubeSourceVideoId: z.string().min(1).max(128).optional(),
+            youtubeMetadataHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+            youtubeMadeForKids: z.boolean().optional(),
+            // Legacy snapshots omit this field. Only simulated execution is safe for those.
+            accountAdapterMode: z.enum(["mock", "real"]).optional(),
             accountExternalId: z.string().optional(),
             accountLabel: z.string().optional(),
             accountVoiceKey: socialVoiceKeySchema.optional()

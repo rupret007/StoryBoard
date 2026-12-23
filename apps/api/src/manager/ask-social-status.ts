@@ -13,6 +13,10 @@ import {
   socialReceiptLabel,
   socialTargetReceiptStatus,
   projectSocialReceiptOutcome,
+  readYouTubeReceipt,
+  readYouTubeRelease,
+  youtubeReceiptDetail,
+  youtubeReceiptStatus,
   utcCalendarDateInputValue,
   type SocialStatusPanel,
   type SocialStatusSavedReferenceItem
@@ -59,6 +63,10 @@ export type SocialStatusTarget = {
   enabled?: boolean | null;
   /** The saved brand/account this target is bound to, if any. */
   accountId?: string | null;
+  youtubeRelease?: unknown;
+  youtubeSourceTargetId?: string | null;
+  /** Last state read back from YouTube. */
+  youtubeReceipt?: unknown;
 };
 
 export type SocialStatusLog = {
@@ -255,6 +263,7 @@ export function presentSocialStatus(input: {
   const stuck: string[] = [];
   const stuckItems: SocialStatusPanel["stuckReceipts"]["items"] = [];
   const notPublic: string[] = [];
+  const youtubeReleases: NonNullable<SocialStatusPanel["youtubeReleases"]>["items"] = [];
   const seenReceipt = new Set<string>();
   const savedReferenceItems = scheduleReferences(artistId, rowsOf(input.posts));
   const savedReferences = savedReferenceItems.map(item => item.summary);
@@ -263,12 +272,55 @@ export function presentSocialStatus(input: {
     type: "social_saved_reference", count: savedReferences.length, verified: false
   }));
 
+  // An owner can release an earlier private upload. Its old receipt remains
+  // historical evidence, not a second current status for the same video.
+  const superseded = new Set<string>();
+  for (const post of rowsOf(input.posts)) {
+    if (!sameBand(artistId, post.artistId)) continue;
+    for (const target of rowsOf(post.targets)) {
+      if (target.platform === "youtube" && target.enabled !== false && target.youtubeSourceTargetId &&
+          logsForTarget(target, rowsOf(post.sendLogs), artistId)[0]?.adapterMode === "real") {
+        superseded.add(target.youtubeSourceTargetId);
+      }
+    }
+  }
   for (const post of rowsOf(input.posts)) {
     if (!sameBand(artistId, post.artistId)) continue;
     const note = shortText(post.note, "Public post");
     const logs = rowsOf(post.sendLogs);
     for (const target of rowsOf(post.targets)) {
+      if (target.platform === "youtube" && superseded.has(target.id)) continue;
       const latest = logsForTarget(target, logs, artistId)[0];
+      const receipt = latest?.adapterMode === "real" ? readYouTubeReceipt(target) : null;
+      if (receipt) {
+        // Provider readback decides. A request, a schedule or a passed time never counts as public.
+        const state = youtubeReceiptStatus(receipt, now.getTime());
+        const publicAt = instant(receipt.publishedAt) ?? instant(receipt.checkedAt);
+        if (state === "posted" && publicAt) {
+          if (!confirmed || publicAt.getTime() > confirmed.at.getTime()) {
+            confirmed = { postId: post.id, label: note, platform: "YouTube", at: publicAt, daysAgo: daysSince(publicAt, now) };
+          }
+          if (receipt.restrictions.length) {
+            const summary = `${note} · YouTube - Public with limits: ${receipt.restrictions.join(", ")}`;
+            youtubeReleases.push({ id: target.id, summary, state });
+          }
+          continue;
+        }
+        const release = readYouTubeRelease(target.youtubeRelease);
+        const zone = release?.visibility === "schedule" ? release.timeZone : null;
+        const summary = `${note} · YouTube - ${socialReceiptLabel({ status: state, externalPostId: target.externalPostId ?? null })}. ` +
+          youtubeReceiptDetail(receipt, zone) + (receipt.restrictions.length ? ` Limits: ${receipt.restrictions.join(", ")}.` : "");
+        if (STUCK.has(state)) {
+          stuck.push(summary);
+          stuckItems.push({ id: target.id, summary, outcome: state, href: SOCIAL_HREF });
+        } else {
+          youtubeReleases.push({ id: target.id, summary, state });
+        }
+        evidenceRows.push(evidence(target.id, "YouTube", SOCIAL_HREF, summary, {
+          type: "youtube_receipt", outcome: state, publishAt: receipt.publishAt ?? null, countedAsPosted: false
+        }));
+        continue;
+      }
       const outcome = latest?.outcome ? projectSocialReceiptOutcome({
         outcome: latest.outcome,
         adapterMode: latest.adapterMode ?? null,
@@ -401,7 +453,8 @@ export function presentSocialStatus(input: {
     }));
   }
 
-  const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length || savedReferences.length);
+  const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length ||
+    savedReferences.length || youtubeReleases.length);
   const panel: SocialStatusPanel = {
     version: SOCIAL_STATUS_PANEL_VERSION,
     artistId,
@@ -419,6 +472,9 @@ export function presentSocialStatus(input: {
     daysDark: confirmed ? confirmed.daysAgo : null,
     pendingApprovals: { count: approvalItems.length, href: "/approvals", items: approvalItems },
     stuckReceipts: { count: stuckItems.length, href: SOCIAL_HREF, items: stuckItems },
+    ...(youtubeReleases.length ? {
+      youtubeReleases: { count: youtubeReleases.length, href: SOCIAL_HREF, items: youtubeReleases.slice(0, SHOWN) }
+    } : {}),
     promotionKit: { count: kitItems.length, items: kitItems },
     savedReferences: { count: savedReferenceItems.length, href: SOCIAL_HREF, items: savedReferenceItems.slice(0, SHOWN) },
     empty: !hasDetail,
@@ -431,6 +487,7 @@ export function presentSocialStatus(input: {
     hasDetail ? "" : panel.emptyDetail,
     confirmedLine || (hasDetail ? "No confirmed public post is recorded for this band." : ""),
     section("Pending social approvals", approvals),
+    section("YouTube, as last checked", youtubeReleases.map((row) => row.summary)),
     section("Stuck receipts", stuck),
     section("Not counted as posted", notPublic),
     section("Promotion kit due in the next 14 days", kit),

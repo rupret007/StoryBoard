@@ -172,3 +172,18 @@ test("a thrown provider exception is unknown and does not expose its secret text
   assert.equal(result.log.outcome, "unknown");
   assert.doesNotMatch(JSON.stringify(result), /synthetic-access-token/);
 });
+
+test("YouTube requires a public readback for this exact video and channel even on generic adapter success", async () => {
+  const valid = { state: "public", videoId: "example", channelId: "page-1", processing: false, matched: false };
+  for (const youtube of [undefined, { ...valid, channelId: "other" }, { ...valid, videoId: "other" },
+    { ...valid, state: "scheduled" }, { ...valid, approvalMismatch: true }, { ...valid, processing: true }, valid]) {
+    const result = await sendSocialTarget({ artistId: "artist-1", artistName: "Stalemate", artistVoice: "stalemate",
+      approval: approval(), payload, target: { ...payload.targets[0], platform: "youtube" },
+      adapter: { platform: "youtube", mode: "real", async publish() {
+        return { success: true, externalPostId: "example", deliveryState: "published", youtube,
+          isDraftOnly: false, durationMs: 1, requestSummary: {} };
+      } } });
+    assert.equal(result.posted, youtube === valid);
+    assert.equal(result.log.outcome, youtube === valid ? "sent" : "unknown");
+  }
+});

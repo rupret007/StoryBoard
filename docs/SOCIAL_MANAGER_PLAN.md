@@ -19,7 +19,8 @@ guides that day.
   clicks from sending twice. Failed or uncertain sends require platform review,
   never an automatic retry.
 - An ID alone does not prove public publication. Mock sends are `simulated`,
-  YouTube receipts are `private_upload`, and TikTok init receipts are
+  YouTube receipts follow the state read back from YouTube (`private_upload`
+  unless a readback says otherwise), and TikTok init receipts are
   `processing`. Only confirmed public post receipts are `posted`. Lost
   responses and interrupted sends stay unconfirmed.
 - Every send attempt records `SocialSendLog` before the provider call and
@@ -113,16 +114,43 @@ provider configuration or queue action is involved.
 ### YouTube Data API v3
 
 - Upload: `POST https://www.googleapis.com/upload/youtube/v3/videos`
-  (`videos.insert`, resumable). Scope:
-  `https://www.googleapis.com/auth/youtube.upload`
+  (`videos.insert`, resumable). Connect requests
+  `https://www.googleapis.com/auth/youtube.force-ssl`, which covers insert,
+  list, update, captions and thumbnails. Older upload-only logins must reconnect
+  before any real upload so the channel and result can be verified.
 - Official quota (2026-10-15): default **100 `videos.insert` calls per day**
   at **1 unit each** in the Video Uploads bucket, plus **10,000 units/day**
   for other methods. Daily reset at midnight PT.
-- Live `videos.insert` page (updated 2026-10-15) says unverified API projects
-  are **not** forced private. Phase 1 still uploads as **`privacyStatus=private`**
-  until Jeff's project is audited, then he can flip the video public in Studio.
+- Default to **`privacyStatus=private`**. Check actual project restrictions and
+  visibility on readback. An approved request alone never proves publication.
+- An owner may instead choose unlisted, public now, or a scheduled public
+  release for one approval. The choice, local time, zone, UTC time, channel,
+  video, details and audience are bound to that approval. Auto never carries
+  one out, even for private uploads. A scheduled release is YouTube-only.
+  Review each other destination separately to prevent an immediate send.
+- A schedule is `status.privacyStatus=private` plus a future UTC
+  `status.publishAt`. YouTube accepts it only for a private, never-published
+  video, and a past time publishes at once. BandDuder rejects elapsed,
+  missing and repeated local times at approval, again at execution, and
+  before each upload chunk.
+- Reusing a private upload calls `videos.update` with `part=status` only. Every
+  writable status value read just before the change is sent back. The title,
+  description, tags, thumbnail and captions are not in the request.
+- Only a live receipt from this band and channel can be reused. The browser
+  sends a saved target ID, never a video ID. Details, audience and publication
+  history are compared with the reviewed copy first. One receipt can back one
+  release.
+- `videos.list` decides the recorded state. Public counts only when YouTube says
+  public and processed. The public oEmbed endpoint is extra evidence that the
+  watch link answers. It does not prove playback everywhere. Blocks, age limits
+  and rejections are recorded separately.
+- **Check YouTube** (`POST /social/posts/:id/youtube-check`) is an owner-only
+  read. It settles uncertain results and confirms a passed schedule. It never
+  uploads, updates or resends. There is no background poll.
 - Docs:
   - https://developers.google.com/youtube/v3/docs/videos/insert
+  - https://developers.google.com/youtube/v3/docs/videos/update
+  - https://developers.google.com/youtube/v3/docs/videos#status.publishAt
   - https://developers.google.com/youtube/v3/determine_quota_cost
   - https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits
 
@@ -225,8 +253,9 @@ is not found. Client DTOs omit secrets, bearer URLs, and local storage paths.
 
 Permissions still unused until a later live-read phase:
 `pages_read_user_content`, `pages_manage_engagement`, `pages_messaging`,
-`instagram_manage_comments`, `instagram_manage_messages`,
-`youtube.force-ssl` for `comments.insert` (50 units).
+`instagram_manage_comments`, `instagram_manage_messages`. YouTube
+`comments.insert` (50 units) is also unused, although the connected
+`youtube.force-ssl` scope would allow it.
 
 ## Phase 3 — weekly plan and analytics
 

@@ -1,4 +1,4 @@
-import { SOCIAL_MEDIA_CHUNK_SIZE, tiktokFileUploadPlan, type SocialPlatform } from "@storyboard/shared";
+import { SOCIAL_MEDIA_CHUNK_SIZE, tiktokFileUploadPlan, type SocialPlatform, type YouTubeReceipt } from "@storyboard/shared";
 import { buildMultipartBody, readFileSlice } from "./social-media-bytes";
 import {
   META_GRAPH_BASE,
@@ -6,10 +6,26 @@ import {
   TIKTOK_INBOX_INIT_URL,
   TIKTOK_PHOTO_INIT_URL,
   YOUTUBE_API_BASE,
+  YOUTUBE_OEMBED_URL,
   YOUTUBE_UPLOAD_URL,
   GOOGLE_TOKEN_URL,
   type SocialHttpFetch
 } from "./social.constants";
+import {
+  completeYouTubeStatus,
+  readYouTubeVideo,
+  releaseExpired,
+  releaseMatches,
+  requestedStatus,
+  YOUTUBE_MESSAGES,
+  youtubeErrorCode,
+  youtubeStatusUpdate,
+  youtubeUploadSnippet,
+  type YouTubeMessageCode,
+  type YouTubePrior,
+  type YouTubeReleaseInput,
+  type YouTubeUploadWindow
+} from "./youtube-video";
 
 export type SocialPublishInput = {
   platform: SocialPlatform;
@@ -25,6 +41,8 @@ export type SocialPublishInput = {
   facebookEventName?: string | undefined;
   facebookEventStartsAt?: string | undefined;
   facebookEventPlace?: string | undefined;
+  /** Set only for an approved visibility choice. Absent means the original private upload. */
+  youtube?: YouTubeReleaseInput | undefined;
   account: {
     externalAccountId: string;
     label: string;
@@ -47,13 +65,28 @@ export type SocialPublishResult = {
   errorMessage?: string;
   durationMs: number;
   requestSummary: Record<string, unknown>;
+  /** Provider readback taken after the write. */
+  youtube?: YouTubeReceipt;
 };
+
+export type YouTubeInspectInput = {
+  account: SocialPublishInput["account"];
+  /** Always from a saved receipt, never from the browser. */
+  videoId?: string | undefined;
+  prior?: YouTubePrior | undefined;
+  window: YouTubeUploadWindow;
+  /** What was uploaded. Used only when the upload response was lost. */
+  upload: { caption: string; title?: string | undefined; tags?: string[] | undefined };
+};
+export type YouTubeInspection = { ok: true; receipt: YouTubeReceipt } | { ok: false; code: YouTubeMessageCode };
 
 export interface SocialPlatformAdapter {
   readonly platform: SocialPlatform;
   readonly mode: "mock" | "real";
   publish(input: SocialPublishInput): Promise<SocialPublishResult>;
   validateAccount(input: SocialPublishInput): Promise<boolean>;
+  /** Reads only. It can never upload or change a video. */
+  inspectYouTube?(input: YouTubeInspectInput): Promise<YouTubeInspection>;
 }
 
 const defaultFetch: SocialHttpFetch = async (input, init) => {
@@ -691,6 +724,11 @@ export class InstagramRealAdapter implements SocialPlatformAdapter {
   }
 }
 
+class YouTubeReleaseExpired extends Error {}
+
+type YouTubeAuth = { token: string };
+type YouTubeAccountInput = Pick<SocialPublishInput, "account">;
+
 export class YouTubeRealAdapter implements SocialPlatformAdapter {
   readonly platform = "youtube" as const;
   readonly mode = "real" as const;
@@ -699,6 +737,7 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
 
   async publish(input: SocialPublishInput): Promise<SocialPublishResult> {
     const start = Date.now();
+    if (input.youtube?.source) return this.releaseExisting(input, input.youtube, input.youtube.source, start);
     if (!input.mediaPath || !input.mediaByteSize || input.mediaKind !== "video") {
       return {
         success: false,
@@ -722,15 +761,24 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
         requestSummary: { platform: "youtube", step: "oauth" }
       };
     }
+    {
+      // Prove the login still controls the approved channel before any bytes move.
+      const auth = { token: accessToken };
+      let problem: YouTubeMessageCode | null;
+      try {
+        problem = await this.channelProblem(input, auth);
+      } catch {
+        problem = "unreachable";
+      }
+      if (!problem && releaseExpired(input.youtube)) problem = "expired";
+      if (problem) return this.refuse(start, problem);
+      accessToken = auth.token;
+    }
     try {
       const initBody = JSON.stringify({
-        snippet: {
-          title: input.title?.trim() || input.caption.slice(0, 100),
-          description: input.caption.slice(0, 5000),
-          tags: input.tags ?? []
-        },
+        snippet: youtubeUploadSnippet(input),
         status: {
-          privacyStatus: "private",
+          ...requestedStatus(input.youtube),
           selfDeclaredMadeForKids: false
         }
       });
@@ -755,6 +803,11 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
       ) {
         try {
           accessToken = await this.refreshYouTubeAccessToken(input);
+          const refreshed = { token: accessToken };
+          const problem = await this.channelProblem(input, refreshed);
+          if (problem) return this.refuse(start, problem);
+          accessToken = refreshed.token;
+          if (releaseExpired(input.youtube)) return this.refuse(start, "expired");
           init = await initResumable(accessToken);
         } catch {
           return {
@@ -767,6 +820,10 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
         }
       }
       const location = init.headers.get("location") ?? init.headers.get("Location");
+      if (!init.ok && init.status >= 400 && init.status < 500 && init.status !== 408) {
+        // No session was opened, so no video can exist.
+        return this.refuse(start, youtubeErrorCode(init.status, await init.json().catch(() => null)));
+      }
       if (!init.ok || !location) {
         return {
           success: false,
@@ -778,67 +835,264 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
           requestSummary: { platform: "youtube", step: "resumable_init" }
         };
       }
+      const session = new URL(location);
+      const endpoint = new URL(YOUTUBE_UPLOAD_URL);
+      if (session.origin !== endpoint.origin || session.pathname !== endpoint.pathname ||
+          session.username || session.password || !session.searchParams.get("upload_id")) {
+        return this.refuse(start, "unconfirmed");
+      }
       const uploaded = await this.putYouTubeBytes(location, accessToken, input);
       const data = asRecord(await uploaded.json());
       const id = typeof data.id === "string" ? data.id.trim() : "";
-      if (!uploaded.ok || !id) {
+      if (!uploaded.ok || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
         return {
           success: false,
           deliveryState: "unknown",
           isDraftOnly: false,
           responseCode: uploaded.status,
-          errorMessage: readErrorMessage(data, "YouTube videos.insert returned no video id. Nothing was marked posted."),
+          errorMessage: "YouTube videos.insert returned no video id. Check YouTube Studio before any further action.",
           durationMs: Date.now() - start,
           requestSummary: { platform: "youtube", step: "upload" }
         };
       }
-      return {
-        success: true,
-        deliveryState: "private_upload",
-        isDraftOnly: true,
-        externalPostId: id,
-        externalPostUrl: `https://www.youtube.com/watch?v=${id}`,
-        responseCode: uploaded.status,
-        durationMs: Date.now() - start,
-        requestSummary: { platform: "youtube", privacyStatus: "private" }
-      };
-    } catch {
+      const receipt = await this.readback(input, { token: accessToken }, id, {
+        window: { from: start - 5 * 60_000, to: Date.now() + 5 * 60_000 }
+      });
+      const snippet = youtubeUploadSnippet(input);
+      const drift = receipt && (receipt.madeForKids !== false || receipt.title !== snippet.title ||
+        receipt.description !== snippet.description || JSON.stringify(receipt.tags) !== JSON.stringify(snippet.tags));
+      return this.settle(start, input.youtube, id, drift ? { ...receipt, approvalMismatch: true } : receipt, uploaded.status, "upload");
+    } catch (error) {
+      if (error instanceof YouTubeReleaseExpired) return this.refuse(start, "expired_upload");
       return {
         success: false,
         deliveryState: "unknown",
         isDraftOnly: false,
-        errorMessage: "YouTube private upload could not be confirmed. Check the provider before trying again.",
+        errorMessage: YOUTUBE_MESSAGES.unconfirmed,
         durationMs: Date.now() - start,
         requestSummary: { platform: "youtube" }
       };
     }
   }
 
+  async inspectYouTube(input: YouTubeInspectInput): Promise<YouTubeInspection> {
+    // Similar title, upload time and channel do not establish the video's identity.
+    if (!input.videoId) return { ok: false, code: "upload_unverified" };
+    const auth: YouTubeAuth = { token: "" };
+    try {
+      auth.token = await this.accessToken(input);
+    } catch {
+      return { ok: false, code: "reconnect" };
+    }
+    try {
+      const problem = await this.channelProblem(input, auth);
+      if (problem) return { ok: false, code: problem };
+      const read = await this.readVideos(input, auth, [input.videoId]);
+      if (!read.ok) return read;
+      if (!read.items.length) {
+        return { ok: true, receipt: {
+          version: 1, videoId: input.videoId, channelId: input.account.externalAccountId, state: "missing",
+          checkedAt: new Date().toISOString(), processing: false, madeForKids: null,
+          title: input.upload.title ?? "", description: "", tags: [], metadataHash: null,
+          neverPublished: false, matched: false, restrictions: [], watchPage: "not_checked"
+        } };
+      }
+      const receipt = readYouTubeVideo(read.items[0], { prior: input.prior, window: input.window });
+      if (!receipt || receipt.videoId !== input.videoId) return { ok: false, code: "unconfirmed" };
+      if (receipt.channelId !== input.account.externalAccountId) return { ok: false, code: "channel_mismatch" };
+      return { ok: true, receipt: await this.withWatchPage(receipt) };
+    } catch {
+      return { ok: false, code: "unreachable" };
+    }
+  }
+
+  /** Changes visibility on an upload BandDuder already made. It never sends video bytes. */
+  private async releaseExisting(
+    input: SocialPublishInput,
+    release: YouTubeReleaseInput,
+    source: NonNullable<YouTubeReleaseInput["source"]>,
+    start: number
+  ): Promise<SocialPublishResult> {
+    const auth: YouTubeAuth = { token: "" };
+    try {
+      auth.token = await this.accessToken(input);
+    } catch {
+      return this.refuse(start, "reconnect");
+    }
+    const prior = { publishedAt: source.publishedAt, neverPublished: true };
+    let before: unknown;
+    let current: YouTubeReceipt | null;
+    try {
+      const problem = await this.channelProblem(input, auth);
+      if (problem) return this.refuse(start, problem);
+      const verifiedToken = auth.token;
+      const read = await this.readVideos(input, auth, [source.videoId]);
+      if (verifiedToken !== auth.token) return this.refuse(start, "reconnect");
+      if (!read.ok) return this.refuse(start, read.code);
+      before = read.items[0];
+      if (!before) return this.refuse(start, "source_missing");
+      current = readYouTubeVideo(before, { prior });
+    } catch {
+      return this.refuse(start, "unreachable");
+    }
+    if (!current || current.videoId !== source.videoId || current.channelId !== input.account.externalAccountId) {
+      return this.refuse(start, "channel_mismatch");
+    }
+    if (current.state !== "private" || !current.neverPublished) return this.refuse(start, "not_private");
+    if (current.metadataHash !== source.metadataHash || current.madeForKids !== source.madeForKids) {
+      return this.refuse(start, "drifted");
+    }
+    // Keeping a private video private needs no write. The fresh read is the receipt.
+    if (release.visibility === "private") return this.settle(start, release, source.videoId, current, 200, "readback");
+    if (!completeYouTubeStatus(before)) return this.refuse(start, "incomplete");
+    if (releaseExpired(release)) return this.refuse(start, "expired");
+
+    let uncertain = false;
+    let status = 0;
+    try {
+      const response = await this.authed(input, auth, `${YOUTUBE_API_BASE}/videos?part=status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: source.videoId, status: youtubeStatusUpdate(before, release) })
+      });
+      status = response.status;
+      if (!response.ok) {
+        if (status >= 400 && status < 500 && status !== 408) {
+          return this.refuse(start, youtubeErrorCode(status, await response.json().catch(() => null)));
+        }
+        uncertain = true;
+      }
+    } catch {
+      uncertain = true;
+    }
+    let after = await this.readback(input, auth, source.videoId, { prior });
+    // A lost request may still land. Do not record "still private" as an answer.
+    if (uncertain && after?.state === "private" && !releaseMatches(release, after)) after = null;
+    if (after && after.metadataHash !== source.metadataHash) after = { ...after, approvalMismatch: true };
+    return this.settle(start, release, source.videoId, after, status, "visibility_update");
+  }
+
+  private refuse(start: number, code: YouTubeMessageCode): SocialPublishResult {
+    return {
+      success: false,
+      isDraftOnly: false,
+      errorMessage: YOUTUBE_MESSAGES[code],
+      durationMs: Date.now() - start,
+      requestSummary: { platform: "youtube", step: code }
+    };
+  }
+
+  /** Turns the readback, not the request, into the recorded delivery state. */
+  private settle(
+    start: number,
+    release: YouTubeReleaseInput | undefined,
+    videoId: string,
+    receipt: YouTubeReceipt | null,
+    responseCode: number,
+    action: string
+  ): SocialPublishResult {
+    const base: Pick<SocialPublishResult, "externalPostId" | "responseCode" | "durationMs" | "youtube" | "requestSummary"> = {
+      externalPostId: videoId,
+      ...(responseCode ? { responseCode } : {}),
+      durationMs: Date.now() - start,
+      ...(receipt ? { youtube: receipt } : {}),
+      requestSummary: {
+        platform: "youtube", action, ...requestedStatus(release),
+        ...(receipt ? { youtubeState: receipt.state } : {})
+      }
+    };
+    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    if (!receipt) {
+      return { ...base, success: false, deliveryState: "unknown", isDraftOnly: false, errorMessage: YOUTUBE_MESSAGES.unconfirmed };
+    }
+    if (receipt.state === "failed") {
+      return { ...base, success: false, isDraftOnly: false, errorMessage: YOUTUBE_MESSAGES.processing_failed };
+    }
+    if (!releaseMatches(release, receipt)) {
+      return { ...base, youtube: { ...receipt, approvalMismatch: true }, success: false,
+        deliveryState: "unknown", isDraftOnly: false, errorMessage: YOUTUBE_MESSAGES.not_applied };
+    }
+    if (receipt.state === "public") {
+      return { ...base, success: true, deliveryState: "published", isDraftOnly: false, externalPostUrl: watchUrl };
+    }
+    return {
+      ...base,
+      success: true,
+      deliveryState: receipt.state === "processing" ? "processing" : "private_upload",
+      isDraftOnly: true,
+      // An unlisted link grants access, so it is not copied into approval results.
+      ...(receipt.state === "unlisted" ? {} : { externalPostUrl: watchUrl })
+    };
+  }
+
+  private async authed(
+    input: YouTubeAccountInput,
+    auth: YouTubeAuth,
+    url: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string } = {}
+  ) {
+    const request = () => this.http(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${auth.token}` } });
+    const response = await request();
+    // Refresh reads only. A visibility change requires a fresh channel and time check.
+    if ((init.method ?? "GET") !== "GET" || response.status !== 401 || !this.youtubeOAuthRefreshAvailable(input)) return response;
+    auth.token = await this.refreshYouTubeAccessToken(input);
+    return request();
+  }
+
+  private async channelProblem(input: YouTubeAccountInput, auth: YouTubeAuth): Promise<YouTubeMessageCode | null> {
+    const response = await this.authed(input, auth, `${YOUTUBE_API_BASE}/channels?part=id&mine=true`);
+    const data = await response.json();
+    if (!response.ok) return youtubeErrorCode(response.status, data);
+    const items = asRecord(data).items;
+    const channelId = input.account.externalAccountId.trim();
+    return channelId && Array.isArray(items) && items.length === 1 && asRecord(items[0]).id === channelId
+      ? null : "channel_mismatch";
+  }
+
+  private async readVideos(input: YouTubeAccountInput, auth: YouTubeAuth, ids: string[]): Promise<
+    { ok: true; items: unknown[] } | { ok: false; code: YouTubeMessageCode }
+  > {
+    const response = await this.authed(input, auth,
+      `${YOUTUBE_API_BASE}/videos?part=snippet,status,contentDetails&id=${ids.map(encodeURIComponent).join(",")}`);
+    const data = await response.json();
+    if (!response.ok) return { ok: false, code: youtubeErrorCode(response.status, data) };
+    const items = asRecord(data).items;
+    if (!Array.isArray(items) || items.length > ids.length) return { ok: false, code: "unconfirmed" };
+    return { ok: true, items };
+  }
+
+  private async readback(
+    input: YouTubeAccountInput,
+    auth: YouTubeAuth,
+    videoId: string,
+    evidence: { prior?: YouTubePrior; window?: YouTubeUploadWindow }
+  ): Promise<YouTubeReceipt | null> {
+    try {
+      const read = await this.readVideos(input, auth, [videoId]);
+      if (!read.ok) return null;
+      const receipt = readYouTubeVideo(read.items[0], evidence);
+      if (!receipt || receipt.videoId !== videoId || receipt.channelId !== input.account.externalAccountId) return null;
+      return await this.withWatchPage(receipt);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Extra public evidence only. A failed page check never overrides the API state. */
+  private async withWatchPage(receipt: YouTubeReceipt): Promise<YouTubeReceipt> {
+    if (receipt.state !== "public") return receipt;
+    const watch = encodeURIComponent(`https://www.youtube.com/watch?v=${receipt.videoId}`);
+    try {
+      const response = await this.http(`${YOUTUBE_OEMBED_URL}?format=json&url=${watch}`);
+      return { ...receipt, watchPage: response.ok ? "reachable" : "unconfirmed" };
+    } catch {
+      return { ...receipt, watchPage: "unconfirmed" };
+    }
+  }
+
   async validateAccount(input: SocialPublishInput): Promise<boolean> {
     try {
-      let accessToken = await this.accessToken(input);
-      const channelsUrl = `${YOUTUBE_API_BASE}/channels?part=id,snippet&mine=true`;
-      let response = await this.http(channelsUrl, {
-        headers: { Authorization: `Bearer ${accessToken}` }
-      });
-      if (
-        !response.ok &&
-        response.status === 401 &&
-        this.youtubeOAuthRefreshAvailable(input)
-      ) {
-        accessToken = await this.refreshYouTubeAccessToken(input);
-        response = await this.http(channelsUrl, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-      }
-      if (!response.ok) return false;
-      const items = asRecord(await response.json()).items;
-      const channelId = input.account.externalAccountId.trim();
-      if (!channelId) return false;
-      return (
-        Array.isArray(items) &&
-        items.some((item) => asRecord(item).id === channelId)
-      );
+      return (await this.channelProblem(input, { token: await this.accessToken(input) })) === null;
     } catch {
       return false;
     }
@@ -855,6 +1109,8 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
       while (offset < input.mediaByteSize) {
         const length = Math.min(SOCIAL_MEDIA_CHUNK_SIZE, input.mediaByteSize - offset);
         const chunk = await readFileSlice(input.mediaPath, offset, length);
+        // YouTube publishes at once when publishAt is already past. Stop before the video can complete.
+        if (releaseExpired(input.youtube)) throw new YouTubeReleaseExpired();
         last = await this.http(location, {
           method: "PUT",
           headers: {
@@ -865,7 +1121,15 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
           body: chunk
         });
         if (!last.ok && last.status !== 308) return last;
-        offset += length;
+        const next = offset + length;
+        if (next < input.mediaByteSize) {
+          if (last.status !== 308 || last.headers.get("range") !== `bytes=0-${next - 1}`) {
+            throw new Error("YouTube did not acknowledge the exact byte range.");
+          }
+        } else if (!last.ok) {
+          throw new Error("YouTube did not confirm the final byte range.");
+        }
+        offset = next;
       }
       if (!last) {
         return {
@@ -881,7 +1145,7 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
     throw new Error("A completed local video file is required.");
   }
 
-  private youtubeOAuthRefreshAvailable(input: SocialPublishInput): boolean {
+  private youtubeOAuthRefreshAvailable(input: YouTubeAccountInput): boolean {
     const refresh = input.account.refreshToken?.trim();
     const clientId = input.account.clientId?.trim();
     const clientSecret = input.account.clientSecret?.trim();
@@ -896,7 +1160,7 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
   }
 
   private async refreshYouTubeAccessToken(
-    input: SocialPublishInput
+    input: YouTubeAccountInput
   ): Promise<string> {
     const refresh = input.account.refreshToken?.trim();
     if (!refresh || refresh === "replace-me") {
@@ -929,7 +1193,7 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
     return data.access_token;
   }
 
-  private async accessToken(input: SocialPublishInput): Promise<string> {
+  private async accessToken(input: YouTubeAccountInput): Promise<string> {
     const direct = input.account.accessToken?.trim();
     if (direct && direct !== "replace-me") return direct;
     return this.refreshYouTubeAccessToken(input);

@@ -20,6 +20,7 @@ import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guard
 import { scopedApiFetch } from "@/lib/api";
 import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
+import { SocialReleasePreview, youtubeApprovalProblem } from "./social-release-preview";
 import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
@@ -70,7 +71,9 @@ export function ApprovalsClient({
   const publish = useCallback((id: string, revision: number, blocked: boolean) => {
     setChecks(old => ({ ...old, [artistId + ":" + id + ":" + revision]: blocked }));
   }, [artistId]);
-  const blocked = (row: ApprovalLifecycleItem) => ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType)
+  const blocked = (row: ApprovalLifecycleItem) => row.actionType === "social_post_batch"
+    ? Boolean(youtubeApprovalProblem(row.payload))
+    : ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType)
     && checks[artistId + ":" + row.id + ":" + row.revision] !== false;
   const sends = usePitchSends(apiFetch, () => router.refresh(), initialQueue);
   const [rejectId, setRejectId] = useState<string | null>(null);
@@ -855,6 +858,10 @@ function ApprovalCard({
                 ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType)}
               key={approval.updatedAt} />
             {approval.actionType === "calendar_hold_batch" ? <CalendarApprovalPreview payload={approval.payload} /> : null}
+            {approval.actionType === "social_post_batch" ? (
+              <SocialReleasePreview payload={approval.payload}
+                waiting={["pending", "proposed", "approved"].includes(approval.status) && !approval.executionAttemptedAt} />
+            ) : null}
             {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
               <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>
             ) : null}

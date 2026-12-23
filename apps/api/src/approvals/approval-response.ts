@@ -33,13 +33,14 @@ export function presentApprovalResponse(value: unknown, owner = false): unknown 
   const safe = pick(payload, ["postId", "voiceKey", "adapterMode", "mediaKind", "reviewFingerprint"]);
   safe.targets = Array.isArray(payload.targets) ? payload.targets.map((target) => pick(record(target), [
     "targetId", "platform", "enabled", "caption", "title", "tags", "includeFacebookEvent",
-    "facebookEventName", "facebookEventStartsAt", "facebookEventPlace", "accountExternalId", "accountLabel", "accountVoiceKey"
+    "facebookEventName", "facebookEventStartsAt", "facebookEventPlace", "accountExternalId", "accountLabel", "accountVoiceKey", "accountAdapterMode",
+    "youtubeRelease", "youtubePublishAt", "youtubeMadeForKids"
   ])) : [];
   if (payload.dryRunPreview) {
     const preview = record(payload.dryRunPreview);
     safe.dryRunPreview = { ...pick(preview, ["at", "socialMode"]),
       wouldPublish: Array.isArray(preview.wouldPublish)
-        ? preview.wouldPublish.map((entry) => pick(record(entry), ["platform", "account", "includeFacebookEvent"])) : [] };
+        ? preview.wouldPublish.map((entry) => pick(record(entry), ["platform", "account", "accountAdapterMode", "includeFacebookEvent", "youtubeRelease", "youtubePublishAt"])) : [] };
   }
   if (typeof payload.rejectionReason === "string") safe.rejectionReason = payload.rejectionReason;
   if (payload.executionError) safe.executionError = "Social execution needs review. Check the platform before preparing another approval.";
@@ -55,8 +56,15 @@ export function presentApprovalResponse(value: unknown, owner = false): unknown 
           typeof adapterDraftOnly === "boolean"
             ? adapterDraftOnly
             : ["private_upload", "draft_only", "processing"].includes(String(state));
-        return { ...pick(row, ["platform", "externalPostId", "externalPostUrl"]), deliveryState: state,
-          posted: execution.socialMode === "real" && state === "published" && Boolean(row.externalPostId),
+        const youtube = row.platform === "youtube";
+        const mismatch = youtube && row.youtubeApprovalMismatch === true;
+        const posted = execution.socialMode === "real" && state === "published" && Boolean(row.externalPostId) &&
+          (!youtube || (row.youtubeState === "public" && !mismatch));
+        // A video ID alone grants access to an unlisted video. Project old payloads with the same privacy rules.
+        return { ...pick(row, ["platform", "youtubeState", "youtubePublishAt", "youtubeCheckedAt", "youtubeApprovalMismatch"]),
+          ...(!youtube || posted ? pick(row, ["externalPostId", "externalPostUrl"]) : {}),
+          deliveryState: mismatch ? "unknown" : state,
+          posted,
           isDraftOnly,
           ...(row.error ? { error: "Platform outcome needs review." } : {}) };
       }) : []

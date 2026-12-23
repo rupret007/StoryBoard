@@ -111,10 +111,11 @@ test("YouTube resumable upload is not posted without a video id", async () => {
   const mediaPath = join(root, "clip.mp4");
   await writeFile(mediaPath, "video");
   const http = async (url, init) => {
+    if (String(url).includes("/channels?")) return jsonResponse(200, { items: [{ id: account.externalAccountId }] });
     if (String(url).includes("uploadType=resumable")) {
-      return jsonResponse(200, {}, { location: "https://upload.example/session" });
+      return jsonResponse(200, {}, { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test" });
     }
-    if (String(url).includes("upload.example")) return jsonResponse(200, {});
+    if (String(url).includes("upload_id=test")) return jsonResponse(200, {});
     return jsonResponse(500, {});
   };
   const adapter = new adapters.YouTubeRealAdapter(http);
@@ -189,10 +190,15 @@ test("YouTube resumable PUT uses the local file, not a public URL", async () => 
   await writeFile(mediaPath, "yt-bytes");
   const bodies = [];
   const http = async (url, init) => {
+    if (String(url).includes("/channels?")) return jsonResponse(200, { items: [{ id: account.externalAccountId }] });
+    if (String(url).includes("/videos?part=snippet")) return jsonResponse(200, { items: [{
+      id: "yt_vid_1", snippet: { channelId: account.externalAccountId, title: "Local", description: "Local" },
+      status: { privacyStatus: "private", uploadStatus: "processed", selfDeclaredMadeForKids: false }
+    }] });
     if (String(url).includes("uploadType=resumable")) {
-      return jsonResponse(200, {}, { location: "https://upload.example/session" });
+      return jsonResponse(200, {}, { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test" });
     }
-    if (String(url).includes("upload.example")) {
+    if (String(url).includes("upload_id=test")) {
       bodies.push(init?.body);
       return jsonResponse(200, { id: "yt_vid_1" });
     }
@@ -452,6 +458,11 @@ test("YouTubeRealAdapter refreshes OAuth token when stored accessToken is expire
   const authHeaders = [];
   let initAttempts = 0;
   const http = async (url, init) => {
+    if (String(url).includes("/channels?")) return jsonResponse(200, { items: [{ id: account.externalAccountId }] });
+    if (String(url).includes("/videos?part=snippet")) return jsonResponse(200, { items: [{
+      id: "yt_vid_refresh", snippet: { channelId: account.externalAccountId, title: "Local", description: "Local" },
+      status: { privacyStatus: "private", uploadStatus: "processed", selfDeclaredMadeForKids: false }
+    }] });
     const authorization = init?.headers?.Authorization ?? "";
     if (String(url).includes("oauth2.googleapis.com/token")) {
       return jsonResponse(200, { access_token: "fresh-yt-token" });
@@ -462,9 +473,9 @@ test("YouTubeRealAdapter refreshes OAuth token when stored accessToken is expire
       if (initAttempts === 1) {
         return jsonResponse(401, { error: "invalid_token" });
       }
-      return jsonResponse(200, {}, { location: "https://upload.example/session" });
+      return jsonResponse(200, {}, { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test" });
     }
-    if (String(url).includes("upload.example")) {
+    if (String(url).includes("upload_id=test")) {
       return jsonResponse(200, { id: "yt_vid_refresh" });
     }
     return jsonResponse(500, {});
@@ -498,6 +509,7 @@ test("youtube publish 401 on init with failed refresh does not mark delivery unk
   await writeFile(mediaPath, "video");
   let calls = 0;
   const http = async (url) => {
+    if (String(url).includes("/channels?")) return jsonResponse(200, { items: [{ id: account.externalAccountId }] });
     calls += 1;
     if (String(url).includes("oauth2.googleapis.com/token")) {
       throw new Error("refresh rejected: refresh-token client-secret");
@@ -682,7 +694,14 @@ test("provider errors and transport exceptions cannot expose credentials in adap
   const secret = "synthetic-secret-do-not-return";
   for (const [platform, Adapter] of Object.entries({ facebook: adapters.FacebookRealAdapter, instagram: adapters.InstagramRealAdapter, youtube: adapters.YouTubeRealAdapter, tiktok: adapters.TikTokRealAdapter })) {
     for (const throwing of [false, true]) {
-      const http = async () => {
+      const http = async (url) => {
+        // YouTube verifies the account before sending. Fail the actual byte write.
+        if (platform === "youtube") {
+          if (String(url).includes("/channels?")) return jsonResponse(200, { items: [{ id: account.externalAccountId }] });
+          if (String(url).includes("uploadType=resumable")) {
+            return jsonResponse(200, {}, { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test" });
+          }
+        }
         if (throwing) throw new Error(`request failed with access_token=${secret}`);
         return jsonResponse(400, { error: { code: "denied", message: secret }, message: secret, access_token: secret });
       };

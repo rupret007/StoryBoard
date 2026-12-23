@@ -71,6 +71,12 @@ export type SocialStatusPanel = {
     href: "/social";
     items: SocialStatusStuckReceipt[];
   };
+  /** Provider-checked YouTube releases that are not public yet. Omitted when there are none. */
+  youtubeReleases?: {
+    count: number;
+    href: "/social";
+    items: Array<{ id: string; summary: string; state: string }>;
+  };
   promotionKit: {
     count: number;
     items: SocialStatusPromotionKitItem[];

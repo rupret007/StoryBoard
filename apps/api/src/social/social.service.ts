@@ -11,6 +11,10 @@ import {
   readMetricoolBandRecord,
   resolveBandSocialVoice,
   resolveRecordedSocialShow,
+  resolveYouTubeRelease,
+  readYouTubeRelease,
+  sameYouTubeRelease,
+  youtubeReleaseNeedsOwner,
   SOCIAL_SHOW_NOT_RECORDED,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
@@ -24,17 +28,23 @@ import {
   type SocialPostBatchPayload,
   type SocialVoiceKey
 } from "@storyboard/shared";
+import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, AuditSeverity } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { connectReadiness, socialAdapterMode } from "./social-credentials";
-import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
+import { socialReviewFingerprint, recordedSocialReviewFingerprint, reviewedAccountMode, validateYouTubeBatch } from "./social-review";
 import { assertSocialOwner } from "./social-owner";
 import { SOCIAL_POST_ACTION_TYPE } from "./social.constants";
 import { SocialCaptionService } from "./social-caption.service";
 import { SocialExecutionService } from "./social-execution.service";
+import { YOUTUBE_MESSAGES } from "./youtube-video";
+
+/** Server-derived evidence bound into the approval. None of it comes from the browser. */
+type YouTubeEvidence = Pick<SocialPostBatchPayload["targets"][number],
+  "youtubePublishAt" | "youtubeSourceVideoId" | "youtubeMetadataHash" | "youtubeMadeForKids">;
 
 type BandModeSource = { slug?: string | null; name?: string | null; socialAdapterMode?: unknown };
 
@@ -102,6 +112,11 @@ export class SocialService {
       }
       if (post.approval.revision > 1) return { decision: "require_approval" as const, reason: "human_edit" };
       const enabled = post.targets.filter((target) => target.enabled);
+      // Auto runs as soon as a draft is created, before the owner can choose a
+      // prior upload or a date. Hold the whole batch until that choice is made.
+      if (enabled.some((target) => target.platform === "youtube" || youtubeReleaseNeedsOwner(target.youtubeRelease))) {
+        return { decision: "require_approval" as const, reason: "youtube_release_review" };
+      }
       const decision = await automation.decide(artistId, "social_posts", {
         isUnclearIntent: !enabled.length || enabled.some((target) => !target.caption.trim())
       }, now, enabled.map(target => ({
@@ -393,6 +408,71 @@ export class SocialService {
     return this.execution.getPost(artistId, postId);
   }
 
+  async youtubeUploads(artistId: string) {
+    return this.execution.youtubeUploads(artistId);
+  }
+
+  async checkYouTube(artistId: string, postId: string, raw: unknown, actor: { label: string; operatorId: string }) {
+    return this.execution.checkYouTube(artistId, postId, raw, actor);
+  }
+
+  /** Validates each release choice and derives what the approval must bind. */
+  private async reviewYouTube(
+    tx: Prisma.TransactionClient,
+    artistId: string,
+    targets: Array<{ id: string; platform: SocialPlatform; enabled: boolean; caption: string; title: string | null; tags: string[];
+      youtubeRelease?: unknown; youtubeMetadataHash?: string | undefined;
+      account: { externalAccountId: string; adapterMode: unknown } | null }>,
+    media: { kind: string; storageKey: string | null; uploadStatus: string } | null,
+    mode: SocialAdapterMode
+  ): Promise<Map<string, YouTubeEvidence>> {
+    validateYouTubeBatch(targets);
+    const evidence = new Map<string, YouTubeEvidence>();
+    for (const target of targets) {
+      if (!target.enabled || target.platform !== "youtube") continue;
+      const live = reviewedAccountMode(mode, target.account) === "real";
+      // Even a private upload must verify the channel and read back its status.
+      if (live && !await this.execution.youtubeCanManage(tx, artistId)) {
+        throw new BadRequestException(YOUTUBE_MESSAGES.reconnect);
+      }
+      if (!target.youtubeRelease) continue;
+      const release = readYouTubeRelease(target.youtubeRelease);
+      if (!release) throw new BadRequestException("Choose how YouTube should release this video.");
+      const bound: YouTubeEvidence = {};
+      try {
+        const resolved = resolveYouTubeRelease(release);
+        if ("publishAt" in resolved) bound.youtubePublishAt = resolved.publishAt;
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : "Choose a future YouTube release time.");
+      }
+      if (release.sourceTargetId) {
+        const source = live ? await this.execution.youtubeSource(tx, artistId, release.sourceTargetId) : null;
+        if (!source || source.channelId !== target.account?.externalAccountId) {
+          throw new BadRequestException(YOUTUBE_MESSAGES.source_unavailable);
+        }
+        // The owner must have seen this exact video. The fingerprint covers its details and audience.
+        if (target.youtubeMetadataHash !== source.video.metadataHash) {
+          throw new ConflictException("The existing video's details changed. Check it on YouTube and review it again.");
+        }
+        // A visibility change never edits the video, so the approval records YouTube's own details.
+        target.title = source.title;
+        target.caption = source.caption;
+        target.tags = source.tags;
+        bound.youtubeSourceVideoId = source.video.videoId;
+        bound.youtubeMetadataHash = source.video.metadataHash;
+        bound.youtubeMadeForKids = source.video.madeForKids;
+      } else {
+        if (release.visibility !== "private" &&
+            (media?.kind !== "video" || !media.storageKey || media.uploadStatus !== "ready")) {
+          throw new BadRequestException("Attach a finished video file, or choose an existing private upload, before releasing on YouTube.");
+        }
+        bound.youtubeMadeForKids = false;
+      }
+      evidence.set(target.id, bound);
+    }
+    return evidence;
+  }
+
   async saveDraft(artistId: string, raw: unknown, actor: { label: string; operatorId: string }) {
     const parsed = socialSaveDraftSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException("Check your draft and destinations.");
@@ -424,16 +504,28 @@ export class SocialService {
       }
       const updated = post.targets.map(t => {
         const edit = edits.get(t.id)!;
+        if (edit.enabled && youtubeReleaseNeedsOwner(t.youtubeRelease) && !edit.youtubeRelease) {
+          throw new ConflictException("Review the saved YouTube choice before changing this draft.");
+        }
+        if (!edit.enabled && (edit.youtubeRelease || edit.youtubeMetadataHash)) {
+          throw new BadRequestException("A disabled channel cannot carry a release choice.");
+        }
         return { ...t, ...edit, title: edit.title ?? null, tags: edit.tags ?? [],
+          youtubeRelease: edit.youtubeRelease ?? (t.youtubeRelease && !edit.enabled ? { visibility: "private" } : null),
           includeFacebookEvent: false, selectedVariantIndex: edit.selectedVariantIndex ?? 0 };
       });
-      const payload = await this.payloadFromPost({ ...post, targets: updated }, post.voiceKey, mode);
+      // Saving cannot execute. Bind the selected video and exact timing to the
+      // pending review so switching tabs or reopening never changes the action.
+      const evidence = updated.some(t => t.youtubeRelease)
+        ? await this.reviewYouTube(tx, artistId, updated, post.mediaAsset, mode) : undefined;
+      const payload = await this.payloadFromPost({ ...post, targets: updated }, post.voiceKey, mode, evidence);
       await ApprovalDecisionService.saveSocialEdit(tx, row, payload, { id: actor.operatorId, email: actor.label });
       for (const target of updated) {
         const changed = await tx.socialPostTarget.updateMany({
           where: { postId, id: target.id, externalPostId: null, status: target.status },
           data: { enabled: target.enabled, caption: target.caption, title: target.title, tags: target.tags,
             selectedVariantIndex: target.selectedVariantIndex, includeFacebookEvent: false,
+            ...(target.youtubeRelease ? { youtubeRelease: target.youtubeRelease as object } : {}),
             status: target.enabled ? "pending" : "skipped" }
         });
         if (changed.count !== 1) throw stale();
@@ -500,6 +592,9 @@ export class SocialService {
       }
       const targets = post.targets.map((target) => {
         const edit = input.targets?.find((row) => row.id === target.id);
+        if ((edit?.enabled ?? target.enabled) && youtubeReleaseNeedsOwner(target.youtubeRelease) && !edit?.youtubeRelease) {
+          throw new ConflictException("Review the YouTube release choice before approving this drop.");
+        }
         return edit ? { ...target, ...edit, title: edit.title ?? null, tags: edit.tags ?? [],
           includeFacebookEvent: edit.includeFacebookEvent ?? false,
           selectedVariantIndex: edit.selectedVariantIndex ?? 0 } : target;
@@ -507,9 +602,10 @@ export class SocialService {
       if (!targets.some((target) => target.enabled)) {
         throw new BadRequestException("Select at least one platform before approving.");
       }
+      const youtube = await this.reviewYouTube(tx, artistId, targets, post.mediaAsset, mode);
       // Claim the decision before changing any target. Approval Center and concurrent
       // clicks compete on the same row; the winning payload is immutable thereafter.
-      const payload = { ...await this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint };
+      const payload = { ...await this.payloadFromPost({ ...post, targets }, post.voiceKey, mode, youtube), reviewFingerprint: input.reviewFingerprint };
       const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
         { id: actor.operatorId, email: actor.label }, "web_approvals", new Date());
       if (!binding) {
@@ -529,6 +625,7 @@ export class SocialService {
           enabled: target.enabled, caption: target.caption, title: target.title, tags: target.tags,
           includeFacebookEvent: target.includeFacebookEvent,
           selectedVariantIndex: target.selectedVariantIndex,
+          ...(target.youtubeRelease ? { youtubeRelease: target.youtubeRelease as object } : {}),
           status: target.enabled ? "pending" : "skipped"
         } });
       }
@@ -545,11 +642,22 @@ export class SocialService {
       const current = await this.execution.requirePost(artistId, input.postId);
       if (current.approval?.revision !== decision.revision || current.approval?.contentHash !== decision.contentHash)
         throw new ConflictException("This draft changed since you opened it.");
-      if (input.targets?.some((edit) => {
+      // A double-click or an older client may omit YouTube entirely. It cannot
+      // execute another click's public, scheduled, unlisted or reused release.
+      if (current.targets.some((target) => target.enabled && youtubeReleaseNeedsOwner(target.youtubeRelease) &&
+          !input.targets?.some((edit) => edit.id === target.id && edit.enabled && edit.youtubeRelease)) ||
+          input.targets?.some((edit) => {
         const row = current.targets.find((target) => target.id === edit.id);
-        return !row || row.enabled !== edit.enabled || row.caption !== edit.caption ||
-          row.title !== (edit.title ?? null) || JSON.stringify(row.tags) !== JSON.stringify(edit.tags ?? []) ||
+        // A reused video keeps YouTube's details, so compare its reviewed fingerprint instead of the form text.
+        const reused = Boolean(edit.youtubeRelease?.sourceTargetId);
+        const approvedTargets = (current.approval?.payload as { targets?: Array<{ targetId?: string; youtubeMetadataHash?: string }> } | null)?.targets;
+        const textChanged = reused
+          ? approvedTargets?.find((target) => target.targetId === edit.id)?.youtubeMetadataHash !== edit.youtubeMetadataHash
+          : row?.caption !== edit.caption || row?.title !== (edit.title ?? null) ||
+            JSON.stringify(row?.tags) !== JSON.stringify(edit.tags ?? []);
+        return !row || row.enabled !== edit.enabled || textChanged ||
           row.includeFacebookEvent !== (edit.includeFacebookEvent ?? false) ||
+          !sameYouTubeRelease(row.youtubeRelease, edit.youtubeRelease) ||
           row.selectedVariantIndex !== (edit.selectedVariantIndex ?? 0);
       })) throw new ConflictException("This drop has already been reviewed. Its approved content cannot change.");
       // Failed/uncertain attempts are reads. A separately approved, unclaimed
@@ -589,11 +697,13 @@ export class SocialService {
         facebookEventName: string | null;
         facebookEventStartsAt: Date | null;
         facebookEventPlace: string | null;
-        account: { externalAccountId: string; accountLabel: string; voiceKey: SocialVoiceKey } | null;
+        youtubeRelease?: unknown;
+        account: { externalAccountId: string; accountLabel: string; voiceKey: SocialVoiceKey; adapterMode?: unknown } | null;
       }>;
     },
     voiceKey: SocialVoiceKey,
-    adapterMode: SocialAdapterMode
+    adapterMode: SocialAdapterMode,
+    youtube?: Map<string, YouTubeEvidence>
   ): Promise<SocialPostBatchPayload> {
     return {
       postId: post.id,
@@ -613,10 +723,14 @@ export class SocialService {
         caption: target.caption,
         title: target.title ?? undefined,
         tags: target.tags,
+        ...(target.youtubeRelease ? {
+          youtubeRelease: readYouTubeRelease(target.youtubeRelease) ?? undefined, ...youtube?.get(target.id)
+        } : {}),
         includeFacebookEvent: target.includeFacebookEvent,
         facebookEventName: target.facebookEventName ?? undefined,
         facebookEventStartsAt: target.facebookEventStartsAt?.toISOString(),
         facebookEventPlace: target.facebookEventPlace ?? undefined,
+        accountAdapterMode: reviewedAccountMode(adapterMode, target.account),
         accountExternalId: target.account?.externalAccountId,
         accountLabel: target.account?.accountLabel,
         accountVoiceKey: target.account?.voiceKey

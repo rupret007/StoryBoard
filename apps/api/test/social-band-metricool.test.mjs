@@ -59,18 +59,19 @@ function harness() {
         const row = [...posts.values()].find((candidate) => matchesWhere(candidate, where));
         return row ? structuredClone(row) : null;
       },
-      update: async ({ where, data }) => {
+      updateMany: async ({ where, data }) => {
         const row = posts.get(where.id);
+        if (!row || !matchesWhere(row, where)) return { count: 0 };
         Object.assign(row, data);
-        return structuredClone(row);
+        return { count: 1 };
       }
     },
     socialPostTarget: {
-      update: async ({ where, data }) => {
-        for (const post of posts.values()) {
-          const target = post.targets.find((item) => item.id === where.id);
-          if (target) Object.assign(target, data);
-        }
+      updateMany: async ({ where, data }) => {
+        const target = posts.get(where.postId)?.targets.find((item) => matchesWhere(item, where));
+        if (!target) return { count: 0 };
+        Object.assign(target, data);
+        return { count: 1 };
       }
     },
     socialAnalyticsSnapshot: {
@@ -212,4 +213,91 @@ test("the handoff parser reads approval data without a publisher and ignores onl
   assert.deepEqual(parseSocialPostPayload(result), parseSocialPostPayload(record));
   assert.equal(result.executionError, "internal");
   assert.throws(() => parseSocialPostPayload({ ...result, unsafeOverride: true }));
+});
+
+function youtubeFixture(release, extra = {}) {
+  const h = harness();
+  h.addArtist("band-a", { metricool: { blogId: "123", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  const target = { platform: "youtube", enabled: true, caption: "Room take", title: "Rehearsal", tags: [],
+    ...(release && { youtubeRelease: release }) };
+  const payload = { postId: "p", voiceKey: "stalemate", adapterMode: "mock", targets: [{ targetId: "t", ...target }] };
+  h.addPost("p", "band-a", {
+    approvalRequestId: "a", approval: {
+      id: "a", artistId: "band-a", sourceKey: "social_post:p", actionType: "social_post_batch",
+      approvedAt: new Date(), status: "approved", approvedSnapshot: { payload }
+    },
+    targets: [{ id: "t", postId: "p", ...target, status: "pending", account: null, externalPostId: null, ...extra }]
+  });
+  return { ...h, post: h.posts.get("p"),
+    exportPost: () => h.service.handoff("band-a", "p", {}, h.actor),
+    sync: () => h.service.sync("band-a", "p", { metricoolPostId: "ref" }, h.actor) };
+}
+
+test("Metricool cannot substitute a fresh private upload for a visibility change or a native send", async () => {
+  for (const h of [
+    youtubeFixture({ visibility: "private", sourceTargetId: "source" }),
+    youtubeFixture({ visibility: "public" }),
+    youtubeFixture({ visibility: "unlisted" }),
+    youtubeFixture({ visibility: "schedule", local: "2040-12-23T17:00", timeZone: "America/Chicago" }),
+    youtubeFixture(null, { status: "sending" }),
+    youtubeFixture(null, { status: "unknown" }),
+    youtubeFixture(null, { status: "private_upload", externalPostId: "synthetic" }),
+    youtubeFixture(null, { youtubeReceipt: { state: "scheduled" } }),
+    youtubeFixture(null, { youtubeSourceTargetId: "source" })
+  ]) {
+    const before = structuredClone(h.post);
+    await assert.rejects(h.exportPost(), /Review this release in YouTube/);
+    await assert.rejects(h.sync(), /Review this release in YouTube/);
+    assert.deepEqual(h.post, before);
+    assert.equal(h.audits.length, 0);
+  }
+  const lost = youtubeFixture();
+  lost.post.sendLogs.push({ artistId: "band-a", targetId: "t", platform: "youtube", adapterMode: "real", outcome: "unknown" });
+  await assert.rejects(lost.exportPost(), /Review this release in YouTube/);
+  await assert.rejects(lost.sync(), /Review this release in YouTube/);
+});
+
+test("changing only the reviewed YouTube visibility invalidates Metricool export and sync", async () => {
+  const h = youtubeFixture({ visibility: "public" });
+  h.post.targets[0].youtubeRelease = { visibility: "private" };
+  await assert.rejects(h.exportPost(), /Review this post again/);
+  await assert.rejects(h.sync(), /Review this release in YouTube/);
+  assert.equal(h.post.metricoolPostId, null);
+});
+
+test("Metricool still copies simulated private uploads and records a local reference without changing their IDs", async () => {
+  const h = youtubeFixture({ visibility: "private" }, { status: "simulated", externalPostId: "mock-ref" });
+  h.post.status = "simulated";
+  h.post.approval.status = "executed";
+  h.post.sendLogs.push({ artistId: "band-a", targetId: "t", platform: "youtube", adapterMode: "mock", outcome: "simulated" });
+  const copy = await h.exportPost();
+  assert.equal(copy.info.youtubeData.privacy, "private");
+  assert.equal(copy.publishes, false);
+  await h.sync();
+  assert.equal(h.post.metricoolPostId, "ref");
+  assert.equal(h.post.targets[0].externalPostId, "mock-ref");
+});
+
+test("an analytics-only sync leaves a scheduled YouTube release alone", async () => {
+  const h = youtubeFixture({ visibility: "schedule", local: "2040-12-23T17:00", timeZone: "America/Chicago" },
+    { status: "private_upload", externalPostId: "synthetic" });
+  const before = structuredClone(h.post);
+  await h.service.sync("band-a", "p", { analytics: { capturedAt: "2026-12-01T00:00:00.000Z", metrics: { views: 3 } } }, h.actor);
+  assert.deepEqual(h.post, before);
+  assert.equal(h.snapshots.length, 1);
+});
+
+test("a native send claiming the post during sync wins without its upload being overwritten", async () => {
+  const h = youtubeFixture();
+  const save = h.client.socialPost.updateMany;
+  h.client.socialPost.updateMany = (input) => {
+    h.post.status = "posting";
+    h.post.targets[0].status = "sending";
+    return save(input);
+  };
+  await assert.rejects(h.sync(), /post changed during sync/);
+  assert.equal(h.post.status, "posting");
+  assert.equal(h.post.metricoolPostId, null);
+  assert.equal(h.post.targets[0].externalPostId, null);
+  assert.equal(h.audits.length, 0);
 });

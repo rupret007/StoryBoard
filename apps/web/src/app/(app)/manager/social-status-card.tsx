@@ -122,6 +122,16 @@ export function SocialStatusView({
                 <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline" href={panel.stuckReceipts.href}>Review receipts</a>
               </div>
             ) : null}
+            {panel.youtubeReleases?.items.length ? (
+              <div data-testid="social-status-youtube">
+                <p className="text-sm font-semibold text-[var(--text-primary)]">YouTube, as last checked</p>
+                <ul className="mt-2 space-y-2">
+                  {panel.youtubeReleases.items.map((item) => (
+                    <li key={item.id} className="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.summary}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {approvals.length ? (
               <ul className="space-y-2">
                 {approvals.map((item) => (

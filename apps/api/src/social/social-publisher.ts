@@ -2,9 +2,11 @@ import {
   checkSocialAccountMatch,
   type SocialPlatform,
   type SocialPostBatchPayload,
-  type SocialVoiceKey
+  type SocialVoiceKey,
+  type YouTubeReceipt
 } from "@storyboard/shared";
 import type { SocialPlatformAdapter, SocialPublishResult } from "./social-adapters";
+import type { YouTubeReleaseInput } from "./youtube-video";
 
 export type SocialSendLogRecord = {
   artistId: string;
@@ -59,6 +61,7 @@ export type SocialTargetSendInput = {
   clientId?: string | undefined;
   clientSecret?: string | undefined;
   instagramBusinessId?: string | undefined;
+  youtube?: YouTubeReleaseInput | undefined;
 };
 
 export type SocialTargetSendResult = {
@@ -70,6 +73,7 @@ export type SocialTargetSendResult = {
   externalPostId?: string | undefined;
   externalPostUrl?: string | undefined;
   errorMessage?: string | undefined;
+  youtube?: YouTubeReceipt | undefined;
   log: SocialSendLogRecord;
 };
 
@@ -167,6 +171,7 @@ async function sendSocialTargetAsync(input: SocialTargetSendInput): Promise<Soci
     facebookEventName: input.target.facebookEventName,
     facebookEventStartsAt: input.target.facebookEventStartsAt,
     facebookEventPlace: input.target.facebookEventPlace,
+    ...(input.youtube ? { youtube: input.youtube } : {}),
     account: {
       externalAccountId: input.target.accountExternalId ?? "",
       label: input.target.accountLabel ?? "",
@@ -207,11 +212,17 @@ async function sendSocialTargetAsync(input: SocialTargetSendInput): Promise<Soci
       deliveryState: uncertain ? "unknown" : undefined,
       externalPostId: result.externalPostId,
       errorMessage: log.errorMessage,
+      ...(result.youtube ? { youtube: result.youtube } : {}),
       log
     };
   }
 
-  const state = input.adapter.mode === "mock" ? "simulated" : result.deliveryState ?? "unknown";
+  // A generic adapter success is insufficient evidence of public YouTube delivery.
+  const unverifiedPublic = input.target.platform === "youtube" && result.deliveryState === "published" &&
+    (result.youtube?.state !== "public" || result.youtube.processing || result.youtube.matched ||
+      result.youtube.approvalMismatch || result.youtube.videoId !== result.externalPostId ||
+      result.youtube.channelId !== input.target.accountExternalId);
+  const state = input.adapter.mode === "mock" ? "simulated" : unverifiedPublic ? "unknown" : result.deliveryState ?? "unknown";
   const posted = input.adapter.mode === "real" && state === "published";
   const log: SocialSendLogRecord = {
     ...baseLog,
@@ -221,7 +232,7 @@ async function sendSocialTargetAsync(input: SocialTargetSendInput): Promise<Soci
     responseCode: result.responseCode,
     externalPostId: result.externalPostId,
     durationMs: result.durationMs || Date.now() - start,
-    ...(state === "unknown" ? { errorMessage: "Provider outcome needs review; an id alone does not confirm publication." } : {})
+    ...(state === "unknown" ? { errorMessage: result.errorMessage ?? "Provider outcome needs review; an id alone does not confirm publication." } : {})
   };
   return {
     targetId: input.target.targetId,
@@ -230,8 +241,9 @@ async function sendSocialTargetAsync(input: SocialTargetSendInput): Promise<Soci
     deliveryState: state,
     isDraftOnly: state === "draft_only" || state === "private_upload" || state === "processing",
     externalPostId: result.externalPostId,
-    externalPostUrl: result.externalPostUrl,
+    externalPostUrl: unverifiedPublic ? undefined : result.externalPostUrl,
     errorMessage: log.errorMessage,
+    ...(!unverifiedPublic && result.youtube ? { youtube: result.youtube } : {}),
     log
   };
 }
