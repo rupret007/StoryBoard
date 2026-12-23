@@ -187,7 +187,7 @@ test("hyphenated handles are usable but paths, underscores and international lin
   const state = editLaunch(ready(), { watch: "@the-amps.live" });
   state.targets.youtube = { intended: "@the-amps.live", observed: "@the-amps.live", clear: true };
   assert.ok(!ids(state).some(id => id.startsWith("link")));
-  for (const url of ["_youtu.be/private_", "münchen.de/clip", "@the-amps.live/private", "youtu。be/clip", "例子.测试/private"]) {
+  for (const url of ["_youtu.be/private_", "münchen.de/clip", "@the-amps.live/private", "youtu。be/clip", "youtu｡be/clip", "youtu．be/clip", "例子.测试/private"]) {
     const edited = editLaunchCopy(state, "instagram", "Watch " + url);
     assert.ok(ids(edited).includes("link-instagram"), url);
     const prompt = launchBrief(editLaunch(state, { title: url }), "assistant", now);

@@ -110,7 +110,7 @@ function phrase(text: string): string {
 // Dotted and hyphenated handles are profiles unless they introduce a path.
 // Examine a domain ending directly so punctuation and Unicode cannot hide it.
 function containsLink(text: string): boolean {
-  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/。/gu, ".");
   if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+[/?#]/iu.test(visible)) return true;
   const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
   return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);

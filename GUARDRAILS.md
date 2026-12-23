@@ -5,7 +5,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Video launch planner
 
 - Prefixed and quoted credential fields must stay out of an optional assistant prompt and block the owner handoff. Exercise both outputs with synthetic credentials in video-launch.test.mjs.
-- A hyphenated dotted profile is a valid destination. Exercise full handles alongside paths, international domains and links inside underscores in the same suite.
+- A hyphenated dotted profile is a valid destination. Exercise full handles alongside paths, international domains, ideographic and full-width periods and links inside underscores in the same suite.
 
 - Shortening an opening or title used to hide stale edits. In video-launch.test.mjs check both directions and repeated occurrences against outside and hand-edited drafts.
 - Check links touching punctuation and invisible characters without rejecting dotted handles. Refresh the release clock on return to the launch tab and check it again at copy time.
