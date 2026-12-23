@@ -267,7 +267,38 @@ test("Home and the desk keep a verified pitch separate from a test for the same 
     await expect(desk).not.toContainText(name);
     await capture(desk, "denied");
     expect(writes).toEqual([]);
+
+    // Return to the same buyer with two verified campaigns, a test and an
+    // incomplete receipt. The question must open the precise campaign recipient.
+    await page.unroute("**/manager/market-pitch-desk");
+    const april = await seed("April opening", "real");
+    const may = await seed("May support", "real");
+    const aged = await db.query(`UPDATE "BookingCampaignDelivery" SET "sentAt" =
+      NOW() - CASE WHEN "recipientId" = $2 THEN INTERVAL '13 days' ELSE INTERVAL '10 days' END
+      WHERE "artistId" = $1 AND "recipientId" IN ($2, $3, $4, $5)`, [artistId, april, may, spring, summer]);
+    expect(aged.rowCount).toBe(4);
+    const writesBeforeAsk = writes.length;
+    await page.goto("/duder");
+    const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
+    await page.locator("#storyboard-question").fill("Which venues haven't replied in 7 days?");
+    await panel.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(panel).toContainText("No reply recorded");
+    await expect(panel).toContainText("original mailbox");
+    await expect(panel).not.toContainText(/March support|Summer festival|fixture-only-content/);
+    const links = panel.locator('a[href*="#campaign-recipient-"]');
+    await expect(links).toHaveCount(2);
+    for (const [index, id] of [april, may].entries()) {
+      await expect(links.nth(index)).toHaveAttribute("href", "/booking?tab=campaigns#campaign-recipient-" + id);
+      expect((await links.nth(index).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await capture(links.first(), "unanswered");
+    await links.last().press("Enter");
+    await expect(page.locator("#campaign-recipient-" + may)).toBeFocused();
+    await expect(card(may).getByText("Sent", { exact: true })).toBeVisible();
+    await capture(card(may), "unanswered-open");
+    expect(writes).toHaveLength(writesBeforeAsk);
   } finally {
     await db.end();
+    await save("/auth/session/artist", { artistId: sourceArtistId });
   }
 });

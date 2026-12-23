@@ -1,8 +1,10 @@
 import "reflect-metadata";
+import process from "node:process";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+import mailboxModule from "../../dist/integrations/google-mailbox-identity.js";
 import prismaModule from "../../dist/lib/prisma.js";
 import auditModule from "../../dist/audit/audit.service.js";
 import approvalsModule from "../../dist/approvals/approvals.service.js";
@@ -151,25 +153,14 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   assert.doesNotMatch(next.answer, /tentative date|Private task/);
   assert.deepEqual(next.citations.map(({ id }) => id), [show.id, packet.id, task.id]);
 
-  const campaign = await client.bookingCampaign.create({ data: { artistId, name: "Fake outreach", status: "active", subjectTemplate: "Show", bodyTemplate: "Show" } });
-  const makePitch = async (name, daysAgo) => {
-    const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", name, city: "Example City" } });
-    const contact = await client.contact.create({ data: { artistId, fullName: "Example Contact", email: "booking@example.test" } });
-    const recipient = await client.bookingCampaignRecipient.create({
-      data: { campaignId: campaign.id, prospectId: prospect.id, contactId: contact.id, status: "sent", followUpDueAt: day(-2) }
-    });
-    const approval = await client.approvalRequest.create({ data: { artistId, title: "Example sent pitch", actionType: "outbound_email_batch", payload: {}, status: "executed" } });
-    await client.bookingCampaignDelivery.create({
-      data: { artistId, approvalId: approval.id, recipientId: recipient.id, status: "sent", attemptedAt: day(-daysAgo), providerMessageId: `fixture-${randomUUID()}` }
-    });
-    return recipient.id;
-  };
-  const old = await makePitch("Long Wait Hall", 12);
+  const { makePitch } = await pitchFixture(artistId, op);
+  const { id: old, campaign } = await makePitch("Long Wait Hall", 12);
   await makePitch("Recent Room", 2);
-  const answered = await makePitch("Answered Lounge", 14);
+  const { id: answered } = await makePitch("Answered Lounge", 14);
   await client.bookingReply.create({ data: { artistId, recipientId: answered, fromEmail: "booker@example.test", providerMessageId: "fixture-reply", providerThreadId: "fixture-thread", receivedAt: day(-1) } });
   const silence = await ask("Which venues haven't replied in 10 days?");
-  assert.match(silence.answer, /Long Wait Hall - last sent 12 days ago/);
+  assert.match(silence.answer, /Long Wait Hall.*12 days ago/);
+  assert.equal(silence.citations[0]?.href, "/booking?tab=campaigns#campaign-recipient-" + old);
   assert.doesNotMatch(silence.answer, /Recent Room|Answered Lounge/);
   assert.deepEqual(silence.citations.map(({ id }) => id), [old]);
 
@@ -188,6 +179,177 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   assert.equal(saved.approvals[0].approval.actionType, "outbound_email_batch");
   assert.equal(await client.bookingCampaignDelivery.count({ where: { approvalId: saved.approvals[0].approval.id, status: "sent" } }), 0);
 });
+
+async function pitchFixture(artistId, op) {
+  const from = "synthetic@example.test";
+  const tracking = { kind: "band", mailboxId: mailboxModule.googleMailboxId(from) };
+  await client.integrationConnection.create({ data: { artistId, provider: "google", status: "active", accountLabel: from, scopes: [] } });
+  await client.artistBookingReplySettings.create({ data: { artistId, syncEnabled: true, lastSyncedAt: day(-1) } });
+  const questions = new AskStoryBoardService(prisma, audit, {
+    answerRecordedQuestion: async () => { throw new Error("Booking history must stay local"); }
+  }, followUps, quiet);
+  const ask = (question) => questions.ask(artistId, op, question, now);
+  const makePitch = async (name, age, variant = "", foreign = null, shared = null) => {
+    const campaign = await client.bookingCampaign.create({ data: {
+      artistId, name: age === 10 ? "May opener" : "April support", status: "active", subjectTemplate: "Show", bodyTemplate: "Show"
+    } });
+    const prospect = shared?.prospect ?? await client.bookingProspect.create({ data: { artistId, kind: "venue", name, city: "Tulsa" } });
+    const to = variant === "sample" ? "buyer@example.test" : "buyer@cobalt.music";
+    const contact = shared?.contact ?? await client.contact.create({ data: {
+      artistId: variant === "foreign contact" ? foreign : artistId, fullName: "Example Contact", email: to
+    } });
+    const recipient = await client.bookingCampaignRecipient.create({
+      data: { campaignId: campaign.id, prospectId: prospect.id, contactId: contact.id, status: variant === "draft" ? "drafted" : "sent", followUpDueAt: day(-2) }
+    });
+    const thread = randomUUID();
+    const add = async (kind, days, follow = false, mock = false) => {
+      const messageId = randomUUID();
+      const draft = kind === "drafted";
+      const batch = { campaignId: campaign.id, deliveryMode: draft ? "draft_only" : "send_on_execution",
+        recipients: [{ recipientId: recipient.id, ...(!follow ? { followUpDueAt: day(-2).toISOString() } : {}) }] };
+      const payload = {
+        drafts: [{ message: { to, subject: "April", body: "Synthetic private content" } }],
+        ...(follow ? { followUp: { ...batch, step: 1 } } : { campaign: batch }),
+        executionResult: { gmailMode: mock ? "mock" : "real", gmailReplyTracking: tracking,
+          sent: [{ recipientId: variant === "wrong result" ? randomUUID() : recipient.id, messageId, status: kind }] }
+      };
+      const approval = await client.approvalRequest.create({ data: {
+        artistId: variant === "foreign approval" ? foreign : artistId, title: "Example pitch", status: kind === "unknown" ? "failed" : "executed",
+        actionType: draft ? "outbound_email_batch" : "outbound_email_send_batch", payload: variant === "unproven" ? {} : payload
+      } });
+      await client.bookingCampaignDelivery.create({ data: {
+        artistId: variant === "foreign delivery" ? foreign : artistId, approvalId: approval.id, recipientId: recipient.id,
+        status: kind, attemptedAt: day(-days), createdAt: day(-days), providerMessageId: draft ? null : messageId,
+        sentAt: kind === "sent" && variant !== "attempt only" ? day(-days) : null, providerThreadId: thread
+      } });
+    };
+    await add(variant === "draft" ? "drafted" : "sent", age, variant === "reminder only", variant === "mock");
+    return { id: recipient.id, contact, prospect, campaign, add };
+  };
+  return { ask, makePitch };
+}
+
+test("unanswered pitches retain both campaigns, require a verified opener and link to each exact recipient", async () => {
+  const artistId = await band("Two visits");
+  const op = await operator(artistId, "member");
+  const { ask, makePitch } = await pitchFixture(artistId, op);
+  const first = await makePitch("Cobalt Room", 13);
+  const second = await makePitch("Cobalt Room", 10, "", null, first);
+  await first.add("sent", 1, true, true);
+  const read = () => ask("Which venues haven't replied in 10 days?");
+  const both = await read();
+  assert.deepEqual(both.citations.map(({ id }) => id), [first.id, second.id]);
+  assert.match(both.answer, /no reply recorded|no recorded reply/i);
+  assert.match(both.answer, /mailbox/i);
+  assert.match(both.answer, /13 days ago/);
+  assert.match(both.answer, /10 days ago/);
+  for (const [index, row] of [first, second].entries()) {
+    const citation = both.citations[index];
+    assert.ok(citation.label.includes(row.campaign.name));
+    assert.equal(citation.href, "/booking?tab=campaigns#campaign-recipient-" + row.id);
+  }
+  assert.doesNotMatch(JSON.stringify(both), /cobalt\.music|Synthetic private content/);
+  await client.bookingReply.create({ data: { artistId, recipientId: second.id, fromEmail: "booker@example.test",
+    providerMessageId: randomUUID(), providerThreadId: randomUUID(), receivedAt: day(-1) } });
+  assert.deepEqual((await read()).citations.map(({ id }) => id), [first.id]);
+  await first.add("unknown", 2, true);
+  assert.deepEqual((await read()).citations, []);
+});
+
+test("neither Duder answer can turn a draft, test or mismatched record into an eligible follow-up", async () => {
+  const artistId = await band("Stop controls");
+  const foreign = await band("Another band");
+  const op = await operator(artistId, "member");
+  const { ask, makePitch } = await pitchFixture(artistId, op);
+  const errors = [];
+  for (const variant of ["mock", "draft", "wrong result", "sample", "attempt only", "unproven", "reminder only", "foreign delivery", "foreign approval", "foreign contact"]) {
+    const name = "Cobalt " + variant;
+    const row = await makePitch(name, 12, variant, foreign);
+    const proposed = await ask("Prepare a follow-up for " + name);
+    if (proposed.proposal) errors.push(variant + " proposed");
+    const history = await ask("Which venues haven't replied in 7 days?");
+    if (history.citations.some(item => item.id === row.id)) errors.push(variant + " listed");
+  }
+  assert.deepEqual(errors, []);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 0);
+});
+
+test("a changed contact cannot inherit a draft proposal even if the old address is suppressed after asking", async () => {
+  const artistId = await band("Stale tab");
+  const op = await operator(artistId, "member");
+  const { ask, makePitch } = await pitchFixture(artistId, op);
+  const pitch = await makePitch("Cobalt Room", 13);
+  const prepare = () => ask("Prepare a follow-up for Cobalt Room");
+  assert.equal((await prepare()).proposal.recipientId, pitch.id);
+  await client.contact.update({ where: { id: pitch.contact.id }, data: { email: "other@cobalt.music" } });
+  await assert.rejects(followUps.prepare(artistId, { recipientIds: [pitch.id], draftOnly: true }, op.email, op.id, now), error => error.status === 400);
+  assert.equal((await prepare()).proposal, null);
+  await client.bookingOptOut.create({ data: { artistId, kind: "email", value: pitch.contact.email, source: "manual" } });
+  assert.deepEqual((await ask("Which venues haven't replied in 7 days?")).citations, []);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 0);
+});
+
+test("mailbox gaps keep the original pitch visible but stop the draft and any stale proposal", async () => {
+  const artistId = await band("Reply checks");
+  const op = await operator(artistId, "member");
+  const { ask, makePitch } = await pitchFixture(artistId, op);
+  const pitch = await makePitch("Cobalt Room", 13);
+  for (const [data, reason] of [
+    [{ syncEnabled: false }, /sync is off/i],
+    [{ syncEnabled: true, lastSyncError: "Private error detail" }, /incomplete/i],
+    [{ lastSyncError: null, lastSyncedAt: day(-15) }, /before this pitch|since this pitch/i]
+  ]) {
+    await client.artistBookingReplySettings.update({ where: { artistId }, data });
+    const history = await ask("Which venues haven't replied?");
+    assert.equal(history.citations[0].id, pitch.id);
+    assert.match(history.answer, reason);
+    const result = await ask("Prepare a follow-up for Cobalt Room");
+    assert.equal(result.proposal, null);
+    assert.match(result.answer, reason);
+    assert.doesNotMatch(JSON.stringify([history, result]), /Private error detail/);
+    await assert.rejects(followUps.prepare(artistId, { recipientIds: [pitch.id], draftOnly: true }, op.email, op.id, now), error => error.status === 400);
+  }
+  await client.artistBookingReplySettings.update({ where: { artistId }, data: { lastSyncedAt: day(-1) } });
+  const due = await ask("Prepare a follow-up for Cobalt Room");
+  assert.equal(due.proposal.recipientId, pitch.id);
+  assert.match(due.answer, /check the original mailbox/i);
+  const record = await client.auditEvent.findMany({ where: { artistId, action: "manager.question_answered" } });
+  assert.ok(record.length > 0);
+  assert.ok(record.every(row => !row.metadata.answer && !row.metadata.question));
+});
+
+for (const kind of ["scheduled", "send", "draft"]) {
+  test("Duder resumes the existing " + kind + " review even if a new draft is unavailable", async () => {
+    const artistId = await band("Existing review " + kind);
+    const op = await operator(artistId, "member");
+    const { ask, makePitch } = await pitchFixture(artistId, op);
+    const pitch = await makePitch("Cobalt Room", 13);
+    if (kind !== "draft") await client.bookingCampaign.update({ where: { id: pitch.campaign.id }, data: { deliveryMode: "send_on_execution" } });
+    const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: pitch.id } });
+    const result = kind === "scheduled"
+      ? await followUps.prepareScheduled(artistId, [{
+        deliveryId: delivery.id, subject: "April", inReplyTo: "<pitch@example.test>",
+        mailboxId: mailboxModule.googleMailboxId("synthetic@example.test")
+      }], new Date("2032-05-20T16:00:00Z"))
+      : await followUps.prepare(artistId, { recipientIds: [pitch.id] }, op.email, op.id, now);
+    assert.equal(result.prepared, 1);
+    const { approval } = result.approvals[0];
+    assert.equal(approval.actionType, kind === "send" ? "outbound_email_send_batch" : "outbound_email_batch");
+    const resume = () => ask("Prepare a follow-up for Cobalt Room");
+    if (kind !== "draft") assert.equal((await resume()).approvalId, approval.id);
+    await client.artistBookingReplySettings.update({ where: { artistId }, data: { syncEnabled: false } });
+    const saved = await resume();
+    assert.equal(saved.approvalCard?.approvalId, approval.id);
+    assert.equal(saved.proposal, null);
+    assert.match(saved.answer, /sync is off/i);
+    assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 1);
+    await client.contact.update({ where: { id: pitch.contact.id }, data: { email: "new@cobalt.music" } });
+    const changed = await resume();
+    assert.equal(changed.approvalId, undefined);
+    assert.equal(changed.proposal, null);
+    assert.match(changed.answer, /contact changed/i);
+  });
+}
 
 test("social status stays inside one band, ignores unconfirmed receipts, and does not post", async () => {
   const stalemate = await band("Stalemate");

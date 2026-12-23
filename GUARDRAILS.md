@@ -2,6 +2,13 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Duder booking follow-ups
+- A new-draft check hid pending approvals when sync stopped or a campaign allowed sending. Keep the existing single-recipient review separate from permission to prepare new work. Exercise scheduled drafts, send approvals and ordinary drafts with sync off and a changed contact in ask-storyboard integration.
+- “Who hasn't replied?” collapsed two shows for the same buyer and cited a campaign list. Keep each recipient and the last verified send date. Exercise the exact link, both campaigns, one reply and a simulated reminder in ask-storyboard integration and open the second recipient by keyboard in market-pitch-source.
+- A test, draft, reminder alone, attempted send, sample address, wrong result or foreign nested record could qualify a follow-up. Require the original campaign receipt in this band before listing it or suggesting an addressed draft. Keep the reply, hold, uncertainty, suppression and stop checks. Exercise incomplete and cross-band records in ask-storyboard integration.
+- A stale tab could prepare a follow-up to a new address. Duder's draft-only transaction rechecks the original destination and sender, opt-out, contact, cadence and matching thread. Exercise a contact edit after the suggestion and verify that no approval appears.
+- A stale or incomplete sync looked like an unanswered pitch. Show the recorded limits, never assert that a thread was checked and keep a manual mailbox check even when a draft is due. Exercise disabled sync, an error, pre-pitch sync, resumed sync and audit redaction in ask-storyboard integration.
+
 ## Booking pitch receipts
 - A simulated pitch gained credit from a later reminder draft in both What’s working and venue learning. Only count eligible initial drafts with independent evidence. Keep reported sends reversible and exclude reserved destinations. The mixed-history database test in outcome-learning and the report controls in whats-working exercise both paths.
 - The follow-up limit could show an unconfirmed outcome without including it in the evidence list. The shared market-pitch-desk draft-limit test requires matching evidence and no provider claim in the brief.

@@ -297,7 +297,7 @@ export class AskStoryBoardService {
         break;
       }
       case "pending": read = await this.pending(artistId, intent.search, intent.alias, now); break;
-      case "silence": read = await this.silence(artistId, intent.days, now); break;
+      case "silence": read = await this.silence(artistId, intent.days, now, operator.id); break;
       case "money": read = await this.money(artistId); break;
       case "next_show_deal": read = await this.nextShowDeal(artistId, now); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
@@ -343,7 +343,7 @@ export class AskStoryBoardService {
         result.approvalId = single[0]!.approvalId;
       } else if (single.length) result.approvalCards = single;
     }
-    const omitText = result.approvalId || result.approvalCards || intent.kind === "follow_up" || intent.kind === "contact";
+    const omitText = result.approvalId || result.approvalCards || intent.kind === "follow_up" || intent.kind === "silence" || intent.kind === "contact";
     await this.audit.log({
       artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
       actorLabel: operator.email, actorOperatorId: operator.id,
@@ -431,40 +431,21 @@ export class AskStoryBoardService {
     return result;
   }
 
-  private async silence(artistId: string, days: number, now: Date): Promise<Answer> {
+  private pitchEvidence(row: { recipientId: string; campaignName: string; prospectName: string; sentAt: Date; notice: string | null }, now: Date) {
+    const days = Math.floor((now.getTime() - row.sentAt.getTime()) / DAY_MS);
+    const date = recordDate(row.sentAt);
+    const label = `${row.prospectName} · ${row.campaignName} · ${date} UTC`;
+    return evidence(row.recipientId, label, `/booking?tab=campaigns#campaign-recipient-${idPath(row.recipientId)}`,
+      `${label} · sent ${days} day${days === 1 ? "" : "s"} ago${row.notice ? " · " + row.notice : ""}`, { type: "campaign_pitch", daysSinceSend: days });
+  }
+
+  private async silence(artistId: string, days: number, now: Date, operatorId: string): Promise<Answer> {
     const cutoff = new Date(now.getTime() - days * DAY_MS);
-    const sent: Prisma.BookingCampaignDeliveryWhereInput = {
-      artistId, status: "sent", approval: { artistId },
-      providerMessageId: { not: { startsWith: "mock-sent-" } }
-    };
-    const old = { OR: [{ sentAt: { lte: cutoff } }, { sentAt: null, attemptedAt: { lte: cutoff } }] };
-    const recent = { OR: [{ sentAt: { gt: cutoff } }, { sentAt: null, attemptedAt: { gt: cutoff } }] };
-    const candidates = await this.prisma.client.bookingCampaignRecipient.findMany({
-      where: {
-        campaign: { artistId, status: { not: "closed" } }, prospect: { artistId }, status: "sent",
-        replies: { none: { artistId } }, deliveries: { some: { ...sent, ...old }, none: { ...sent, ...recent } }
-      },
-      select: {
-        id: true, campaignId: true, followUpCount: true,
-        prospect: { select: { id: true, name: true, venueId: true } },
-        deliveries: { where: { ...sent, ...old }, select: { attemptedAt: true, sentAt: true } }
-      },
-      orderBy: [...RECENT], take: 100
-    });
-    const newestByVenue = new Map<string, { sentAt: number; row: AskEvidence }>();
-    for (const candidate of candidates) {
-      const sentAt = Math.max(...candidate.deliveries.flatMap(({ sentAt, attemptedAt }) => sentAt ?? attemptedAt ? [(sentAt ?? attemptedAt)!.getTime()] : []));
-      if (!Number.isFinite(sentAt)) continue;
-      const elapsed = Math.floor((now.getTime() - sentAt) / DAY_MS);
-      const venueKey = candidate.prospect.venueId ?? candidate.prospect.id;
-      if (sentAt <= (newestByVenue.get(venueKey)?.sentAt ?? -Infinity)) continue;
-      newestByVenue.set(venueKey, { sentAt, row: evidence(candidate.id, `Pitch to ${candidate.prospect.name}`,
-        `/booking-campaigns#campaign-${idPath(candidate.campaignId)}`,
-        `${candidate.prospect.name} - last sent ${elapsed} days ago · ${candidate.followUpCount} follow-ups recorded`,
-        { type: "campaign_pitch", daysSinceSend: elapsed, followUpCount: candidate.followUpCount }) });
-    }
-    const rows = [...newestByVenue.values()].sort((a, b) => a.sentAt - b.sentAt).map(({ row }) => row);
-    return listed(rows.length ? `Tracked pitches waiting at least ${days} days for a reply` : `No open tracked pitches meet the ${days}-day threshold.`, rows);
+    const { pitches, limited } = await this.followUps.askPitches(artistId, now, operatorId, { cutoff });
+    const rows = pitches.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()).map(row => this.pitchEvidence(row, now));
+    const heading = rows.length ? "No reply recorded in BandDuder. Check the original mailbox before following up."
+      : `No verified open pitches found at least ${days} day${days === 1 ? "" : "s"} old. Check the original mailbox for replies.`;
+    return listed(heading + (limited ? " Only part of the history could be checked." : ""), rows);
   }
 
   private async money(artistId: string): Promise<Answer> {
@@ -835,20 +816,20 @@ export class AskStoryBoardService {
   private async followUp(artistId: string, search: string, now: Date, operatorId: string): Promise<Answer> {
     if (!search) return { answer: "Enter the exact venue or booking name to prepare a follow-up.", evidence: [] };
     const same = (value: string) => value.trim().toLowerCase() === search.toLowerCase();
-    const [quiet, campaign, include] = await Promise.all([
+    const [quiet, include] = await Promise.all([
       this.quietVenues.list(artistId, now),
-      this.followUps.list(artistId, now, operatorId, true),
       this.opportunities(artistId, search)
     ]);
     const own = new Map(include.filter((row) => same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));
+    const { pitches, limited } = await this.followUps.askPitches(artistId, now, operatorId, { search, opportunities: [...own.keys()] });
     const pending = [
       ...[...own.values()].flatMap(row => row.approvals.filter(a => a.actionType.startsWith("outbound_email_"))),
-      ...campaign.flatMap(row => row.preview?.approvalId && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId)))
-        ? [{ id: row.preview.approvalId, title: row.prospectName, status: "pending" }] : [])
+      ...pitches.flatMap(row => row.approvalId
+        ? [{ id: row.approvalId, title: [row.prospectName, row.campaignName, row.notice].filter(Boolean).join(" · "), status: "pending" }] : [])
     ];
-    if (pending.length) return listed("Existing email for review", [
-      ...this.bookingEvidence(artistId, [...own.values()], recordDate(now)!),
-      ...pending.map(row => this.approvalEvidence(row))
+    if (pending.length) return listed("Existing email for review. Check the original mailbox before acting.", [
+      ...pending.map(row => this.approvalEvidence(row)),
+      ...this.bookingEvidence(artistId, [...own.values()], recordDate(now)!)
     ]);
     const proposals: { proposal: AskStoryBoardProposal; record: AskEvidence }[] = [];
     for (const row of quiet.quiet) {
@@ -859,29 +840,23 @@ export class AskStoryBoardService {
         record: evidence(row.opportunityId, booking.title, bookingHref(row.opportunityId), booking.title, { type: "booking" })
       });
     }
-    const due = campaign.filter((row) => row.due && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId))));
-    if (due.length) {
-      const draftRecipients = await this.prisma.client.bookingCampaignRecipient.findMany({
-        where: {
-          id: { in: due.map((row) => row.recipientId) }, campaign: { artistId, deliveryMode: "draft_only" }, prospect: { artistId },
-          contact: { artistId }, replies: { none: { artistId } }
-        },
-        select: { id: true }
+    const history = pitches.map(row => this.pitchEvidence(row, now));
+    if (limited) return listed("Only part of the history could be checked. Review the original mailbox before following up.", history);
+    for (const row of pitches) {
+      if (!row.due) continue;
+      proposals.push({
+        proposal: { kind: "campaign_follow_up", recipientId: row.recipientId, label: `Prepare follow-up for ${row.prospectName}` },
+        record: this.pitchEvidence(row, now)
       });
-      const eligible = new Set(draftRecipients.map((row) => row.id));
-      for (const row of due) {
-        if (!eligible.has(row.recipientId)) continue;
-        proposals.push({
-          proposal: { kind: "campaign_follow_up", recipientId: row.recipientId, label: `Prepare follow-up for ${row.prospectName}` },
-          record: evidence(row.recipientId, row.prospectName, `/booking-campaigns#campaign-${idPath(row.campaignId)}`, row.prospectName, { type: "campaign_pitch" })
-        });
-      }
     }
     const [choice] = proposals;
+    if (!choice && history.length) return listed("Check the original mailbox and contact before following up. No new draft was prepared.", history);
     if (!choice) return { answer: "No eligible follow-up draft matches that venue or booking. Check the name and follow-up status in Booking.", evidence: this.bookingEvidence(artistId, [...own.values()], recordDate(now)!) };
     if (proposals.length > 1) return listed("Several follow-ups match. Open the linked booking or campaign to choose one.", proposals.map(({ record }) => record));
     return {
-      answer: `A follow-up is due for ${choice.record.label}. Prepare a draft for review in Approvals.`,
+      answer: choice.proposal.kind === "campaign_follow_up"
+        ? `Check the original mailbox for a reply to ${choice.record.label}. If needed, prepare a draft for review.`
+        : `A follow-up is due for ${choice.record.label}. Prepare a draft for review in Approvals.`,
       evidence: [choice.record], proposal: choice.proposal
     };
   }
