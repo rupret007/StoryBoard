@@ -4,6 +4,7 @@ import {
   BOOKING_FINAL_FOLLOW_UP_TEMPLATE,
   BOOKING_FOLLOW_UP_BATCH_LIMIT,
   bookingFollowUpCadencePatchSchema,
+  bookingReminderLine,
   dateTimeLocalToIso,
   defaultBookingAgentSettings,
   followUpDecision,
@@ -28,7 +29,7 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { currentReminder, noReminderDates, reminderDates, reminderLine, type ReminderDates } from "./follow-up-calendar";
+import { currentReminder, noReminderDates, reminderDates, type ReminderDates } from "./follow-up-calendar";
 import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalFollowUpTarget, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
@@ -282,7 +283,7 @@ export class BookingFollowUpsService {
     const facts = pitchFacts(profile);
     return (row: RecipientRow, step: number, pitch: FollowUpTarget) => {
       const { nights } = calendars.get(row.campaignId)!;
-      const openDates = reminderLine(nights.slice(0, 6));
+      const openDates = bookingReminderLine(nights.slice(0, 6));
       const template = step === 1
         ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
         : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
@@ -593,7 +594,7 @@ export class BookingFollowUpsService {
           const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
           const { start: windowStart, end, nights } = calendars.get(campaign.id)!;
           const calendar = { start: windowStart, end, nights: nights.slice(0, 6) };
-          const line = reminderLine(calendar.nights);
+          const line = bookingReminderLine(calendar.nights);
           const listsDates = line && drafts.some(({ message }) => message.subject.includes(line) || message.body.includes(line));
           const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";

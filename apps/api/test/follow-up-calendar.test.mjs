@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import test from "node:test";
 import calendar from "../dist/booking/follow-up-calendar.js";
-import { outboundEmailBatchPayloadSchema } from "@storyboard/shared";
+import { bookingReminderLine, outboundEmailBatchPayloadSchema } from "@storyboard/shared";
 
 const now = new Date("2028-02-29T05:59:00Z"); // Feb 28, 23:59 in Chicago
 const campaign = (id, start, end) => ({ campaign: { id, dateWindowStart: start && new Date(start), dateWindowEnd: end && new Date(end) } });
@@ -68,7 +68,7 @@ test("reminder calendar evidence is optional for older records, strict and bound
 test("custom headings can coexist with an exact date line but cannot add unreviewed dates", () => {
   const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
   const check = body => calendar.currentReminder(saved, saved, [{ subject: "Open dates we can offer", body }]);
-  const line = calendar.reminderLine(saved.nights);
+  const line = bookingReminderLine(saved.nights);
   assert.equal(check("Dates to discuss:\n" + line), true);
   assert.equal(check("Dates to discuss:\n" + line + "\nThanks!"), true);
   assert.equal(check("Dates to discuss:\nJan 15.\n" + line), false);
@@ -88,7 +88,7 @@ test("custom headings can coexist with an exact date line but cannot add unrevie
 test("punctuation on a template heading is distinct from an extra date offer", () => {
   const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
   const check = heading => calendar.currentReminder(saved, saved, [
-    { subject: "Booking", body: heading + "\n" + calendar.reminderLine(saved.nights) + "\nThanks" }
+    { subject: "Booking", body: heading + "\n" + bookingReminderLine(saved.nights) + "\nThanks" }
   ]);
   for (const mark of [":", ".", "?", " —", " -"]) {
     assert.equal(check("Open dates we can offer" + mark), true);
@@ -98,8 +98,27 @@ test("punctuation on a template heading is distinct from an extra date offer", (
 
 test("new choices need no reapproval if every reviewed night is still eligible", () => {
   const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
-  const check = dates => calendar.currentReminder(saved, dates, [{ subject: "Booking", body: calendar.reminderLine(saved.nights) }]);
+  const check = dates => calendar.currentReminder(saved, dates, [{ subject: "Booking", body: bookingReminderLine(saved.nights) }]);
   assert.equal(check({ ...saved, nights: ["2028-02-28", ...saved.nights] }), true);
   assert.equal(check({ ...saved, nights: ["2028-02-28"] }), false);
   assert.equal(check({ ...saved, start: "2028-02-28" }), false);
+});
+
+test("plain wording and venue numbers do not count as additional reminder dates", () => {
+  const dates = { start: null, end: null, nights: ["2028-02-29"] };
+  const line = bookingReminderLine(dates.nights);
+  const undated = { ...dates, nights: [] };
+  const note = { subject: "Follow-up", body: "Happy to share open dates we can offer if helpful." };
+  assert.equal(calendar.currentReminder(undated, dates, [note]), true);
+  assert.equal(calendar.currentReminder(undefined, undefined, [note]), true);
+  const check = intro => calendar.currentReminder(dates, dates, [{ subject: "Check in", body: intro + "\n" + line }]);
+  for (const name of ["Club 101", "Room 7", "Studio 54", "The 1975"]) {
+    assert.equal(check("Open dates we can offer at " + name + ":"), true, name);
+  }
+  for (const claim of ["Jan 15", "15 January", "02/27", "2028-02-27", "Sat, Feb 12", "Feb. 5th"]) {
+    assert.equal(check("Open dates we can offer at Club 101: " + claim), false, claim);
+    assert.equal(calendar.currentReminder(undefined, undefined, [{ subject: "", body: "Open dates we can offer: " + claim }]), false);
+  }
+  const dropped = { subject: "Check in", body: line.replace("A date to discuss:", "Let's try").replace("Feb 29", "Jan 15") };
+  assert.equal(calendar.currentReminder(dates, dates, [{ ...note, body: line }, dropped]), false);
 });

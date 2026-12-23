@@ -57,8 +57,12 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
 
 ## Duder booking follow-ups
-- Matching a fixed introduction rejected “Here are the open dates we can offer” immediately before a valid list. Test varied wording with and without an additional numeric claim. Check the exact reviewed line separately from the introduction.
-- A slash in Dallas/Fort Worth or a missing colon made a market heading fail approval. Allow punctuation in a nonnumeric heading before the exact date line. Check multiple place formats and reject another date on the same or following line.
+- On a phone the example warning could scroll offscreen and make sample nights look real. Label each draft preview where it appears and verify both headings and the visible example at 390 pixels.
+- “Club 101” and an undated sentence could make fresh templates look stale. Match calendar dates after a heading instead of treating ordinary words or numbers as dates. Cover names with numbers, numeric dates and named months in both orders.
+- Replacing the generated heading and date together could avoid verification. Each dated message must retain its own exact list even if another recipient’s draft still has it. Check both recipients and recheck after resetting an entire unsent batch.
+- The follow-up template preview borrowed first-pitch wording and omitted the year. Use the live reminder formatter for the sample and verify both template kinds plus the actual phone preview.
+- Matching a fixed introduction rejected “Here are the open dates we can offer” immediately before a valid list. Test varied wording with and without an additional date claim. Check the exact reviewed line separately from the introduction.
+- A slash in Dallas/Fort Worth or a missing colon made a market heading fail approval. Allow punctuation in a heading before the exact date line. Check multiple place formats and reject another date on the same or following line.
 - Preview only could record an outdated reminder as ready to send. Reuse the approval date check inside the preview transaction and assert a new hold leaves no preview or claim.
 - A market name above an exact generated line made freshly prepared work look stale. Test a custom market heading and keep additional dated text subject to review.
 - A blank line above an empty date slot kept the heading in front of a signature. Cover whitespace between the standalone heading and its token without rewriting saved text.

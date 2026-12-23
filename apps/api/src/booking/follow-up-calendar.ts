@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { bandDayLabel } from "@storyboard/shared";
+import { bookingMonths, bookingReminderLine } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { campaignDateLists } from "./open-dates";
 
@@ -31,29 +31,27 @@ export function noReminderDates(campaign: Campaign, dates: Map<string, ReminderD
   return hasWindow(campaign) && !dates.get(campaign.id)?.nights.length;
 }
 
-export function reminderLine(nights: string[]) {
-  return nights.length
-    ? `${nights.length === 1 ? "A date" : "Dates"} to discuss: ${nights.map(bandDayLabel).join("; ")}.`
-    : "";
-}
+// Legacy and edited headings can introduce a second, unverified date. A
+// venue number or ordinary prose alone isn't an offer of a calendar day.
+const month = "(?:" + [...bookingMonths, ...bookingMonths.map(name => name.slice(0, 3)), "Sept"].join("|") + ")";
+const namedDate = new RegExp(String.raw`\b(?:${month}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?${month})\b`, "i");
+const numericDate = /\b(?:\d{4}[/-])?\d{1,2}[/-]\d{1,2}\b/;
+const dateHeading = /open dates we can offer|(?:a date|dates) to discuss:/i;
 
 // The generated line may be in a custom subject or body. Edits to the
 // surrounding words are fine. Never silently replace a reviewed date.
 export function currentReminder(saved: ReminderDates | undefined, current: ReminderDates | undefined, messages: Message[]) {
-  const line = reminderLine(saved?.nights ?? []);
-  for (const message of messages) {
-    for (const field of [message.subject, message.body]) {
-      // A heading directly before the reviewed line is harmless. Check the
-      // surrounding parts separately so a signature cannot become its value.
-      const parts = line ? field.split(line) : [field];
-      for (const [index, part] of parts.entries()) {
-        const heading = /open dates we can offer|(?:a date|dates) to discuss:/i.exec(part);
+  const line = bookingReminderLine(saved?.nights ?? []);
+  for (const { subject, body } of messages) {
+    // Each recipient must retain the actual date list, even after edits to
+    // the heading. A correct draft elsewhere in the batch cannot cover it.
+    if (line && !subject.includes(line) && !body.includes(line)) return false;
+    for (const field of [subject, body]) {
+      for (const part of line ? field.split(line) : [field]) {
+        const heading = dateHeading.exec(part);
         if (!heading) continue;
         const suffix = part.slice(heading.index + heading[0].length);
-        // Before the exact reviewed line, allow the band's own introduction.
-        // An extra numeric claim needs review, regardless of the wording.
-        // Without that line, only a bare label is safe.
-        if (index < parts.length - 1 ? /\p{N}/u.test(suffix) : /[^\s\p{P}]/u.test(suffix)) return false;
+        if (namedDate.test(suffix) || numericDate.test(suffix)) return false;
       }
     }
   }

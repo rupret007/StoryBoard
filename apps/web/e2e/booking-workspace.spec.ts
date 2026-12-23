@@ -222,6 +222,15 @@ test("a phone explains stopped reminder dates and links to the right contact or 
   await expect(paused).toHaveCount(1);
   await expect(paused).toContainText("Mar 31, 2020");
   await shot("campaign");
+  const followUpTemplate = page.locator("#first-pitch-template summary").filter({ hasText: "Follow-up pitch" });
+  await followUpTemplate.click();
+  const dates = page.getByText(/Dates to discuss: Fri, Mar 12, 2027; Sat, Mar 13, 2027\./);
+  await expect(dates).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Draft preview · Sample details" })).toBeVisible();
+  await dates.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/reminder-template.png", scale: "css" });
+  await fits(page);
+  await followUpTemplate.click();
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await shot("large");
   await expect(page.getByTestId("campaign-followup-" + recipient.id)).toContainText("Jan 1, 2020");

@@ -1238,3 +1238,38 @@ test("reminder dates stop an execution preview when the calendar has changed", a
   assert.equal(after.payload.dryRunPreview, undefined);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+test("reminder dates preserve both recipients when returning an unclaimed send batch to review", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const first = await pitchedVenue(ctx, "Club 101");
+  const second = await pitchedVenue(ctx, "Room 7");
+  await client.documentTemplate.create({ data: {
+    artistId, kind: "pitch_followup", name: "Venue intro",
+    bodyTemplate: "Open dates we can offer at {{prospectName}}:\n{{openDates}}\nThanks!"
+  } });
+  const { approvals } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(approvals.length, 1);
+  const { approval } = approvals[0];
+  assert.equal(approval.actionType, "outbound_email_send_batch");
+  assert.equal(approval.payload.drafts.length, 2);
+  assert.deepEqual(approval.payload.followUp.recipients.map(({ recipientId }) => recipientId).sort(),
+    [first.recipient.id, second.recipient.id].sort());
+  const decisions = ctx.approvals.decisions;
+  const review = afterReview(ctx.approvals);
+  await review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  const before = await ctx.approvals.get(artistId, approval.id);
+  await client.bookingOpportunity.create({ data: { artistId, title: "New hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  const key = { expectedRevision: before.revision, contentHash: before.contentHash, idempotencyKey: randomUUID() };
+  const undo = () => decisions.returnToReview(artistId, approval.id, ctx.operator, key);
+  const result = await undo();
+  assert.equal(result.outcome, "applied");
+  assert.equal(result.approval.status, "pending");
+  assert.equal(result.approval.executionAttemptedAt, null);
+  assert.equal(result.approval.approvedSnapshot, null);
+  assert.deepEqual(result.approval.payload.drafts, before.payload.drafts);
+  assert.deepEqual(result.approval.payload.followUp, before.payload.followUp);
+  assert.equal((await undo()).outcome, "duplicate");
+  await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
