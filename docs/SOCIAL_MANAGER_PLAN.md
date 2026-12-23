@@ -58,7 +58,8 @@ in this planner creates a drop, invokes Auto, approves a post or books a slot.
    These are human checks. Matching labels do not establish provider identity.
 4. Copy the exact owner brief after review. An optional assistant prompt uses
    just the title and opening line with common sensitive patterns removed.
-   Read the preview for names and private details before sharing it. No model
+   Possible credentials block the owner brief. Read the assistant preview
+   for names and private details before sharing it. No model
    call or API credential is required. The existing connected caption tool is
    a separate flow.
 

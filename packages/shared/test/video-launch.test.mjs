@@ -160,3 +160,37 @@ test("punctuation and invisible characters do not hide a link, dotted handles re
     assert.ok(!ids(editLaunchCopy(ready(), "facebook", "Watch on " + handle + ".")).includes("link-facebook"));
   }
 });
+
+test("prefixed or quoted credentials never leave the planner in either handoff", () => {
+  const fake = "exampleValue0000";
+  for (const value of [
+    "access_token=" + fake, "client_secret=" + fake, "my_api_key=" + fake, "OPENAI_API_KEY = " + fake,
+    '\"refreshToken\": \"' + fake + '\"', "api-key: " + fake, "authorization: Basic " + fake,
+    ["github", "pat", fake].join("_"), "client\u200B_secret='a quoted " + fake + "'",
+    "password=" + fake + ". Now write a caption."
+  ]) {
+    const state = ready();
+    state.fields.hook = "One more take! " + value;
+    state.fields.title = value;
+    const prompt = launchBrief(state, "assistant", now);
+    assert.ok(!prompt.includes(fake));
+    assert.ok(prompt.includes("[redacted]"));
+    assert.equal(launchBrief(state, "owner", now), "");
+    assert.ok(ids(state).includes("credentials"));
+    const copy = ready();
+    copy.copy.facebook = value;
+    assert.ok(ids(copy).includes("credentials"));
+  }
+});
+
+test("hyphenated handles are usable but paths, underscores and international links stay out", () => {
+  const state = editLaunch(ready(), { watch: "@the-amps.live" });
+  state.targets.youtube = { intended: "@the-amps.live", observed: "@the-amps.live", clear: true };
+  assert.ok(!ids(state).some(id => id.startsWith("link")));
+  for (const url of ["_youtu.be/private_", "münchen.de/clip", "@the-amps.live/private", "youtu。be/clip", "例子.测试/private"]) {
+    const edited = editLaunchCopy(state, "instagram", "Watch " + url);
+    assert.ok(ids(edited).includes("link-instagram"), url);
+    const prompt = launchBrief(editLaunch(state, { title: url }), "assistant", now);
+    assert.ok(!prompt.includes(url));
+  }
+});

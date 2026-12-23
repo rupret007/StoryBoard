@@ -107,10 +107,19 @@ function phrase(text: string): string {
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
-// A dotted @handle is a profile. A domain inside punctuation is still a link.
+// Dotted and hyphenated handles are profiles unless they introduce a path.
+// Examine a domain ending directly so punctuation and Unicode cannot hide it.
 function containsLink(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  return /(?:https?:\/\/|www\.|(?:^|[^\p{L}\p{N}_.@])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*|\b))/iu.test(visible);
+  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+[/?#]/iu.test(visible)) return true;
+  const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
+  return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);
+}
+
+// Do not try to guess the end of a secret. A quoted value may contain spaces.
+function hasCredential(text: string): boolean {
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  return /(?:api[\s_-]*key|access[\s_-]*key|token|password|passwd|secret|authorization)["']?\s*[=:]|\bbearer\s+\S|(?:github_pat_|gh[pousr]_|xox[baprs]-|(?:sk|rk)[-_])[a-z0-9_-]{8,}/iu.test(visible);
 }
 
 function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
@@ -176,6 +185,9 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   if ([fields.title, fields.hook].some(text => containsLink(text))) {
     flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
   }
+  if ([fields.title, fields.hook, ...launchKeys(fields).map(key => copy[key])].some(hasCredential)) {
+    flag("credentials", "Remove possible credentials from the title, opening line or captions.");
+  }
   for (const key of launchKeys(fields)) {
     const target = targets[key];
     const label = launchLabels[key];
@@ -202,12 +214,18 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
 }
 
 function assistantText(value: string) {
-  return scrubCopiedField(value)
-    .replace(/\[redacted\][a-z0-9_-]*/gi, "[redacted]")
-    .replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, "[profile]")
-    .replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi, "[link]")
-    .replace(/\b(?:api[_-]?key|token|password|secret)\s*[=:]\s*\S+/gi, "[redacted]")
-    .replace(/\b(?:sk|rk|ghp)[-_][a-z0-9_-]{8,}/gi, "[redacted]");
+  const cleaned = scrubCopiedField(value.normalize("NFKC").replace(/\p{Cf}/gu, ""))
+    .replace(/\[redacted\][a-z0-9_-]*/gi, "[redacted]");
+  // Keep the beginning of a line when possible. Cut off the entire remaining
+  // field before a suspicious token, including any quoted continuation.
+  let safe = cleaned;
+  if (hasCredential(value) || hasCredential(cleaned)) {
+    // Preserve only the opening sentence. On doubt omit the entire field.
+    const first = cleaned.match(/^[^.!?]*[.!?](?=\s)/u)?.[0];
+    safe = first && !hasCredential(first) ? first + " [redacted]" : "[redacted]";
+  }
+  if (containsLink(safe)) return "[redacted]";
+  return safe.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, "[profile]");
 }
 
 /** No automatic model request, even when a band has connected an account. */

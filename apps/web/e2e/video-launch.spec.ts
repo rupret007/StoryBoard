@@ -167,7 +167,7 @@ test("a launch without personal sharing keeps private copy and profiles out of t
   await expect(field("time-issue")).toContainText("does not exist");
   await field("local").fill("2033-11-06T01:30");
   await expect(field("time-issue")).toContainText("occurs twice");
-  await field("hook").fill("One more take. Contact editor@example.invalid.");
+  await field("hook").fill("One more take. Contact editor@example.invalid. access_token=syntheticTestValue");
   await button("Draft launch copy").press("Enter");
   await expect(field("share")).toHaveCount(0);
   await field("facebook").fill("Private caption for the band.");
@@ -183,7 +183,7 @@ test("a launch without personal sharing keeps private copy and profiles out of t
   expect(prompt).toContain("Do not post");
   expect(prompt).toContain("[redacted]");
   expect(prompt).toContain("One more take.");
-  expect(prompt).not.toMatch(/editor@example|HallwayParade|Private caption|Private profile|External version/i);
+  expect(prompt).not.toMatch(/editor@example|syntheticTestValue|HallwayParade|Private caption|Private profile|External version/i);
   expect(await page.evaluate(() => [localStorage, sessionStorage].some(storage =>
     Object.values(storage).some(value => String(value).includes("Private caption for the band."))))).toBe(false);
   await button("Owner review").press("Enter");
