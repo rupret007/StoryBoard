@@ -2439,7 +2439,8 @@ export class ApprovalsService {
         await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message), now, outboundAdapters?.gmailReplyTracking,
           followUpContext.followUp.scheduledPitchSentAt &&
             approvalRow.sourceKey?.startsWith("campaign_follow_up_schedule:") &&
-            approvalRow.proposedBy === "campaign follow-up scheduler" ? followUpContext.followUp.scheduledMailboxId : undefined);
+            approvalRow.proposedBy === "campaign follow-up scheduler" ? followUpContext.followUp.scheduledMailboxId : undefined,
+          outboundAdapters?.gmail.mode);
       }
       // Every outbound booking email: a venue marked do not contact, or an
       // address that opted out, since this approval was prepared stops it here.

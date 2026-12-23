@@ -191,7 +191,15 @@ test("follow-ups stop for a do-not-contact venue, at list, prepare and execute",
     const recipient = await client.bookingCampaignRecipient.create({
       data: { campaignId: campaign.id, prospectId: prospect.id, contactId: contact.id, status: "sent", followUpDueAt: new Date(sentAt.getTime() + 7 * DAY) }
     });
-    const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+    const pitch = await client.approvalRequest.create({ data: {
+      artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch",
+      payload: {
+        executionResult: { gmailMode: "mock" },
+        drafts: [{ message: { to: contact.email, subject: "Booking inquiry", body: "Hi" } }],
+        campaign: { campaignId: campaign.id, deliveryMode: "send_on_execution",
+          recipients: [{ recipientId: recipient.id, followUpDueAt: recipient.followUpDueAt.toISOString() }] }
+      }
+    } });
     await client.bookingCampaignDelivery.create({
       data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-pitch-thread-${recipient.id}`, sentAt }
     });
