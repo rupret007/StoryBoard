@@ -136,3 +136,42 @@ test("manual follow-up reviews link to their recipient without offering preparat
   assert.match(text(tree), /Check the original mailbox/);
   assert.equal(button(tree, "Prepare"), undefined);
 });
+
+test("a campaign needing dates stays visible even when nothing can be prepared", () => {
+  const dates = { issue: "This campaign has no future nights.", start: "2027-03-01", end: "2027-03-31", approvalId: null };
+  const tree = load([], []).render({ artistId: "test-band", canManage: true,
+    rows: [row({ due: false, reason: "check_dates", dateCheck: dates })] });
+  assert.match(text(tree), /This campaign has no future nights/);
+  assert.match(text(tree), /Example Hall/);
+  assert.match(text(tree), /Mar 31, 2027/);
+  assert.doesNotMatch(text(tree), /None due/);
+  assert.equal(button(tree, "Prepare"), undefined);
+  assert.ok(elements(tree).some(e => e.props?.href === "#campaign-recipient-r1"));
+});
+
+test("paused date notices give viewers a useful next step without inaccessible review links", async () => {
+  const { FollowUpToday } = loadWebModule("../src/app/(app)/booking/follow-up-today.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section" },
+      "next/link": { default: "a" },
+      "./follow-up-queue": { FollowUpQueue: "form" },
+      "@/lib/api-server": { serverApiFetch: async () => [null, "saved"].map((approvalId, index) => ({
+        recipientId: "r" + index, prospectName: "Example Room", dateCheck: { issue: "No nights.", approvalId }
+      })) }
+    }
+  });
+  for (const canManage of [false, true]) {
+    const tree = await FollowUpToday({ artistId: "example", canManage });
+    assert.match(text(tree), /No nights/);
+    assert.equal(elements(tree).filter(({ props }) => props?.href?.includes("#")).length, canManage ? 2 : 0);
+    if (!canManage) assert.match(text(tree), /Ask a band member/);
+  }
+});
+
+test("Campaigns gives viewers the same next step as the paused Booking reminder", () => {
+  const rows = [row({ due: false, reason: "check_dates", dateCheck: { issue: "Check dates.", approvalId: "saved" } })];
+  const panel = canManage => load([], []).render({ artistId: "band", canManage, rows });
+  assert.match(text(panel(false)), /Ask a band member or owner/);
+  assert.doesNotMatch(text(panel(false)), /Review saved reminder/);
+  assert.match(text(panel(true)), /Review saved reminder/);
+});

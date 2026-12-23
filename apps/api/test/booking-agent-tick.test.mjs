@@ -150,8 +150,18 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       findFirst: async ({ where }) => opportunities.find((row) =>
         row.artistId === where.artistId && row.id === where.id &&
         (where.venueId === undefined || row.venueId === where.venueId)),
-      findMany: async ({ where }) => opportunities.filter((row) =>
-        row.artistId === where.artistId && where.stage.in.includes(row.stage) && row.id !== where.id?.not && row.targetDate),
+      findMany: async ({ where }) => {
+        forArtist(where.artistId);
+        return opportunities.filter((row) => {
+          if (row.artistId !== where.artistId || !row.targetDate || (where.id && row.id === where.id.not)) return false;
+          // Negotiations request active stages directly. Open dates also filter by expiry and horizon.
+          if (where.stage) return where.stage.in.includes(row.stage);
+          const [booked, held] = where.OR;
+          if (row.targetDate < where.targetDate.gte || row.targetDate >= where.targetDate.lt) return false;
+          return booked.stage.in.includes(row.stage) || (held.stage === row.stage &&
+            (row.holdExpiresOn == null || row.holdExpiresOn >= held.OR[1].holdExpiresOn.gte));
+        });
+      },
       update: async ({ where, data }) => update(opportunities, where, data)
     },
     bandEvent: {
@@ -325,6 +335,24 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
     setReceivedAt: (at) => { receivedAt = at; } };
 }
+
+test("agent open dates distinguish expired holds, active holds, offers and other bands", async () => {
+  const { bandOpenDates } = load("booking/open-dates");
+  const f = fixture();
+  const date = day => new Date(`2031-06-0${day}T00:00:00Z`);
+  f.opportunities.push(
+    { artistId, stage: "hold", targetDate: date(3), holdExpiresOn: date(1) },
+    { artistId, stage: "hold", targetDate: date(4), holdExpiresOn: date(2) },
+    { artistId, stage: "hold", targetDate: date(5), holdExpiresOn: null },
+    { artistId, stage: "offer", targetDate: date(6) },
+    { artistId, stage: "confirmed", targetDate: date(7) },
+    { artistId: "another-band", stage: "confirmed", targetDate: date(8) }
+  );
+  const dates = await bandOpenDates(f.db, artistId, {
+    now, timezone: "America/Chicago", weekdays: [0, 1, 2, 3, 4, 5, 6], days: 6
+  });
+  assert.deepEqual(dates, ["2031-06-03", "2031-06-08"]);
+});
 
 test("kill switch and disabled ticks only audit the skip", async () => {
   for (const [patch, reason] of [[{ killSwitchEngaged: true, enabled: false }, "kill_switch"], [{ enabled: false }, "disabled"]]) {

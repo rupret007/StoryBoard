@@ -6,10 +6,16 @@ import { ViewerAccessNote } from "./viewer-access-note";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
 
-export default async function ApprovalsPage() {
+export default async function ApprovalsPage({ searchParams }: {
+  searchParams: Promise<{ reviewBand?: string | string[] }>;
+}) {
   let queue: ApprovalWorkQueue | null = null;
   let loadError: string | null = null;
   const access = await serverBandAccess().catch(() => null);
+  const { reviewBand } = await searchParams;
+  if (reviewBand !== undefined && (!access || access.artistId !== reviewBand)) {
+    return <p role="alert">Choose the original band in the band menu to review this reminder.</p>;
+  }
 
   try {
     if (!access) throw new Error("Band access unavailable");

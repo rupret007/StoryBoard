@@ -34,3 +34,17 @@ test("first-pitch preview uses the saved press kit once and leaves no label when
   assert.ok(withoutLink.includes("Would you be open to a show?"));
   assert.doesNotMatch(withoutLink, /Press kit:|{{pressKitUrl}}/);
 });
+
+test("follow-up templates preview tentative dates with years and preserve first-pitch copy", () => {
+  const firstDates = "Open dates we can offer: Fri, Mar 12; Sat, Mar 13.";
+  const html = renderToStaticMarkup(createElement(PitchTemplates, {
+    artistId: "example-band", isOwner: true, templates: [],
+    previewValues: {
+      ...Object.fromEntries(bookingTemplateVariables.map((variable) => [variable, ""])),
+      artistName: "Example Quartet", contactName: "Example Booker", openDates: firstDates
+    }
+  }));
+  assert.equal(html.split("Draft preview · Sample details").length - 1, 2);
+  assert.equal(html.split(firstDates).length - 1, 1);
+  assert.ok(html.includes("Dates to discuss: Fri, Mar 12, 2027; Sat, Mar 13, 2027."));
+});

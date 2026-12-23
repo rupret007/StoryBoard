@@ -18,7 +18,7 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -38,12 +38,17 @@ type ReconciliationSubmission = {
   idempotencyKey: string;
 };
 
-function reviewableReply(row: ApprovalLifecycleItem) {
+function canReturnToReview(row: ApprovalLifecycleItem) {
   const data = row.payload;
-  if (row.status !== "approved" || row.actionType !== "outbound_email_batch" || row.executionAttemptedAt ||
-      !["none", "pending"].includes(row.executionState) || !isRecord(data) || data.bookingAgentCompliance ||
-      !(typeof data.bookingReplyId === "string" || typeof data.quietNudgeFor === "string") || data.campaign || !Array.isArray(data.drafts) || data.drafts.length !== 1) return false;
-  return true;
+  if (row.status !== "approved" || row.executionAttemptedAt ||
+      !["none", "pending"].includes(row.executionState) || !isRecord(data) || data.bookingAgentCompliance || data.campaign) return false;
+  if (data.followUp) {
+    const batch = outboundEmailBatchPayloadSchema.safeParse(data);
+    return batch.success && !!batch.data.followUp && ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType);
+  }
+  return row.actionType === "outbound_email_batch" &&
+    (typeof data.bookingReplyId === "string" || typeof data.quietNudgeFor === "string") &&
+    Array.isArray(data.drafts) && data.drafts.length === 1;
 }
 
 export function ApprovalsClient({
@@ -142,9 +147,12 @@ export function ApprovalsClient({
   }
 
   async function returnToReview(row: ApprovalLifecycleItem) {
-    if (!reviewableReply(row)) return;
+    if (!canReturnToReview(row)) return;
     const failure = "Refresh Approvals to check this draft before trying again.";
-    await runAction(row.id, "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.", async () => {
+    const message = isRecord(row.payload) && row.payload.followUp
+      ? "Back in review. Set aside the old reminder, then check the campaign dates in Booking."
+      : "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.";
+    await runAction(row.id, message, async () => {
       const result = await apiFetch<{ outcome: string; approval?: ApprovalRequest }>(`/approvals/${row.id}/content`, {
         ...reviewedAction(row, "return-to-review", { returnToReview: true }), method: "PATCH"
       });
@@ -469,7 +477,7 @@ export function ApprovalsClient({
                   >
                     Preview only
                   </button>
-                  {artistId && !viewer && queue.capabilities.canDecide && reviewableReply(approval) ? (
+                  {artistId && !viewer && queue.capabilities.canDecide && canReturnToReview(approval) ? (
                     <button type="button" disabled={busy} className="sb-btn-secondary min-h-11 text-xs"
                       onClick={() => void returnToReview(approval)}>
                       Return to review

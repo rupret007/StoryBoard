@@ -7,10 +7,17 @@
  */
 
 import { z } from "zod";
+import { bandDayLabel } from "./band-time";
 
 /** Days after the pitch for follow-up 1, then days after follow-up 1 for follow-up 2. */
 export const BOOKING_FOLLOW_UP_CADENCE_DAYS = [7, 14] as const;
 export const BOOKING_MAX_FOLLOW_UPS = BOOKING_FOLLOW_UP_CADENCE_DAYS.length;
+
+export function bookingReminderLine(nights: readonly string[]) {
+  return nights.length
+    ? `${nights.length === 1 ? "A date" : "Dates"} to discuss: ${nights.map(bandDayLabel).join("; ")}.`
+    : "";
+}
 
 const followUpDayCount = z.int().min(1).max(90);
 /** Owner-only band cadence: exactly two follow-ups, each 1 to 90 days. */

@@ -2,7 +2,7 @@
 
 import { SurfaceCard } from "@storyboard/ui";
 import {
-  bookingTemplateVariables, operatorActionErrorMessage, renderBookingPitch, splitPitchTemplate, starterPitchTemplates,
+  bookingReminderLine, bookingTemplateVariables, operatorActionErrorMessage, renderBookingPitch, splitPitchTemplate, starterPitchTemplates,
   templateVariableErrors, type BookingTemplateValues, type PitchTemplateKind
 } from "@storyboard/shared";
 import { useRouter } from "next/navigation";
@@ -128,7 +128,10 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
   const [editing, setEditing] = useState(editingNew);
   const { subjectTemplate, bodyTemplate } = pitch;
   const errors = [...new Set([...templateVariableErrors(subjectTemplate), ...templateVariableErrors(bodyTemplate)])];
-  const preview = !errors.length && previewValues ? renderBookingPitch(pitch, previewValues, kind) : null;
+  const example = kind === "pitch_followup" && previewValues?.openDates
+    ? { ...previewValues, openDates: bookingReminderLine(["2027-03-12", "2027-03-13"]) }
+    : previewValues;
+  const preview = !errors.length && example ? renderBookingPitch(pitch, example, kind) : null;
 
   return (
     <div className="space-y-3">
@@ -150,7 +153,7 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
       </form> : isOwner ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit as new version</button> : null}
       {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : preview ? (
         <div className="rounded-lg bg-[var(--surface-0)] p-3 text-sm [overflow-wrap:anywhere]">
-          <h3 className="sb-label">Draft preview</h3>
+          <h3 className="sb-label">Draft preview · Sample details</h3>
           <p className="mt-1 font-medium">{preview.subject}</p>
           <p className="mt-2 whitespace-pre-wrap">{preview.body}</p>
         </div>

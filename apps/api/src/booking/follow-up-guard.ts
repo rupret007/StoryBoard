@@ -6,6 +6,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { canFollowUpWithGmail, savedGmailReplyTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
 import { bookingSendEvidence } from "./booking-send-evidence";
+import { assertReminderCurrent, type ReminderDates } from "./follow-up-calendar";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export function isFollowUpPayload(payload: unknown) {
@@ -142,8 +143,8 @@ export async function assertFollowUpStillAllowed(
   tx: Prisma.TransactionClient,
   artistId: string,
   approvalId: string,
-  followUp: { campaignId: string; step: number; scheduledPitchSentAt?: string | undefined; recipients: { recipientId: string }[] },
-  messages: { to: string; threadId?: string | undefined }[],
+  followUp: { campaignId: string; step: number; calendar?: ReminderDates | undefined; scheduledPitchSentAt?: string | undefined; recipients: { recipientId: string }[] },
+  messages: { to: string; subject: string; body: string; threadId?: string | undefined }[],
   now: Date,
   tracking?: GmailReplyTracking,
   checkedMailboxId?: string,
@@ -158,7 +159,7 @@ export async function assertFollowUpStillAllowed(
       where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId }, prospect: { artistId } },
       include: {
         contact: { select: { artistId: true, email: true } }, prospect: { select: { opportunityId: true } },
-        campaign: { select: { status: true } },
+        campaign: { select: { id: true, status: true, dateWindowStart: true, dateWindowEnd: true } },
         replies: { where: { artistId }, take: 1, select: { id: true } }
       }
     }),
@@ -229,4 +230,7 @@ export async function assertFollowUpStillAllowed(
       `These follow-ups are no longer allowed (${[...new Set(blocked)].join("; ")}). Nothing was sent.`
     );
   }
+  // The message is already approved. Stop on a changed window or calendar
+  // instead of silently replacing dates or trusting an old formatted line.
+  await assertReminderCurrent(tx, artistId, now, rows[0]!.campaign, followUp.calendar, messages);
 }

@@ -125,7 +125,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
   );
   // The campaign panel already lists these conversations with their next step.
   const listedRecipients = new Set(followUps?.filter((row) =>
-    row.due || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
+    row.due || row.dateCheck || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
   ).map((row) => row.recipientId));
   const listedProspects = campaigns.flatMap((campaign) => campaign.recipients
     .filter((row) => listedRecipients.has(row.id))

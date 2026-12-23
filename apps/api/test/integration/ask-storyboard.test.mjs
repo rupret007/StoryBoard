@@ -578,3 +578,18 @@ test("private booking requests recheck band access before sharing an operator ra
   assert.doesNotMatch(JSON.stringify(audits[0].metadata),/Tulsa|Thursday|2031/);
   assert.equal(await client.approvalRequest.count({where:{artistId:first}}),0);
 });
+
+test("Hey Duder explains the campaign date stop for a single verified pitch", async () => {
+  const artistId = await band("Expired campaign");
+  const op = await operator(artistId, "member");
+  const { ask, makePitch } = await pitchFixture(artistId, op);
+  const pitch = await makePitch("Cobalt Room", 13);
+  const prepare = () => ask("Prepare a follow-up for Cobalt Room");
+  assert.equal((await prepare()).proposal.recipientId, pitch.id);
+  await client.bookingCampaign.update({ where: { id: pitch.campaign.id }, data: { dateWindowEnd: day(-1) } });
+  const stopped = await prepare();
+  assert.equal(stopped.proposal, null);
+  assert.deepEqual(stopped.citations.map(item => item.id), [pitch.id]);
+  assert.match(stopped.answer, /no future nights/i);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 0);
+});

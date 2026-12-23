@@ -2,6 +2,9 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking agent availability fixtures
+- The agent test double assumed every opportunity query used a stage list. Keep the negotiation and date window queries distinct. The agent open dates test in `booking-agent-tick.test.mjs` covers holds through their final day, expired and undated expiries, offers, confirmed dates and other bands.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
@@ -44,6 +47,11 @@ This file records permanent repository guardrails. Each entry names the failure,
 - Changing bands in a second tab could draft and audit the wrong monthly numbers, even after the visible band downgraded the editor to viewer. Pin every Summary read and the draft request to the membership on screen. Clear old drafts on band and month changes. In summary-band.spec.ts verify the displayed count, request header and stored audit band, and require a denied attempt to create no audit.
 
 ## Booking follow-up recipients
+- The weekly list could say the band was caught up while a campaign still needed dates. Keep the two creation links without that claim. The phone booking workspace test checks the next actions beside an expired reminder.
+- A test opened Approvals without the route parameters used by reminder links. The approval reply checks now exercise both routes, a matching band and mismatched or repeated band parameters. Read neither the queue nor reply settings on a mismatch or missing access.
+- The holds test expected a shared band key after Booking separated its panels. Check the holds key and props together and verify the three rendered panel keys remain distinct and band specific in the booking loop test.
+- A date pause could erase the approval receipt when the last ready reminder left the queue. Keep the queue mounted for that band and suppress the empty message while dates need review. The phone booking workspace test verifies the receipt after refresh, the remaining venue and no execution.
+- The scheduled mailbox test tried to approve a reminder for a nonexistent campaign. Use a saved campaign belonging to the band for both mailbox checks. In the same outreach integration test, a matching mailbox with a missing or foreign campaign must leave the request pending and unattempted.
 - A missing Gmail message ID stored as `unknown` could qualify a reminder when the same placeholder appeared in the delivery and result. Treat it as unconfirmed. The scheduled legacy pitch cases in the cadence suite verify the original mailbox control and stop missing IDs before preparation and again at claim, with no provider call.
 - A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.
 - A partially failed batch must preserve a successful recipient's own receipt. The tracked mailbox test in the cadence suite puts a failure first and checks the second address in both preview and preparation.
@@ -57,6 +65,37 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
 
 ## Duder booking follow-ups
+- On a phone the example warning could scroll offscreen and make sample nights look real. Label each draft preview where it appears and verify both headings and the visible example at 390 pixels.
+- “Club 101” and an undated sentence could make fresh templates look stale. Match calendar dates after a heading instead of treating ordinary words or numbers as dates. Cover names with numbers, numeric dates and named months in both orders.
+- Replacing the generated heading and date together could avoid verification. Each dated message must retain its own exact list even if another recipient’s draft still has it. Check both recipients and recheck after resetting an entire unsent batch.
+- The follow-up template preview borrowed first-pitch wording and omitted the year. Use the live reminder formatter for the sample and verify both template kinds plus the actual phone preview.
+- Matching a fixed introduction rejected “Here are the open dates we can offer” immediately before a valid list. Test varied wording with and without an additional date claim. Check the exact reviewed line separately from the introduction.
+- A slash in Dallas/Fort Worth or a missing colon made a market heading fail approval. Allow punctuation in a heading before the exact date line. Check multiple place formats and reject another date on the same or following line.
+- Preview only could record an outdated reminder as ready to send. Reuse the approval date check inside the preview transaction and assert a new hold leaves no preview or claim.
+- A market name above an exact generated line made freshly prepared work look stale. Test a custom market heading and keep additional dated text subject to review.
+- A blank line above an empty date slot kept the heading in front of a signature. Cover whitespace between the standalone heading and its token without rewriting saved text.
+- Releasing an earlier hold pushed the reviewed sixth night off the shortlist. Recheck against the complete eligible window and cap only new suggestions and stored evidence at six. Test the unchanged draft through mock execution and a new six-night preview.
+- A custom heading before an empty date placeholder treated the signature as a date. Omit only the standalone empty slot and its heading before rendering. Test that the undated draft still contains the original sign-off and can be approved.
+- A colon or period after a heading made the same template fail repeatedly. Check punctuation with and without additional unreviewed dates before the generated line.
+- A newly available night forced review even when all offered nights remained eligible. Check every listed night against the current options, refusing removed nights and changed windows.
+- A viewer saw conflicting reminder instructions between Booking and Campaigns. Verify both views after switching a synthetic owner to viewer, with no reminder action in either.
+- Hey Duder pointed to a mailbox when a campaign had expired. For a single verified match show the date issue and source without proposing a draft. Keep mailbox and contact checks ahead of new preparation.
+- Viewers could follow paused reminders into a restricted review page. Test both saved and unsaved reminders with both permission levels and give viewers a next step they can use.
+- A rejection followed by a released hold could reuse the rejected delivery and fail on a unique constraint. Test a fresh explicit request with identical text, keep the original rejection, refuse duplicate pending work and retain the scheduler’s original key.
+- A generic note named no dates but a new hold made it stale. Bind undated reminders to the same campaign window and require a remaining eligible night for bounded campaigns. Test a new hold and a moved window separately.
+- A custom heading could block a valid date line. Test bare headings alongside the reviewed line, a signature, changed dates and extra claims. Only the reviewed line may supply generated dates.
+- At double text the contact date fit the page but the native picker clipped its year. Reduce the input’s horizontal padding and show the complete date beside it. Assert the year and inspect the enlarged picker.
+- The campaign contact’s manual-send button and date field exceeded the phone width at double text. Constrain the action group and date field and verify the page width in the booking journey.
+- After a hold changed, a stale approved reminder had no route back to review. Allow the existing revision-bound reset for unclaimed reminders only. Preserve all text and check duplicate resets, refusal after a delivery attempt and safe replacement after rejection.
+- Three Pipeline siblings reused the same React key. Navigating to Campaigns left old approvals and hold controls on screen. Give each section a distinct band-specific key and test that keyboard navigation removes both old sections and leaves only one date notice.
+- A late West Coast show could hide Saturday instead of Friday on a Central calendar. Expired holds could also suppress a valid date. Match the conflict check’s venue-local day and active hold rules. Exercise both in the same reminder.
+- The phone test used an ambiguous opening pitch and stopped at the existing outreach guard. Start the test with the destination and an explicit request to open an existing show. Check the existing destination rules before navigating.
+- A saved reminder could still appear ready after a campaign changed. Withhold the old preview, refuse approval and test rejection and fresh preparation for the new window.
+- Changing a date inside a generated line could reuse the old evidence. Compare the actual generated line at review and delivery. Test a replaced date and a harmless greeting edit.
+- Campaigns showed “None due” when a date check had stopped a reminder. Show the reason and a route to review the saved work or contact without enabling preparation. Check both Booking views on a phone.
+- A reminder offered the same six January dates for unrelated March and May campaigns. Filter the shared calendar by each campaign before selecting six. Compare both previews with the saved approvals in one request and describe tentative dates only as possibilities.
+- An expired or fully blocked campaign could still prepare a generic reminder. Test both conditions in list, preview and preparation. Never substitute dates outside the requested window.
+- A new hold on an approved reminder date did not stop execution. Compare the reviewed window and dates inside the claim transaction and leave stale work unclaimed. Exercise a new hold with a recording adapter and assert zero calls.
 - A new-draft check hid pending approvals when sync stopped or a campaign allowed sending. Keep the existing single-recipient review separate from permission to prepare new work. Exercise scheduled drafts, send approvals and ordinary drafts with sync off and a changed contact in ask-storyboard integration.
 - “Who hasn't replied?” collapsed two shows for the same buyer and cited a campaign list. Keep each recipient and the last verified send date. Exercise the exact link, both campaigns, one reply and a simulated reminder in ask-storyboard integration and open the second recipient by keyboard in market-pitch-source.
 - A test, draft, reminder alone, attempted send, sample address, wrong result or foreign nested record could qualify a follow-up. Require the original campaign receipt in this band before listing it or suggesting an addressed draft. Keep the reply, hold, uncertainty, suppression and stop checks. Exercise incomplete and cross-band records in ask-storyboard integration.

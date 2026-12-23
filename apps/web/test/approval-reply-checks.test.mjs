@@ -32,7 +32,7 @@ function loadComponent(requests, respond = async () => ({ ...initial, syncEnable
   return (settings = initial) => component.render({ artistId: "test-band", settings });
 }
 
-async function renderPage(route, access, settings) {
+async function renderPage(route, access, settings, searchParams = {}) {
   const reads = [];
   const ReplyCheckOptIn = () => null;
   const api = {
@@ -63,7 +63,8 @@ async function renderPage(route, access, settings) {
       "../approval-reply-checks": replyChecks
     }
   });
-  const tree = await Page();
+  const tree = await Page({ searchParams: Promise.resolve(searchParams) });
+  if (tree.props.role === "alert") return { reads, alert: text(tree) };
   const slot = elements(tree).find(({ type }) => type === Queue).props.replyChecks;
   const prompt = slot ? await slot.type(slot.props) : null;
   return { reads, prompt, optIn: prompt?.type === ReplyCheckOptIn ? prompt : null };
@@ -88,6 +89,24 @@ test("both approval routes share one owner prompt once this band's first pitch i
     assert.equal(failed.prompt.props.role, "alert");
     assert.match(text(failed.prompt), /Reply settings could not load/);
   }
+});
+
+test("a reminder link checks the original band before reading the queue or the owner prompt", async () => {
+  const owner = { artistId: "test-band", isOwner: true };
+  const matched = await renderPage("page.tsx", owner, initial, { reviewBand: owner.artistId });
+  assert.equal(matched.optIn.props.artistId, owner.artistId);
+  assert.deepEqual(matched.reads, [
+    ["/approvals/work-queue", owner.artistId, "no-store"],
+    ["/booking-replies/settings?includeSendStatus=1", owner.artistId, "no-store"]
+  ]);
+  for (const reviewBand of ["other-band", "", [owner.artistId, "other-band"]]) {
+    const refused = await renderPage("page.tsx", owner, initial, { reviewBand });
+    assert.match(refused.alert, /Choose the original band/);
+    assert.deepEqual(refused.reads, []);
+  }
+  const unavailable = await renderPage("page.tsx", null, initial, { reviewBand: owner.artistId });
+  assert.match(unavailable.alert, /Choose the original band/);
+  assert.deepEqual(unavailable.reads, []);
 });
 
 test("turning on reply checks names the threads it reads and changes only this band's reply setting", async () => {

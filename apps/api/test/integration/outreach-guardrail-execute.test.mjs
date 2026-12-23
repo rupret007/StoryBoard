@@ -218,11 +218,32 @@ test("scheduled follow-up mailbox consistency: matching mailbox approves, mismat
       { enqueueApprovalNotify: async () => {} });
     return new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
   };
-  const followUpPayload = (scheduledMailboxId) => ({
+  const campaignData = { name: "Example run", subjectTemplate: fixed.subject, bodyTemplate: fixed.body, deliveryMode: "draft_only" };
+  const campaign = await client.bookingCampaign.create({ data: { ...campaignData, artistId } });
+  const followUpPayload = (scheduledMailboxId, campaignId = campaign.id) => ({
     intent: fixed.intent,
     drafts: [{ venueId: venue.id, message: { to, subject: fixed.subject, body: fixed.body } }],
-    followUp: { campaignId: randomUUID(), step: 1, deliveryMode: "draft_only", scheduledMailboxId, recipients: [{ recipientId: randomUUID() }] }
+    followUp: { campaignId, step: 1, deliveryMode: "draft_only", scheduledMailboxId, recipients: [{ recipientId: randomUUID() }] }
   });
+
+  // A mailbox match cannot substitute for a campaign owned by this band.
+  const other = await band("other-mailbox");
+  const foreign = await client.bookingCampaign.create({ data: { ...campaignData, artistId: other.id } });
+  for (const campaignId of [randomUUID(), foreign.id]) {
+    const controller = makeController();
+    const { id } = await client.approvalRequest.create({ data: {
+      artistId, title: "Unverified campaign", status: "pending", actionType: "outbound_email_batch",
+      payload: followUpPayload("live-mailbox-hash", campaignId)
+    } });
+    const card = await controller.card(id, actor, {});
+    assert.equal(card.mailboxChanged, false);
+    await assert.rejects(controller.updateCard(id, { decision: "approve", expectedRevision: card.revision,
+      contentHash: card.contentHash, mailbox: card.mailbox, idempotencyKey: randomUUID() }, actor, {}),
+      error => error.getStatus() === 400 && error.message === "Check the original campaign before approving.");
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id } });
+    assert.equal(saved.status, "pending");
+    assert.equal(saved.executionAttemptedAt, null);
+  }
 
   // Matching mailbox: the follow-up was scheduled against the mailbox that is still live.
   {

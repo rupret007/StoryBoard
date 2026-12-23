@@ -2199,3 +2199,13 @@ Approvals shows the same recovery step after a refused execution.
 A selected personal Gmail account that needs reconnecting receives its own
 recovery step in Approvals. Campaign verification warnings apply when the
 band mailbox lacks a verified label and no personal sender is selected.
+
+### Booking reminder date checks
+
+A reminder uses the recipient’s campaign bounds and the band’s preferred nights. The calendar is read once per band and filtered separately for each campaign. End dates are inclusive and the lookahead is capped at 400 days. Without an end the usual 60 days apply. Listed nights still require confirmation. A constrained campaign without a matching night cannot prepare a reminder.
+
+`GET /booking-campaigns/follow-ups/today` still returns previews only. With `?includeDateChecks=true`, clients must handle a row with `dateCheck` and no preview. It explains the pause and can reference the original approval. This flag grants no additional authority.
+
+A prepared follow-up can include `followUp.calendar` with the window and up to six date-only values. An empty list means no specific nights were suggested. In a bounded campaign the original window still needs an eligible night. Check saved dates against all eligible nights in the original window even if an earlier hold was released. Limit only new suggestions to six. The shared calendar uses each show’s venue-local night and ignores expired holds, including for short notice and booking agent lookups. Recheck the reviewed evidence at approval, in execution preview and inside the delivery claim, including scheduled drafts. An older approval without evidence requires fresh review for a bounded campaign or a generated date claim. An unclaimed approved reminder can return to review using the existing revision and content checks. Set aside outdated work before preparing a replacement. No automatic replacement or send.
+
+Deploy shared, API, web and workers together. No database migration. An older strict reader will reject the new follow-up field. On rollback keep affected approvals on hold until a compatible reader is restored. Never remove evidence to force an approval through.

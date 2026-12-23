@@ -961,3 +961,315 @@ for (const variant of ["verified", "missing at preparation", "missing at claim"]
     }
   });
 }
+
+async function reminderWindow(t, deliveryMode = "send_on_execution") {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-11T18:00:00Z") });
+  const ctx = await setup(deliveryMode);
+  const artistId = ctx.artist.id;
+  await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  await client.artistBookingProfile.create({ data: { artistId, preferredShowDays: [5, 6] } });
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: {
+    dateWindowStart: new Date("2027-03-01"), dateWindowEnd: new Date("2027-03-31")
+  } });
+  await client.bandEvent.create({ data: { artistId, title: "Late show", type: "gig", status: "confirmed",
+    startsAt: new Date("2027-03-06T01:00:00Z"), timezone: "America/Chicago" } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "First Saturday", stage: "hold", targetDate: new Date("2027-03-06") } });
+  return ctx;
+}
+
+test("reminder dates follow each campaign in a shared list, preview and approval", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const may = await client.bookingCampaign.create({ data: {
+    artistId, name: "May", subjectTemplate: "Booking", bodyTemplate: "Hello", deliveryMode: "draft_only",
+    dateWindowStart: new Date("2027-05-01"), dateWindowEnd: new Date("2027-05-01")
+  } });
+  const spring = await pitchedVenue(ctx, "Spring Hall");
+  const later = await pitchedVenue({ ...ctx, campaign: may }, "May Hall");
+  const previews = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.prepared, 2);
+  for (const [venue, expected] of [
+    [spring, ["Mar 12", "Mar 13", "Mar 19", "Mar 20", "Mar 26", "Mar 27"]],
+    [later, ["May 1"]]
+  ]) {
+    const { id } = venue.recipient;
+    const preview = previews.find(row => row.recipientId === id).preview;
+    const { approval } = prepared.approvals.find(entry => entry.recipientIds.includes(id));
+    assert.equal(approval.payload.drafts[0].message.body, preview.body);
+    assert.deepEqual(preview.body.match(/\b[A-Z][a-z]{2} \d{1,2}\b/g), expected);
+    assert.doesNotMatch(preview.body, /dates we can offer/i);
+  }
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates do not fall back to the profile when blocked or expired", async (t) => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "Narrow Hall");
+  for (const [start, end] of [["2027-03-05", "2027-03-06"], ["2027-01-08", "2027-01-09"]]) {
+    await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: {
+      dateWindowStart: new Date(start), dateWindowEnd: new Date(end)
+    } });
+    for (const previews of [true, false]) {
+      const [row] = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, previews);
+      assert.equal(row.due, false);
+      assert.ok(row.reason);
+      assert.equal(row.preview, undefined);
+    }
+    assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id)).prepared, 0);
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), 0);
+});
+
+test("reminder dates are rechecked before a delivery claim if a new hold covers a suggested night", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: {
+    dateWindowStart: new Date("2027-01-15"), dateWindowEnd: new Date("2027-01-31")
+  } });
+  const venue = await pitchedVenue(ctx, "New Hold Hall");
+  const approvalId = await preparedAndApproved(ctx, venue);
+  const approved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+  assert.match(approved.payload.drafts[0].message.body, /Jan 15/);
+  await client.bookingOpportunity.create({ data: { artistId, title: "Later hold", stage: "hold", targetDate: new Date("2027-01-15") } });
+  await assertRefusedUnclaimed(ctx, approvalId, [venue], /date|calendar|window/i);
+});
+
+test("reminder dates changed after preparation are hidden from quick review and cannot be approved", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "Pending Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { dateWindowEnd: new Date("2027-03-20") } });
+  const [row] = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  assert.equal(row.reason, "check_dates");
+  assert.equal(row.preview, undefined);
+  assert.equal(row.dateCheck.approvalId, approval.id);
+  const review = afterReview(ctx.approvals);
+  await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /dates/i);
+  await review.reject(artistId, approval.id, ctx.operator.email, "Change of plans", ctx.operator.id);
+  const next = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(next.prepared, 1);
+  assert.notEqual(next.approvals[0].approval.id, approval.id);
+  assert.doesNotMatch(next.approvals[0].approval.payload.drafts[0].message.body, /Mar 26/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates in an edited generated list cannot silently use the earlier evidence", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "Edit Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  const body = approval.payload.drafts[0].message.body;
+  const edit = (expectedRevision, text) => ctx.approvals.decisions.edit(artistId, approval.id, ctx.operator,
+    { expectedRevision, body: text, idempotencyKey: randomUUID() });
+  const wrong = body.replace("Mar 12", "Jan 15");
+  assert.notEqual(wrong, body);
+  const changed = await edit(approval.revision, wrong);
+  assert.equal(changed.outcome, "applied");
+  const approve = () => afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  await assert.rejects(approve(), /dates/i);
+  const restored = await edit(changed.approval.revision, "A personal note.\n" + body);
+  assert.equal(restored.outcome, "applied");
+  assert.equal((await approve()).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates use the show’s own night and release expired holds", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "West Coast Hall");
+  // Friday 11 pm in Los Angeles is Saturday 1 am in Chicago.
+  await client.bandEvent.create({ data: { artistId, title: "Late local show", type: "gig", status: "confirmed",
+    startsAt: new Date("2027-03-13T07:00:00Z"), timezone: "America/Los_Angeles" } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Expired", stage: "hold", targetDate: new Date("2027-03-19"),
+    holdExpiresOn: new Date("2027-01-10") } });
+  const [row] = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  assert.deepEqual(row.preview.body.match(/Mar \d+/g), ["Mar 13", "Mar 19", "Mar 20", "Mar 26", "Mar 27"]);
+});
+
+test("reminder dates protect both scheduled drafts and their later approval", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Scheduled Hall");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+  const schedule = () => ctx.followUps.prepareScheduled(artistId, [
+    { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>" }
+  ], new Date());
+  const setWindow = (start, end) => client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: {
+    dateWindowStart: new Date(start), dateWindowEnd: new Date(end)
+  } });
+  await setWindow("2027-01-08", "2027-01-09");
+  assert.equal((await schedule()).prepared, 0);
+  await setWindow("2027-03-05", "2027-03-06");
+  assert.equal((await schedule()).prepared, 0);
+  await setWindow("2027-03-01", "2027-03-31");
+  const { approvals: [{ approval }] } = await schedule();
+  assert.equal(approval.actionType, "outbound_email_batch");
+  assert.equal(approval.payload.followUp.calendar.end, "2027-03-31");
+  // The generic scheduled note names no nights. Remaining March dates still suffice.
+  await client.bookingOpportunity.create({ data: { artistId, title: "New hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  assert.equal((await schedule()).prepared, 0);
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  await setWindow("2027-05-01", "2027-05-31");
+  await assertRefusedUnclaimed(ctx, approval.id, [venue], /dates/i);
+});
+
+test("reminder dates require fresh review for pre-upgrade claims and leave undated legacy work alone", async (t) => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { dateWindowStart: null, dateWindowEnd: null } });
+  for (const claim of [true, false]) {
+    const venue = await pitchedVenue(ctx, claim ? "Legacy Dates" : "Legacy Note");
+    const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+    const payload = structuredClone(approval.payload);
+    delete payload.followUp.calendar;
+    payload.drafts[0].message.body = claim ? "Open dates we can offer: Fri, Jan 15." : "Any news on our booking inquiry?";
+    await client.approvalRequest.update({ where: { id: approval.id }, data: { payload, contentHash: null } });
+    const approve = () => afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+    if (claim) await assert.rejects(approve(), /dates/i);
+    else assert.equal((await approve()).status, "approved");
+  }
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("an approved reminder can be returned for review after a date changes without claiming delivery", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Rescheduled Hall");
+  const approvalId = await preparedAndApproved(ctx, venue);
+  const before = await ctx.approvals.get(artistId, approvalId);
+  await client.bookingOpportunity.create({ data: { artistId, title: "Later hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  const key = { expectedRevision: before.revision, contentHash: before.contentHash, idempotencyKey: randomUUID() };
+  const undo = () => ctx.approvals.decisions.returnToReview(artistId, approvalId, ctx.operator, key);
+  const result = await undo();
+  assert.equal(result.outcome, "applied");
+  assert.equal(result.approval.status, "pending");
+  assert.equal(result.approval.executionAttemptedAt, null);
+  assert.deepEqual(result.approval.payload.drafts, before.payload.drafts);
+  assert.equal((await undo()).outcome, "duplicate");
+  await afterReview(ctx.approvals).reject(artistId, approvalId, ctx.operator.email, "Wrong night", ctx.operator.id);
+  const next = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  assert.equal(next.prepared, 1);
+  assert.doesNotMatch(next.approvals[0].approval.payload.drafts[0].message.body, /Mar 12/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("after a rejection and a released hold a member can request a fresh review of identical nights once", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Returning Hall");
+  const prepare = () => ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const { approvals: [{ approval }] } = await prepare();
+  const hold = await client.bookingOpportunity.create({ data: { artistId, title: "Tentative hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  await afterReview(ctx.approvals).reject(artistId, approval.id, ctx.operator.email, "Hold added", ctx.operator.id);
+  await client.bookingOpportunity.delete({ where: { id: hold.id } });
+  const { approvals: [{ approval: fresh }] } = await prepare();
+  assert.notEqual(fresh.id, approval.id);
+  assert.deepEqual(fresh.payload, approval.payload);
+  assert.equal(fresh.status, "pending");
+  assert.equal((await ctx.approvals.get(artistId, approval.id)).status, "rejected");
+  await assert.rejects(prepare(), /follow-up is due/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates keep the reviewed sixth night after a hold frees an earlier seventh option", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  await pitchedVenue(ctx, "Sixth Night Hall");
+  const prepare = () => ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  const { approvals: [{ approval }] } = await prepare();
+  const { nights } = approval.payload.followUp.calendar;
+  assert.equal(nights.length, 6);
+  assert.equal(nights.at(-1), "2027-03-27");
+  await client.bookingOpportunity.deleteMany({ where: { artistId, title: "First Saturday" } });
+  const [pending] = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
+  assert.equal(pending.dateCheck, undefined);
+  assert.equal((await approveAndExecute(ctx, approval.id)).status, "executed");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+  assert.match(ctx.gmail.drafted[0].body, /Mar 27/);
+  assert.doesNotMatch(ctx.gmail.drafted[0].body, /Mar 6,/);
+  await pitchedVenue(ctx, "New Night Hall");
+  const next = (await prepare()).approvals[0].approval.payload;
+  assert.equal(next.followUp.calendar.nights.length, 6);
+  assert.equal(next.followUp.calendar.nights[0], "2027-03-06");
+  assert.doesNotMatch(next.drafts[0].message.body, /Mar 27/);
+});
+
+test("reminder dates omit an empty heading before the sign-off in a custom undated note", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  await client.artistBookingProfile.update({ where: { artistId }, data: { preferredShowDays: [] } });
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { dateWindowStart: null, dateWindowEnd: null } });
+  const bodyTemplate = "Checking in on our inquiry.\nDates to discuss:\n\n{{openDates}}\nOpen dates we can offer in {{market}}:\n{{openDates}}\nThanks!";
+  await client.documentTemplate.create({ data: { artistId, kind: "pitch_followup", name: "Checking in", bodyTemplate } });
+  await pitchedVenue(ctx, "Undated Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  const body = approval.payload.drafts[0].message.body;
+  assert.doesNotMatch(body, /Dates to discuss|Open dates we can offer/);
+  assert.match(body, /Checking in on our inquiry\.\s+Thanks!/);
+  assert.equal((await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id)).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates accept a template heading naming the market above the reviewed list", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  const bodyTemplate = "Checking in.\nOpen dates we can offer in {{market}}:\n{{openDates}}\nThanks!";
+  await client.documentTemplate.create({ data: { artistId, kind: "pitch_followup", name: "Market", bodyTemplate } });
+  await pitchedVenue(ctx, "Market Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.match(approval.payload.drafts[0].message.body, /Open dates we can offer in Example City:/);
+  assert.equal((await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id)).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates stop an execution preview when the calendar has changed", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Preview Hall");
+  const id = await preparedAndApproved(ctx, venue);
+  await client.bookingOpportunity.create({ data: { artistId, title: "Later hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, id, ctx.operator.email,
+    { actorOperatorId: ctx.operator.id, dryRun: true }), /fresh review/);
+  const after = await ctx.approvals.get(artistId, id);
+  assert.equal(after.executionAttemptedAt, null);
+  assert.equal(after.payload.dryRunPreview, undefined);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates preserve both recipients when returning an unclaimed send batch to review", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const first = await pitchedVenue(ctx, "Club 101");
+  const second = await pitchedVenue(ctx, "Room 7");
+  await client.documentTemplate.create({ data: {
+    artistId, kind: "pitch_followup", name: "Venue intro",
+    bodyTemplate: "Open dates we can offer at {{prospectName}}:\n{{openDates}}\nThanks!"
+  } });
+  const { approvals } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(approvals.length, 1);
+  const { approval } = approvals[0];
+  assert.equal(approval.actionType, "outbound_email_send_batch");
+  assert.equal(approval.payload.drafts.length, 2);
+  assert.deepEqual(approval.payload.followUp.recipients.map(({ recipientId }) => recipientId).sort(),
+    [first.recipient.id, second.recipient.id].sort());
+  const decisions = ctx.approvals.decisions;
+  const review = afterReview(ctx.approvals);
+  await review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+  const before = await ctx.approvals.get(artistId, approval.id);
+  await client.bookingOpportunity.create({ data: { artistId, title: "New hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  const key = { expectedRevision: before.revision, contentHash: before.contentHash, idempotencyKey: randomUUID() };
+  const undo = () => decisions.returnToReview(artistId, approval.id, ctx.operator, key);
+  const result = await undo();
+  assert.equal(result.outcome, "applied");
+  assert.equal(result.approval.status, "pending");
+  assert.equal(result.approval.executionAttemptedAt, null);
+  assert.equal(result.approval.approvedSnapshot, null);
+  assert.deepEqual(result.approval.payload.drafts, before.payload.drafts);
+  assert.deepEqual(result.approval.payload.followUp, before.payload.followUp);
+  assert.equal((await undo()).outcome, "duplicate");
+  await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});

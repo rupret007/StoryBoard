@@ -1594,7 +1594,7 @@ test("open dates use the band's local day and exclude booked and unavailable nig
       gig(new Date("2026-12-27T02:00:00Z"), "confirmed", "rehearsal")
     ]),
     bookingOpportunity: readRows([["hold", "12"], ["offer", "18"], ["confirmed", "19"], ["target", "25"]]
-      .map(([stage, day]) => ({ artistId: BAND_A, stage, targetDate: on(day) }))),
+      .map(([stage, day]) => ({ artistId: BAND_A, stage, targetDate: on(day), holdExpiresOn: null }))),
     memberUnavailability: readRows([
       { artistId: BAND_A, bandMember: member(true), startsOn: on("23"), endsOn: on("24") },
       { artistId: BAND_A, bandMember: member(false), startsOn: on("25"), endsOn: on("26") }

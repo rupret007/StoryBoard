@@ -2,6 +2,7 @@ import { defaultPreferredShowDays, isValidIanaTimeZone } from "@storyboard/share
 import type { Prisma } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
+import { activeHoldWhere } from "./active-hold-where";
 import { sharedMemberBusy } from "./shared-member-busy";
 
 const horizonDays = 60;
@@ -13,7 +14,9 @@ export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
   now, timezone, weekdays, days = horizonDays, limit = 6
 }: { now: Date; timezone?: string | null; weekdays: readonly number[]; days?: number; limit?: number }) {
   if (!weekdays.length || days <= 0 || limit <= 0) return [];
-  const zone = timezone && isValidIanaTimeZone(timezone) ? timezone : "UTC";
+  const configured = timezone?.trim();
+  const bandZone = configured && isValidIanaTimeZone(configured) ? configured : null;
+  const zone = bandZone ?? "UTC";
   const today = Date.parse(eventLocalDate({ startsAt: now, timezone: zone })!);
   const first = new Date(today + dayMs);
   const last = new Date(today + days * dayMs);
@@ -21,9 +24,10 @@ export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
   const [gigs, opportunities, blocks, rules] = await Promise.all([
     // UTC padding covers local dates even when an offset changes within the window.
     db.bandEvent.findMany({ where: { artistId, type: "gig", status: { not: "cancelled" },
-      startsAt: { gte: new Date(today), lt: new Date(last.getTime() + 2 * dayMs) } }, select: { startsAt: true } }),
+      startsAt: { gte: new Date(today), lt: new Date(last.getTime() + 2 * dayMs) } }, select: { startsAt: true, timezone: true } }),
     // Booking targets are stored as UTC calendar dates.
-    db.bookingOpportunity.findMany({ where: { artistId, stage: { in: ["hold", "offer", "confirmed"] },
+    db.bookingOpportunity.findMany({ where: { artistId,
+      OR: [{ stage: { in: ["offer", "confirmed"] } }, activeHoldWhere(now, bandZone ?? "America/Chicago")],
       targetDate: { gte: first, lt: new Date(last.getTime() + dayMs) } }, select: { targetDate: true } }),
     db.memberUnavailability.findMany({ where: { artistId, bandMember: activeMember,
       startsOn: { lte: last }, endsOn: { gte: first } }, select: { startsOn: true, endsOn: true } }),
@@ -31,7 +35,10 @@ export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
       startsOn: { lte: last }, OR: [{ untilOn: null }, { untilOn: { gte: first } }] }, include: timeOffInclude })
   ]);
   const occupied = new Set([
-    ...gigs.map(({ startsAt }) => eventLocalDate({ startsAt, timezone: zone })),
+    ...gigs.map(({ startsAt, timezone }) => {
+      const local = timezone?.trim();
+      return eventLocalDate({ startsAt, timezone: local && isValidIanaTimeZone(local) ? local : zone });
+    }),
     ...opportunities.map(({ targetDate }) => targetDate && dateOnly(targetDate))
   ]);
   const recurring = rules.map(ruleDates);
@@ -60,21 +67,37 @@ export async function profileOpenDates(db: AvailabilityDb & Pick<Prisma.Transact
   return { dates, weekdays, horizonDays };
 }
 
-/**
- * Open dates for one campaign. With a date window, only nights inside it are
- * offered (a February pitch should not offer December). Without one, the
- * profile's usual 60-day view is used.
- */
-export async function campaignOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
-  weekdays: readonly number[], now: Date, window: { dateWindowStart: Date | null; dateWindowEnd: Date | null }) {
-  if (!window.dateWindowStart && !window.dateWindowEnd) return (await profileOpenDates(db, artistId, weekdays, now)).dates;
+type CampaignWindow = { dateWindowStart: Date | null; dateWindowEnd: Date | null };
+
+// Keep every eligible night for reviewing previous offers. Only a new
+// suggestion is limited to the first six, after each campaign's bounds.
+export async function campaignDateLists(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">,
+  artistId: string, weekdays: readonly number[], now: Date, windows: readonly CampaignWindow[]) {
   const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
-  const zone = settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
-  const today = eventLocalDate({ startsAt: now, timezone: zone })!;
-  const start = window.dateWindowStart ? dateOnly(window.dateWindowStart) : null;
-  const end = window.dateWindowEnd ? dateOnly(window.dateWindowEnd) : null;
-  const days = end ? Math.min(400, Math.round((Date.parse(end) - Date.parse(today)) / dayMs)) : horizonDays;
-  if (days <= 0) return [];
-  const dates = await bandOpenDates(db, artistId, { now, timezone: zone, weekdays, days, limit: 400 });
-  return dates.filter((date) => !start || date >= start).slice(0, 6);
+  const raw = settings?.timezone?.trim();
+  const zone = raw && isValidIanaTimeZone(raw) ? raw : "UTC";
+  const today = Date.parse(eventLocalDate({ startsAt: now, timezone: zone })!);
+  const ranges = windows.map(window => {
+    const start = window.dateWindowStart ? dateOnly(window.dateWindowStart) : null;
+    const end = window.dateWindowEnd ? dateOnly(window.dateWindowEnd) : null;
+    const days = end ? Math.min(400, Math.round((Date.parse(end) - today) / dayMs)) : horizonDays;
+    return { start, end, days };
+  });
+  const days = ranges.reduce((max, range) => Math.max(max, range.days), 0);
+  const dates = await bandOpenDates(db, artistId, { now, timezone: raw ?? null, weekdays, days, limit: 400 });
+  return ranges.map(({ start, end, days }) => {
+    const last = dateOnly(new Date(today + days * dayMs));
+    const nights = dates.filter(date => (!start || date >= start) && date <= last);
+    const issue = nights.length || !(start || end) ? null
+      : days <= 0 ? "This campaign has no future nights."
+      : !weekdays.length ? "Choose the nights your band plays first."
+      : (start && start > last) || (end && end > last) ? "The calendar check does not cover the full date range yet."
+      : "No preferred nights are clear in this date range.";
+    return { start, end, nights, ...(issue && { issue }) };
+  });
+}
+
+export async function campaignOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
+  weekdays: readonly number[], now: Date, window: CampaignWindow) {
+  return (await campaignDateLists(db, artistId, weekdays, now, [window]))[0]!.nights.slice(0, 6);
 }
