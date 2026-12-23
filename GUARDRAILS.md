@@ -6,6 +6,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
 ## Hey Duder
+- A recheck after band midnight could wait forever for yesterday. Match the fresh check against remaining nights only. Preserve the wording and ask for new dates after the final night. Test midnight in Chicago, a late response after editing, and denied rechecks in both the drawer and page.
 - Expanding quiet dates repeated the same availability advice. Keep one reminder across both states and count it in the expanded phone test.
 - An incomplete plan explicitly assigned an undefined calendar during compilation. Omit the field until a valid check and reserve null for an outage. Verify both shapes in the booking request test and typecheck.
 - A private booking plan omitted a show and hold already on the calendar. Use the same local dates and conflict checks as booking review. Test leap day, expired holds, one batch, safe links, filtered nights, edits, lost access and no event text or outgoing actions in the booking request and phone tests.

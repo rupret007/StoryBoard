@@ -140,3 +140,62 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     await save("/auth/session/artist", { artistId: sourceArtistId });
   }
 });
+
+test("recheck after midnight drops yesterday, ignores a late result and asks for new dates after the last night", async ({ page }) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  await page.goto("/duder");
+  const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
+  const cal = panel.getByRole("region", {name:"Band calendar"});
+  const draft = panel.getByRole("textbox", {name:"Pitch draft"});
+  const change = panel.getByRole("textbox", {name:"Change this plan"});
+  const check = cal.getByRole("button", {name:"Check dates",exact:true});
+  const days = ["2027-03-26","2027-03-27"];
+  const snapshot = (today: string) => ({
+    city:"Tulsa", zone:"America/Chicago", today,
+    nights:days.filter(date => date >= today).map(date => ({date,sources:[]}))
+  });
+  const request = { city:"Tulsa", days:[5,6], month:"March", year:"2027", slot:"opening" };
+  await page.clock.setFixedTime(new Date("2027-03-27T04:59:00Z"));
+  await page.route("**/manager/ask", route => route.fulfill({json:{
+    answer:"Private",mode:"deterministic",bandName:"Fixture",citations:[],proposal:null,
+    bookingPlan:{request, today:days[0], signOff:"", calendar:snapshot(days[0]!)}
+  }}));
+  await page.locator("#storyboard-question").fill("Book a show");
+  await page.locator("#storyboard-question").press("Enter");
+  await expect(cal).toContainText("2 nights to confirm");
+  await draft.fill("Keep my edit");
+  async function tomorrow(instant: string) {
+    await page.clock.setFixedTime(new Date(instant));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(check).toBeVisible();
+  }
+  await tomorrow("2027-03-27T05:01:00Z");
+  await page.route("**/manager/ask/calendar", route => route.fulfill({json:{calendar:snapshot(days[1]!)}}), {times:1});
+  await check.click();
+  await expect(cal).toContainText("1 night to confirm");
+  await expect(draft).toHaveValue("Keep my edit");
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/manager/ask/calendar", async route => {
+    await wait;
+    await route.fulfill({json:{calendar:snapshot(days[1]!)}});
+  },{times:1});
+  const response = page.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/manager/ask/calendar"));
+  await cal.getByRole("button", {name:"Recheck"}).click();
+  await expect(cal).toContainText("Checking dates");
+  await change.fill("April");
+  await change.press("Enter");
+  await expect(draft).toHaveValue(/April/);
+  release();
+  await response;
+  await expect(cal).toContainText("Dates unchecked");
+  await panel.getByRole("button", {name:"Undo change"}).click();
+  await expect(check).toBeVisible();
+  await expect(draft).toHaveValue("Keep my edit");
+  await tomorrow("2027-03-28T05:01:00Z");
+  await page.route("**/manager/ask/calendar", route => route.fulfill({json:{calendar:null,revise:true}}), {times:1});
+  await check.click();
+  await expect(cal).toContainText("Choose upcoming dates");
+  await expect(draft).toHaveValue("Keep my edit");
+});

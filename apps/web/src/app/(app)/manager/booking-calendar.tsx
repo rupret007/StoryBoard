@@ -17,6 +17,7 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
   edited: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const [revise, setRevise] = useState(false);
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -34,9 +35,11 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
       document.removeEventListener("visibilitychange", tick);
     };
   }, []);
+  // Keep the draft intact overnight. A fresh check can only cover nights still ahead.
+  const remaining = calendar ? dates.filter(date => date >= calendar.today) : dates;
   const current = calendar && calendar.city === city && bandDay(now, calendar.zone) === calendar.today
-    && dates.every(day => calendar.nights.some(night => night.date === day));
-  const nights = current ? calendar.nights.filter(night => dates.includes(night.date)) : [];
+    && remaining.length > 0 && remaining.every(day => calendar.nights.some(night => night.date === day));
+  const nights = current ? calendar.nights.filter(night => remaining.includes(night.date)) : [];
   const flagged = nights.filter(night => night.sources.length);
   const quiet = nights.filter(night => !night.sources.length);
   const count = flagged.length;
@@ -44,15 +47,17 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
   async function refresh() {
     if (busy) return;
     setBusy(true);
+    setRevise(false);
     setCalendar(undefined);
     const { month, year, days, slot } = request;
     try {
-      const result = await scopedApiFetch(artistId)<{ calendar: BookingCalendar | null }>("/manager/ask/calendar", {
+      const result = await scopedApiFetch(artistId)<{ calendar: BookingCalendar | null; revise?: boolean }>("/manager/ask/calendar", {
         method: "POST", json: { city, month, year, days, slot }, signal: AbortSignal.timeout(20000)
       });
       if (active.current) {
         setNow(new Date());
         setCalendar(result.calendar);
+        setRevise(result.revise === true);
       }
     } catch (error) {
       if (error instanceof ApiHttpError && (error.status === 401 || error.status === 403)) onDenied();
@@ -65,7 +70,7 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
   return <section aria-label="Band calendar" className="rounded-xl border border-[var(--border)] px-3 py-1">
     <div className="flex flex-wrap items-center gap-x-2">
       <p role="status" className="min-w-0 flex-auto font-semibold">
-        {busy ? "Checking dates…" : !current ? calendar === null ? "Couldn’t check dates" : "Dates unchecked"
+        {busy ? "Checking dates…" : revise ? "Choose upcoming dates" : !current ? calendar === null ? "Couldn’t check dates" : "Dates unchecked"
           : count ? count + (count === 1 ? " night needs review" : " nights need review") : "No recorded conflicts"}
       </p>
       <button type="button" disabled={busy} className="sb-btn-ghost min-h-11" onClick={() => void refresh()}>
@@ -87,7 +92,9 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
       </details>}
     </>}
     <p className="pb-2 text-[var(--text-secondary)]">
-      {edited ? "Calendar checks cover the plan only. Check your edits separately." :
+      {revise ? "Edit the city or dates before using this draft." :
+        current && remaining.length < dates.length ? "Past nights are excluded. Check your wording and confirm the remaining dates with the band." :
+        edited ? "Calendar checks cover the plan only. Check your edits separately." :
         current ? "Confirm travel and availability with the band." : "Check the plan and confirm with the band before offering dates."}
     </p>
   </section>;

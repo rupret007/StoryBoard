@@ -154,6 +154,14 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     const nextInput = drawer.getByRole("textbox", { name: "Message the manager" });
     await expect(nextInput).toHaveValue(nextQuestion);
     await expect(nextInput).toBeFocused();
+    // Rechecking from the drawer also clears the plan on denied access.
+    await nextInput.fill(goal);
+    await drawer.getByRole("button", { name: "Send to the manager" }).click();
+    await page.route("**/manager/ask/calendar", route => route.fulfill({status:403,json:{}}), {times:1});
+    await drawer.getByRole("button", {name:"Recheck",exact:true}).click();
+    await expect(drawer.getByRole("alert")).toContainText("verify access");
+    await expect(drawer.getByRole("textbox", {name:"Pitch draft"})).toHaveCount(0);
+    await expect(nextInput).toHaveValue("");
     // Keep both the page plan and a drawer plan mounted while changing bands.
     await nextInput.fill(goal);
     await drawer.getByRole("button", { name: "Send to the manager" }).click();
@@ -169,7 +177,7 @@ test("Book a show and Ask keep the same destination and dates in a private phone
     await expect(nextInput).toHaveValue("");
     await expect(drawer.getByRole("textbox", { name: "Pitch draft", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    expect(calls).toEqual([...Array(4).fill("/manager/ask"), ...Array(2).fill("/manager/assistant")]);
+    expect(calls).toEqual([...Array(4).fill("/manager/ask"), ...Array(2).fill("/manager/assistant"), "/manager/ask/calendar", "/manager/assistant"]);
   } finally {
     await select(sourceArtistId);
   }

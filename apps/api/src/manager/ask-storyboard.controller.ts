@@ -62,7 +62,8 @@ export class AskStoryBoardController {
     const parsed = calendarInput.safeParse(body);
     if (!parsed.success) throw new BadRequestException("Check the city, dates and slot.");
     await this.checkLimit(artistId, operator.id, reply);
-    return { calendar: await this.questions.checkCalendar(artistId, parsed.data) ?? null };
+    const calendar = await this.questions.checkCalendar(artistId, parsed.data);
+    return calendar === undefined ? { calendar: null, revise: true } : { calendar };
   }
 
   private async checkLimit(artistId: string, operatorId: string, reply: FastifyReply) {

@@ -313,7 +313,7 @@ test("calendar rechecks require a fresh resolved role, shared limit and just the
       assert.deepEqual([op,band],["op","resolved"]);
       if (!access) throw new Error("denied");
     }},
-    { checkCalendar: async (...args) => { calls.push(args); return {}; } },
+    { checkCalendar: async (...args) => { calls.push(args); return undefined; } },
     { allow: async key => { assert.deepEqual(JSON.parse(key),["resolved","op"]); return allowed; }, retryAfterSeconds: async () => 31 }
   );
   const req = {city:"Tulsa",month:"March",year:"2027",days:[5,6],slot:"opening"};
@@ -326,6 +326,6 @@ test("calendar rechecks require a fresh resolved role, shared limit and just the
     await assert.rejects(run({...req,...patch}),e => e.getStatus?.() === 400);
   }
   assert.deepEqual(calls,[]);
-  await run(req);
+  assert.deepEqual(await run(req),{calendar:null,revise:true});
   assert.deepEqual(calls,[["resolved",req]]);
 });
