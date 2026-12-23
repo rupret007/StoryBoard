@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import process from "node:process";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

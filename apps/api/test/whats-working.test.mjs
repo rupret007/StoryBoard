@@ -35,6 +35,13 @@ function delivery(band, index, { kind = "venue", capacity = 120, stage = "outrea
   };
 }
 
+// The band key belongs to the fixture and is absent from the database projection.
+function selectedDelivery(row) {
+  const result = { ...row };
+  delete result.band;
+  return result;
+}
+
 /**
  * A fake Prisma client holding two bands' rows. It filters by `artistId` the
  * way Postgres would and records every query so the test can check scoping.
@@ -47,8 +54,8 @@ function fakeDb(deliveries, audits) {
     bookingCampaignDelivery: {
       findMany: async (args) => {
         calls.push(["bookingCampaignDelivery", args.where, args.select.recipient.select.replies.where]);
-        return deliveries.filter((row) => row.band === args.where.artistId).map(({ band: _band, ...row }) => ({
-          ...row,
+        return deliveries.filter((row) => row.band === args.where.artistId).map((row) => ({
+          ...selectedDelivery(row),
           recipient: { ...row.recipient, replies: row.recipient.replies.filter((reply) => reply.band === args.select.recipient.select.replies.where.artistId) }
         }));
       }
@@ -145,7 +152,7 @@ test("the capped window reads the newest pitches, and each recipient keeps its f
       findMany: async (query) => {
         args = query;
         // Postgres honours orderBy desc: newest first.
-        return [...rows].sort((a, b) => +b.sentAt - +a.sentAt).map(({ band: _band, ...row }) => row);
+        return [...rows].sort((a, b) => +b.sentAt - +a.sentAt).map(selectedDelivery);
       }
     },
     auditEvent: { findMany: async () => [] }
