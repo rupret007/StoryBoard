@@ -171,3 +171,30 @@ test("Home and venue learning exclude simulations, missing proof, mismatched mes
   assert.equal((await loadWhatsWorking(db, "band-a", "UTC")).pitches, 1);
   assert.equal((await learningMod.loadOutcomeLearning(db, "band-a", "UTC")).pitches, 1);
 });
+
+test("learning keeps reported pitches separate from test drafts, sample addresses and misbound campaigns", async () => {
+  const row = delivery("band-a", 1);
+  row.status = "drafted";
+  row.sentAt = null;
+  row.attemptedAt = sentAt;
+  row.providerMessageId = null;
+  row.approval.actionType = "outbound_email_batch";
+  const payload = row.approval.payload;
+  payload.campaign.deliveryMode = "draft_only";
+  payload.executionResult = { gmailMode: "mock", drafts: [{ draftId: "mock-draft-1", providerMode: "mock" }] };
+  const db = fakeDb([row], []);
+  const pitches = async () => (await loadWhatsWorking(db, "band-a", "UTC")).pitches;
+  assert.equal(await pitches(), 0, "recipient status alone cannot validate a simulation");
+  row.recipient.manualSendReportedAt = new Date(+sentAt + 86400000);
+  assert.equal(await pitches(), 1, "a person may report an independent send to a real address");
+  payload.drafts[0].message.to = "buyer@example.test";
+  assert.equal(await pitches(), 0, "a report never promotes sample data");
+  payload.drafts[0].message.to = "buyer@club.live";
+  payload.campaign.recipients[0].recipientId = "a-sibling";
+  assert.equal(await pitches(), 0, "never borrow another recipient's report");
+  payload.campaign.recipients[0].recipientId = row.recipient.id;
+  row.recipient.manualSendReportedAt = null;
+  assert.equal(await pitches(), 0, "undo removes the only evidence");
+  payload.executionResult = { gmailMode: "real", drafts: [{ draftId: "real", providerMode: "real" }] };
+  assert.equal(await pitches(), 1, "preserve a real initial draft marked sent in the recipient history");
+});
