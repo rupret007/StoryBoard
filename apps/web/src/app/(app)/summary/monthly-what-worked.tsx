@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Badge, SurfaceCard } from "@storyboard/ui";
-import { apiFetch } from "@/lib/api";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import type { AnonymizedProofDraft, MonthlyWhatWorked } from "@/lib/types";
 
 function money(minor: number | null, currency: string) {
@@ -13,9 +13,13 @@ function money(minor: number | null, currency: string) {
 }
 
 export function MonthlyWhatWorkedPanel({
+  artistId,
+  artistName,
   monthly,
   canDraft
 }: {
+  artistId: string;
+  artistName: string;
   monthly: MonthlyWhatWorked;
   canDraft: boolean;
 }) {
@@ -24,16 +28,23 @@ export function MonthlyWhatWorkedPanel({
   const [pending, setPending] = useState(false);
 
   async function draftProof() {
+    if (!canDraft || pending || error) return;
+    setDraft(null);
     setPending(true);
     setError(null);
     try {
-      const result = await apiFetch<AnonymizedProofDraft>(
+      const result = await scopedApiFetch(artistId)<AnonymizedProofDraft>(
         `/monthly-summary/anonymized-proof?month=${encodeURIComponent(monthly.month)}`,
         { method: "POST" }
       );
+      if (result.month !== monthly.month || result.status !== "draft" || !result.pendingOwnerApproval || result.published !== false) {
+        throw new Error("Unexpected proof state");
+      }
       setDraft(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not draft the anonymized proof.");
+      setError(e instanceof ApiHttpError && (e.status === 401 || e.status === 403)
+        ? "Your access to this band changed. Reload the page to check your permissions."
+        : "Could not verify the draft. Reload this band’s summary before trying again.");
     } finally {
       setPending(false);
     }
@@ -44,9 +55,6 @@ export function MonthlyWhatWorkedPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">What worked this month</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Recorded {monthly.month} numbers for this band. Missing money stays missing.
-          </p>
         </div>
         <Badge variant="accent">{monthly.month}</Badge>
       </div>
@@ -68,15 +76,19 @@ export function MonthlyWhatWorkedPanel({
         ))}
       </ul>
       <div className="mt-5 border-t border-[var(--border)] pt-4">
+        <p id="monthly-proof-band" className="mb-1 wrap-anywhere text-sm font-semibold">
+          {artistName} · <span className="inline-block">{monthly.month}</span>
+        </p>
         <p className="text-sm text-[var(--text-secondary)]">
-          An anonymized proof stays a draft until an owner approves it. BandDuder never publishes it.
+          Review a draft without names. BandDuder never publishes it.
         </p>
         {canDraft ? (
           <button
             type="button"
-            className="sb-btn-secondary mt-3"
+            aria-describedby="monthly-proof-band"
+            className="sb-btn-secondary mt-3 max-w-full scroll-mt-20"
             onClick={() => void draftProof()}
-            disabled={pending}
+            disabled={pending || Boolean(error)}
           >
             {pending ? "Drafting proof…" : "Draft anonymized proof"}
           </button>
@@ -90,7 +102,7 @@ export function MonthlyWhatWorkedPanel({
               <Badge variant="warning">Draft</Badge>
               <Badge variant="neutral">Pending owner approval</Badge>
             </div>
-            <pre className="mt-3 whitespace-pre-wrap text-sm text-[var(--text-primary)]">{draft.snippet}</pre>
+            <pre role="status" className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-[var(--text-primary)]">{draft.snippet}</pre>
           </div>
         ) : null}
       </div>

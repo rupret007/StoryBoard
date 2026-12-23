@@ -31,6 +31,10 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “Actually, Saturdays only” lost the request. Limit a revision to one recognized change, keep the rest local, preserve custom edits and offer undo. The shared and browser tests reject exceptions, uncertain dates and delivery instructions.
 - “Who hasn’t answered?” returned a general list. Check outgoing pitches with a visible age window and a mailbox reminder. The follow-up window uses a fresh read. Test reply direction, no repeated actions and clearing this page’s history on a band switch.
 
+## Summary follows the visible band
+- At 200% text the fixed header obscured the start of the band name when the draft button was centered. Give the button enough scroll margin to see the band and action together. Check the top and bottom of both elements against the actual phone controls in summary-band.spec.ts.
+- Changing bands in a second tab could draft and audit the wrong monthly numbers, even after the visible band downgraded the editor to viewer. Pin every Summary read and the draft request to the membership on screen. Clear old drafts on band and month changes. In summary-band.spec.ts verify the displayed count, request header and stored audit band, and require a denied attempt to create no audit.
+
 ## Booking follow-up recipients
 - A missing Gmail message ID stored as `unknown` could qualify a reminder when the same placeholder appeared in the delivery and result. Treat it as unconfirmed. The scheduled legacy pitch cases in the cadence suite verify the original mailbox control and stop missing IDs before preparation and again at claim, with no provider call.
 - A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.
