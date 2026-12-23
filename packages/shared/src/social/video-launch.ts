@@ -141,6 +141,8 @@ function hasCredential(text: string): boolean {
   const access = /\b(?:pass(?:[\s_-]*(?:word|wd|code|phrase))?|pin(?:[\s_-]*(?:number|code))?|pwd|code|otp)(?:\s*[:=]|\s+is\b|\s+#?\d{3,})/iu;
   const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
   const configLabel = /\b(?:api|stream|streaming|app|application|client|account|auth|oauth|access|refresh|private|secret|service|db|database|wifi|encryption|signing|session|bot|pass|user|provider)\s*(?:key|secret|pass|password|token|pin|code)(?:\s*[:=]|\s+is\b)/iu;
+  // A qualifier can come on either side of the sensitive field name.
+  const configName = /\b[\w-]*(?:key|secret|token|session|pass(?:word|code|phrase)?|cookie|signature|bearer|pin)(?:[_-][\w-]+)+\s*[:=]/iu;
   const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+)\s*[:=]|(?:key|secret|pass|session)(?:\s*=\S|=)|\bsecret\s*=/iu;
   // A session title may start with a year, a date or a genre pair.
   // These exceptions do not apply to explicit passwords or keys.
@@ -148,14 +150,13 @@ function hasCredential(text: string): boolean {
   const opaqueValue = Array.from(visible.matchAll(labels)).some(match => {
     const value = match[2]!.replace(/\.+$/u, "");
     const label = match[1]!.toLowerCase();
-    if (label !== "key" && label.endsWith("key") && /^(?:19|20)\d{2}$/u.test(value)) return false;
-    if (label === "session" &&
-        /^(?:(?:19|20)\d{2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
+    const musicHeading = label === "session" || (label !== "key" && label.endsWith("key"));
+    if (musicHeading && /^(?:\d{1,4}s?|\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
     return value.length >= 28 || /[0-9_+]/u.test(value) || (value.length >= 8 && /[a-z][A-Z]/u.test(value));
   });
   const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
   const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_])[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
-  return access.test(normalized) || configLabel.test(normalized) || namedAssignment.test(visible) ||
+  return access.test(normalized) || configLabel.test(normalized) || configName.test(visible) || namedAssignment.test(visible) ||
     field.test(normalized) || opaqueValue ||
     token.test(visible) || providerKey.test(visible);
 }

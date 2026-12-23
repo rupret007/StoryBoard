@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Credential qualifiers can follow the label. Require both handoffs to block suffixed stream keys, sessions and tokens, while allowing numbered session titles, decades and short dates in video-launch.test.mjs.
+
 - Check stream keys, app secrets and database passes in joined, camel, hyphen and underscore forms in both handoffs. Use a backstage pass year as a benign counterexample in video-launch.test.mjs.
 - A slash in a band's display name does not imply a URL. Put matching tribute and genre names alongside URL paths and handle queries in the profile tests.
 

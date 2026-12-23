@@ -305,7 +305,8 @@ test("labelled short credentials are never copied into either handoff", () => {
     "Door passcode: 4821", "Wifi passphrase: blue horse", "PIN number: 4821", "pin code is 5821",
     "“password”: abc", "‘pass code’ = 4821", "PIN: 2027", "Access code 4821", "client_secret: sample",
     "streamKey: ab12-cd34-ef56", "appSecret: 9f8a7b6c5d4e", "stream_key: ab12-cd34-ef56",
-    "appSecret=abc123", "passkey=abc123", "dbpass=abc123", "Stream key: example", "dbPass: example"]) {
+    "appSecret=abc123", "passkey=abc123", "dbpass=abc123", "Stream key: example", "dbPass: example",
+    "session-id: 8f3a9c2d7b1e", "token-prod: a1b2c3d4e5f6", "stream-key-prod: abc123", "TOKEN_STAGE: abc"]) {
     const state = ready();
     state.fields.hook = value;
     assert.ok(ids(state).includes("credentials"), value);
@@ -317,7 +318,8 @@ test("labelled short credentials are never copied into either handoff", () => {
 test("a session date, paired genres and a dotted display name are ordinary band details", () => {
   for (const title of ["Jam Session: 12/20/2032", "Session: 2032-12-20", "Live Session: Rock/Metal",
     "Live Session: 2032", "Jam session: 12/20/2032.", "Turkey: 2027 tour", "Dress code: denim", "The dress code is flannel",
-    "Backstage pass 2027", "Hockey: 2027 tour", "Monkey: 2027 tour"]) {
+    "Backstage pass 2027", "Hockey: 2027 tour", "Monkey: 2027 tour", "Live Session: 3 songs",
+    "Jam Session: 90s covers", "Studio Session: 12/20", "Whiskey: 2 shots"]) {
     const state = ready();
     state.fields.title = title;
     state.copy = draftLaunchCopy(state.fields);
