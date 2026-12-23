@@ -47,12 +47,13 @@ export function currentReminder(saved: ReminderDates | undefined, current: Remin
       // surrounding parts separately so a signature cannot become its value.
       const parts = line ? field.split(line) : [field];
       for (const [index, part] of parts.entries()) {
-        // A market heading before the exact line may contain a place name,
-        // never an additional numeric date or another line of text.
-        const rest = index < parts.length - 1
-          ? part.replace(/(?:^|\n)[ \t]*open dates we can offer in [^\p{N}\r\n]+(?:\r?\n[ \t]*)*$/iu, "")
-          : part;
-        if (/(?:open dates we can offer|(?:a date|dates) to discuss:)[\s\p{P}]*[^\s\p{P}]/iu.test(rest)) return false;
+        const heading = /open dates we can offer|(?:a date|dates) to discuss:/i.exec(part);
+        if (!heading) continue;
+        const suffix = part.slice(heading.index + heading[0].length);
+        // Before the exact reviewed line, allow the band's own introduction.
+        // An extra numeric claim needs review, regardless of the wording.
+        // Without that line, only a bare label is safe.
+        if (index < parts.length - 1 ? /\p{N}/u.test(suffix) : /[^\s\p{P}]/u.test(suffix)) return false;
       }
     }
   }

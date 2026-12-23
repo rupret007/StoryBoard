@@ -75,6 +75,10 @@ test("custom headings can coexist with an exact date line but cannot add unrevie
   for (const place of ["Tulsa, OK:", "Tulsa", "Dallas/Fort Worth:", "St. Paul (MN)", "Québec – Montréal"]) {
     assert.equal(check("Open dates we can offer in " + place + "\n" + line), true, place);
   }
+  for (const heading of ["Here are the open dates we can offer in Tulsa:", "Open dates we can offer you:", "Dates to discuss: for your room"]) {
+    assert.equal(check(heading + "\n" + line), true, heading);
+    assert.equal(check(heading + " Jan 15\n" + line), false);
+  }
   assert.equal(check("Open dates we can offer in Dallas/Fort Worth:\nJan 15\n" + line), false);
   assert.equal(check("Open dates we can offer in Tulsa on Jan 15:\n" + line), false);
   assert.equal(check("Dates to discuss: Jan 15.\n" + line), false);
