@@ -33,11 +33,13 @@ export async function FollowUpToday({ artistId, canManage }: { artistId: string;
                   <li key={recipientId} className="min-w-0 rounded-lg bg-[var(--surface-0)] p-3 text-sm wrap-anywhere">
                     <h3 className="font-semibold">{prospectName} · Paused</h3>
                     <p className="mt-1 text-[var(--text-secondary)]">{dateCheck.issue}</p>
-                    <Link className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline"
-                      href={dateCheck.approvalId ? `/approvals?reviewBand=${encodeURIComponent(artistId ?? "")}#approval-${encodeURIComponent(dateCheck.approvalId)}`
-                        : `/booking?tab=campaigns&planBand=${encodeURIComponent(artistId)}#campaign-recipient-${recipientId}`}>
-                      {dateCheck.approvalId ? "Review saved reminder" : "View campaign contact"}
-                    </Link>
+                    {canManage ? (
+                      <Link className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline"
+                        href={dateCheck.approvalId ? `/approvals?reviewBand=${encodeURIComponent(artistId ?? "")}#approval-${encodeURIComponent(dateCheck.approvalId)}`
+                          : `/booking?tab=campaigns&planBand=${encodeURIComponent(artistId)}#campaign-recipient-${recipientId}`}>
+                        {dateCheck.approvalId ? "Review saved reminder" : "View campaign contact"}
+                      </Link>
+                    ) : <p className="mt-2">Ask a band member or owner to review the dates.</p>}
                   </li>
                 ))}
               </ul>

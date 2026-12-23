@@ -903,6 +903,9 @@ export class AskStoryBoardService {
       });
     }
     const [choice] = proposals;
+    if (!choice && pitches.length === 1 && pitches[0]?.dateIssue) {
+      return listed(`${pitches[0].dateIssue} Check the campaign dates in Booking. No new draft was prepared.`, history);
+    }
     if (!choice && history.length) return listed("Check the original mailbox and contact before following up. No new draft was prepared.", history);
     if (!choice) return { answer: "No eligible follow-up draft matches that venue or booking. Check the name and follow-up status in Booking.", evidence: this.bookingEvidence(artistId, [...own.values()], recordDate(now)!) };
     if (proposals.length > 1) return listed("Several follow-ups match. Open the linked booking or campaign to choose one.", proposals.map(({ record }) => record));

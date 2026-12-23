@@ -1108,6 +1108,8 @@ test("reminder dates protect both scheduled drafts and their later approval", as
   const { approvals: [{ approval }] } = await schedule();
   assert.equal(approval.actionType, "outbound_email_batch");
   assert.equal(approval.payload.followUp.calendar.end, "2027-03-31");
+  // The generic scheduled note names no nights. Remaining March dates still suffice.
+  await client.bookingOpportunity.create({ data: { artistId, title: "New hold", stage: "hold", targetDate: new Date("2027-03-12") } });
   assert.equal((await schedule()).prepared, 0);
   await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
   await setWindow("2027-05-01", "2027-05-31");
@@ -1151,5 +1153,23 @@ test("an approved reminder can be returned for review after a date changes witho
   const next = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
   assert.equal(next.prepared, 1);
   assert.doesNotMatch(next.approvals[0].approval.payload.drafts[0].message.body, /Mar 12/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("after a rejection and a released hold a member can request a fresh review of identical nights once", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Returning Hall");
+  const prepare = () => ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const { approvals: [{ approval }] } = await prepare();
+  const hold = await client.bookingOpportunity.create({ data: { artistId, title: "Tentative hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  await afterReview(ctx.approvals).reject(artistId, approval.id, ctx.operator.email, "Hold added", ctx.operator.id);
+  await client.bookingOpportunity.delete({ where: { id: hold.id } });
+  const { approvals: [{ approval: fresh }] } = await prepare();
+  assert.notEqual(fresh.id, approval.id);
+  assert.deepEqual(fresh.payload, approval.payload);
+  assert.equal(fresh.status, "pending");
+  assert.equal((await ctx.approvals.get(artistId, approval.id)).status, "rejected");
+  await assert.rejects(prepare(), /follow-up is due/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });

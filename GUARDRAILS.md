@@ -57,6 +57,11 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
 
 ## Duder booking follow-ups
+- Hey Duder pointed to a mailbox when a campaign had expired. For a single verified match show the date issue and source without proposing a draft. Keep mailbox and contact checks ahead of new preparation.
+- Viewers could follow paused reminders into a restricted review page. Test both saved and unsaved reminders with both permission levels and give viewers a next step they can use.
+- A rejection followed by a released hold could reuse the rejected delivery and fail on a unique constraint. Test a fresh explicit request with identical text, keep the original rejection, refuse duplicate pending work and retain the scheduler’s original key.
+- A generic note named no dates but a new hold made it stale. Bind undated reminders to the same campaign window and require a remaining eligible night for bounded campaigns. Test a new hold and a moved window separately.
+- A custom heading could block a valid date line. Test bare headings alongside the reviewed line, a signature, changed dates and extra claims. Only the reviewed line may supply generated dates.
 - At double text the contact date fit the page but the native picker clipped its year. Reduce the input’s horizontal padding and show the complete date beside it. Assert the year and inspect the enlarged picker.
 - The campaign contact’s manual-send button and date field exceeded the phone width at double text. Constrain the action group and date field and verify the page width in the booking journey.
 - After a hold changed, a stale approved reminder had no route back to review. Allow the existing revision-bound reset for unclaimed reminders only. Preserve all text and check duplicate resets, refusal after a delivery attempt and safe replacement after rejection.

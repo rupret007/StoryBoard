@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -18,7 +19,7 @@ async function setup(page: Page) {
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };
-  return { artistId, request };
+  return { artistId, request, operatorId: me.operator.id };
 }
 
 async function fits(page: Page) {
@@ -171,7 +172,7 @@ test("a logged cancellation is one clear review task on a phone, with no confirm
 test("a phone explains stopped reminder dates and links to the right contact or saved approval", async ({ page }) => {
   test.setTimeout(100000);
   await page.setViewportSize({ width: 390, height: 844 });
-  const { request, artistId } = await setup(page);
+  const { request, artistId, operatorId } = await setup(page);
   await request("/auth/session/artist", "POST", { artistId });
   await request("/booking-profile", "PUT", {
     homeCity: "Tulsa", homeRegion: "OK", homeCountry: "US", genres: ["rock"], preferredShowDays: [5, 6],
@@ -245,4 +246,24 @@ test("a phone explains stopped reminder dates and links to the right contact or 
   await expect(page.locator("#approval-" + id)).toHaveCount(0);
   expect(writes).toEqual([]);
   expect(await request("/approvals/" + id)).toMatchObject({ status: "pending", executionAttemptedAt: null });
+
+  const fixture = createRequire(__filename);
+  const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
+  const { Client } = fixture("pg");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  await db.connect();
+  const role = (from: string, to: string) => db.query(
+    'UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3 AND role=$4',
+    [to, artistId, operatorId, from]);
+  try {
+    expect((await role("owner", "viewer")).rowCount).toBe(1);
+    await page.goto("/booking");
+    await expect(paused).toContainText("Ask a band member or owner");
+    await expect(paused.getByRole("link")).toHaveCount(0);
+    await shot("viewer");
+    expect(writes).toEqual([]);
+  } finally {
+    await role("viewer", "owner");
+    await db.end();
+  }
 });

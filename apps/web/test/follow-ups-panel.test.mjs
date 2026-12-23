@@ -148,3 +148,22 @@ test("a campaign needing dates stays visible even when nothing can be prepared",
   assert.equal(button(tree, "Prepare"), undefined);
   assert.ok(elements(tree).some(e => e.props?.href === "#campaign-recipient-r1"));
 });
+
+test("paused date notices give viewers a useful next step without inaccessible review links", async () => {
+  const { FollowUpToday } = loadWebModule("../src/app/(app)/booking/follow-up-today.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section" },
+      "next/link": { default: "a" },
+      "./follow-up-queue": { FollowUpQueue: "form" },
+      "@/lib/api-server": { serverApiFetch: async () => [null, "saved"].map((approvalId, index) => ({
+        recipientId: "r" + index, prospectName: "Example Room", dateCheck: { issue: "No nights.", approvalId }
+      })) }
+    }
+  });
+  for (const canManage of [false, true]) {
+    const tree = await FollowUpToday({ artistId: "example", canManage });
+    assert.match(text(tree), /No nights/);
+    assert.equal(elements(tree).filter(({ props }) => props?.href?.includes("#")).length, canManage ? 2 : 0);
+    if (!canManage) assert.match(text(tree), /Ask a band member/);
+  }
+});

@@ -372,12 +372,13 @@ export class BookingFollowUpsService {
       if (!receipt || receipt.latest > now || ("cutoff" in options && receipt.latest > options.cutoff)) return [];
       // Existing single-recipient work remains reviewable when new drafting
       // is blocked by a sync gap or the campaign's delivery mode.
-      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canReview &&
-        !this.dateCheck(row, artistId, calendars, true)
-        ? this.pendingPreview(row, artistId, decision.pitch) : null;
+      const reviewable = !decision.due && decision.reason === "approval_pending" && receipt.canReview;
+      const dateIssue = (reviewable || (decision.due && receipt.canPrepare))
+        ? this.dateCheck(row, artistId, calendars, reviewable)?.issue : undefined;
+      const pending = reviewable && !dateIssue ? this.pendingPreview(row, artistId, decision.pitch) : null;
       return [{
         recipientId: row.id, campaignName: row.campaign.name, prospectName: row.prospect.name,
-        sentAt: receipt.latest, notice: receipt.notice, due: decision.due && receipt.canPrepare && !limited && !noReminderDates(row.campaign, calendars),
+        sentAt: receipt.latest, notice: receipt.notice, dateIssue, due: decision.due && receipt.canPrepare && !limited && !noReminderDates(row.campaign, calendars),
         approvalId: pending && pending.to.trim().toLowerCase() === row.contact?.email?.trim().toLowerCase() ? pending.approvalId : null
       }];
     });
@@ -517,7 +518,7 @@ export class BookingFollowUpsService {
             drafts: [{ message: { to: address, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
             followUp: {
               campaignId: campaign.id, step, deliveryMode: BookingCampaignDeliveryMode.draft_only,
-              ...(calendars.has(campaign.id) && { calendar: calendars.get(campaign.id) }),
+              ...(calendars.has(campaign.id) && { calendar: { ...calendars.get(campaign.id)!, nights: [] } }),
               scheduledPitchSentAt: sentAt.toISOString(), ...(pitch.mailboxId ? { scheduledMailboxId: pitch.mailboxId } : {}),
               recipients: [{ recipientId: row.id }]
             }
@@ -586,6 +587,9 @@ export class BookingFollowUpsService {
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
           const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
+          const calendar = calendars.get(campaign.id)!;
+          const line = reminderLine(calendar.nights);
+          const listsDates = line && drafts.some(({ message }) => message.subject.includes(line) || message.body.includes(line));
           const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";
           const payload = {
@@ -594,11 +598,18 @@ export class BookingFollowUpsService {
               campaignId: campaign.id,
               step,
               deliveryMode: campaign.deliveryMode,
-              calendar: calendars.get(campaign.id),
+              calendar: listsDates ? calendar : { ...calendar, nights: [] },
               recipients: batch.map(({ row }) => ({ recipientId: row.id }))
             }
           };
-          const fingerprint = createHash("sha256").update(JSON.stringify({ actionType, payload })).digest("hex").slice(0, 32);
+          // Only a new manual request after rejection starts a fresh review.
+          // Scheduled requests retain their once-per-recipient, once-per-step key.
+          const rejected = new Set(batch.flatMap(({ row }) => row.deliveries
+            .filter(d => d.artistId === artistId && d.approval.artistId === artistId &&
+              d.approval.status === ApprovalStatus.rejected && isFollowUpPayload(d.approval.payload))
+            .map(d => d.approvalId)));
+          const identity = { actionType, payload, ...(rejected.size && { rejected: [...rejected].sort() }) };
+          const fingerprint = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
           approvals.push(await this.recordApproval(tx, artistId, {
             title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`,
             actionType,

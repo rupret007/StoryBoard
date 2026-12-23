@@ -42,14 +42,19 @@ export function reminderLine(nights: string[]) {
 export function currentReminder(saved: ReminderDates | undefined, current: ReminderDates | undefined, messages: Message[]) {
   const line = reminderLine(saved?.nights ?? []);
   for (const message of messages) {
-    const text = message.subject + "\n" + message.body;
-    const rest = line ? text.replaceAll(line, "") : text;
-    if (/open dates we can offer|(?:a date|dates) to discuss:/i.test(rest)) return false;
+    for (const field of [message.subject, message.body]) {
+      // A heading directly before the reviewed line is harmless. Check the
+      // surrounding parts separately so a signature cannot become its value.
+      const parts = line ? field.split(line) : [field];
+      if (parts.some(part => /(?:open dates we can offer|(?:a date|dates) to discuss:)\s*\S/i.test(part))) return false;
+    }
   }
   if (!saved) return !current?.start && !current?.end;
-  return !!current && current.start === saved.start && current.end === saved.end &&
-    (!(current.start || current.end) || current.nights.length > 0) &&
-    saved.nights.length === current.nights.length && saved.nights.every((date, i) => current.nights[i] === date);
+  if (!current || current.start !== saved.start || current.end !== saved.end) return false;
+  if ((current.start || current.end) && !current.nights.length) return false;
+  // No specific night was named at preparation, so any eligible night still suffices.
+  if (!saved.nights.length) return true;
+  return saved.nights.length === current.nights.length && saved.nights.every((date, i) => current.nights[i] === date);
 }
 
 export async function assertReminderCurrent(db: Prisma.TransactionClient, artistId: string, now: Date,

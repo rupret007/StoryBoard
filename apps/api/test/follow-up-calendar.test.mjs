@@ -63,3 +63,14 @@ test("reminder calendar evidence is optional for older records, strict and bound
     assert.equal(accepts(bad), false);
   }
 });
+
+test("custom headings can coexist with an exact date line but cannot add unreviewed dates", () => {
+  const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
+  const check = body => calendar.currentReminder(saved, saved, [{ subject: "Open dates we can offer", body }]);
+  const line = calendar.reminderLine(saved.nights);
+  assert.equal(check("Dates to discuss:\n" + line), true);
+  assert.equal(check("Dates to discuss:\n" + line + "\nThanks!"), true);
+  assert.equal(check("Dates to discuss:\nJan 15.\n" + line), false);
+  assert.equal(check("Dates to discuss: Jan 15.\n" + line), false);
+  assert.equal(check(line.replace("Feb 29", "Jan 15")), false);
+});
