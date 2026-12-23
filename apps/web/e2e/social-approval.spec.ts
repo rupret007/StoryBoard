@@ -94,6 +94,7 @@ test("members can review drafts but cannot approve, reject, or execute social wo
     await expect(member.getByTestId("social-approve-and-post")).toBeDisabled();
     const approval = await (await member.request.get(`${api}/approvals/${draft.approvalRequestId}`, { headers: { "x-artist-id": artistId } })).json();
     for (const path of [
+      "/social/save-draft",
       "/social/approve-and-post",
       `/approvals/${draft.approvalRequestId}/approve`,
       `/approvals/${draft.approvalRequestId}/reject`,

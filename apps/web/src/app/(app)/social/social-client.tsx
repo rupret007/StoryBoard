@@ -19,7 +19,7 @@ import {
   type SocialVoiceKey
 } from "@storyboard/shared";
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
@@ -73,6 +73,7 @@ export type SocialPost = {
   }>;
   approval?: {
     id: string;
+    revision: number;
     status: string;
     approvedAt: string | null;
     approvedBy: string | null;
@@ -129,17 +130,20 @@ export function SocialClient({
   artistId,
   canManage,
   isOwner,
-  initial,
+  initial: workspace,
+  setWorkspace,
+  onReviewState,
   showAccounts = true
 }: {
   artistId: string | null;
   canManage: boolean;
   isOwner: boolean;
   initial: SocialWorkspace | null;
+  setWorkspace: Dispatch<SetStateAction<SocialWorkspace | null>>;
+  onReviewState: (value: "dirty" | "busy" | "clean") => void;
   showAccounts?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
-  const [workspace, setWorkspace] = useState(initial);
   const [note, setNote] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaKind, setMediaKind] = useState<"photo" | "video">("photo");
@@ -152,9 +156,10 @@ export function SocialClient({
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
-  const [busy, setBusy] = useState<"drop" | "post" | "upload" | null>(null);
+  const [busy, setBusy] = useState<"drop" | "post" | "save" | "refresh" | "upload" | null>(null);
   const [error, setError] = useState("");
   const postingRef = useRef(false);
+  const savingRef = useRef(false);
   const [uncertainPostId, setUncertainPostId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [activePost, setActivePost] = useState<SocialPost | null>(defaultActiveSocialPost());
@@ -282,8 +287,12 @@ export function SocialClient({
     }
   }
 
+  function canReplaceReview() {
+    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved caption and destination changes?");
+  }
+
   async function drop() {
-    if (!canManage) return;
+    if (!canManage || !canReplaceReview()) return;
     setBusy("drop");
     setError("");
     setNotice("");
@@ -311,8 +320,52 @@ export function SocialClient({
     }
   }
 
+  const changedDraft = !!activePost && JSON.stringify(drafts) !== JSON.stringify(activePost.targets);
+  useEffect(() => {
+    onReviewState(busy ? "busy" : changedDraft && canEditDraft ? "dirty" : "clean");
+    return () => onReviewState("clean");
+  }, [busy, changedDraft, canEditDraft, onReviewState]);
+
+  function draftEdits() {
+    return drafts.map((row) => ({
+      id: row.id,
+      enabled: row.enabled,
+      caption: row.caption,
+      title: row.title ?? undefined,
+      tags: row.tags,
+      includeFacebookEvent: row.includeFacebookEvent,
+      selectedVariantIndex: row.selectedVariantIndex ?? 0
+    }));
+  }
+
+  async function saveDraft() {
+    if (!activePost?.approval || !isOwner || !canEditDraft || savingRef.current || postingRef.current) return;
+    savingRef.current = true;
+    setBusy("save");
+    setError("");
+    setNotice("");
+    try {
+      const saved = await apiFetch<SocialPost>("/social/save-draft", {
+        method: "POST",
+        json: {
+          postId: activePost.id,
+          expectedRevision: activePost.approval.revision,
+          reviewFingerprint: activePost.reviewFingerprint,
+          targets: draftEdits()
+        }
+      });
+      keepPost(saved);
+      setNotice("Draft saved. An owner must approve it before posting.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save not confirmed. Refresh status to check this draft.");
+    } finally {
+      savingRef.current = false;
+      setBusy(null);
+    }
+  }
+
   async function approveAndPost() {
-    if (!approvalAllowed || !activePost || postingRef.current || uncertainPostId === activePost.id) return;
+    if (!approvalAllowed || !activePost || savingRef.current || postingRef.current || uncertainPostId === activePost.id) return;
     if (!approveEnabled) return;
     postingRef.current = true;
     setBusy("post");
@@ -324,15 +377,7 @@ export function SocialClient({
         json: {
           postId: activePost.id,
           reviewFingerprint: activePost.reviewFingerprint,
-          targets: drafts.map((row) => ({
-            id: row.id,
-            enabled: row.enabled,
-            caption: row.caption,
-            title: row.title ?? undefined,
-            tags: row.tags,
-            includeFacebookEvent: row.includeFacebookEvent,
-            selectedVariantIndex: row.selectedVariantIndex ?? 0
-          }))
+          targets: draftEdits()
         }
       });
       keepPost(posted);
@@ -348,11 +393,16 @@ export function SocialClient({
   }
 
   async function refreshStatus() {
+    if (!canReplaceReview()) return;
+    setBusy("refresh");
+    setNotice("");
     try {
       await reloadWorkspaceFromServer();
       setError("");
     } catch {
       setError("Status could not be refreshed. The send outcome is still unconfirmed.");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -612,7 +662,7 @@ export function SocialClient({
               <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={target.enabled}
@@ -705,7 +755,17 @@ export function SocialClient({
               </article>
             ))}
           </div>
-          <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
+          {changedDraft && isOwner ? (
+            <p className="mt-3 text-sm text-[var(--text-secondary)]">Unsaved changes. Save this draft before leaving.</p>
+          ) : null}
+          <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-4 flex w-full gap-2 rounded-xl bg-[var(--surface-1)] py-1 sm:static sm:justify-end">
+            {isOwner && activePost.approval?.status === "pending" ? (
+              <button type="button" className="sb-btn-secondary min-h-11 shrink-0 px-3 text-sm"
+                disabled={!canEditDraft || !changedDraft || !drafts.some(row => row.enabled)}
+                onClick={() => void saveDraft()}>
+                {busy === "save" ? "Saving…" : "Save draft"}
+              </button>
+            ) : null}
             <button
               type="button"
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
@@ -751,19 +811,22 @@ export function SocialClient({
       ) : null}
 
       <SurfaceCard>
-        <h3 className="text-base font-semibold">Recent sends</h3>
+        <h3 className="text-base font-semibold">Drafts and recent sends</h3>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
         {workspace.posts.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">No drafts or sends yet.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {workspace.posts.map((post) => (
               <li key={post.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
                 <button
                   type="button"
-                  className="text-left text-sm font-medium"
+                  className="min-h-11 min-w-11 text-left text-sm font-medium"
                   disabled={busy !== null}
                   onClick={() => {
+                    if (!canReplaceReview()) return;
+                    setNotice("");
+                    setError("");
                     setActivePost(post);
                     setDrafts(post.targets);
                   }}

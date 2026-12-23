@@ -281,5 +281,16 @@ test("social posts: auto-publish runs once through the approval executor, inside
   assert.equal((await social.processScheduledAutoPosts(b.artistId)).checked, 0);
   assert.equal((await client.approvalRequest.findFirstOrThrow({ where: { sourceKey: `social_post:${otherPost}` } })).status, "pending");
   assert.equal((await social.publishIfAutoAllowed(a.artistId, otherPost)).reason, "no_approval_record");
+  // Enabling Auto later must never publish an owner-edited draft.
+  const draft = await social.getPost(b.artistId, otherPost);
+  await social.saveDraft(b.artistId, {
+    postId: draft.id, expectedRevision: draft.approval.revision, reviewFingerprint: draft.reviewFingerprint,
+    targets: [{ id: draft.targets[0].id, enabled: true, caption: "Review this later." }]
+  }, { operatorId: b.owner.id, label: b.owner.email });
+  await automation.update(b.artistId, b.owner, autoAll);
+  assert.equal((await social.publishIfAutoAllowed(b.artistId, otherPost)).reason, "human_edit");
+  const sweep = await social.processScheduledAutoPosts(b.artistId);
+  assert.equal(sweep.executed, 0);
+  assert.equal((await social.getPost(b.artistId, otherPost)).approval.status, "pending");
   assert.equal(executed.length, 2);
 });

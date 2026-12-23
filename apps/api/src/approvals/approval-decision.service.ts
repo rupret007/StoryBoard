@@ -115,6 +115,36 @@ export class ApprovalDecisionService {
     private readonly notify: (row: ApprovalRequest) => void
   ) {}
 
+  // A saved edit advances the revision, so Auto cannot claim this review.
+  static async saveSocialEdit(tx: Prisma.TransactionClient, row: ApprovalRequest, payload: object, actor: Actor) {
+    const { artistId, id: approvalId, revision } = row;
+    await assertSocialOwner(tx, artistId, actor.id);
+    const current = socialPostBatchPayloadSchema.parse(payload);
+    const previous = row.payload as { mediaBinding?: unknown };
+    if (row.actionType !== "social_post_batch" || (row.contentHash && !matchesBinding(row)) ||
+        !isDeepStrictEqual(previous.mediaBinding, current.mediaBinding)) throw new ConflictException(messages.stale_revision);
+    const resultHash = approvalContentHash({ ...row, payload: current, approvedSnapshot: null });
+    const changed = await tx.approvalRequest.updateMany({
+      where: { id: approvalId, artistId, revision, contentHash: row.contentHash, status: "pending",
+        executionAttemptedAt: null, executionClaimId: null },
+      data: { payload: current, revision: { increment: 1 }, contentHash: resultHash,
+        approvedSnapshot: Prisma.DbNull, approvedAt: null, approvedBy: null, executionState: "none" }
+    });
+    if (!changed.count) throw new ConflictException(messages.stale_revision);
+    const requestFingerprint = sha256(JSON.stringify([approvalId, revision, resultHash, actor.id]));
+    await tx.approvalDecision.create({ data: {
+      artistId, approvalId, kind: "edit", surface: "web_approvals", actorOperatorId: actor.id,
+      contentHash: row.contentHash ?? approvalContentHash(row), expectedRevision: revision,
+      requestFingerprint, idempotencyKey: "social-edit:" + requestFingerprint,
+      resultRevision: revision + 1, resultHash, outcome: "applied"
+    } });
+    await tx.auditEvent.create({ data: {
+      artistId, aggregateId: approvalId, aggregateType: "ApprovalRequest", actorLabel: actor.email,
+      actorOperatorId: actor.id, action: "approval.decided",
+      metadata: { surface: "web_approvals", kind: "edit", revision, outcome: "applied", executionState: "none" }
+    } });
+  }
+
   // Social review already holds a transaction for the owner check, target
   // edits and automation cap. Commit the reviewed version in that transaction.
   static async approveSocial(tx: Prisma.TransactionClient, row: ApprovalRequest, payload: object,
