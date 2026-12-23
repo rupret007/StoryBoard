@@ -919,3 +919,45 @@ test("a draft in a real mailbox or two originals require manual review", async (
   for (const row of rows) assert.deepEqual([row.due, row.preview, row.reason], [false, undefined, "reply_tracking_unavailable"]);
   assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id)).prepared, 0);
 });
+
+for (const variant of ["verified", "missing at preparation", "missing at claim"]) {
+  test("scheduled legacy pitch in the checked mailbox with receipt " + variant, async () => {
+    const ctx = await setup();
+    const artistId = ctx.artist.id;
+    const venue = await pitchedVenue(ctx, "Legacy room", { daysAgo: 10 });
+    const recipientId = venue.recipient.id;
+    const original = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId }, include: { approval: true } });
+    const mailboxId = randomUUID();
+    // Synthetic stored outcome, no saved tracking on legacy approvals. Only the local recording adapter runs.
+    ctx.registry.resolveForArtist = async () => ({ gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId } });
+    async function receipt(messageId) {
+      const executionResult = { gmailMode: "real", sent: [{ recipientId, messageId, status: "sent" }] };
+      await client.approvalRequest.update({ where: { id: original.approvalId }, data: {
+        payload: { ...original.approval.payload, executionResult }
+      } });
+      await client.bookingCampaignDelivery.update({ where: { id: original.id }, data: { providerMessageId: messageId } });
+    }
+    await receipt(variant === "missing at preparation" ? "unknown" : randomUUID());
+    const now = new Date(bandToday(new Date(), "America/Chicago") + "T16:00:00.000Z");
+    const result = await ctx.followUps.prepareScheduled(artistId, [{
+      deliveryId: original.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>", mailboxId
+    }], now);
+    if (variant === "missing at preparation") {
+      assert.equal(result.prepared, 0);
+      assert.equal((await ctx.followUps.list(artistId, now, ctx.operator.id, true))[0].preview, undefined);
+      return;
+    }
+    assert.equal(result.prepared, 1);
+    const id = result.approvals[0].approval.id;
+    if (variant === "missing at claim") {
+      await afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id);
+      await receipt("unknown");
+      await assertRefusedUnclaimed(ctx, id, [venue], /original pitch could not be verified/i);
+    } else {
+      assert.equal((await approveAndExecute(ctx, id)).status, "executed");
+      assert.equal(ctx.gmail.sent.length, 0);
+      assert.equal(ctx.gmail.drafted.length, 1);
+      assert.equal(ctx.gmail.drafted[0].threadId, original.providerThreadId);
+    }
+  });
+}

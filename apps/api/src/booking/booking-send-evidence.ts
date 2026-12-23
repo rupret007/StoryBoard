@@ -39,7 +39,10 @@ export function bookingSendEvidence(delivery: Delivery, artistId: string, campai
   const result = fields(payload.executionResult);
   if (result.gmailMode === "mock") return evidence("simulation");
   const message = delivery.providerMessageId;
-  if (!address || !delivery.sentAt || !message?.trim() || approval.actionType !== "outbound_email_send_batch" ||
+  // The Gmail adapter stores "unknown" when a response has no message ID.
+  // Matching copies of that placeholder cannot prove a delivery.
+  if (!address || !delivery.sentAt || !message?.trim() || message.trim().toLowerCase() === "unknown" ||
+      approval.actionType !== "outbound_email_send_batch" ||
       batch.deliveryMode !== "send_on_execution" || result.gmailMode !== "real" ||
       !Array.isArray(drafts) || !Array.isArray(result.sent) || result.sent.length > 25 || result.sent.length !== drafts.length) {
     return evidence("unconfirmed");
