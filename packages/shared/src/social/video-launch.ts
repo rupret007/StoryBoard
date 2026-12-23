@@ -40,21 +40,33 @@ export function launchKeys({ personal }: Pick<LaunchFields, "personal">): Launch
 const all = launchKeys({ personal: true });
 const handle = /^@[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}_.-]{1,49}$/u;
 
+// Reused below so a former one-word title like "Video" is not mistaken
+// for an old edit inside an unchanged template sentence.
+const template = {
+  question: "Which part should we play at our next show?",
+  destination: "on YouTube",
+  clip: "Here’s a clip from",
+  watch: "Watch the full video",
+  followUp: "What would you like to hear next?",
+  member: "I wanted to share this clip from",
+  catch: "You can catch the full video"
+};
+
 /** Compose from the band's words only. Never assume a release has happened. */
 export function draftLaunchCopy(fields: LaunchFields): LaunchCopy {
   const title = fields.title.trim();
   const hook = fields.hook.trim();
   const channel = fields.watch.trim();
-  const where = handle.test(channel) ? " on YouTube at " + channel : " on YouTube";
+  const where = " " + template.destination + (handle.test(channel) ? " at " + channel : "");
   const watch = title ? "Watch “" + title + "”" + where + "." : "";
   const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
   return {
-    youtube: lines(hook, title, title ? "Which part should we play at our next show?" : ""),
+    youtube: lines(hook, title, title ? template.question : ""),
     instagram: lines(hook, watch),
-    facebook: lines(title ? "Here’s a clip from “" + title + "”." : "", hook,
-      title ? "Watch the full video" + where + ". What would you like to hear next?" : ""),
-    personal: lines(title ? "I wanted to share this clip from “" + title + "”." : "", hook,
-      title ? "You can catch the full video" + where + "." : "")
+    facebook: lines(title ? template.clip + " “" + title + "”." : "", hook,
+      title ? template.watch + where + ". " + template.followUp : ""),
+    personal: lines(title ? template.member + " “" + title + "”." : "", hook,
+      title ? template.catch + where + "." : "")
   };
 }
 
@@ -121,16 +133,22 @@ function hasCredential(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   // Reject assignments, including variable names with unexpected prefixes or
   // suffixes, and common labelled secrets. Do not treat a time as a bot token.
-  return /[\p{L}\p{N}_-]["']?\s*=|(?:key|token|password|pass(?:wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:|\bbearer\s+\S|(?:github_pat_|gh[pousr]_|xox[baprs]-|(?:sk|rk)[-_]|AIza|AKIA|ASIA|ya29\.)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu.test(visible);
+  const assignment = /[\p{L}\p{N}_-]["']?\s*=/u;
+  const label = /(?:password|passwd|pwd|authorization|credential|api[_ -]?key|private[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
+  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?[a-z0-9_+./-]{12,}/iu;
+  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_]|AIza|AKIA|ASIA)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
+  return assignment.test(visible) || label.test(visible) || ambiguousLabel.test(visible) ||
+    token.test(visible) || /\bya29\.[\w-]{8,}/u.test(visible);
 }
 
 function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
+  const context = [...current, ...Object.values(template).map(phrase)];
   return previous.some((part) => {
     const old = " " + part + " ";
     if (!words.includes(old)) return false;
     // Exempt an old title inside its longer replacement, never the reverse.
     // Inspect every occurrence so a second, standalone old title still blocks.
-    const longer = current.map(value => " " + value + " ").filter(value => value.includes(old));
+    const longer = context.map(value => " " + value + " ").filter(value => value.length > old.length && value.includes(old));
     for (let pos = words.indexOf(old); pos >= 0; pos = words.indexOf(old, pos + 1)) {
       const covered = longer.some(value => {
         const start = words.lastIndexOf(value, pos);
@@ -222,7 +240,7 @@ function assistantText(value: string) {
   // filenames, assignments, handles, credentials or other technical content.
   function prose(text: string) {
     return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
-      !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|[\p{L}\p{N}]{32,}/u.test(text) &&
+      !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|(?:\d[\s().-]*){9}|[\p{L}\p{N}]{32,}/u.test(text) &&
       /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(text);
   }
   const cleaned = scrubCopiedField(raw);

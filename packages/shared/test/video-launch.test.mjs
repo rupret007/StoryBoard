@@ -222,3 +222,24 @@ test("renaming a video originally called Live does not flag the neutral template
   const next = editLaunch(previous, { title: "Hallway Session" });
   assert.ok(!ids(editLaunchCopy(next, "youtube", next.copy.youtube + "!")).includes("retired-youtube"));
 });
+
+test("ordinary music titles work, and a stale title next to a template phrase is still caught", () => {
+  for (const title of ["The Hallway Session: Live", "The Secret: Part One", "A risk-assessment song"]) {
+    const draft = editLaunch(ready(), { title });
+    assert.ok(!ids(draft).includes("credentials"), title);
+  }
+  const first = rememberLaunchWording(editLaunch(ready(), { title: "Video" }));
+  const next = editLaunch(first, { title: "Back Steps" });
+  for (const key of ["facebook", "personal"]) {
+    const edited = editLaunchCopy(editLaunch(next, { personal: true }), key, next.copy[key] + "!");
+    assert.ok(!ids(edited).includes("retired-" + key));
+    assert.ok(ids(editLaunchCopy(edited, key, edited.copy[key] + " Video.")).includes("retired-" + key));
+  }
+});
+
+test("spaced phone numbers and password hints are omitted from assistant prose", () => {
+  for (const words of ["Call 020 7946 0958", "password is illustrativeValue"]) {
+    const draft = editLaunch(ready(), { hook: words });
+    assert.ok(!launchBrief(draft, "assistant", now).includes(words));
+  }
+});

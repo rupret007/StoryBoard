@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Ordinary titles such as “Session: Live” and short titles inside a stock sentence must work. Check the same title separately outside that sentence, international phone spacing and explicit password hints in video-launch.test.mjs.
+
 - Profile fields can also carry pasted credentials. Check owner brief destinations, prefixed and suffixed variable names and bot token shapes. Limit assistant input to short prose, checking local paths and media filenames with numeric extensions in video-launch.test.mjs.
 - A former title of “Live” collided with the default YouTube question. Exercise a renamed video with a hand-edited description.
 
