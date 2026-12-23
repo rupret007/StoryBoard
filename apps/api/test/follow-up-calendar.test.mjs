@@ -1,0 +1,65 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import test from "node:test";
+import calendar from "../dist/booking/follow-up-calendar.js";
+import { outboundEmailBatchPayloadSchema } from "@storyboard/shared";
+
+const now = new Date("2028-02-29T05:59:00Z"); // Feb 28, 23:59 in Chicago
+const campaign = (id, start, end) => ({ campaign: { id, dateWindowStart: start && new Date(start), dateWindowEnd: end && new Date(end) } });
+
+async function check(rows, asOf = now) {
+  const calls = [];
+  const table = (name, result = []) => {
+    const read = async ({ where }) => {
+      calls.push(name);
+      assert.equal(where.artistId, "band");
+      return result;
+    };
+    return { findUnique: read, findMany: read };
+  };
+  const db = {
+    managerSettings: table("zone", { timezone: "America/Chicago" }),
+    artistBookingProfile: table("profile", { preferredShowDays: [0, 1, 2, 3, 4, 5, 6] }),
+    bandEvent: table("shows"), bookingOpportunity: table("holds"),
+    memberUnavailability: table("blocks"), memberUnavailabilityRule: table("rules")
+  };
+  const results = await calendar.reminderDates(db, "band", asOf, rows, true);
+  assert.deepEqual(calls.sort(), ["blocks", "holds", "profile", "rules", "shows", "zone"]);
+  return results;
+}
+
+test("one and 101 reminder recipients use one band calendar with independent bounds in either order", async () => {
+  const leap = campaign("leap", null, "2028-02-29");
+  const one = await check([leap]);
+  assert.deepEqual(one.get("leap").nights, ["2028-02-29"]);
+  const rows = [leap, campaign("future", "2028-08-01", "2028-08-02"),
+    campaign("startOnly", "2028-08-01", null), campaign("open", null, null),
+    campaign("tooFar", "2030-01-01", "2030-01-31"), ...Array(96).fill(leap)];
+  for (const order of [rows, [...rows].reverse()]) {
+    const many = await check(order);
+    assert.deepEqual(many.get("leap"), one.get("leap"));
+    assert.deepEqual(many.get("future").nights, ["2028-08-01", "2028-08-02"]);
+    assert.deepEqual(many.get("open").nights, ["2028-02-29", "2028-03-01", "2028-03-02", "2028-03-03", "2028-03-04", "2028-03-05"]);
+    for (const id of ["startOnly", "tooFar"]) {
+      assert.deepEqual(many.get(id).nights, []);
+      assert.match(many.get(id).issue, /does not cover/);
+    }
+  }
+  const midnight = await check(rows, new Date("2028-02-29T06:00:00Z"));
+  assert.equal(midnight.get("leap").nights.length, 0);
+  assert.match(midnight.get("leap").issue, /no future/);
+});
+
+test("reminder calendar evidence is optional for older records, strict and bounded for new ones", () => {
+  const payload = { drafts: [{ message: { to: "booker@example.test", subject: "Show", body: "Hello" } }],
+    followUp: { campaignId: "c", step: 1, deliveryMode: "draft_only", recipients: [{ recipientId: "r" }] } };
+  assert.equal(outboundEmailBatchPayloadSchema.safeParse(payload).success, true);
+  const valid = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
+  const accepts = fields => outboundEmailBatchPayloadSchema.safeParse({
+    ...payload, followUp: { ...payload.followUp, calendar: { ...valid, ...fields } }
+  }).success;
+  assert.equal(accepts({}), true);
+  for (const bad of [{ start: "2027-02-29" }, { nights: Array(7).fill("2028-02-29") }, { artistId: "another" }]) {
+    assert.equal(accepts(bad), false);
+  }
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  bandShortDayLabel,
   bookingFollowUpCadencePatchSchema,
   describeTaskDueDate,
   followUpCadenceStepLabel,
@@ -26,6 +27,7 @@ export type FollowUpRow = {
   due: boolean;
   step: number | null;
   reason: string | null;
+  dateCheck?: { issue: string; start: string | null; end: string | null; approvalId: string | null };
 };
 
 export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cadence }: {
@@ -45,6 +47,7 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
   const [saved, setSaved] = useState(resolved);
   const [showApprovalsLink, setShowApprovalsLink] = useState(false);
   const due = rows.filter((row) => row.due);
+  const checks = rows.filter(row => row.dateCheck);
   const waiting = rows.filter((row) => row.reason === "approval_pending").length;
   const done = rows.filter((row) => row.reason === "sequence_complete").length;
   const manual = rows.filter((row) => row.reason === "reply_tracking_unavailable" || row.reason === "manual_send_reported");
@@ -131,7 +134,7 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
     </>
   );
 
-  if (!due.length && !manual.length && !mismatch.length) {
+  if (!due.length && !manual.length && !mismatch.length && !checks.length) {
     return (
       <div className="text-sm">
         <details>
@@ -191,6 +194,26 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
             <summary className="min-h-11 cursor-pointer content-center font-medium">More due ({due.length - 3})</summary>
             {dueList(due.slice(3))}
           </details>
+        )}
+        {checks.length > 0 && (
+          <ul className="mt-3 space-y-3 text-sm" aria-label="Reminders paused for dates">
+            {checks.map(row => {
+              const { issue, start, end, approvalId } = row.dateCheck!;
+              const range = start && end ? [bandShortDayLabel(start), bandShortDayLabel(end)].join(" to ")
+                : start ? "From " + bandShortDayLabel(start) : end ? "Through " + bandShortDayLabel(end) : null;
+              return (
+                <li key={row.recipientId} className="min-w-0 rounded-lg bg-[var(--surface-0)] p-3 wrap-anywhere">
+                  <p className="font-semibold">{row.prospectName} · Paused</p>
+                  <p className="text-[var(--text-secondary)]">{row.campaignName}{range && " · " + range}</p>
+                  <p className="mt-2">{issue}</p>
+                  <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline"
+                    href={approvalId ? `/approvals?reviewBand=${encodeURIComponent(artistId ?? "")}#approval-${encodeURIComponent(approvalId)}` : `#campaign-recipient-${row.recipientId}`}>
+                    {approvalId ? "Review saved reminder" : "View campaign contact"}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
         )}
         {manual.length ? (
           <div className="mt-3 text-sm text-[var(--text-secondary)]">

@@ -74,6 +74,7 @@ import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertQuietNudgeMailbox } from "../booking/gmail-reply-tracking";
+import { assertReminderCurrent } from "../booking/follow-up-calendar";
 import { assertFollowUpStillAllowed, lockBookingRecipients } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
@@ -2078,9 +2079,16 @@ export class ApprovalsService {
     if (!reject) {
       // A broken campaign must stay reviewable so its follow-up dates can be repaired.
       if (isCampaignOutboundActionType(approvalRow.actionType) &&
-          isRecord(approvalRow.payload) && isRecord(approvalRow.payload.campaign)) {
+          isRecord(approvalRow.payload) && (isRecord(approvalRow.payload.campaign) || "followUp" in approvalRow.payload)) {
         const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
         if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
+        const { followUp, drafts } = saved.data;
+        if (followUp) {
+          const campaign = await tx.bookingCampaign.findFirst({ where: { id: followUp.campaignId, artistId },
+            select: { id: true, dateWindowStart: true, dateWindowEnd: true } });
+          if (!campaign) throw new BadRequestException("Check the original campaign before approving.");
+          await assertReminderCurrent(tx, artistId, new Date(), campaign, followUp.calendar, drafts.map(draft => draft.message));
+        }
       }
       if (await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId)) return SIGNER_CHANGED;
       if (options.send || (execute && approvalRow.actionType === "outbound_email_batch" &&

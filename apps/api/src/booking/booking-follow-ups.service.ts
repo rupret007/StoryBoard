@@ -28,7 +28,7 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { profileOpenDates } from "./open-dates";
+import { currentReminder, noReminderDates, reminderDates, reminderLine, type ReminderDates } from "./follow-up-calendar";
 import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalFollowUpTarget, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
@@ -43,7 +43,7 @@ const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
-  campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true } },
+  campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true, dateWindowStart: true, dateWindowEnd: true } },
   prospect: { select: { id: true, name: true, city: true, region: true, country: true, opportunityId: true } },
   contact: { select: { id: true, artistId: true, fullName: true, email: true } },
   opportunity: { select: { id: true, stage: true, title: true } },
@@ -68,7 +68,8 @@ export type FollowUpRow = {
   due: boolean;
   step: number | null;
   preview?: { to: string; subject: string; body: string; approvalId: string | null };
-  reason: FollowUpStopReason | "manual_send_reported" | "reply_tracking_unavailable" | "sender_mismatch" | null;
+  dateCheck?: { issue: string; start: string | null; end: string | null; approvalId: string | null };
+  reason: FollowUpStopReason | "check_dates" | "manual_send_reported" | "reply_tracking_unavailable" | "sender_mismatch" | null;
 };
 
 const ASK_LIMIT = 100;
@@ -271,16 +272,17 @@ export class BookingFollowUpsService {
   }
 
   // Read-only previews and the transactional preparation use the same band template and availability.
-  private async draftRenderer(db: Prisma.TransactionClient, artistId: string, now: Date) {
+  private async draftRenderer(db: Prisma.TransactionClient, artistId: string, calendars: Map<string, ReminderDates>) {
     const [artist, profile, savedTemplate] = await Promise.all([
       db.artist.findUnique({ where: { id: artistId }, select: { name: true } }),
       db.artistBookingProfile.findUnique({ where: { artistId } }),
       db.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } })
     ]);
     if (!artist) throw new BadRequestException("Band not found");
-    const { dates } = await profileOpenDates(db, artistId, profile?.preferredShowDays ?? [], now);
-    const facts = pitchFacts(profile, dates);
+    const facts = pitchFacts(profile);
     return (row: RecipientRow, step: number, pitch: FollowUpTarget) => {
+      const { nights } = calendars.get(row.campaignId)!;
+      const openDates = reminderLine(nights);
       const template = step === 1
         ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
         : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
@@ -292,7 +294,7 @@ export class BookingFollowUpsService {
         market: [row.prospect.city, row.prospect.region, row.prospect.country].filter(Boolean).join(", "),
         bookingPitch: profile?.bookingPitch ?? "",
         pressKitUrl: profile?.pressKitUrl ?? "",
-        ...facts
+        ...facts, openDates
       };
       const { address, threadId } = pitch;
       return {
@@ -302,6 +304,25 @@ export class BookingFollowUpsService {
         ...(threadId ? { threadId } : {})
       };
     };
+  }
+
+  private dateCheck(row: RecipientRow, artistId: string, calendars: Awaited<ReturnType<typeof reminderDates>>, pending: boolean) {
+    const current = calendars.get(row.campaignId);
+    const start = current?.start ?? null;
+    const end = current?.end ?? null;
+    if (!pending) return current?.issue ? { start, end, issue: current.issue, approvalId: null } : null;
+    for (const delivery of row.deliveries) {
+      const { approval } = delivery;
+      if (delivery.artistId !== artistId || approval.artistId !== artistId || delivery.status !== "pending" ||
+          !OPEN_APPROVAL_STATUSES.some(status => status === approval.status) || !isFollowUpPayload(approval.payload)) continue;
+      const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+      if (!parsed.success || parsed.data.followUp?.campaignId !== row.campaignId ||
+          !parsed.data.followUp.recipients.some(item => item.recipientId === row.id)) continue;
+      if (!currentReminder(parsed.data.followUp.calendar, current, parsed.data.drafts.map(d => d.message))) {
+        return { start, end, issue: "The saved reminder needs a fresh date check.", approvalId: delivery.approvalId };
+      }
+    }
+    return null;
   }
 
   private pendingPreview(row: RecipientRow, artistId: string, pitch: FollowUpTarget) {
@@ -339,7 +360,9 @@ export class BookingFollowUpsService {
     ]);
     const limited = rows.length > ASK_LIMIT || rows.some(row => row.deliveries.length > DELIVERY_LIMIT);
     const blocked = await doNotContactRecipients(db, artistId, rows.map(row => row.id));
-    const pitches = rows.slice(0, ASK_LIMIT).flatMap(row => {
+    const page = rows.slice(0, ASK_LIMIT);
+    const calendars = await reminderDates(db, artistId, now, page, page.some(row => row.deliveries.some(d => d.status === "pending")));
+    const pitches = page.flatMap(row => {
       const opportunityId = row.opportunityId ?? row.prospect.opportunityId;
       if ("search" in options && row.prospect.name.trim().toLowerCase() !== options.search.toLowerCase() &&
           !(opportunityId && options.opportunities.includes(opportunityId))) return [];
@@ -349,11 +372,12 @@ export class BookingFollowUpsService {
       if (!receipt || receipt.latest > now || ("cutoff" in options && receipt.latest > options.cutoff)) return [];
       // Existing single-recipient work remains reviewable when new drafting
       // is blocked by a sync gap or the campaign's delivery mode.
-      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canReview
+      const pending = !decision.due && decision.reason === "approval_pending" && receipt.canReview &&
+        !this.dateCheck(row, artistId, calendars, true)
         ? this.pendingPreview(row, artistId, decision.pitch) : null;
       return [{
         recipientId: row.id, campaignName: row.campaign.name, prospectName: row.prospect.name,
-        sentAt: receipt.latest, notice: receipt.notice, due: decision.due && receipt.canPrepare && !limited,
+        sentAt: receipt.latest, notice: receipt.notice, due: decision.due && receipt.canPrepare && !limited && !noReminderDates(row.campaign, calendars),
         approvalId: pending && pending.to.trim().toLowerCase() === row.contact?.email?.trim().toLowerCase() ? pending.approvalId : null
       }];
     });
@@ -370,13 +394,20 @@ export class BookingFollowUpsService {
     ]);
     const doNotContact = await doNotContactRecipients(db, artistId, rows.map((row) => row.id));
     const decisions = rows.map((row) => ({ row, decision: this.decide(row, optOuts, doNotContact, now, sender) }));
-    const render = previews && decisions.some(({ decision }) => decision.due)
-      ? await this.draftRenderer(db, artistId, now) : null;
-    return decisions.map(({ row, decision }) => {
+    const eligible = decisions.filter(({ decision }) => decision.due || decision.reason === "approval_pending");
+    const calendars = await reminderDates(db, artistId, now, eligible.map(item => item.row),
+      previews || eligible.some(item => !item.decision.due));
+    const render = previews && eligible.some(item => item.decision.due)
+      ? await this.draftRenderer(db, artistId, calendars) : null;
+    return decisions.map(({ row, decision: initial }) => {
+      const dateCheck = initial.due || initial.reason === "approval_pending"
+        ? this.dateCheck(row, artistId, calendars, !initial.due) : null;
+      const decision = dateCheck ? { due: false as const, reason: "check_dates" as const } : initial;
       const preview = decision.due && render
         ? { ...render(row, decision.step, decision.pitch), approvalId: null }
         : previews && !decision.due && decision.reason === "approval_pending" ? this.pendingPreview(row, artistId, decision.pitch) : undefined;
       return {
+        ...(dateCheck && { dateCheck }),
         ...(preview ? { preview } : {}),
         recipientId: row.id,
         campaignId: row.campaignId,
@@ -467,8 +498,11 @@ export class BookingFollowUpsService {
         where: { artistId, sourceKey: { in: candidates.map(({ sourceKey }) => sourceKey) } }, select: { sourceKey: true }
       });
       const used = new Set(existing.map(({ sourceKey }) => sourceKey));
+      const available = candidates.filter(item => !used.has(item.sourceKey));
+      const calendars = await reminderDates(tx, artistId, now, available.map(item => item.row));
+      const eligible = available.filter(item => !noReminderDates(item.row.campaign, calendars));
       const approvals = [];
-      for (const { row, step, pitch, address, threadId, sentAt, sourceKey } of candidates.filter((item) => !used.has(item.sourceKey)).slice(0, limit)) {
+      for (const { row, step, pitch, address, threadId, sentAt, sourceKey } of eligible.slice(0, limit)) {
         const { campaign, prospect, contact } = row;
         const subject = /^re:/i.test(pitch.subject.trim()) ? pitch.subject.trim() : `Re: ${pitch.subject.trim()}`;
         const greeting = contact?.fullName.trim() ? `Hi ${contact.fullName.trim()},` : "Hi,";
@@ -483,6 +517,7 @@ export class BookingFollowUpsService {
             drafts: [{ message: { to: address, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
             followUp: {
               campaignId: campaign.id, step, deliveryMode: BookingCampaignDeliveryMode.draft_only,
+              ...(calendars.has(campaign.id) && { calendar: calendars.get(campaign.id) }),
               scheduledPitchSentAt: sentAt.toISOString(), ...(pitch.mailboxId ? { scheduledMailboxId: pitch.mailboxId } : {}),
               recipients: [{ recipientId: row.id }]
             }
@@ -522,17 +557,22 @@ export class BookingFollowUpsService {
       ]);
       if (input.draftOnly && rows.length > ASK_LIMIT) throw new BadRequestException("Choose specific follow-ups to review.");
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
-      const due = rows.flatMap((row) => {
+      const candidates = rows.flatMap((row) => {
         if (input.draftOnly && !askReceipt(row, sync, artistId, optOuts, sender)?.canPrepare) return [];
         const decision = this.decide(row, optOuts, doNotContact, now, sender);
         return decision.due ? [{ row, step: decision.step, pitch: decision.pitch }] : [];
       });
+      const calendars = await reminderDates(tx, artistId, now, candidates.map(item => item.row), true);
+      const due = candidates.filter(item => !noReminderDates(item.row.campaign, calendars));
+      if (input.recipientIds && due.length !== candidates.length) {
+        throw new BadRequestException("Check campaign dates and the band calendar before preparing a follow-up.");
+      }
       if (input.recipientIds && due.length !== new Set(input.recipientIds).size) {
         throw new BadRequestException("Choose recipients whose follow-up is due");
       }
       if (!due.length) return { approvals: [], prepared: 0 };
 
-      const render = await this.draftRenderer(tx, artistId, now);
+      const render = await this.draftRenderer(tx, artistId, calendars);
       const groups = new Map<string, { row: RecipientRow; step: number; pitch: FollowUpTarget }[]>();
       for (const item of due) {
         const key = `${item.row.campaignId}:${item.step}`;
@@ -554,6 +594,7 @@ export class BookingFollowUpsService {
               campaignId: campaign.id,
               step,
               deliveryMode: campaign.deliveryMode,
+              calendar: calendars.get(campaign.id),
               recipients: batch.map(({ row }) => ({ recipientId: row.id }))
             }
           };

@@ -136,3 +136,15 @@ test("manual follow-up reviews link to their recipient without offering preparat
   assert.match(text(tree), /Check the original mailbox/);
   assert.equal(button(tree, "Prepare"), undefined);
 });
+
+test("a campaign needing dates stays visible even when nothing can be prepared", () => {
+  const dates = { issue: "This campaign has no future nights.", start: "2027-03-01", end: "2027-03-31", approvalId: null };
+  const tree = load([], []).render({ artistId: "test-band", canManage: true,
+    rows: [row({ due: false, reason: "check_dates", dateCheck: dates })] });
+  assert.match(text(tree), /This campaign has no future nights/);
+  assert.match(text(tree), /Example Hall/);
+  assert.match(text(tree), /Mar 31, 2027/);
+  assert.doesNotMatch(text(tree), /None due/);
+  assert.equal(button(tree, "Prepare"), undefined);
+  assert.ok(elements(tree).some(e => e.props?.href === "#campaign-recipient-r1"));
+});

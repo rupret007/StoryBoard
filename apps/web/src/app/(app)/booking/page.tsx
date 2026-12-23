@@ -72,13 +72,13 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         description={`Every booking you are working on, grouped by where it stands. Each card shows the venue, where the lead came from, the date and fee, and your next step. ${NO_AUTO_PITCH_COPY}.`}
         actions={<ControlledAutomationLink />}
       />
-      {artistId && <FollowUpToday key={artistId} artistId={artistId} canManage={accessState === "manage"} />}
+      {artistId && <FollowUpToday key={`today-${artistId}`} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
-        <HoldsPanel key={artistId} artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
+        <HoldsPanel key={`holds-${artistId}`} artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
       ) : null}
       <BookingClient
-        key={artistId ?? "unavailable"}
+        key={`pipeline-${artistId ?? "unavailable"}`}
         artistId={artistId}
         artistSlug={artistSlug}
         accessState={accessState}

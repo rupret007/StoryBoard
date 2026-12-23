@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards
 } from "@nestjs/common";
@@ -76,11 +77,12 @@ export class BookingCampaignsController {
   async today(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
-    @Headers("x-artist-id") artistHeader?: string
+    @Headers("x-artist-id") artistHeader?: string,
+    @Query("includeDateChecks") includeDateChecks?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     const rows = await this.followUps.list(artistId, new Date(), operator.id, true);
-    return rows.filter((row) => row.preview);
+    return rows.filter((row) => row.preview || (includeDateChecks === "true" && row.dateCheck));
   }
 
   /** Band follow-up spacing. Defaults to 7 then 14 days. Read-only for every member. */

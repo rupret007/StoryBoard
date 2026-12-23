@@ -51,11 +51,17 @@ async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, i
   if ("returnToReview" in input) {
     // Invalidate approval without accepting a replacement message from the client.
     const payload = row.payload;
-    if (row.status !== "approved" || row.actionType !== "outbound_email_batch" ||
-        !["none", "pending"].includes(row.executionState) || !payload || typeof payload !== "object" ||
-        Array.isArray(payload) || payload.bookingAgentCompliance || payload.campaign ||
-        !(typeof payload.bookingReplyId === "string" || typeof payload.quietNudgeFor === "string") ||
-        !Array.isArray(payload.drafts) || payload.drafts.length !== 1) throw new ConflictException(messages.stale_revision);
+    if (row.status !== "approved" || !["none", "pending"].includes(row.executionState) ||
+        !payload || typeof payload !== "object" || Array.isArray(payload) || payload.bookingAgentCompliance || payload.campaign) {
+      throw new ConflictException(messages.stale_revision);
+    }
+    const reply = row.actionType === "outbound_email_batch" &&
+      (typeof payload.bookingReplyId === "string" || typeof payload.quietNudgeFor === "string") &&
+      Array.isArray(payload.drafts) && payload.drafts.length === 1;
+    const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
+    const reminder = batch.success && batch.data.followUp &&
+      ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType);
+    if (!reply && !reminder) throw new ConflictException(messages.stale_revision);
     const next = { ...payload };
     delete next.dryRunPreview;
     return next as Prisma.InputJsonObject;

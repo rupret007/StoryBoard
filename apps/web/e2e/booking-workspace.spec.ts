@@ -167,3 +167,82 @@ test("a logged cancellation is one clear review task on a phone, with no confirm
   await expect(card.getByLabel("Reply body")).toHaveValue("Check the venue first.");
   expect(writes).toEqual([]);
 });
+
+test("a phone explains stopped reminder dates and links to the right contact or saved approval", async ({ page }) => {
+  test.setTimeout(100000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { request, artistId } = await setup(page);
+  await request("/auth/session/artist", "POST", { artistId });
+  await request("/booking-profile", "PUT", {
+    homeCity: "Tulsa", homeRegion: "OK", homeCountry: "US", genres: ["rock"], preferredShowDays: [5, 6],
+    targetCapacityMin: 100, targetCapacityMax: 500, bookingPitch: "A live rock set."
+  });
+  const prospect = await request("/booking-prospects", "POST", {
+    kind: "venue", status: "qualified", name: "Example Bluebird Hall", city: "Oklahoma City"
+  });
+  await request(`/booking-prospects/${prospect.id}/contact`, "PUT", {
+    contact: { fullName: "Example Buyer", email: "buyer@example.test" }
+  });
+  const campaign = await request("/booking-campaigns", "POST", {
+    name: "Opening slots in Oklahoma City", subjectTemplate: "Opening in OKC",
+    bodyTemplate: "We're looking to play in Oklahoma City. Could we open a show you already have booked at Example Bluebird Hall?", deliveryMode: "draft_only"
+  });
+  const path = "/booking-campaigns/" + campaign.id;
+  const recipient = await request(path + "/recipients", "POST", { prospectId: prospect.id });
+  const { approval } = await request(path + "/prepare-approval", "POST", {});
+  await request(`/approvals/${approval.id}/approve`, "POST", reviewApproval(approval));
+  await request(`/approvals/${approval.id}/execute`, "POST", reviewApproval(approval));
+  await request(`${path}/recipients/${recipient.id}`, "PATCH", { followUpDueAt: "2020-01-01T12:00:00.000Z" });
+  const expired = { dateWindowStart: "2020-03-01T00:00:00Z", dateWindowEnd: "2020-03-31T00:00:00Z" };
+  await request(path, "PATCH", expired);
+  const writes: string[] = [];
+  page.on("request", req => {
+    if (req.url().startsWith(api) && !["GET", "OPTIONS"].includes(req.method())) writes.push(new URL(req.url()).pathname);
+  });
+  await page.goto("/booking");
+  const paused = page.getByRole("list", { name: "Reminders paused for dates" });
+  const shot = async (name: string) => {
+    await paused.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/reminder-" + name + ".png", scale: "css" });
+    await fits(page);
+  };
+  await expect(paused).toContainText("This campaign has no future nights.");
+  await expect(paused).toContainText("Example Bluebird Hall");
+  await expect(page.getByRole("region", { name: "Follow up today" }).getByRole("button", { name: "Approve" })).toHaveCount(0);
+  expect(await request("/booking-campaigns/follow-ups/today")).toHaveLength(0);
+  const contact = paused.getByRole("link", { name: "View campaign contact" });
+  await contact.focus();
+  await shot("expired");
+  expect((await contact.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await contact.press("Enter");
+  await expect(page.locator("#campaign-recipient-" + recipient.id)).toBeInViewport();
+  await expect(page.getByRole("region", { name: "Follow up today" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Holds", exact: true })).toHaveCount(0);
+  await expect(paused).toHaveCount(1);
+  await expect(paused).toContainText("Mar 31, 2020");
+  await shot("campaign");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await shot("large");
+  await expect(page.getByTestId("campaign-followup-" + recipient.id)).toContainText("Jan 1, 2020");
+  const dueDate = page.getByLabel("Follow-up date for Example Bluebird Hall");
+  await dueDate.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/reminder-contact.png", scale: "css" });
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+  // Give the reminder a current window, then change it after preparation.
+  const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString();
+  await request(path, "PATCH", { dateWindowStart: day(1), dateWindowEnd: day(32) });
+  const prepared = await request("/booking-campaigns/follow-ups/prepare", "POST", { recipientIds: [recipient.id] });
+  const id = prepared.approvals[0].approval.id;
+  await request(path, "PATCH", expired);
+  await page.goto("/booking");
+  await expect(paused).toContainText("The saved reminder needs a fresh date check.");
+  await shot("saved");
+  await paused.getByRole("link", { name: "Review saved reminder" }).click();
+  await expect(page.locator("#approval-" + id)).toBeInViewport();
+  await page.goto("/approvals?reviewBand=unknown#approval-" + id);
+  await expect(page.getByText(/Choose the original band/)).toBeVisible();
+  await expect(page.locator("#approval-" + id)).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(await request("/approvals/" + id)).toMatchObject({ status: "pending", executionAttemptedAt: null });
+});
