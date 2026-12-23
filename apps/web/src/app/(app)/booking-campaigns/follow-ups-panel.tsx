@@ -206,10 +206,12 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
                   <p className="font-semibold">{row.prospectName} · Paused</p>
                   <p className="text-[var(--text-secondary)]">{row.campaignName}{range && " · " + range}</p>
                   <p className="mt-2">{issue}</p>
-                  <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline"
-                    href={approvalId ? `/approvals?reviewBand=${encodeURIComponent(artistId ?? "")}#approval-${encodeURIComponent(approvalId)}` : `#campaign-recipient-${row.recipientId}`}>
-                    {approvalId ? "Review saved reminder" : "View campaign contact"}
-                  </a>
+                  {canManage ? (
+                    <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline"
+                      href={approvalId ? `/approvals?reviewBand=${encodeURIComponent(artistId ?? "")}#approval-${encodeURIComponent(approvalId)}` : `#campaign-recipient-${row.recipientId}`}>
+                      {approvalId ? "Review saved reminder" : "View campaign contact"}
+                    </a>
+                  ) : <p className="mt-2">Ask a band member or owner to review the dates.</p>}
                 </li>
               );
             })}

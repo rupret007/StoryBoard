@@ -261,6 +261,10 @@ test("a phone explains stopped reminder dates and links to the right contact or 
     await expect(paused).toContainText("Ask a band member or owner");
     await expect(paused.getByRole("link")).toHaveCount(0);
     await shot("viewer");
+    await page.goto("/booking?tab=campaigns");
+    await expect(paused).toContainText("Ask a band member or owner");
+    await expect(paused.getByRole("link")).toHaveCount(0);
+    await shot("viewer-campaign");
     expect(writes).toEqual([]);
   } finally {
     await role("viewer", "owner");

@@ -57,6 +57,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
 
 ## Duder booking follow-ups
+- A colon or period after a heading made the same template fail repeatedly. Check punctuation with and without additional unreviewed dates before the generated line.
+- A newly available night forced review even when all offered nights remained eligible. Check every listed night against the current options, refusing removed nights and changed windows.
+- A viewer saw conflicting reminder instructions between Booking and Campaigns. Verify both views after switching a synthetic owner to viewer, with no reminder action in either.
 - Hey Duder pointed to a mailbox when a campaign had expired. For a single verified match show the date issue and source without proposing a draft. Keep mailbox and contact checks ahead of new preparation.
 - Viewers could follow paused reminders into a restricted review page. Test both saved and unsaved reminders with both permission levels and give viewers a next step they can use.
 - A rejection followed by a released hold could reuse the rejected delivery and fail on a unique constraint. Test a fresh explicit request with identical text, keep the original rejection, refuse duplicate pending work and retain the scheduler’s original key.

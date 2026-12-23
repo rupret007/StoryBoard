@@ -74,3 +74,22 @@ test("custom headings can coexist with an exact date line but cannot add unrevie
   assert.equal(check("Dates to discuss: Jan 15.\n" + line), false);
   assert.equal(check(line.replace("Feb 29", "Jan 15")), false);
 });
+
+test("punctuation on a template heading is distinct from an extra date offer", () => {
+  const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
+  const check = heading => calendar.currentReminder(saved, saved, [
+    { subject: "Booking", body: heading + "\n" + calendar.reminderLine(saved.nights) + "\nThanks" }
+  ]);
+  for (const mark of [":", ".", "?", " —", " -"]) {
+    assert.equal(check("Open dates we can offer" + mark), true);
+    assert.equal(check("Open dates we can offer" + mark + " Fri, Jan 15."), false);
+  }
+});
+
+test("new choices need no reapproval if every reviewed night is still eligible", () => {
+  const saved = { start: null, end: "2028-02-29", nights: ["2028-02-29"] };
+  const check = dates => calendar.currentReminder(saved, dates, [{ subject: "Booking", body: calendar.reminderLine(saved.nights) }]);
+  assert.equal(check({ ...saved, nights: ["2028-02-28", ...saved.nights] }), true);
+  assert.equal(check({ ...saved, nights: ["2028-02-28"] }), false);
+  assert.equal(check({ ...saved, start: "2028-02-28" }), false);
+});

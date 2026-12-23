@@ -46,15 +46,15 @@ export function currentReminder(saved: ReminderDates | undefined, current: Remin
       // A heading directly before the reviewed line is harmless. Check the
       // surrounding parts separately so a signature cannot become its value.
       const parts = line ? field.split(line) : [field];
-      if (parts.some(part => /(?:open dates we can offer|(?:a date|dates) to discuss:)\s*\S/i.test(part))) return false;
+      if (parts.some(part => /(?:open dates we can offer|(?:a date|dates) to discuss:)[\s\p{P}]*[^\s\p{P}]/iu.test(part))) return false;
     }
   }
   if (!saved) return !current?.start && !current?.end;
   if (!current || current.start !== saved.start || current.end !== saved.end) return false;
   if ((current.start || current.end) && !current.nights.length) return false;
-  // No specific night was named at preparation, so any eligible night still suffices.
-  if (!saved.nights.length) return true;
-  return saved.nights.length === current.nights.length && saved.nights.every((date, i) => current.nights[i] === date);
+  // Additional options do not change the offer. Every named night must
+  // still appear in the checked list. Undated notes need only the window.
+  return saved.nights.every(date => current.nights.includes(date));
 }
 
 export async function assertReminderCurrent(db: Prisma.TransactionClient, artistId: string, now: Date,

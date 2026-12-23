@@ -167,3 +167,11 @@ test("paused date notices give viewers a useful next step without inaccessible r
     if (!canManage) assert.match(text(tree), /Ask a band member/);
   }
 });
+
+test("Campaigns gives viewers the same next step as the paused Booking reminder", () => {
+  const rows = [row({ due: false, reason: "check_dates", dateCheck: { issue: "Check dates.", approvalId: "saved" } })];
+  const panel = canManage => load([], []).render({ artistId: "band", canManage, rows });
+  assert.match(text(panel(false)), /Ask a band member or owner/);
+  assert.doesNotMatch(text(panel(false)), /Review saved reminder/);
+  assert.match(text(panel(true)), /Review saved reminder/);
+});
