@@ -11,7 +11,7 @@ import type {
 import { describeTaskDueDate } from "@storyboard/shared";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import Link from "next/link";
-import { MonthlyWhatWorkedPanel } from "./monthly-what-worked";
+import { MonthlyWhatWorkedPanel, SummaryForVisibleBand } from "./monthly-what-worked";
 
 export default async function SummaryPage() {
   let summary: WeeklySummary | null = null;
@@ -20,7 +20,6 @@ export default async function SummaryPage() {
   let monthlyLoadError = false;
   let access: Awaited<ReturnType<typeof serverBandAccess>> | null = null;
   let insightsLoadError = false;
-  let error: string | null = null;
   try {
     access = await serverBandAccess();
     const scope = { artistId: access.artistId, cache: "no-store" } as const;
@@ -35,23 +34,25 @@ export default async function SummaryPage() {
         return null;
       })
     ]);
-  } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load summary";
+  } catch {
+    summary = null;
   }
 
-  if (error || !summary || !access) {
+  if (!summary || !access) {
     return (
       <div className="space-y-6">
         <PageHeader title="Weekly summary" description="Could not load data." />
         <SurfaceCard className="border-red-500/25 bg-red-950/20">
-          <p className="text-sm text-red-300">{error}</p>
+          <p role="alert" className="text-sm text-red-300">
+            {access ? "Could not load this band’s summary." : "Could not verify your band."} Reload the page to try again.
+          </p>
         </SurfaceCard>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
+    <SummaryForVisibleBand artistId={access.artistId}>
       <PageHeader
         title="Weekly summary"
         description={`${access.artistName} · Updated ${new Date(summary.generatedAt).toLocaleString()}`}
@@ -65,7 +66,7 @@ export default async function SummaryPage() {
         </SurfaceCard>
       ) : monthly ? (
         <MonthlyWhatWorkedPanel
-          key={`${access.artistId}:${monthly.month}`}
+          key={`${access.artistId}:${monthly.month}:${access.role}`}
           artistId={access.artistId}
           artistName={access.artistName}
           monthly={monthly}
@@ -295,7 +296,7 @@ export default async function SummaryPage() {
           ) : null}
         </ul>
       </SurfaceCard>
-    </div>
+    </SummaryForVisibleBand>
   );
 }
 

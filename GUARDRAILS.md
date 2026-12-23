@@ -32,6 +32,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “Who hasn’t answered?” returned a general list. Check outgoing pitches with a visible age window and a mailbox reminder. The follow-up window uses a fresh read. Test reply direction, no repeated actions and clearing this page’s history on a band switch.
 
 ## Summary follows the visible band
+- Returning through Menu after another tab switched bands left the old band in the header above a different report. Hide the entire report on disagreement, offer a reload and test recovery, outage, viewer access and zero proof audits in summary-band.spec.ts.
+- A failed Summary read lacked an alert. In summary-scope.test.mjs verify all three reads use one band and no cache, missing access makes no requests and failures show a safe alert. Mount the draft status region before the result and verify the exact permission message.
 - At 200% text the fixed header obscured the start of the band name when the draft button was centered. Give the button enough scroll margin to see the band and action together. Check the top and bottom of both elements against the actual phone controls in summary-band.spec.ts.
 - Changing bands in a second tab could draft and audit the wrong monthly numbers, even after the visible band downgraded the editor to viewer. Pin every Summary read and the draft request to the membership on screen. Clear old drafts on band and month changes. In summary-band.spec.ts verify the displayed count, request header and stored audit band, and require a denied attempt to create no audit.
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useVisibleBand } from "@/components/visible-band";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import type { AnonymizedProofDraft, MonthlyWhatWorked } from "@/lib/types";
@@ -10,6 +11,22 @@ function money(minor: number | null, currency: string) {
   const sign = minor < 0 ? "-" : "";
   const abs = Math.abs(minor);
   return `${sign}${currency} ${(abs / 100).toFixed(2)}`;
+}
+
+export function SummaryForVisibleBand({ artistId, children }: { artistId: string; children: ReactNode }) {
+  const visible = useVisibleBand();
+  if (!visible || visible !== artistId) {
+    return (
+      <SurfaceCard elevated>
+        <h1 className="text-xl font-semibold">Weekly summary</h1>
+        <p role="alert" className="mt-2">The selected band changed. Reload to check the band before viewing its numbers.</p>
+        <button type="button" className="sb-btn-primary mt-4 min-h-11" onClick={() => window.location.reload()}>
+          Reload summary
+        </button>
+      </SurfaceCard>
+    );
+  }
+  return <div className="space-y-8">{children}</div>;
 }
 
 export function MonthlyWhatWorkedPanel({
@@ -96,15 +113,17 @@ export function MonthlyWhatWorkedPanel({
           <p className="mt-3 text-sm text-[var(--text-muted)]">Owners and members can draft a proof for review.</p>
         )}
         {error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
-        {draft ? (
-          <div className="mt-4 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="warning">Draft</Badge>
-              <Badge variant="neutral">Pending owner approval</Badge>
+        <div id="monthly-proof-status" role="status" aria-atomic="true">
+          {draft ? (
+            <div className="mt-4 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="warning">Draft</Badge>
+                <Badge variant="neutral">Pending owner approval</Badge>
+              </div>
+              <pre className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-[var(--text-primary)]">{draft.snippet}</pre>
             </div>
-            <pre role="status" className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-[var(--text-primary)]">{draft.snippet}</pre>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </SurfaceCard>
   );
