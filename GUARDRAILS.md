@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking follow-up recipients
+- Today used an empty approval as proof of a pitch. Give the positive manager-today fixture a matching campaign envelope and separately prove that an empty one offers no reminder or direct preparation.
 - An absent receipt was described as a changed booker. Ask for a mailbox check when proof is missing. The cadence suite invalidates an approved scheduled draft's original receipt, covers two originals and a real draft, and verifies that the blocked claim calls no provider.
 - Direct ESLint checks found implicit process globals in the cadence and do-not-contact fixtures. Keep the explicit Node import alongside the isolated database check and run the no-undef rule on both test files.
 - A replacement contact inherited the former booker's thread before preparation, even when the old address was suppressed. Require the same normalized address in the original campaign slot and current band contact. Exercise both delivery modes, a mixed selection and a new contact record for the same mailbox in `booking-follow-up-cadence.test.mjs`.
