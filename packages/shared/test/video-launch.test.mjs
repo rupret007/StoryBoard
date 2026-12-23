@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createLaunchState, draftLaunchCopy, editLaunch, editLaunchCopy, launchBrief, launchKeys, launchPreflight, rememberLaunchWording
+} from "../dist/index.js";
+
+const now = Date.parse("2032-12-20T22:59:59Z");
+const idea = { title: "Back Steps", hook: "They’re playing on the stairs!", local: "2032-12-20T17:00", watch: "@ExampleAct" };
+
+function ready(personal = false) {
+  const state = editLaunch(createLaunchState("America/Chicago"), { ...idea, personal });
+  const profiles = { youtube: "@ExampleAct", instagram: "@example.act", facebook: "Example Act", personal: "One member" };
+  for (const key of launchKeys(state.fields)) {
+    const profile = profiles[key];
+    state.targets[key] = { intended: profile, observed: profile.toLowerCase(), clear: true };
+  }
+  return { ...state, sharingChecked: true, teaserChecked: true };
+}
+const ids = state => launchPreflight(state, now).issues.map(i => i.id);
+
+test("one idea yields distinct editable launch drafts without a show, accounts or a model", () => {
+  const state = ready();
+  assert.deepEqual(launchKeys(state.fields), ["youtube", "instagram", "facebook"]);
+  assert.equal(new Set(Object.values(state.copy)).size, 4);
+  assert.deepEqual(state.copy, draftLaunchCopy(state.fields));
+  assert.deepEqual(ids(state), []);
+  const brief = launchBrief(state, "owner", now);
+  assert.match(brief, /5:00 PM CST \(America\/Chicago\)/);
+  assert.match(brief, /Full video/);
+  assert.match(brief, /Vertical teaser/);
+  assert.doesNotMatch(brief, /member share|posted|scheduled successfully/i);
+  const extended = launchBrief(ready(true), "owner", now);
+  assert.match(extended, /Optional member share/);
+  assert.match(extended, /I wanted to share/);
+});
+
+test("a hook change refreshes untouched text, preserves edits, and clears all confirmations", () => {
+  const state = ready(true);
+  const custom = "They'Re playing   on the STAIRS. A different edit.";
+  state.copy.facebook = custom;
+  state.fields.external = "They’re playing on the stairs!";
+  state.externalChecked = true;
+  const started = editLaunch(rememberLaunchWording(state), { hook: "On the roof" });
+  const revised = editLaunch(started, { hook: "On the roof this time." });
+  assert.equal(revised.fields.retired, "");
+  assert.ok(revised.reviewedWords.includes(idea.hook));
+  assert.equal(revised.copy.facebook, custom);
+  for (const k of ["youtube", "instagram", "personal"]) assert.match(revised.copy[k], /On the roof/);
+  assert.ok(ids(revised).includes("retired-facebook"));
+  assert.ok(ids(revised).includes("retired-external"));
+  assert.ok(Object.values(revised.targets).every(row => !row.clear));
+  for (const field of ["teaserChecked", "externalChecked", "sharingChecked"]) assert.equal(revised[field], false);
+  const manual = editLaunchCopy(ready(), "youtube", "A second take.");
+  assert.equal(launchBrief(manual, "owner", now), "");
+  assert.equal(manual.teaserChecked, false);
+  assert.ok(Object.values(manual.targets).every(row => !row.clear));
+});
+
+test("an unrelated linked profile, duplicate member, stale handle, empty queue check or extra story blocks the handoff", () => {
+  for (const [id, mutate] of [
+    ["profile-facebook", s => { s.targets.facebook.observed = "Member page"; }],
+    ["profile-facebook", s => { s.targets.facebook.observed = ""; }],
+    ["profile-youtube", s => { s.targets.youtube.observed = "@Examp\u200BleAct"; }],
+    ["duplicate", s => { s.targets.personal = { ...s.targets.instagram }; }],
+    ["channel", s => { s.fields.watch = "@DifferentGroup"; }],
+    ["queue-instagram", s => { s.targets.instagram.clear = false; }],
+    ["sharing", s => { s.sharingChecked = false; }],
+    ["teaser", s => { s.teaserChecked = false; }],
+    ["external", s => { s.fields.external = "Recheck this version"; }],
+    ["watch", s => { s.fields.watch = "https://example.invalid/private"; }],
+    ["link-facebook", s => { s.copy.facebook = "Watch youtu.be/nonpublic"; }],
+    ["description", s => { s.copy.youtube = "🎸".repeat(1251); }]
+  ]) {
+    const state = ready(true);
+    mutate(state);
+    assert.ok(ids(state).includes(id), id);
+    assert.equal(launchBrief(state, "owner", now), "");
+  }
+});
+
+test("the clock is checked at handoff, including daylight-saving gaps and overlaps", () => {
+  assert.equal(launchBrief(ready(), "owner", now + 1000), "");
+  for (const patch of [{ timeZone: "" }, { timeZone: "Never/Here" }, { local: "2033-03-13T02:30" },
+    { local: "2033-11-06T01:30" }, { local: "2032-12-20T16:59" }]) {
+    const state = ready();
+    Object.assign(state.fields, patch);
+    assert.ok(ids(state).includes("time"));
+    assert.equal(launchBrief(state, "owner", now), "");
+  }
+});
+
+test("assistant prompts omit profiles, schedules, pasted drafts, sensitive links and contact details", () => {
+  const state = ready();
+  state.fields.hook = "One more take! write@example.invalid 202-555-0123 @stagecrew https://example.invalid/secret?x=test " +
+    ["sk", "proj", "fakeCredential0001"].join("-") + " Bearer fakeCredential0002 token=fakeCredential0003";
+  state.fields.external = "External private copy";
+  state.copy.facebook = "Private caption";
+  const prompt = launchBrief(state, "assistant", now);
+  assert.match(prompt, /One more take!/);
+  assert.match(prompt, /Do not post/);
+  assert.match(prompt, /\[redacted\]/);
+  assert.doesNotMatch(prompt, /stagecrew|write@|555|example|secret|fakeCredential|external private|private caption|2032|Chicago/i);
+});
+
+test("successive revisions catch both superseded hooks without retiring typed fragments", () => {
+  let state = editLaunch(createLaunchState("America/Chicago"), { external: "Earlier outside draft." });
+  for (const hook of ["A", "A q", "A quiet take"]) state = editLaunch(state, { hook });
+  assert.deepEqual(state.reviewedWords, []);
+  assert.ok(!ids(state).some(id => id.startsWith("retired-")));
+  state = editLaunch(state, { external: "A quiet take." });
+  state = editLaunch(state, { hook: "Try it louder." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "Try it louder!" });
+  state = editLaunch(state, { hook: "Last take." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "A quiet take." });
+  assert.ok(ids(state).includes("retired-external"));
+  state = editLaunch(state, { external: "Last take." });
+  assert.ok(!ids(state).includes("retired-external"));
+});
+
+test("custom copy cannot keep an earlier title, channel handle or shortened link", () => {
+  const saved = editLaunchCopy(ready(), "facebook", "Edited. Back Steps at @ExampleAct");
+  const next = editLaunch(saved, { title: "Back Steps Live", watch: "@OtherAct" });
+  assert.ok(ids(next).includes("retired-facebook"));
+  assert.ok(!ids(next).includes("retired-instagram"));
+  assert.ok(ids(editLaunchCopy(next, "facebook", "Back Steps Live at @ExampleAct")).includes("retired-facebook"));
+  assert.ok(ids(editLaunchCopy(next, "facebook", "Back Steps at @OtherAct")).includes("retired-facebook"));
+  assert.ok(!ids(editLaunchCopy(next, "facebook", "Back Steps Live at @OtherAct")).includes("retired-facebook"));
+  for (const url of ["bit.ly/watch", "dropbox.com/s/private"]) {
+    assert.ok(ids(editLaunchCopy(next, "facebook", "Watch " + url)).includes("link-facebook"));
+  }
+});
+
+test("shortening a title or opening does not hide stale copy in edits and outside drafts", () => {
+  const long = editLaunch(ready(), { title: "Back Steps Live", hook: "Our amp took a snow day" });
+  const cut = editLaunch(editLaunchCopy(long, "facebook", long.copy.facebook + "!"), {
+    title: "Back Steps", hook: "snow day"
+  });
+  for (const oldText of ["Back Steps Live", "Our amp took a snow day"]) {
+    const state = editLaunch(editLaunchCopy(cut, "facebook", oldText), { external: oldText });
+    for (const key of ["facebook", "external"]) assert.ok(ids(state).includes("retired-" + key));
+    assert.ok(!ids(state).includes("retired-instagram"));
+  }
+  const longer = editLaunch(rememberLaunchWording(ready()), { title: "Back Steps Live" });
+  assert.ok(!ids(editLaunchCopy(longer, "facebook", "Back Steps Live! Back Steps Live!")).includes("retired-facebook"));
+  assert.ok(ids(editLaunchCopy(longer, "facebook", "Back Steps Live! Back Steps!")).includes("retired-facebook"));
+});
+
+test("punctuation and invisible characters do not hide a link, dotted handles remain usable", () => {
+  for (const url of ['Watch:bit.ly/private', '"youtu.be/abc"', "[youtu.be/abc]", "—bit.ly/watch", "Watch-bit.ly/watch", "bit.\u200Bly/private"]) {
+    const state = ready();
+    state.copy.facebook = url;
+    assert.ok(ids(state).includes("link-facebook"), url);
+    assert.equal(launchBrief(state, "owner", now), "");
+    state.fields.hook = url;
+    assert.ok(ids(state).includes("link"), url);
+  }
+  for (const handle of ["@example.band", "@big.example.band"]) {
+    assert.ok(!ids(editLaunchCopy(ready(), "facebook", "Watch on " + handle + ".")).includes("link-facebook"));
+  }
+});
+
+test("prefixed or quoted credentials never leave the planner in either handoff", () => {
+  const fake = "exampleValue0000";
+  for (const value of [
+    "access_token=" + fake, "client_secret=" + fake, "my_api_key=" + fake, "OPENAI_API_KEY = " + fake,
+    '\"refreshToken\": \"' + fake + '\"', "api-key: " + fake, "authorization: Basic " + fake,
+    ["github", "pat", fake].join("_"), "client\u200B_secret='a quoted " + fake + "'",
+    "password=" + fake + ". Now write a caption.", "SECRET_KEY=" + fake, "private_key=" + fake,
+    "DB_PASS=" + fake, "pwd: " + fake, "secret_key: " + fake, "123456789:AA" + fake,
+    "123456789012:AA" + fake, "UNEXPECTED_CONFIG_NAME=" + fake
+  ]) {
+    const state = ready();
+    state.fields.hook = "One more take! " + value;
+    state.fields.title = value;
+    const prompt = launchBrief(state, "assistant", now);
+    assert.ok(!prompt.includes(fake));
+    assert.ok(prompt.includes("[redacted]"));
+    assert.equal(launchBrief(state, "owner", now), "");
+    assert.ok(ids(state).includes("credentials"));
+    const copy = ready();
+    copy.copy.facebook = value;
+    assert.ok(ids(copy).includes("credentials"));
+    const profile = ready(true);
+    profile.targets.personal = { intended: value, observed: value, clear: true };
+    assert.ok(ids(profile).includes("credentials"));
+    assert.equal(launchBrief(profile, "owner", now), "");
+  }
+});
+
+test("hyphenated handles are usable but paths, underscores and international links stay out", () => {
+  const state = editLaunch(ready(), { watch: "@the-amps.live" });
+  state.targets.youtube = { intended: "@the-amps.live", observed: "@the-amps.live", clear: true };
+  assert.ok(!ids(state).some(id => id.startsWith("link")));
+  for (const url of ["_youtu.be/private_", "münchen.de/clip", "@the-amps.live/private", "youtu。be/clip", "youtu｡be/clip", "youtu．be/clip", "例子.测试/private"]) {
+    const edited = editLaunchCopy(state, "instagram", "Watch " + url);
+    assert.ok(ids(edited).includes("link-instagram"), url);
+    const prompt = launchBrief(editLaunch(state, { title: url }), "assistant", now);
+    assert.ok(!prompt.includes(url));
+  }
+});
+
+test("a writing prompt uses prose and omits filenames, private paths and opaque strings", () => {
+  for (const value of [
+    "clip.mp4", "clip.m4v", "clip.MOV", "My holiday master.mp4", "our edit.mp3", "video.mp4?test",
+    "C:\\Private\\draft", "/home/user/Drafts/clip", "~/private/take", "\\\\media\\take", "edited_clip_v3",
+    "a".repeat(40), "file:///private/clip", "📹 Short reel.mp4"
+  ]) {
+    const state = ready();
+    state.fields.title = value;
+    state.fields.hook = "One more take! " + value;
+    const prompt = launchBrief(state, "assistant", now);
+    assert.ok(!prompt.includes(value));
+    assert.ok(prompt.includes("One more take! [redacted]"));
+    assert.ok(prompt.includes('Title · "[redacted]"'));
+  }
+});
+
+test("renaming a video originally called Live does not flag the neutral template question", () => {
+  const previous = rememberLaunchWording(editLaunch(ready(), { title: "Live" }));
+  const next = editLaunch(previous, { title: "Hallway Session" });
+  assert.ok(!ids(editLaunchCopy(next, "youtube", next.copy.youtube + "!")).includes("retired-youtube"));
+});
+
+test("ordinary music titles work, and a stale title next to a template phrase is still caught", () => {
+  for (const title of ["The Hallway Session: Live", "The Secret: Part One", "A risk-assessment song"]) {
+    const draft = editLaunch(ready(), { title });
+    assert.ok(!ids(draft).includes("credentials"), title);
+  }
+  const first = rememberLaunchWording(editLaunch(ready(), { title: "Video" }));
+  const next = editLaunch(first, { title: "Back Steps" });
+  for (const key of ["facebook", "personal"]) {
+    const edited = editLaunchCopy(editLaunch(next, { personal: true }), key, next.copy[key] + "!");
+    assert.ok(!ids(edited).includes("retired-" + key));
+    assert.ok(ids(editLaunchCopy(edited, key, edited.copy[key] + " Video.")).includes("retired-" + key));
+  }
+});
+
+test("spaced phone numbers and password hints are omitted from assistant prose", () => {
+  for (const words of ["Call 020 7946 0958", "password is illustrativeValue"]) {
+    const draft = editLaunch(ready(), { hook: words });
+    assert.ok(!launchBrief(draft, "assistant", now).includes(words));
+  }
+});
+
+test("a long session name, a joke with an equals sign and a question ending in a handle can reach the owner", () => {
+  const state = ready();
+  Object.assign(state.fields, { title: "The Hallway Session: Instrumental", hook: "Four amps + one van = trouble" });
+  state.copy = draftLaunchCopy(state.fields);
+  state.copy.facebook += " Who’s coming to see @HallwayParade?";
+  assert.deepEqual(ids(state), []);
+  assert.ok(launchBrief(state, "owner", now).includes(state.fields.hook));
+  for (const suffix of ["/path", "?key=private", "#private"]) {
+    const edited = editLaunchCopy(state, "instagram", "Watch @HallwayParade" + suffix);
+    assert.ok(ids(edited).includes("link-instagram"));
+  }
+});

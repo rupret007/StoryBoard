@@ -2,6 +2,29 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Video launch planner
+
+- Long session names, equations in jokes and questions ending in a handle are ordinary band copy. Keep a completed owner brief test alongside real path and assignment rejections in video-launch.test.mjs.
+
+- Ordinary titles such as “Session: Live” and short titles inside a stock sentence must work. Check the same title separately outside that sentence, international phone spacing and explicit password hints in video-launch.test.mjs.
+
+- Profile fields can also carry pasted credentials. Check owner brief destinations, prefixed and suffixed variable names and bot token shapes. Limit assistant input to short prose, checking local paths and media filenames with numeric extensions in video-launch.test.mjs.
+- A former title of “Live” collided with the default YouTube question. Exercise a renamed video with a hand-edited description.
+
+- Prefixed and quoted credential fields must stay out of an optional assistant prompt and block the owner handoff. Exercise both outputs with synthetic credentials in video-launch.test.mjs.
+- A hyphenated dotted profile is a valid destination. Exercise full handles alongside paths, international domains, ideographic and full-width periods and links inside underscores in the same suite.
+
+- Shortening an opening or title used to hide stale edits. In video-launch.test.mjs check both directions and repeated occurrences against outside and hand-edited drafts.
+- Check links touching punctuation and invisible characters without rejecting dotted handles. Refresh the release clock on return to the launch tab and check it again at copy time.
+
+- Planning a teaser must never trigger Auto. Exercise a launch without connected accounts or a show. Reject outbound writes and third-party requests in `video-launch.spec.ts`.
+- A linked personal profile can be selected by a provider automatically. Keep personal sharing optional and block blank, different, stale, hidden-character or duplicate profiles. Require a fresh check for unintended cross-posts, Stories and existing versions.
+- Changing a hook leaves old words in hand edits, rendered clips and outside drafts. Update untouched copy only. Remember completed titles, openings and handles across successive edits. Never retire individual keystrokes or let a shortened link bypass review. Check retired wording across the title, descriptions, captions and pasted draft. Renew manual video and queue checks. Cover punctuation, revisions and opted-out profiles in `video-launch.test.mjs`.
+- A device may be in another zone. Test daylight saving gaps, overlaps, a different device zone and a deadline passing between preview and clipboard access. Never produce the owner brief after expiry.
+- Assistant handoff is a preview only. Exclude profiles, private links, filenames, account data, external drafts and timing from the generated prompt. Test contact and token redaction and explicit review of the exact text. Preserve manual selection on clipboard denial.
+- Switching Social tabs keeps the draft only within the mounted band. No browser storage or provider credentials. Review the four phone states and reset path on synthetic data.
+
+
 ## Booking agent availability fixtures
 - The agent test double assumed every opportunity query used a stage list. Keep the negotiation and date window queries distinct. The agent open dates test in `booking-agent-tick.test.mjs` covers holds through their final day, expired and undated expiries, offers, confirmed dates and other bands.
 

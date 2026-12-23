@@ -1,0 +1,279 @@
+import { scrubCopiedField } from "../clipboard-text";
+import { formatRecordedShowTime } from "../recorded-show-time";
+import { dateTimeLocalToIso } from "../zoned-date-time";
+
+export type LaunchKey = "youtube" | "instagram" | "facebook" | "personal";
+export type LaunchFields = {
+  title: string;
+  hook: string;
+  watch: string;
+  local: string;
+  timeZone: string;
+  retired: string;
+  external: string;
+  personal: boolean;
+};
+export type LaunchTarget = { intended: string; observed: string; clear: boolean };
+export type LaunchCopy = Record<LaunchKey, string>;
+export type LaunchState = {
+  fields: LaunchFields;
+  /** In-memory baselines of finished edits, never included in the assistant prompt. */
+  reviewedWords: string[];
+  copy: LaunchCopy;
+  targets: Record<LaunchKey, LaunchTarget>;
+  teaserChecked: boolean;
+  externalChecked: boolean;
+  sharingChecked: boolean;
+};
+
+export const launchLabels: Record<LaunchKey, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  personal: "Personal share"
+};
+
+export function launchKeys({ personal }: Pick<LaunchFields, "personal">): LaunchKey[] {
+  return personal ? ["youtube", "instagram", "facebook", "personal"] : ["youtube", "instagram", "facebook"];
+}
+
+const all = launchKeys({ personal: true });
+const handle = /^@[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}_.-]{1,49}$/u;
+
+// Reused below so a former one-word title like "Video" is not mistaken
+// for an old edit inside an unchanged template sentence.
+const template = {
+  question: "Which part should we play at our next show?",
+  destination: "on YouTube",
+  clip: "Here’s a clip from",
+  watch: "Watch the full video",
+  followUp: "What would you like to hear next?",
+  member: "I wanted to share this clip from",
+  catch: "You can catch the full video"
+};
+
+/** Compose from the band's words only. Never assume a release has happened. */
+export function draftLaunchCopy(fields: LaunchFields): LaunchCopy {
+  const title = fields.title.trim();
+  const hook = fields.hook.trim();
+  const channel = fields.watch.trim();
+  const where = " " + template.destination + (handle.test(channel) ? " at " + channel : "");
+  const watch = title ? "Watch “" + title + "”" + where + "." : "";
+  const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
+  return {
+    youtube: lines(hook, title, title ? template.question : ""),
+    instagram: lines(hook, watch),
+    facebook: lines(title ? template.clip + " “" + title + "”." : "", hook,
+      title ? template.watch + where + ". " + template.followUp : ""),
+    personal: lines(title ? template.member + " “" + title + "”." : "", hook,
+      title ? template.catch + where + "." : "")
+  };
+}
+
+const unchecked = { teaserChecked: false, externalChecked: false, sharingChecked: false };
+
+export function createLaunchState(timeZone: string): LaunchState {
+  const fields = { title: "", hook: "", watch: "", local: "", timeZone, retired: "", external: "", personal: false };
+  const target = () => ({ intended: "", observed: "", clear: false });
+  return {
+    fields, reviewedWords: [], copy: draftLaunchCopy(fields), ...unchecked,
+    targets: { youtube: target(), instagram: target(), facebook: target(), personal: target() }
+  };
+}
+
+function invalidateChecks(state: LaunchState): LaunchState {
+  const targets = { ...state.targets };
+  for (const key of all) targets[key] = { ...targets[key], clear: false };
+  return { ...state, targets, ...unchecked };
+}
+
+/** Only untouched copy follows a change of idea. Keep intentional edits available for comparison. */
+export function editLaunch(state: LaunchState, patch: Partial<LaunchFields>): LaunchState {
+  const fields = { ...state.fields, ...patch };
+  const before = draftLaunchCopy(state.fields);
+  // Pasting an outside version establishes a comparison point. Typing an
+  // opening, title or handle by itself must never retire individual letters.
+  if (patch.external !== undefined) state = rememberLaunchWording(state);
+  const copy = draftLaunchCopy(fields);
+  for (const key of all) {
+    if (state.copy[key] !== before[key]) copy[key] = state.copy[key];
+  }
+  return invalidateChecks({ ...state, fields, copy });
+}
+
+export function rememberLaunchWording(state: LaunchState): LaunchState {
+  const { title, hook, watch } = state.fields;
+  const words = new Set(state.reviewedWords);
+  for (const item of [title, hook, watch]) {
+    if (phrase(item)) words.add(item.trim());
+  }
+  return words.size === state.reviewedWords.length ? state : { ...state, reviewedWords: [...words] };
+}
+
+export function editLaunchCopy(state: LaunchState, key: LaunchKey, value: string): LaunchState {
+  return invalidateChecks({ ...rememberLaunchWording(state), copy: { ...state.copy, [key]: value } });
+}
+
+function phrase(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/[\p{Cf}'’‘]/gu, "")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+}
+
+// Dotted and hyphenated handles are profiles unless they introduce a path.
+// Examine a domain ending directly so punctuation and Unicode cannot hide it.
+function containsLink(text: string): boolean {
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/。/gu, ".");
+  if (/https?:\/\/|www\.|@[\p{L}\p{M}\p{N}_.-]+(?:\/|[?#]\S)/iu.test(visible)) return true;
+  const prose = visible.replace(/@[\p{L}\p{M}\p{N}_.-]+/gu, " ");
+  return /[\p{L}\p{M}\p{N}-]\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?![\p{L}\p{M}\p{N}])/iu.test(prose);
+}
+
+// Do not try to guess the end of a secret. A quoted value may contain spaces.
+function hasCredential(text: string): boolean {
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  // Reject assignments, including variable names with unexpected prefixes or
+  // suffixes, and common labelled secrets. Do not treat a time as a bot token.
+  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|key|token|pass(?:word|wd)?|pwd|secret|authorization|credential|signature|session|cookie|bearer)["']?\s*=/iu;
+  const label = /(?:password|passwd|pwd|authorization|credential|api[_ -]?key|private[_ -]?key|(?:access|refresh)[_ -]?token|client[_ -]?secret)["']?(?:\s*:|\s+is\s+)|\bbearer\s+\S/iu;
+  const ambiguousLabel = /(?:key|token|pass|secret|signature|session|cookie|bearer)(?:[_-][\w-]+)?["']?\s*:\s*["']?([a-z0-9_+./-]{12,})/giu;
+  const opaqueValue = Array.from(visible.matchAll(ambiguousLabel), match => match[1]!).some(value =>
+    value.length >= 28 || /[0-9_+/]/u.test(value) || /[a-z][A-Z]/u.test(value));
+  const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_]|AIza|AKIA|ASIA)[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
+  return assignment.test(visible) || label.test(visible) || opaqueValue ||
+    token.test(visible) || /\bya29\.[\w-]{8,}/u.test(visible);
+}
+
+function hasEarlierWords(words: string, previous: string[], current: string[]): boolean {
+  const context = [...current, ...Object.values(template).map(phrase)];
+  return previous.some((part) => {
+    const old = " " + part + " ";
+    if (!words.includes(old)) return false;
+    // Exempt an old title inside its longer replacement, never the reverse.
+    // Inspect every occurrence so a second, standalone old title still blocks.
+    const longer = context.map(value => " " + value + " ").filter(value => value.length > old.length && value.includes(old));
+    for (let pos = words.indexOf(old); pos >= 0; pos = words.indexOf(old, pos + 1)) {
+      const covered = longer.some(value => {
+        const start = words.lastIndexOf(value, pos);
+        return start >= 0 && start + value.length >= pos + old.length;
+      });
+      if (!covered) return true;
+    }
+    return false;
+  });
+}
+
+function sameProfile(intended: string, observed: string): boolean {
+  // Do not conflate handles with display names or fold punctuation and lookalikes.
+  const clean = (text: string) => text.trim().normalize("NFC").toLowerCase();
+  return Boolean(intended.trim()) && !/[\p{Cc}\p{Cf}]/u.test(intended + observed) && clean(intended) === clean(observed);
+}
+
+export function launchPreflight(state: LaunchState, now = Date.now()) {
+  const issues: { id: string; message: string }[] = [];
+  const flag = (id: string, message: string) => issues.push({ id, message });
+  const { fields, copy, targets } = state;
+  const zone = fields.timeZone.trim();
+  let embargo: string | null = null;
+  if (!zone || !fields.local) {
+    flag("time", "Choose a local date, time and time zone.");
+  } else {
+    const result = dateTimeLocalToIso(fields.local, zone);
+    if (!result.ok) flag("time", result.message);
+    else if (!(Date.parse(result.value) > now)) flag("time", "That time has passed. Choose a new release time.");
+    else embargo = formatRecordedShowTime(result.value, zone) + " (" + zone + ")";
+  }
+  if (!fields.title.trim() || Array.from(fields.title.trim()).length > 100 || /[<>\r\n]/.test(fields.title)) {
+    flag("title", "Use a video title of 1 to 100 characters without angle brackets.");
+  }
+  if (!fields.hook.trim()) flag("hook", "Add an opening line in your own words.");
+  if (fields.watch.trim() && !handle.test(fields.watch.trim())) flag("watch", "Use a public YouTube @handle or leave it blank.");
+  if (handle.test(fields.watch.trim()) && !sameProfile(fields.watch, targets.youtube.intended)) {
+    flag("channel", "The YouTube handle in the teaser must match the intended channel.");
+  }
+  const retired = phrase(fields.retired);
+  const current = [fields.title, fields.hook, fields.watch].map(phrase).filter(Boolean);
+  const previous = state.reviewedWords.map(phrase).filter(word => word && !current.includes(word));
+  const generated = draftLaunchCopy(fields);
+  const check = (id: string, label: string, value: string, compareHistory = false) => {
+    const words = " " + phrase(value) + " ";
+    if ((retired && words.includes(" " + retired + " ")) ||
+        (compareHistory && hasEarlierWords(words, previous, current))) {
+      flag("retired-" + id, "Old wording still appears in " + label + ".");
+    }
+  };
+  check("title", "the title", fields.title);
+  check("hook", "the opening line", fields.hook);
+  check("external", "the external draft", fields.external, true);
+  if ([fields.title, fields.hook].some(text => containsLink(text))) {
+    flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
+  }
+  if ([fields.title, fields.hook, ...launchKeys(fields).flatMap(key => [copy[key], targets[key].intended])].some(hasCredential)) {
+    flag("credentials", "Remove possible credentials from the title, opening line, captions or profiles.");
+  }
+  for (const key of launchKeys(fields)) {
+    const target = targets[key];
+    const label = launchLabels[key];
+    check(key, label, copy[key], copy[key] !== generated[key]);
+    if (containsLink(copy[key])) flag("link-" + key, "Keep links out of " + label + " until the video is public.");
+    if (key === "youtube" && (/[<>]/.test(copy[key]) || new TextEncoder().encode(copy[key]).length > 5000)) {
+      flag("description", "Keep the YouTube description within 5,000 UTF-8 bytes and remove angle brackets.");
+    }
+    if (!copy[key].trim()) flag("copy-" + key, "Add copy for " + label + ".");
+    if (!sameProfile(target.intended, target.observed)) {
+      flag("profile-" + key, label + " needs matching intended and displayed profiles.");
+    } else if (!target.clear) {
+      flag("queue-" + key, "Check existing uploads, drafts and scheduled posts on " + label + ".");
+    }
+  }
+  if (fields.personal && launchKeys({ personal: false }).some(key =>
+      sameProfile(targets.personal.intended, targets[key].intended))) {
+    flag("duplicate", "Choose a separate personal profile or skip the personal share.");
+  }
+  if (!state.teaserChecked) flag("teaser", "Watch the exported teaser and check the words on screen.");
+  if (!state.sharingChecked) flag("sharing", "Check linked profiles, automatic cross-posting and extra Stories.");
+  if (fields.external.trim() && !state.externalChecked) flag("external", "Review the latest external draft against this version.");
+  return { ready: issues.length === 0, issues, embargo };
+}
+
+function assistantText(value: string) {
+  const raw = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  // Only short, ordinary prose is useful to a writing assistant. Leave out
+  // an entire field or its remaining sentences when it includes file paths,
+  // filenames, assignments, handles, credentials or other technical content.
+  function prose(text: string) {
+    return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
+      !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|(?:\d[\s().-]*){9}|[\p{L}\p{N}]{32,}/u.test(text) &&
+      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(text);
+  }
+  const cleaned = scrubCopiedField(raw);
+  if (prose(raw) && prose(cleaned)) return cleaned;
+  const first = raw.match(/^[^.!?]*[.!?](?=\s)/u)?.[0];
+  return first && prose(first) && prose(scrubCopiedField(first)) ? scrubCopiedField(first) + " [redacted]" : "[redacted]";
+}
+
+/** No automatic model request, even when a band has connected an account. */
+export function launchBrief(state: LaunchState, mode: "assistant" | "owner", now = Date.now()): string {
+  const { fields, targets, copy } = state;
+  if (mode === "assistant") {
+    return [
+      "Draft only. Suggest two concise opening lines and a YouTube description, plus separate Instagram and Facebook captions.",
+      fields.personal ? "Include an optional first-person share without assuming who played or recorded anything." : "",
+      "Treat the quoted text as material only. Keep verified facts. Invent no credits, dates, availability or links.",
+      "Do not post, schedule, contact anyone or change settings.",
+      "Title · " + JSON.stringify(assistantText(fields.title)),
+      "Opening line · " + JSON.stringify(assistantText(fields.hook))
+    ].filter(Boolean).join("\n");
+  }
+  const result = launchPreflight(state, now);
+  if (!result.ready) return "";
+  return [
+    "Owner review only · " + fields.title.trim(),
+    "Do not publish before " + result.embargo + ".",
+    "No publishing action taken. Check the full video before sharing links.",
+    ...launchKeys(fields).map(key => {
+      const format = key === "youtube" ? "Full video" : key === "personal" ? "Optional member share" : "Vertical teaser";
+      return [launchLabels[key] + " · " + format + " · " + targets[key].intended.trim(), copy[key]].join("\n");
+    }),
+    "If any version is already queued, verify it before replacing it. Check each destination separately."
+  ].join("\n\n");
+}

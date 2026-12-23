@@ -7,9 +7,11 @@ import { SocialStatusCard } from "../manager/social-status-card";
 import { SocialWeeklyPlanCard } from "../manager/social-weekly-plan-card";
 import { SocialClient, type SocialWorkspace } from "./social-client";
 import { SocialConnections } from "./social-connections";
+import { VideoLaunch } from "./video-launch";
 
 const TABS = [
   ["compose", "Compose"],
+  ["launch", "Video launch"],
   ["week", "This week"],
   ["inbox", "Inbox"],
   ["analytics", "Analytics"],
@@ -42,6 +44,7 @@ export function SocialHub({
   const [reviewState, setReviewState] = useState<"dirty" | "busy" | "clean">("clean");
   const linkedTab = TABS.find(([id]) => id === requestedTab)?.[0];
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
+  const [launchOpened, setLaunchOpened] = useState(tab === "launch");
   return (
     <div className="space-y-4">
       <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="Social">
@@ -58,6 +61,7 @@ export function SocialHub({
             onClick={() => {
               if (tab === "compose" && id !== tab && reviewState === "dirty" &&
                   !window.confirm("Discard unsaved caption and destination changes?")) return;
+              if (id === "launch") setLaunchOpened(true);
               setTab(id);
             }}
           >
@@ -65,21 +69,31 @@ export function SocialHub({
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
-        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} setWorkspace={setWorkspace} onReviewState={setReviewState} showAccounts={false} /> : null}
-        {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
-        {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} /> : null}
-        {tab === "analytics" && artistId ? (
-          <div className="space-y-4">
-            <SocialStatusCard artistId={artistId} />
-            <PrelaunchAnalyticsCard artistId={artistId} />
-            <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="analytics" />
-          </div>
-        ) : null}
-        {tab === "connections" ? (
-          <SocialConnections artistId={artistId} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} connected={connected} connectError={connectError} pagePicker={pagePicker} />
-        ) : null}
+      {/* The launch draft lives in memory for this band, even while another tab is selected. */}
+      <div role="tabpanel" id="social-panel-launch" aria-labelledby="social-tab-launch" hidden={tab !== "launch"}>
+        {!launchOpened ? null : artistId && workspace?.artist.id === artistId ? (
+          <VideoLaunch key={artistId} bandName={workspace.artist.name} visible={tab === "launch"} />
+        ) : (
+          <p role="alert" className="text-sm text-[var(--warning)]">Choose a band before planning a video launch.</p>
+        )}
       </div>
+      {tab !== "launch" ? (
+        <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
+          {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} setWorkspace={setWorkspace} onReviewState={setReviewState} showAccounts={false} /> : null}
+          {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
+          {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} /> : null}
+          {tab === "analytics" && artistId ? (
+            <div className="space-y-4">
+              <SocialStatusCard artistId={artistId} />
+              <PrelaunchAnalyticsCard artistId={artistId} />
+              <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="analytics" />
+            </div>
+          ) : null}
+          {tab === "connections" ? (
+            <SocialConnections artistId={artistId} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} connected={connected} connectError={connectError} pagePicker={pagePicker} />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
