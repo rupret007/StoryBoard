@@ -2,6 +2,9 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Social inbox reply evidence
+- An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
+
 ## Hey Duder
 - Home lost the pitch topic after a network failure. Hide the previous answer but keep the topic during a retry. Interrupt a nine-day follow-up and assert the actual retried request is a pitch read.
 - “Two weeks or more” defaulted to seven days. Verify fourteen days for the question and follow-up. Suggest an explicit minimum age for an unsupported strict cutoff.
