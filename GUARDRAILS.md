@@ -464,7 +464,7 @@ Approval decisions used to read the actor role before the transaction. After a d
 
 ## PR 29 · Band routines compile and dry-run
 
-- A sentence typed before the routine editor attached its handlers disappeared during startup, leaving Review routine disabled. Keep input unavailable until the current band’s editor is ready. The slow-start test in band-routines.spec.ts holds browser scripts, verifies the loading state and checks the entire sentence survives list loading with Review enabled.
+- A sentence typed before the routine editor attached its handlers disappeared during startup, leaving Review routine disabled. Keep input unavailable until the current band’s editor is ready. The slow-start test in band-routines.spec.ts holds browser scripts, then holds the list separately so that typing always happens before list completion. Check the whole sentence and Review button, release both requests and restore the original test band even on failure.
 
 - Compile only the allowlisted sentence grammar. Persist a preview bound to a real in-band campaign, the band timezone, the next occurrence and a daily cap. Ask one clarification when the campaign or DST hour is ambiguous. Activation stays unavailable and must not schedule work.
 - A trial is side-effect-free: no outbound calls, queued jobs, approvals or sends. Bind the trial to the stored rule version, write `BandRoutineRun`, `BandRoutineDailyUsage` and artist-scoped `BandRoutineProcessedItem` receipts, and report an honest zero when nothing qualifies.
