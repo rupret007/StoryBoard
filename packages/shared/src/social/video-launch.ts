@@ -62,7 +62,7 @@ export function draftLaunchCopy(fields: LaunchFields): LaunchCopy {
   // YouTube identity for owner checks, and avoid creating a domain from a dotted name.
   const name = handle.test(channel) ? channel.slice(1).replace(/[.]+/gu, " ").trim() : "";
   const where = " " + template.destination + ".";
-  const search = name && title ? template.search + " “" + name + " " + title + "”." : "";
+  const search = name && title ? template.search + " “" + name + " · " + title + "”." : "";
   const watch = title ? "Watch “" + title + "”" + where : "";
   const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
   return {
@@ -199,9 +199,9 @@ function misdirectedChannel(value: string): boolean {
   const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
   // Across a line break, only a standalone channel is a clear destination.
   // A credit such as "@Sam on drums" can start the next paragraph.
-  const direct = /\b(?:youtube|yt)\b[ \t:→(–—-]*(?:channel\b[ \t:→(–—-]*)?(?:(?:at|for|is)\b[ \t:→(–—-]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu;
-  const nextLine = /\b(?:youtube|yt)\b[ \t:→–—-]*\r?\n\s*@[\p{L}\p{M}\p{N}_.-]+[!?]*[ \t]*$/imu;
-  const reverse = /(?:^|\b(?:at|follow|find|watch|search for|look up|subscribe to|check out)\s+)@[\p{L}\p{M}\p{N}_.-]+\s+on\s+(?:youtube|yt)\b/imu;
+  const direct = /\b(?:youtube|yt)\b[ \t,:→(–—-]*(?:channel\b[ \t:→(–—-]*)?(?:(?:at|for|is)\b[ \t:→(–—-]*)?["“‘']?@[\p{L}\p{M}\p{N}_]/iu;
+  const nextLine = /\b(?:youtube|yt)\b[ \t.,:→–—-]*\r?\n\s*@[\p{L}\p{M}\p{N}_.-]+[!?]*[ \t]*$/imu;
+  const reverse = /(?:^|\b(?:(?:video|watch|clip|find us)\s+at|follow|find|watch|search for|look up|subscribe to|check out)\s+)@[\p{L}\p{M}\p{N}_.-]+\s+on\s+(?:youtube|yt)\b/imu;
   return direct.test(text) || nextLine.test(text) || reverse.test(text);
 }
 
@@ -251,7 +251,7 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
   check("hook", "the opening line", fields.hook);
   check("external", "the external draft", fields.external, true);
   if ([fields.title, fields.hook].some(text => containsLink(text))) {
-    flag("link", "Remove links from the title and opening line. Use the public channel handle until the video is live.");
+    flag("link", "Remove links from the title and opening line. Use the channel name without the @ in a caption. Keep the handle in Idea.");
   }
   if ([fields.title, fields.hook, ...launchKeys(fields).flatMap(key => [copy[key], targets[key].intended])].some(hasCredential)) {
     flag("credentials", "Remove possible credentials from the title, opening line, captions or profiles.");

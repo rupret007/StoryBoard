@@ -356,7 +356,7 @@ test("Reel search words never turn the verified YouTube destination into a local
       assert.ok(state.copy[key].includes("Back Steps"));
       assert.ok(state.copy[key].includes("YouTube"));
       assert.ok(!state.copy[key].includes("@"));
-      if (watch) assert.ok(state.copy[key].includes("Search YouTube for “" + expected + " Back Steps”"));
+      if (watch) assert.ok(state.copy[key].includes("Search YouTube for “" + expected + " · Back Steps”"));
     }
   }
   const prompt = launchBrief(ready(true), "assistant", now);
@@ -387,7 +387,7 @@ test("clearly misdirected teaser mentions need review while artist credits and c
   const older = editLaunchCopy(ready(true), "instagram", state.copy.facebook + " Catch us tonight.");
   const next = editLaunch(older, { watch: "@NewChannel" });
   assert.ok(ids(next).includes("retired-instagram"));
-  assert.ok(next.copy.facebook.includes("NewChannel Back Steps"));
+  assert.ok(next.copy.facebook.includes("NewChannel · Back Steps"));
   assert.equal(next.copy.instagram, older.copy.instagram);
 });
 
@@ -398,5 +398,34 @@ test("a separate musician credit line is not the linked channel", () => {
     state.copy.facebook = "Full video on YouTube\r\n" + credit;
     assert.deepEqual(ids(state), []);
     assert.ok(launchBrief(state, "owner", now).includes(credit));
+  }
+});
+
+test("a channel name and numeric title cannot manufacture a passcode in the generated search", () => {
+  const state = ready(true);
+  state.fields.watch = "@NightPass";
+  state.targets.youtube = { intended: "@NightPass", observed: "@NightPass", clear: true };
+  state.fields.title = "365 Days";
+  state.copy = draftLaunchCopy(state.fields);
+  assert.deepEqual(ids(state), []);
+  assert.ok(launchBrief(state, "owner", now).includes("365 Days"));
+  state.copy.personal = "Door pass 365";
+  assert.ok(ids(state).includes("credentials"));
+});
+
+test("link guidance keeps the handle in Idea and omits local tags from the hook", () => {
+  const state = ready(true);
+  state.fields.hook = "https://example.org";
+  const issue = launchPreflight(state, now).issues.find(issue => issue.id === "link");
+  assert.match(issue.message, /without the @/);
+});
+
+test("handle punctuation around a YouTube destination differs from recording a show at a venue", () => {
+  const state = ready(true);
+  state.copy.facebook = "Live at @TheVenue on YouTube";
+  assert.deepEqual(ids(state), []);
+  for (const value of ["On YouTube, @ExampleAct", "YouTube.\n@ExampleAct"]) {
+    state.copy.instagram = value;
+    assert.deepEqual(ids(state), ["mention-instagram"]);
   }
 });

@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Keep title and hook link guidance consistent with teaser search wording. In video-launch.test.mjs verify the correction omits the at sign, allow a venue credit, and check standalone channel tags after punctuation.
+- A channel ending in “Pass” and a numbered title used to create a false credential warning. Separate channel and title in search copy. Pair the regression with an actual blocked door code in video-launch.test.mjs.
+
 - A separate musician credit after “on YouTube” is safe. In video-launch.test.mjs check it alongside a standalone channel on the next line, parenthesized tags, “channel is” and reverse “at … on YouTube” wording.
 
 - A YouTube @handle in a Reel can open a local profile. Generate plain search words for band and member captions, keep the exact channel in owner checks, and flag direct YouTube mentions without changing edits. Cover dotted names, separate artist credits, renamed channels and a phone correction in video-launch.test.mjs and video-launch.spec.ts.
