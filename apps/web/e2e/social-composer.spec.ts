@@ -197,6 +197,17 @@ test("phone review keeps the edited caption and disabled networks after reopenin
     await page.screenshot({ path: "e2e-artifacts/mobile-390/social-review-" + name + ".png", scale: "css" });
   };
   await capture("edited");
+  for (const name of ["Refresh status", note]) {
+    let prompted = false;
+    page.once("dialog", async dialog => {
+      prompted = dialog.message().includes("Discard");
+      await dialog.dismiss();
+    });
+    await page.getByRole("button", { name, exact: true }).click();
+    expect(prompted).toBe(true);
+    await expect(caption).toHaveValue(edited);
+    await expect(toggle("Instagram")).not.toBeChecked();
+  }
   await page.getByRole("button", { name: "Save draft", exact: true }).click({ timeout: 5000 });
   await expect(page.getByRole("status").filter({ hasText: /draft saved/i })).toBeVisible();
   await page.reload();

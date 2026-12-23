@@ -153,7 +153,7 @@ export function SocialClient({
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
-  const [busy, setBusy] = useState<"drop" | "post" | "save" | "upload" | null>(null);
+  const [busy, setBusy] = useState<"drop" | "post" | "save" | "refresh" | "upload" | null>(null);
   const [error, setError] = useState("");
   const postingRef = useRef(false);
   const savingRef = useRef(false);
@@ -284,8 +284,12 @@ export function SocialClient({
     }
   }
 
+  function canReplaceReview() {
+    return !changedDraft || !canEditDraft || window.confirm("Discard unsaved caption and destination changes?");
+  }
+
   async function drop() {
-    if (!canManage) return;
+    if (!canManage || !canReplaceReview()) return;
     setBusy("drop");
     setError("");
     setNotice("");
@@ -381,11 +385,16 @@ export function SocialClient({
   }
 
   async function refreshStatus() {
+    if (!canReplaceReview()) return;
+    setBusy("refresh");
+    setNotice("");
     try {
       await reloadWorkspaceFromServer();
       setError("");
     } catch {
       setError("Status could not be refreshed. The send outcome is still unconfirmed.");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -645,7 +654,7 @@ export function SocialClient({
               <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={target.enabled}
@@ -797,16 +806,19 @@ export function SocialClient({
         <h3 className="text-base font-semibold">Drafts and recent sends</h3>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
         {workspace.posts.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">No drafts or sends yet.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {workspace.posts.map((post) => (
               <li key={post.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
                 <button
                   type="button"
-                  className="text-left text-sm font-medium"
+                  className="min-h-11 min-w-11 text-left text-sm font-medium"
                   disabled={busy !== null}
                   onClick={() => {
+                    if (!canReplaceReview()) return;
+                    setNotice("");
+                    setError("");
                     setActivePost(post);
                     setDrafts(post.targets);
                   }}
