@@ -17,7 +17,25 @@ export type BookingRequest = {
   slot: "" | "opening" | "headline";
 };
 
-export type BookingPlan = { request: BookingRequest; today: string; signOff: string };
+export type BookingCalendarSource = {
+  kind: "show" | "hold" | "offer" | "confirmed" | "time_off" | "travel" | "busy";
+  href: string | null;
+};
+
+export type BookingCalendar = {
+  city: string;
+  today: string;
+  zone: string;
+  nights: { date: string; sources: BookingCalendarSource[] }[];
+};
+
+export type BookingPlan = {
+  request: BookingRequest;
+  today: string;
+  signOff: string;
+  /** Missing on an incomplete request. Null means a check failed. */
+  calendar?: BookingCalendar | null;
+};
 
 const monthWord = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
 const dayWord = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/gi;
@@ -244,7 +262,7 @@ export function parseBookingRequest(input: string): BookingRequest {
   };
 }
 
-type Preview = { question: string; subject?: never; body?: never } | { question?: never; subject: string; body: string };
+type Preview = { question: string; subject?: never; body?: never; dates?: never; city?: never } | { question?: never; subject: string; body: string; dates: string[]; city: string };
 
 /** No recipient, availability claim or delivery action. This text stays editable in the current band. */
 export function bookingRequestPitch(plan: BookingRequest, bandName: string, today: string, signOff: string): Preview {
@@ -275,6 +293,8 @@ export function bookingRequestPitch(plan: BookingRequest, bandName: string, toda
   const request = slot + " in " + city + " on " + timing;
   const question = options.length === 1 ? "Are you booking that night?" : "Are you booking any of those nights?";
   return {
+    city,
+    dates: options.map(day => window + "-" + String(day.date).padStart(2, "0")),
     subject: (plan.slot === "opening" ? "Opening slot" : "Headline show") + " in " + city + " for " + when,
     body: ["Hi,", "We're " + bandName + ". We're looking for " + request + ". " + question,
       (signOff.trim() || "Thanks,") + "\n" + bandName].join("\n\n")

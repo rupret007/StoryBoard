@@ -1,3 +1,4 @@
+import { bookingSource } from "@/components/booking-source";
 import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
@@ -15,6 +16,8 @@ import type {
 
 export default async function BookingPage({ searchParams }: { searchParams: Promise<BookingParams> }) {
   const params = await searchParams;
+  const source = await bookingSource(params.planBand);
+  if (source?.notice) return source.notice;
   const { opportunity, tab } = params;
   if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") return <BookingTabs params={params} />;
   let opportunities: BookingOpportunity[] = [];
@@ -29,7 +32,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let holds: HoldList | null = null;
   let holdsLoadError = false;
   try {
-    const me = await serverApiFetch<{
+    const me = source?.session ?? await serverApiFetch<{
       currentArtistId: string | null;
       memberships: { artistId: string; role: string; artistSlug?: string }[];
     }>("/auth/me", { cache: "no-store" });

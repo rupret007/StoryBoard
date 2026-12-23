@@ -760,16 +760,25 @@ Manager routes:
   changes it or switches artists; Refresh regenerates the cadence currently on
   screen. Risk percentages are record-confidence labels, not forecasts.
 - `POST /manager/ask` accepts `{ "question": "What's pending for OKC?" }`.
-  Open **Manager → Ask StoryBoard** as a band member or owner. The answer
+  Open **Hey Duder** as a band member or owner. The answer
   includes links to records from the selected band. Common questions cover
   open bookings by city or venue, unanswered campaign pitches, finalized
   show pay, the next confirmed show and its advance, and named venue contacts.
   Other questions can use the existing Manager model when both the deployment
   and band have AI enabled. The model gets structured facts with numbered
-  references. The question and answer are kept in the band’s audit event,
+  references. For those general questions the band audit keeps the question and answer,
   with their text removed from Activity and audit exports.
   “Prepare a follow-up for Example Hall” can offer an explicit **Prepare
   follow-up** button. It creates a draft approval through the booking workflow.
+- A private booking request in Hey Duder keeps only routing metadata in its
+  audit entry. A complete plan checks up to 31 nights without calling a model.
+  Recheck uses `POST /manager/ask/calendar` with just city, month, year,
+  weekdays (`days`, Sunday is 0) and slot. Both paths use the member or owner
+  check and the same actor and band rate limit. Never submit draft wording to
+  the calendar endpoint. A null calendar is unknown. If `revise` is true,
+  update the dates or destination. An empty calendar still needs confirmation from the band.
+  A source link checks `planBand` against the current session before loading
+  records. Switching back requires an explicit selection in the band menu.
 - `POST /manager/chat`; standalone, unambiguous feedback about the directly
   preceding answer is classified by `manager_natural_feedback_v1`, stored
   through the same audited per-operator feedback record, and acknowledged

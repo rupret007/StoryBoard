@@ -624,3 +624,12 @@ test("a follow-up does not invert a comparison or read only the final word of a 
   assert.equal(shared.pitchWindowDays("What about at least 14 days?"), 14);
   assert.equal(shared.pitchWindowDays("What about our next show in two weeks?"), null);
 });
+
+test("the calendar uses exactly the remaining pitch nights, including leap day and no unresolved limits", () => {
+  assert.deepEqual(render(goal).dates, [5,6,12,13,19,20,26,27].map(d => "2027-03-"+String(d).padStart(2,"0")));
+  assert.deepEqual(pitch(goal,"Act","2027-03-27","").dates, ["2027-03-27"]);
+  assert.deepEqual(pitch({...goal,month:"February",year:"2028",days:[2]},"Act","2028-02-28","").dates, ["2028-02-29"]);
+  assert.equal(render({...goal,days:[0,1,2,3,4,5,6]}).dates.length, 31);
+  assert.equal(render({...goal,limited:true}).dates, undefined);
+  assert.equal(pitch(goal,"Act","2027-03-28","").dates, undefined);
+});

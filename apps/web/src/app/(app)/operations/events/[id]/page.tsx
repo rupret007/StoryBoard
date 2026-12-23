@@ -1,3 +1,4 @@
+import { bookingSource } from "@/components/booking-source";
 import Link from "next/link";
 import { PageHeader } from "@storyboard/ui";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
@@ -12,9 +13,14 @@ import { DayOfClient } from "./day-of-client";
 import type { ShowMoneyResponse } from "@/lib/money";
 import { ShowMoneyCard } from "./show-money-card";
 
-export default async function EventDayOfPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EventDayOfPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ planBand?: string | string[] }>;
+}) {
+  const source = await bookingSource((await searchParams).planBand);
+  if (source?.notice) return source.notice;
   const { id } = await params;
-  const me = await serverApiFetch<{
+  const me = source?.session ?? await serverApiFetch<{
     currentArtistId: string | null;
     memberships: { artistId: string; role: string }[];
   }>("/auth/me", { cache: "no-store" });

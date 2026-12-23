@@ -5,6 +5,7 @@ import WeeklyLoop from "../booking-loop/tab";
 import FindVenues from "../prospects/tab";
 
 export type BookingParams = {
+  planBand?: string | string[];
   tab?: string | string[];
   opportunity?: string | string[];
   from?: string | string[];

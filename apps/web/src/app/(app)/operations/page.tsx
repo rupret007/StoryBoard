@@ -1,3 +1,4 @@
+import { bookingSource } from "@/components/booking-source";
 import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
@@ -28,9 +29,11 @@ type OperationsAccessState = "manage" | "read_only" | "unavailable";
 export default async function OperationsPage({
   searchParams
 }: {
-  searchParams: Promise<{ tab?: string; event?: string; focus?: string }>;
+  searchParams: Promise<{ tab?: string; event?: string; focus?: string; planBand?: string | string[] }>;
 }) {
   const params = await searchParams;
+  const source = await bookingSource(params.planBand);
+  if (source?.notice) return source.notice;
   const tab = parseOpsWorkspaceTab(params.tab);
   let events: BandEvent[] = [];
   let readiness: ShowReadiness[] = [];
@@ -61,7 +64,7 @@ export default async function OperationsPage({
   // Resolve one band before loading its editors. A later band switch must not
   // pair one band's running order with another band's write context.
   const [meResult] = await Promise.allSettled([
-    serverApiFetch<{
+    source?.session ?? serverApiFetch<{
       operator: { id: string };
       currentArtistId: string | null;
       memberships: { artistId: string; role: string }[];

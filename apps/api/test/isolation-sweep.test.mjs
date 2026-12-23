@@ -1706,3 +1706,35 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
   assert.equal(audits.filter(e => e.action !== "approval.decided").length, 6);
   assert.ok(audits.every((entry) => entry.artistId === BAND_A && entry.actorOperatorId === actor.id && (entry.action === "approval.decided" || entry.metadata.batchKey === body.batchKey)));
 });
+
+test("a calendar recheck follows the authorized header and excludes foreign records and nested members", async () => {
+  const { AskStoryBoardService } = await load("manager/ask-storyboard.service.js");
+  const year = String(new Date().getUTCFullYear()+1);
+  const first = new Date(year+"-03-01T12:00:00Z");
+  const day = new Date(year+"-03-01T00:00:00Z");
+  const prisma = database({
+    managerSettings: readRows(bandRows("settings", {timezone:"UTC"})),
+    bandEvent: readRows(bandRows("show", {type:"gig",status:"confirmed",startsAt:first,timezone:"UTC"})),
+    bookingOpportunity: readRows(bandRows("deal", {stage:"offer",targetDate:day})),
+    memberUnavailability: readRows([{artistId:BAND_A,bandMemberId:"foreign",startsOn:day,endsOn:day,
+      bandMember:{artistId:BAND_B,name:"Wrong player",active:true}}]),
+    memberUnavailabilityRule: readRows([])
+  });
+  const input = {
+    prisma, currentArtistId:BAND_B, target:BAND_A, reply:{header() {}},
+    body:{city:"Tulsa",month:"March",year,slot:"opening",days:[day.getUTCDay()]},
+    dependencies:{
+      AskStoryBoardService:new AskStoryBoardService(prisma,unexpected("audit"),unexpected("manager"),{},{}),
+      ManagerAssistantRateLimiter:{ allow: async key => key === JSON.stringify([BAND_A,actor.id]) }
+    }
+  };
+  const route = "POST /manager/ask/calendar";
+  const { calendar } = await invoke(route,input);
+  assert.deepEqual(calendar.nights[0].sources, [
+    {kind:"show", href:"/operations/events/show-1?planBand="+BAND_A},
+    {kind:"offer", href:"/booking?opportunity=deal-1&planBand="+BAND_A+"#opportunity-deal-1"}
+  ]);
+  assert.doesNotMatch(JSON.stringify(calendar), /show-2|deal-2|test-band-b|Wrong player|time_off/);
+  await assert.rejects(invoke(route,{...input,target:BAND_B}),status(403));
+  await assert.rejects(invoke(route,{...input,body:{...input.body,artistId:BAND_B}}),status(400));
+});

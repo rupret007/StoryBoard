@@ -5,6 +5,7 @@ import { InlineApprovalCard } from "@/components/approval-card/inline-approval-c
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
+import { useVisibleBand } from "@/components/visible-band";
 import { BookingRequestEditor } from "./booking-request-editor";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -21,6 +22,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"ask" | "draft" | null>(null);
   const api = scopedApiFetch(artistId);
+  const visible = useVisibleBand();
 
   useEffect(() => {
     if (!focusAnswer.current) return;
@@ -28,16 +30,17 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     if (document.activeElement === document.body) status.current?.focus();
   }, [result]);
 
+  function clearAccess() {
+    setQuestion("");
+    setAsked("");
+    setEarlier([]);
+    setResult(null);
+    setApprovalId(null);
+    setError("I can’t verify access to this band. Reload the page to check your access.");
+  }
+
   function handleFailure(failure: unknown, fallback: string) {
-    if (failure instanceof ApiHttpError && (failure.status === 401 || failure.status === 403)) {
-      setQuestion("");
-      setAsked("");
-      setEarlier([]);
-      setResult(null);
-      setApprovalId(null);
-      setError("I can’t verify access to this band. Reload the page to check your access.");
-      return;
-    }
+    if (failure instanceof ApiHttpError && (failure.status === 401 || failure.status === 403)) return clearAccess();
     setError(failure instanceof ApiHttpError ? failure.message : fallback);
   }
 
@@ -102,6 +105,11 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     }
   }
 
+  if (!visible || visible !== artistId) return <div role="alert" className="space-y-2">
+    <p>The selected band changed. Reload before asking Duder.</p>
+    <button type="button" className="sb-btn-secondary min-h-11" onClick={() => window.location.reload()}>Reload band</button>
+  </div>;
+
   return (
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "sb-card min-w-0 space-y-3 p-[16px] wrap-anywhere sm:p-5"} aria-labelledby="ask-storyboard-heading">
       <div className="flex items-center gap-3">
@@ -121,7 +129,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
         </div>)}
       </details>}
       {result?.bookingPlan ? (
-        <BookingRequestEditor key={artistId} plan={result.bookingPlan} bandName={result.bandName} original={asked}
+        <BookingRequestEditor key={artistId} artistId={artistId}
+          onDenied={clearAccess} plan={result.bookingPlan} bandName={result.bandName} original={asked}
           close={() => { setResult(null); requestAnimationFrame(() => input.current?.focus()); }} />
       ) : <form onSubmit={event => { event.preventDefault(); void ask(question.trim()); }} className="space-y-2">
         <label htmlFor="storyboard-question" className="sr-only">Question for this band</label>
