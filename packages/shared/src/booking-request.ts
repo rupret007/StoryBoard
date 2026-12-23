@@ -19,7 +19,7 @@ export type BookingRequest = {
 
 export type BookingCalendarSource = {
   kind: "show" | "hold" | "offer" | "confirmed" | "time_off" | "travel" | "busy";
-  href: string;
+  href: string | null;
 };
 
 export type BookingCalendar = {

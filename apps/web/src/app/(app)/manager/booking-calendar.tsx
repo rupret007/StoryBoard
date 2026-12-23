@@ -80,7 +80,7 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
     {current && <>
       {flagged.map(night => <div key={night.date} className="flex flex-wrap items-center justify-between gap-x-2 border-t border-[var(--border)]">
         <span>{bandDayLabel(night.date)}</span>
-        {night.sources.map(({kind, href}) => <a key={kind + href} href={href} target="_blank" rel="noopener noreferrer"
+        {night.sources.map(({kind, href}) => !href ? <span key={kind} className="py-3">{reason[kind]}</span> : <a key={kind + href} href={href} target="_blank" rel="noopener noreferrer"
           className="inline-flex min-h-11 min-w-11 items-center text-[var(--accent)] underline"
           aria-label={reason[kind] + " on " + bandDayLabel(night.date) + " (new tab)"}>{reason[kind]} ↗</a>)}
       </div>)}

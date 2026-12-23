@@ -245,7 +245,8 @@ export class AskStoryBoardService {
           const id = booking && encodeURIComponent(booking.id);
           const source: BookingCalendarSource = {
             kind: booking?.confirmed ? "confirmed" : kind === "show" && href === "/calendar" ? "busy" : kind,
-            href: id ? "/booking?opportunity=" + id + "#opportunity-" + id : href
+            href: id ? "/booking?opportunity=" + id + "#opportunity-" + id :
+              kind === "time_off" ? "/operations?tab=events#time-off" : href === "/calendar" ? null : href
           };
           sources.set(source.kind + source.href, source);
         }

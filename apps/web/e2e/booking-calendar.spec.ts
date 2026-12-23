@@ -115,6 +115,18 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     expect(request.headers()["x-artist-id"]).toBe(artistId);
     expect(request.postDataJSON()).toEqual({city:"Tulsa",month:"March",year:String(year),days:[5,6],slot:"opening"});
     await expect(links).toHaveCount(2);
+    const member = await (await save("/manager/members",{name:"Private player"})).json();
+    await save("/members/unavailability", {bandMemberId:member.id, startsOn:date(first+14), endsOn:date(first+14)});
+    await button("Recheck").click();
+    const away = calendar.getByRole("link",{name:/Time off on Fri/});
+    await expect(away).toHaveAttribute("href","/operations?tab=events#time-off");
+    await expect(panel).not.toContainText("Private player");
+    const opened = page.waitForEvent("popup");
+    await away.click();
+    const record = await opened;
+    await expect(record.locator("#time-off")).toContainText("Private player");
+    await record.close();
+    await expect(draft).toHaveValue("Private Tulsa edit");
     await page.route("**/manager/ask/calendar", route => route.fulfill({status:503,json:{}}), {times:1});
     await button("Recheck").click();
     await expect(calendar).toContainText("Couldn’t check dates");
@@ -132,7 +144,7 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     await expect(panel.getByRole("alert")).toContainText("verify access");
     await expect(calendar).toHaveCount(0);
     await expect(draft).toHaveCount(0);
-    expect(calls).toEqual(["/manager/ask", ...Array(3).fill("/manager/ask/calendar")]);
+    expect(calls).toEqual(["/manager/ask", ...Array(4).fill("/manager/ask/calendar")]);
   } finally {
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3 AND role=$4',
       ["owner",artistId,me.operator.id,"viewer"]);
@@ -164,6 +176,13 @@ test("recheck after midnight drops yesterday, ignores a late result and asks for
   await page.locator("#storyboard-question").fill("Book a show");
   await page.locator("#storyboard-question").press("Enter");
   await expect(cal).toContainText("2 nights to confirm");
+  await page.route("**/manager/ask/calendar", route => route.fulfill({json:{calendar:{
+    ...snapshot(days[0]!),nights:days.map((date,index) => ({date,sources:[{kind:index ? "travel":"busy",href:null}]}))
+  }}}), {times:1});
+  await cal.getByRole("button", {name:"Recheck"}).click();
+  await expect(cal).toContainText("Shared member busy");
+  await expect(cal).toContainText("Check travel");
+  await expect(cal.getByRole("link")).toHaveCount(0);
   await draft.fill("Keep my edit");
   async function tomorrow(instant: string) {
     await page.clock.setFixedTime(new Date(instant));

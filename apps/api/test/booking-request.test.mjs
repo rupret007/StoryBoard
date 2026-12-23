@@ -329,3 +329,28 @@ test("calendar rechecks require a fresh resolved role, shared limit and just the
   assert.deepEqual(await run(req),{calendar:null,revise:true});
   assert.deepEqual(calls,[["resolved",req]]);
 });
+
+test("only a band's own time off links to operations, shared and travel conflicts reveal no private source", async () => {
+  const client = {
+    managerSettings:{findUnique:async()=>({timezone:"America/Chicago"}),findMany:async()=>[]},
+    artistBookingProfile:{findUnique:async()=>({homeCity:"Dallas"})},
+    artistMembership:{findMany:async({where})=>where.artistId==="one"?[{operatorId:"owner"}]:[{artistId:"sibling",role:"owner"}]},
+    bandMember:{findMany:async()=>["one","sibling"].map(artistId=>({id:artistId,artistId,name:"Private player"}))},
+    bandEvent:{findMany:async({where})=>where.artistId==="one"?[]:[{
+      artistId:"sibling",startsAt:new Date("2027-03-05T18:00Z"),timezone:"UTC",venue:{city:"Private city"}
+    }]},
+    bookingOpportunity:{findMany:async()=>[]},
+    memberUnavailabilityRule:{findMany:async()=>[]},
+    memberUnavailability:{findMany:async({where})=>where.artistId==="one"?[{
+      bandMemberId:"one",bandMember:{name:"Private player"},startsOn:new Date("2027-03-12"),endsOn:new Date("2027-03-12")
+    }]:[]}
+  };
+  const service = new serviceModule.AskStoryBoardService({client},{},{},{},{});
+  const result = await service.checkCalendar("one", {city:"Tulsa",month:"March",year:"2027",days:[5,6],slot:"opening"},new Date("2027-01-04T12:00Z"));
+  assert.deepEqual(result.nights.slice(0,3),[
+    {date:"2027-03-05",sources:[{kind:"busy",href:null}]},
+    {date:"2027-03-06",sources:[{kind:"travel",href:null}]},
+    {date:"2027-03-12",sources:[{kind:"time_off",href:"/operations?tab=events#time-off"}]}
+  ]);
+  assert.doesNotMatch(JSON.stringify(result),/sibling|Private|\/calendar/);
+});
