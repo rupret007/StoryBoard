@@ -400,3 +400,14 @@ test("a conflict discovered after drafting prevents a recommendation to approve 
     assert.equal(only([alias, room({ providerSentOn: "2026-06-01", followUpDueOn: "2026-06-25" })]).bucket, "awaiting_reply");
   }
 });
+
+test("the follow-up limit alone cannot turn two drafts into a send in the desk or brief", () => {
+  const row = room({ gmailDraftOn: "2026-06-14", followUpsComplete: true, recipientHref: "/booking?tab=campaigns#campaign-recipient-1" });
+  const action = only([row]);
+  assert.equal(action.bucket, "blocked");
+  assert.equal(action.evidenceKind, "unconfirmed_send");
+  assert.ok(action.states.includes(action.evidenceKind));
+  assert.ok(action.states.includes("gmail_draft"));
+  assert.ok(!action.states.includes("provider_send"));
+  assert.doesNotMatch(desk([row]).brief, /provider_send/);
+});

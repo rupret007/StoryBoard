@@ -14,7 +14,8 @@ import {
   type MarketPitchScope
 } from "@storyboard/shared";
 import { isUnconfirmedFollowUpDelivery } from "../booking/follow-up-guard";
-import { savedGmailReplyTracking, selectedGmailTracking } from "../booking/gmail-reply-tracking";
+import { bookingSendEvidence } from "../booking/booking-send-evidence";
+import { selectedGmailTracking } from "../booking/gmail-reply-tracking";
 import { GOOGLE_CONNECTION_PROVIDER } from "../integrations/google-oauth.constants";
 import type { Prisma } from "../generated/prisma/client";
 import { crossBandOutreach } from "../networking/cross-band-outreach";
@@ -106,15 +107,15 @@ export class MarketPitchDeskService {
             id: true, status: true, followUpDueAt: true, followUpCount: true, manualSendReportedAt: true, updatedAt: true,
             contact: { select: { artistId: true, email: true } },
             opportunity: { select: { id: true, artistId: true, stage: true, targetDate: true, holdExpiresOn: true, event: { select: { artistId: true, status: true } } } },
-            campaign: { select: { artistId: true, status: true, marketSprintId: true } },
+            campaign: { select: { id: true, artistId: true, status: true, marketSprintId: true } },
             replies: { where: { artistId }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: 1, select: { id: true, receivedAt: true } },
             deliveries: {
               where: { artistId },
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               take: 8,
               select: {
-                status: true, sentAt: true, attemptedAt: true, createdAt: true,
-                approval: { select: { id: true, artistId: true, status: true, payload: true, executionAttemptedAt: true } }
+                status: true, providerMessageId: true, sentAt: true, attemptedAt: true, createdAt: true,
+                approval: { select: { id: true, artistId: true, status: true, actionType: true, payload: true, executionAttemptedAt: true } }
               }
             }
           }
@@ -137,7 +138,7 @@ export class MarketPitchDeskService {
         if (regionConflict) regionLeftOut += 1;
         continue;
       }
-      records.push(this.toRecord(artistId, prospect, zone, optOuts, overlaps));
+      records.push(this.toRecord(artistId, prospect, zone, optOuts, overlaps, tracking?.kind === "band" ? tracking.mailboxId : null));
     }
     return buildMarketPitchDesk({
       scope,
@@ -180,7 +181,8 @@ export class MarketPitchDeskService {
     prospect: ProspectRow,
     zone: string | null,
     optOuts: { kind: "email" | "domain"; value: string }[],
-    overlaps: Set<string>
+    overlaps: Set<string>,
+    selectedMailboxId: string | null
   ): MarketPitchRecord {
     const mailbox = this.mailbox(artistId, prospect);
     const opportunity = [prospect.opportunity, ...prospect.campaignRecipients.map((row) => row.opportunity)]
@@ -189,9 +191,15 @@ export class MarketPitchDeskService {
     const eventConfirmed = opportunity?.event?.artistId === artistId && (opportunity.event.status === "confirmed" || opportunity.event.status === "completed");
     const recipients = prospect.campaignRecipients.filter((row) => row.campaign.artistId === artistId);
     const reply = recipients.flatMap((row) => row.replies).sort((left, right) => right.receivedAt.getTime() - left.receivedAt.getTime())[0] ?? null;
-    const deliveries = recipients.flatMap((row) => row.deliveries.map((delivery) => ({ ...delivery, recipientId: row.id })));
-    const providerSent = deliveries.filter((row) => row.status === "sent" && row.sentAt && savedGmailReplyTracking(row.approval.payload)?.kind !== "manual")
-      .sort((left, right) => left.sentAt!.getTime() - right.sentAt!.getTime()).at(-1) ?? null;
+    const deliveries = recipients.flatMap(row => row.deliveries.map(delivery => ({
+      ...delivery, recipientId: row.id,
+      ...bookingSendEvidence(delivery, artistId, row.campaign.id, row.id)
+    })));
+    const sent = deliveries.filter(row => row.status === "sent").sort((a, b) =>
+      (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0) ||
+      a.recipientId.localeCompare(b.recipientId) || a.approval.id.localeCompare(b.approval.id));
+    const providerSent = sent.find(row => row.receipt === "verified");
+    const simulation = sent.find(row => row.receipt === "simulation");
     const draft = deliveries.filter((row) => row.status === "drafted").sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime()).at(-1) ?? null;
     const pending = deliveries.find((row) => row.status === "pending" && row.approval.artistId === artistId && OPEN_APPROVAL.has(row.approval.status) && !row.approval.executionAttemptedAt) ?? null;
     const reported = recipients.filter(row => row.manualSendReportedAt)
@@ -203,18 +211,26 @@ export class MarketPitchDeskService {
     const followUpOn = lastRecipient?.followUpDueAt ?? null;
     const ready = recipients.find((row) => row.status === "ready");
     const currentMailbox = mailbox ? normalizeMailbox(mailbox) : "";
-    const draftedTo = deliveries.flatMap((row) => payloadAddresses(row.approval.payload));
-    const contactChanged = Boolean(currentMailbox && draftedTo.some((address) => normalizeMailbox(address) !== currentMailbox));
+    const contactChanged = Boolean(currentMailbox && deliveries.some(row =>
+      row.receipt !== "simulation" && row.address && normalizeMailbox(row.address) !== currentMailbox));
+    const missing = recipients.find(row => row.status === "sent" && !row.manualSendReportedAt &&
+      !row.deliveries.some(delivery => delivery.status === "sent"));
     // Recipient edits can reorder the query. Use the attempt itself, falling
     // back to the approval claim and then queue time for older records.
     const attempts = deliveries.map(row => ({
       ...row, time: row.attemptedAt ?? row.approval.executionAttemptedAt ?? row.createdAt
     })).sort((a, b) => b.time.getTime() - a.time.getTime() ||
       a.recipientId.localeCompare(b.recipientId) || a.approval.id.localeCompare(b.approval.id));
-    const unconfirmed = attempts.find((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
-    const sendFailed = attempts.find((row) => row.status === "failed");
-    const failedAttempt = unconfirmed ?? sendFailed;
-    const recipientId = failedAttempt?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ?? ready?.id ?? recipients[0]?.id;
+    const unconfirmed = attempts.find(row => row.receipt === "unconfirmed" || row.status === "unknown" ||
+      row.status === "sending" || isUnconfirmedFollowUpDelivery(row) ||
+      (row.status === "pending" && row.approval.executionAttemptedAt && row.approval.status !== "executed"));
+    const sendFailed = attempts.find(row => row.status === "failed");
+    const uncertainId = unconfirmed?.recipientId ?? missing?.id;
+    const blockedTime = unconfirmed?.time ?? (missing ? null : sendFailed?.time);
+    const evidenceTime = uncertainId || sendFailed ? blockedTime :
+      pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? simulation?.sentAt ?? ready?.updatedAt;
+    const recipientId = uncertainId ?? sendFailed?.recipientId ?? lastRecipient?.id ?? draft?.recipientId ??
+      ready?.id ?? simulation?.recipientId ?? recipients[0]?.id;
     return {
       artistId,
       recordId: prospect.id,
@@ -232,8 +248,8 @@ export class MarketPitchDeskService {
       hasReference: Boolean(outreachProfileLink(prospect.websiteUrl)),
       targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
       opportunityStage: stage,
-      evidenceOn: bandInstantDay(reply?.receivedAt ?? failedAttempt?.time ?? pending?.createdAt ?? lastSentAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
-      blockedAttemptAt: failedAttempt?.time.toISOString() ?? null,
+      evidenceOn: bandInstantDay(reply?.receivedAt ?? evidenceTime ?? null, zone),
+      blockedAttemptAt: blockedTime?.toISOString() ?? null,
       lastSentAt: lastSentAt?.toISOString() ?? null,
       lastSendKind: preferReport ? "manual_report" : providerSent ? "provider_send" : null,
       followUpDueOn: bandCalendarDay(followUpOn, zone),
@@ -252,7 +268,10 @@ export class MarketPitchDeskService {
       doNotContact: Boolean(prospect.venue?.artistId === artistId && prospect.venue.doNotContact),
       contactChanged,
       crossBandOverlap: Boolean(currentMailbox && overlaps.has(currentMailbox)),
-      deliveryUnconfirmed: Boolean(unconfirmed),
+      deliveryUnconfirmed: Boolean(uncertainId),
+      simulationOn: bandInstantDay(simulation?.sentAt ?? null, zone),
+      originalMailboxRequired: Boolean(!preferReport && providerSent &&
+        (!providerSent.mailboxId || providerSent.mailboxId !== selectedMailboxId)),
       sendFailed: Boolean(sendFailed),
       campaignClosed: recipients.length > 0 && recipients.every((row) => row.campaign.status === "closed"),
       followUpsComplete: recipients.some((row) => row.followUpCount >= BOOKING_MAX_FOLLOW_UPS)
@@ -288,14 +307,15 @@ type ProspectRow = {
     updatedAt: Date;
     contact: { artistId: string; email: string | null } | null;
     opportunity: OpportunityRow | null;
-    campaign: { artistId: string; status: string; marketSprintId: string | null };
+    campaign: { id: string; artistId: string; status: string; marketSprintId: string | null };
     replies: { id: string; receivedAt: Date }[];
     deliveries: {
       status: string;
+      providerMessageId: string | null;
       sentAt: Date | null;
       attemptedAt: Date | null;
       createdAt: Date;
-      approval: { id: string; artistId: string; status: string; payload: unknown; executionAttemptedAt: Date | null };
+      approval: { id: string; artistId: string; status: string; actionType: string; payload: unknown; executionAttemptedAt: Date | null };
     }[];
   }[];
 };
@@ -308,14 +328,3 @@ type OpportunityRow = {
   holdExpiresOn: Date | null;
   event: { artistId: string; status: string } | null;
 };
-
-function payloadAddresses(payload: unknown) {
-  if (!payload || typeof payload !== "object") return [];
-  const drafts = (payload as { drafts?: unknown }).drafts;
-  if (!Array.isArray(drafts)) return [];
-  return drafts.flatMap((draft) => {
-    if (!draft || typeof draft !== "object") return [];
-    const to = (draft as { message?: { to?: unknown } }).message?.to;
-    return typeof to === "string" ? [to] : [];
-  });
-}

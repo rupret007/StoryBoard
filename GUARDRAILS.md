@@ -2,6 +2,20 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Booking pitch receipts
+- The follow-up limit could show an unconfirmed outcome without including it in the evidence list. The shared market-pitch-desk draft-limit test requires matching evidence and no provider claim in the brief.
+- The phone screenshot showed two pitches in What’s working beside one receipt and a test. Use the same verified destination before counting provider mail for venue learning, preserve person-reported drafts and check both cards in market-pitch-source. The whats-working test covers unconfirmed and simulated outcomes.
+- An incomplete test profile stopped the two-show phone replay before reaching the campaign. In market-pitch-source create a complete fictional booking profile and require each setup response to succeed before checking the visible labels.
+- The browser suite required a real send label for simulated approvals. Both immediateSendFlow paths in booking-flow now require Test only, the no-email explanation and no Sent badge. Keep the separate positive receipt check in market-pitch-source.
+- A reserved address without a subdomain increased the live pitch count. The Home scorecard checks the original destination against reserved email and public host rules. Its reserved-address test includes first pitches, follow-ups and a live-domain control.
+- An earlier simulation could hide the real pitch waiting for a decision. Prefer the prepared pitch and its link. The market desk test checks both recipient orders and retains the simulation in the evidence list.
+- Home and campaign rows labeled test sends as real. Only disclose the receipt classification for that recipient and link directly to the matching row. Exercise the real list and detail projection in market-pitch-desk, the simulated transport in pitch-send-retry and the labels in who-we-pitched.
+- A realistic-looking message ID inflated the Home total. Require a verified send and preserve sample filters on the original destination, including follow-ups. See home-scorecard.test.mjs.
+- A missing attempt time broke the summary. Keep an undated claim separate from a dated receipt and allow both to render, as checked by the missing delivery timestamps test.
+- Test sends, a missing receipt or a receipt for someone else could displace a real pitch. Require a matching campaign, recipient, provider message and real send result. Keep simulations, manual reports, failures and unconfirmed attempts distinct in the desk and copied brief. Exercise both show orders in market-pitch-desk.test.mjs.
+- A partial batch compared every address with one buyer. Match each draft by the recipient's position in the campaign or follow-up. Keep the successful recipient's evidence when a different email fails. The partial batch test also checks an actual contact change.
+- Changing senders could turn an earlier pitch into a fresh recommendation. Preserve a verified historical send and require a manual mailbox check when the original sender cannot be verified. The old or private sender test checks the action and hides the unrelated mailbox.
+
 ## Booking reply evidence
 - In CI an early scroll left the draft outside the phone viewport. In booking-answer load the saved reply link, require focus and visibility before repositioning for the image, and check the viewport again. Only the framing step can repeat.
 - A consistent alternate sender could strand a deal. In deal-flow check the same sender or a member-logged call in the original conversation. Allow a reviewed booking without a new draft. Reject an unrelated sender and stale decisions.

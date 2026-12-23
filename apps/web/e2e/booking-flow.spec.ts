@@ -1720,7 +1720,10 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
 
   await page.goto("/booking-campaigns");
   const campaignCard = page.getByRole("article", { name: campaignName });
-  await expect(campaignCard).toContainText("Sent");
+  // The browser harness uses the simulated Gmail transport for both approval paths.
+  await expect(campaignCard.getByText("Test only", { exact: true })).toBeVisible();
+  await expect(campaignCard).toContainText("No email went out from this test");
+  await expect(campaignCard.getByText("Sent", { exact: true })).toHaveCount(0);
   await expect(campaignCard.getByRole("button", { name: `Mark ${prospectName} as replied`, exact: true })).toBeVisible();
   await page.goto("/tasks");
   await expect(page.getByRole("rowheader", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();

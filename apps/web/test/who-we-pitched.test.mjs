@@ -44,3 +44,15 @@ test("a missing band is not described as having no pitches", () => {
   const empty = renderToStaticMarkup(createElement(WhoWePitched, { campaigns: [], loadError: false, bandKnown: true }));
   assert.match(empty, /No pitches yet/);
 });
+
+test("Home labels only receipt-backed pitches as sent and links to the exact recipient", () => {
+  for (const [sendEvidence, status] of [
+    ["verified", "Sent"], ["simulation", "Test only"], ["unconfirmed", "Check Sent"], [undefined, "Check Sent"]
+  ]) {
+    const [row] = whoWePitchedRows([{ id: "spring", name: "March support", recipients: [
+      { ...recipient("hall", "sent", "2026-12-10T13:00Z"), sendEvidence }
+    ] }]);
+    assert.equal(row.status, status);
+    assert.equal(row.href, "/booking?tab=campaigns#campaign-recipient-hall");
+  }
+});

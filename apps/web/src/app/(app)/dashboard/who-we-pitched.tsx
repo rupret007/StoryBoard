@@ -1,3 +1,4 @@
+import { bookingSendLabel } from "@/lib/booking-send-label";
 import { sampleRecordReason } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
@@ -16,7 +17,6 @@ const pitchedStatus = new Set([
 const statusLabel: Record<string, string> = {
   approval_requested: "Waiting for approval",
   drafted: "Draft saved",
-  sent: "Pitched",
   replied: "They replied",
   declined: "They passed",
   booked: "Booked"
@@ -26,7 +26,7 @@ const rowLink = "flex min-h-11 min-w-0 flex-col justify-center py-2 wrap-anywher
 
 type Stamped = { createdAt?: string | null; updatedAt?: string | null; manualSendReportedAt?: string | null };
 export type PitchedCampaign = Pick<BookingCampaign, "id" | "name"> & Stamped & {
-  recipients?: Array<Pick<BookingCampaignRecipient, "id" | "status"> & Stamped & {
+  recipients?: Array<Pick<BookingCampaignRecipient, "id" | "status" | "sendEvidence"> & Stamped & {
     prospect?: { name: string; city: string; notes?: string | null; websiteUrl?: string | null } | null;
     contact?: { fullName: string; email?: string | null } | null;
   }>;
@@ -65,9 +65,11 @@ export function whoWePitchedRows(campaigns: PitchedCampaign[] | null, artistSlug
         id: `${campaign.id}:${recipient.id}`,
         name: recipient.prospect?.name?.trim() || recipient.contact?.fullName?.trim() || "Venue",
         place: recipient.prospect?.city?.trim() || "",
-        status: statusLabel[recipient.status] ?? "Pitched",
+        status: recipient.status === "sent" ? bookingSendLabel(recipient.sendEvidence)
+          : recipient.status === "drafted" && recipient.manualSendReportedAt ? "Manual send reported"
+          : statusLabel[recipient.status] ?? "Check campaign",
         campaign: campaign.name,
-        href: `/booking-campaigns#campaign-${encodeURIComponent(campaign.id)}`,
+        href: `/booking?tab=campaigns#campaign-recipient-${encodeURIComponent(recipient.id)}`,
         sampleReason: sampleRecordReason({
           recipientId: recipient.id, notes: recipient.prospect?.notes ?? null, website: recipient.prospect?.websiteUrl ?? null,
           email: recipient.contact?.email ?? null, artistSlug
@@ -100,7 +102,7 @@ export function WhoWePitched({
     <section aria-labelledby="who-we-pitched-heading">
       <SurfaceCard>
         <h2 id="who-we-pitched-heading" className="text-lg font-semibold">Who we pitched</h2>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Your five most recent pitches. Open one to see the campaign it came from.</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Recent pitch activity, including drafts and tests. Open a venue to check its campaign.</p>
         {loadError ? (
           <p role="alert" className="mt-2 text-sm text-amber-100">
             Pitches could not be loaded. Refresh to try again; a missing list is not a quiet week.

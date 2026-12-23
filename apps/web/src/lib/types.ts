@@ -200,6 +200,7 @@ export type BookingCampaignRecipient = {
   outcomeKind?: string | null;
   followUpDueAt?: string | null;
   manualSendReportedAt?: string | null;
+  sendEvidence?: "verified" | "simulation" | "unconfirmed";
   followUpTaskId?: string | null;
   prospect: BookingProspect;
   contact?: Contact | null;

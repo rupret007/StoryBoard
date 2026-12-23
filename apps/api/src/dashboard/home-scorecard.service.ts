@@ -1,3 +1,4 @@
+import { verifiedPitchForMetrics } from "../booking/booking-send-evidence";
 import { Injectable } from "@nestjs/common";
 import { isSampleRecord, safeExternalUrl, type HomeMetric, type HomeScorecard } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
@@ -46,16 +47,6 @@ function liveProspect(artistId: string, row: Prospect) {
 function liveRecipient(artistId: string, row: Prisma.BookingCampaignRecipientGetPayload<{ select: typeof recipient }>) {
   return row.campaign.artistId === artistId && genuine(row.campaign.id) &&
     genuine(row.id) && row.prospect.artistId === artistId && !isSampleRecord({ recipientId: row.id });
-}
-
-// The approved draft records the destination at send time, even if the contact changes.
-function sampleDestination(payload: Prisma.JsonValue, recipientId: string) {
-  const { campaign, drafts } = object(payload);
-  const recipients = object(campaign).recipients;
-  if (!Array.isArray(recipients) || !Array.isArray(drafts)) return false;
-  const index = recipients.findIndex((entry) => object(entry).recipientId === recipientId);
-  const message = object(object(drafts[index]).message);
-  return isSampleRecord({ email: String(message.to ?? ""), text: String(message.subject ?? "") });
 }
 
 // Keep only distinct identities between pages. Never truncate an all time total on failure.
@@ -116,9 +107,10 @@ export class HomeScorecardService {
       }),
       metric((page) => db.bookingCampaignDelivery.findMany({
         ...page, where: { artistId, status: "sent", sentAt: { not: null }, providerMessageId: { not: null }, approval: { artistId } },
-        select: { id: true, providerMessageId: true, approval: { select: { payload: true } }, recipient: { select: recipient } }
+        select: { id: true, status: true, sentAt: true, providerMessageId: true, recipient: { select: recipient },
+          approval: { select: { artistId: true, status: true, actionType: true, payload: true } } }
       }), (row) => genuine(row.providerMessageId) && liveRecipient(artistId, row.recipient) &&
-        !sampleDestination(row.approval.payload, row.recipient.id) ? row.providerMessageId : null),
+        verifiedPitchForMetrics(row, artistId, row.recipient.campaign.id, row.recipient.id) ? row.providerMessageId : null),
       metric((page) => db.bookingReply.findMany({
         ...page, where: { artistId, providerMessageId: { not: { startsWith: "logged:" } } },
         select: { id: true, providerMessageId: true, providerThreadId: true, fromEmail: true, subject: true, recipient: { select: recipient } }

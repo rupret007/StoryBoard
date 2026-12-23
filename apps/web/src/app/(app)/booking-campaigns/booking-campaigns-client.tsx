@@ -1,5 +1,6 @@
 "use client";
 
+import { bookingSendLabel } from "@/lib/booking-send-label";
 import { BookingRecordFocus } from "../booking/booking-record-focus";
 
 import { Badge, SurfaceCard } from "@storyboard/ui";
@@ -48,7 +49,7 @@ const recipientStatusLabels: Record<BookingCampaignRecipient["status"], string> 
   ready: "Ready",
   approval_requested: "Waiting for approval",
   drafted: "Draft created",
-  sent: "Sent",
+  sent: "Check Sent",
   replied: "Replied",
   declined: "Declined",
   booked: "Booked"
@@ -451,9 +452,18 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
       setManualBusy(false);
     }
   }
+  const label = recipient.status === "sent" ? bookingSendLabel(recipient.sendEvidence)
+    : manualAt && recipient.status === "drafted" ? "Manual send reported"
+    : recipientStatusLabels[recipient.status] ?? "Status unavailable";
   const headingId = `campaign-recipient-${recipient.id}`;
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex flex-wrap items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{manualAt && recipient.status === "drafted" ? "Manual send reported" : recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex flex-wrap items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{label}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">
+    {recipient.status === "sent" && recipient.sendEvidence !== "verified" && (
+      <p className="text-sm text-[var(--text-secondary)]">
+        {recipient.sendEvidence === "simulation" ? "This was a simulation. No email went out from this test."
+          : "Check the original mailbox before contacting this venue again. We couldn’t verify the send."}
+      </p>
+    )}
     {manualAt && <span className="text-xs text-[var(--text-muted)]">Manually sent, reported by a member</span>}
     {canManage && manualAt && (confirmRemove
       ? <div className="space-y-2">

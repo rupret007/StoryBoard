@@ -15,7 +15,14 @@ const artistId = "a";
 const prospect = { id: "prospect", artistId, sourceSystem: "ticketmaster", sourceRef: "venue:123",
   sourceMetadata: { discoverySources: { ticketmaster: { mode: "real" } } } };
 const recipient = { id: "recipient", prospect, campaign: { artistId, id: "campaign" } };
-const approvalFor = (to) => ({ payload: { campaign: { recipients: [{ recipientId: recipient.id }] }, drafts: [{ message: { to } }] } });
+const approvalFor = (to, messageId = "19a00123") => ({
+  artistId, status: "executed", actionType: "outbound_email_send_batch",
+  payload: {
+    campaign: { campaignId: recipient.campaign.id, deliveryMode: "send_on_execution", recipients: [{ recipientId: recipient.id }] },
+    drafts: [{ message: { to } }],
+    executionResult: { gmailMode: "real", sent: [{ status: "sent", recipientId: recipient.id, messageId }] }
+  }
+});
 const delivery = { artistId, recipient, approval: approvalFor("buyer@club.live"), status: "sent", sentAt: new Date(), providerMessageId: "19a00123" };
 const reply = { artistId, recipient, providerMessageId: "19a00234", providerThreadId: "19a00123", fromEmail: "buyer@club.live" };
 const show = { artistId, type: "gig", status: "confirmed" };
@@ -64,7 +71,7 @@ test("only real discovery, provider receipts, qualifying gigs and published dest
     bookingCampaignDelivery: [delivery, delivery, { ...delivery, sentAt: null, providerMessageId: "missing" },
       ...["pending", "drafted", "sending", "failed", "unknown"].map((status) => ({ ...delivery, status, providerMessageId: status })),
       ...["mock-sent-1", "unknown", null, "manual:1"].map((providerMessageId) => ({ ...delivery, providerMessageId })),
-      { ...delivery, providerMessageId: "other", approval: approvalFor("buyer@example.com") },
+      { ...delivery, providerMessageId: "other", approval: approvalFor("buyer@example.com", "other") },
       { ...delivery, providerMessageId: "foreign", recipient: { ...recipient, prospect: { ...prospect, artistId: "b" } } }],
     bookingReply: [reply, reply, { ...reply, providerMessageId: "logged:1" }, { ...reply, providerMessageId: "demo-message" },
       { ...reply, providerMessageId: "second", recipient: { ...recipient, id: "demo-recipient" } }],
@@ -174,4 +181,28 @@ test("GET /dashboard/home retains automation, stats and tasks when scorecards re
   assert.deepEqual(result.automation, automation);
   assert.equal(result.stats.pendingApprovals, 2);
   assert.deepEqual(result.tasks, []);
+});
+
+test("a plausible message identifier without an actual provider receipt does not increase the Home total", async () => {
+  const simulated = { ...delivery, providerMessageId: "19a00888", approval: approvalFor("buyer@club.live") };
+  simulated.approval.payload.executionResult = { gmailMode: "mock",
+    sent: [{ status: "sent", recipientId: recipient.id, messageId: simulated.providerMessageId }] };
+  const missing = { ...delivery, providerMessageId: "19a00999", approval: { payload: {} } };
+  const service = new HomeScorecardService({ client: database({ bookingCampaignDelivery: [simulated, missing] }) });
+  assert.equal((await service.read(artistId)).pitchesSent.value, 0);
+});
+
+test("reserved test addresses cannot count as live pitches, including a follow-up", async () => {
+  const deliveries = ["buyer@example.test", "buyer@venue.example.test", "buyer@room.test", "buyer@invalid.invalid",
+    "buyer@example.org", "buyer@club.live"].map((to, i) => {
+    const providerMessageId = "19a003" + i;
+    const approval = approvalFor(to, providerMessageId);
+    if (i % 2 === 0) {
+      approval.payload.followUp = { ...approval.payload.campaign, step: 1 };
+      delete approval.payload.campaign;
+    }
+    return { ...delivery, providerMessageId, approval };
+  });
+  const service = new HomeScorecardService({ client: database({ bookingCampaignDelivery: deliveries }) });
+  assert.deepEqual((await service.read(artistId)).pitchesSent, { state: "available", value: 1 });
 });

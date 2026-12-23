@@ -29,6 +29,9 @@ export const MARKET_PITCH_EVIDENCE = [
   "gmail_draft",
   "manual_report",
   "provider_send",
+  "simulation",
+  "unconfirmed_send",
+  "failed_send",
   "reply",
   "hold",
   "confirmed_booking"
@@ -92,6 +95,8 @@ export type MarketPitchRecord = {
   contactChanged: boolean;
   /** True only when the caller owns both workspaces. Never carries the other workspace. */
   crossBandOverlap: boolean;
+  simulationOn?: string | null;
+  originalMailboxRequired?: boolean;
   deliveryUnconfirmed: boolean;
   sendFailed: boolean;
   campaignClosed: boolean;
@@ -195,6 +200,10 @@ function evidenceStates(records: readonly MarketPitchRecord[]): MarketPitchEvide
     if (record.confirmedBooking) states.add("confirmed_booking");
     if (record.onHold || record.holdExpiresOn) states.add("hold");
     if (record.manualReportOn) states.add("manual_report");
+    if (record.simulationOn) states.add("simulation");
+    if (record.deliveryUnconfirmed || (record.followUpsComplete && !record.providerSentOn && !record.manualReportOn &&
+        (!record.simulationOn || record.gmailDraftOn || record.preparedPitchOn || record.pendingApprovalId))) states.add("unconfirmed_send");
+    if (record.sendFailed) states.add("failed_send");
     if (record.providerSentOn) states.add("provider_send");
     if (record.gmailDraftOn) states.add("gmail_draft");
     if (record.pendingApprovalId) states.add("pending_approval");
@@ -323,6 +332,8 @@ function sourceForAction(records: readonly MarketPitchRecord[], window: MarketPi
       b[key]!.localeCompare(a[key]!) || a.recordId.localeCompare(b.recordId)
     )[0]!;
   }
+  const simulations = records.filter(row => row.simulationOn);
+  if (simulations.length) return primaryRecord(simulations);
   const outside = records.filter(row => outsideWindow(row.targetOn, window));
   return primaryRecord(outside.length ? outside : records);
 }
@@ -375,10 +386,10 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     return base("blocked", "Open the pitch and review the contact before any send.", "The contact on a prepared draft no longer matches the contact on file. Execution must recheck this even if the draft was already approved.", "pending_approval", main.evidenceOn, main.approvalHref ?? main.href);
   }
   if (main.deliveryUnconfirmed) {
-    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", main.evidenceOn ?? main.providerSentOn, main.recipientHref ?? main.href);
+    return base("blocked", "Check the original mailbox before sending another pitch.", "This send is unconfirmed. Look for the message in Sent before you contact the venue again.", "unconfirmed_send", main.evidenceOn, main.recipientHref ?? main.href);
   }
   if (main.sendFailed) {
-    return base("blocked", "Open the pitch and review the failed attempt.", "A provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", main.evidenceOn, main.recipientHref ?? main.href);
+    return base("blocked", "Open the pitch and review the failed attempt.", "The email service reported a failed attempt. Check the address before trying again.", "failed_send", main.evidenceOn, main.recipientHref ?? main.href);
   }
   if (main.crossBandOverlap) {
     return base("blocked", "Resolve the overlap before pitching this mailbox.", "This mailbox matches open or recent outreach in another band you own. That workspace's name and history stay private.", "qualified_prospect", main.evidenceOn, main.href);
@@ -386,8 +397,14 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
   if (main.campaignClosed && !records.some(row => row.providerSentOn || row.manualReportOn || row.pendingApprovalId)) {
     return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", main.evidenceOn, main.recipientHref ?? main.href);
   }
+  if (main.simulationOn && !main.providerSentOn && !main.manualReportOn && !main.gmailDraftOn && !main.preparedPitchOn && !main.pendingApprovalId) {
+    return base("blocked", "Review the test pitch.", "This was a simulation. No email went out from this test.", "simulation", main.simulationOn, main.recipientHref ?? main.href);
+  }
+  if (main.followUpsComplete && !main.providerSentOn && !main.manualReportOn) {
+    return base("blocked", "Check the original mailbox before contacting this venue.", "The follow-up limit was reached. The send history is unconfirmed.", "unconfirmed_send", null, main.recipientHref ?? main.href);
+  }
   if (main.followUpsComplete) {
-    return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", main.providerSentOn ?? main.manualReportOn, main.recipientHref ?? main.href);
+    return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", main.lastSendKind ?? (main.providerSentOn ? "provider_send" : "manual_report"), main.lastSendKind === "manual_report" ? main.manualReportOn : main.providerSentOn ?? main.manualReportOn, main.recipientHref ?? main.href);
   }
 
   const mailbox = records.some(hasAddress);
@@ -423,6 +440,9 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope, 
     if (differentMarket) {
       return base("needs_research", "Check the destination.", "A saved location differs from this market. Confirm where you want to play.", "qualified_prospect", main.evidenceOn, main.href);
     }
+  }
+  if (main.originalMailboxRequired && providerSentOn && !manualLatest) {
+    return base("blocked", "Check the original mailbox for replies.", "The email service recorded this send. BandDuder cannot check that mailbox here.", "provider_send", providerSentOn, main.recipientHref ?? main.href);
   }
   if (pending) {
     if (pending.pendingApprovalStatus === "approved" && scope.sender.state === "disconnected") {
@@ -544,7 +564,7 @@ export function buildMarketPitchDesk(input: MarketPitchDeskInput): MarketPitchDe
       ...decision,
       venueName: source.name,
       states: evidenceStates(records),
-      sender: senderText(scope),
+      sender: source.originalMailboxRequired ? null : senderText(scope),
       stale: stale(evidenceDate, scope.bandLocalDay)
     };
     return action;

@@ -1,3 +1,4 @@
+import { verifiedPitchForMetrics } from "./booking-send-evidence";
 import { createHash } from "node:crypto";
 import {
   learnOutcomes, outcomeBooked, outcomeVenueType, whatsWorking,
@@ -27,12 +28,12 @@ function localParts(at: Date, zone: string) {
 /** Recipient states that show the pitch reached the venue, even when StoryBoard only made a Gmail draft. */
 export const PITCH_REACHED_RECIPIENT_STATUSES = ["sent", "replied", "declined", "booked"] as const;
 /** Delivery states that can stand behind a pitch a person sent from Gmail (draft_only mode). */
-const PERSON_SENT_DELIVERY_STATUSES = ["drafted", "sent", "unknown"] as const;
+const PERSON_SENT_DELIVERY_STATUSES = ["drafted"] as const;
 
 /**
  * This band's sent pitches: one row per recipient (its first sent email),
  * with whether a real reply came back and whether it booked. Read-only.
- * A pitch counts as sent when the delivery was sent, or when StoryBoard made
+ * A pitch counts with a real receipt for a public address, or when StoryBoard made
  * the Gmail draft (draft_only, the default) and the recipient has since been
  * marked sent or answered. A draft still sitting in Gmail is not a pitch.
  */
@@ -40,10 +41,14 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
   const deliveries = await db.bookingCampaignDelivery.findMany({
     where: {
       artistId,
-      recipient: { campaign: { artistId } },
+      approval: { artistId },
+      recipient: { campaign: { artistId }, prospect: { artistId } },
       OR: [
         { status: "sent", sentAt: { not: null } },
-        { status: { in: [...PERSON_SENT_DELIVERY_STATUSES] }, recipient: { status: { in: [...PITCH_REACHED_RECIPIENT_STATUSES] } } }
+        { status: { in: [...PERSON_SENT_DELIVERY_STATUSES] }, recipient: { OR: [
+          { manualSendReportedAt: { not: null } },
+          { campaign: { deliveryMode: "draft_only" }, status: { in: [...PITCH_REACHED_RECIPIENT_STATUSES] } }
+        ] } }
       ]
     },
     // Newest first so the cap drops the oldest pitches, not the recent ones.
@@ -51,13 +56,17 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
     take: OUTCOME_PITCH_LIMIT,
     select: {
       id: true,
+      status: true,
+      providerMessageId: true,
+      approval: { select: { artistId: true, status: true, actionType: true, payload: true } },
       sentAt: true,
       attemptedAt: true,
       updatedAt: true,
       recipient: {
         select: {
           id: true,
-          campaign: { select: { subjectTemplate: true, bodyTemplate: true } },
+          manualSendReportedAt: true,
+          campaign: { select: { id: true, subjectTemplate: true, bodyTemplate: true } },
           prospect: { select: { kind: true, venue: { select: { capacity: true } } } },
           opportunity: { select: { id: true, stage: true, event: { select: { status: true } } } },
           replies: { where: { artistId }, select: { receivedAt: true, intent: true } }
@@ -68,12 +77,15 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
   const seen = new Set<string>();
   const rows: OutcomeRow[] = [];
   // When the pitch went out: the recorded send, else when the Gmail draft was made.
-  const pitchedAt = (delivery: (typeof deliveries)[number]) => delivery.sentAt ?? delivery.attemptedAt ?? delivery.updatedAt;
+  const pitchedAt = (delivery: (typeof deliveries)[number]) => delivery.sentAt ?? delivery.recipient.manualSendReportedAt ?? delivery.attemptedAt ?? delivery.updatedAt;
   const oldestFirst = [...deliveries].sort((a, b) => pitchedAt(a).getTime() - pitchedAt(b).getTime() || a.id.localeCompare(b.id));
   // Walk the window oldest first so each recipient keeps its first sent email.
   for (const delivery of oldestFirst) {
     const recipient = delivery.recipient;
     if (seen.has(recipient.id)) continue;
+    // A failed or simulated row must never consume the first-pitch slot.
+    if (delivery.status === "sent" &&
+        !verifiedPitchForMetrics(delivery, artistId, recipient.campaign.id, recipient.id)) continue;
     seen.add(recipient.id);
     const sentAt = pitchedAt(delivery);
     const subject = recipient.campaign.subjectTemplate.trim();

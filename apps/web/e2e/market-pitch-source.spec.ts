@@ -149,3 +149,125 @@ test("reopening a market lead goes to the right campaign and then the recorded r
   await reopen("reply-" + replyId, "reply");
   expect(external).toEqual([]);
 });
+
+test("Home and the desk keep a verified pitch separate from a test for the same buyer", async ({ page }) => {
+  const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+  const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
+  const added = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId, name: "Satin Avenue " + Date.now() }
+  });
+  expect(added.ok()).toBeTruthy();
+  const { artistId } = await added.json();
+  const headers = { origin, "x-artist-id": artistId };
+  async function save(url: string, data: object, method = "POST") {
+    const response = await page.request.fetch(api + url, { method, headers, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response;
+  }
+  await save("/auth/session/artist", { artistId });
+  await save("/manager/members", { name: "Linked Performer", linkedOperatorId: me.operator.id });
+  const city = "Tulsa";
+  await save("/booking-profile", { homeCity: city, homeRegion: "OK", homeCountry: "US",
+    genres: ["soul"], targetCapacityMin: 80, targetCapacityMax: 350, bookingPitch: "A live soul set." }, "PUT");
+  const name = "Meadow Room";
+  const to = "fixture@meadow.music";
+  const prospect = await (await save("/booking-prospects", { name, kind: "venue", city, status: "qualified" })).json();
+  await save("/booking-prospects/" + prospect.id + "/contact", { contact: { fullName: "Sample Buyer", email: to } }, "PUT");
+  const fixture = createRequire(__filename);
+  const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
+  const { Client } = fixture("pg");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  // Fixture rows only. A saved real-mode receipt is simulated in the test database. No provider call.
+  async function seed(title: string, mode: "mock" | "real") {
+    const campaign = await (await save("/booking-campaigns", { name: title, subjectTemplate: "Opening slot",
+      bodyTemplate: "Hi {{contactName}}", defaultFollowUpDays: 7, deliveryMode: "send_on_execution" })).json();
+    const { id } = await (await save("/booking-campaigns/" + campaign.id + "/recipients", { prospectId: prospect.id })).json();
+    const active = await db.query(`UPDATE "BookingCampaign" SET status = 'active' WHERE id = $1 AND "artistId" = $2`,
+      [campaign.id, artistId]);
+    expect(active.rowCount).toBe(1);
+    const messageId = "fixture-" + id;
+    const payload = {
+      campaign: { campaignId: campaign.id, deliveryMode: "send_on_execution", recipients: [{ recipientId: id }] },
+      drafts: [{ message: { to, subject: title, body: "fixture-only-content" } }],
+      executionResult: { gmailMode: mode, sent: [{ recipientId: id, status: "sent", messageId }] }
+    };
+    const result = await db.query(`WITH member AS (
+      UPDATE "BookingCampaignRecipient" r SET status = 'sent' FROM "BookingCampaign" c
+      WHERE r.id = $1 AND r."campaignId" = c.id AND c.id = $2 AND c."artistId" = $3 RETURNING r.id
+    ), approval AS (
+      INSERT INTO "ApprovalRequest" (id, "artistId", title, status, "actionType", payload, "updatedAt", "executionAttemptedAt")
+      SELECT $4, $3, 'Fictional receipt', 'executed', 'outbound_email_send_batch', $5::jsonb, NOW(), NOW() FROM member RETURNING id
+    ) INSERT INTO "BookingCampaignDelivery"
+      (id, "artistId", "recipientId", "approvalId", status, "providerMessageId", "sentAt", "updatedAt")
+      SELECT $4, $3, $1, id, 'sent', $4, NOW(), NOW() FROM approval`,
+      [id, campaign.id, artistId, messageId, JSON.stringify(payload)]);
+    expect(result.rowCount).toBe(1);
+    return id as string;
+  }
+  const writes: string[] = [];
+  async function capture(target: import("@playwright/test").Locator, suffix: string) {
+    await expect(target).toBeVisible();
+    await target.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(target).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/receipt-" + suffix + ".png", scale: "css" });
+  }
+  await db.connect();
+  try {
+    const spring = await seed("March support", "real");
+    const summer = await seed("Summer festival", "mock");
+    page.on("request", request => {
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method()) &&
+          /booking-|campaign|approval|contact|prospect|pitch|sync/.test(new URL(request.url()).pathname)) writes.push(request.method());
+    });
+    const desk = page.getByTestId("market-pitch-desk");
+    const open = desk.getByRole("link", { name, exact: true });
+    await page.goto("/manager");
+    await expect(open).toHaveAttribute("href", "/booking?tab=campaigns#campaign-recipient-" + spring);
+    await expect(desk).toContainText("Check the original mailbox");
+    await capture(desk, "desk");
+    await open.press("Enter");
+    await expect(page.locator("#campaign-recipient-" + spring)).toBeFocused();
+    const card = (id: string) => page.locator('article[aria-labelledby="campaign-recipient-' + id + '"]');
+    await expect(card(spring).getByText("Sent", { exact: true })).toBeVisible();
+    await capture(card(spring), "spring");
+    await page.goto("/dashboard");
+    const tools = page.getByTestId("home-more-tools");
+    await tools.getByRole("button", { name: "More numbers & tools" }).click();
+    const pitches = tools.getByRole("region", { name: "Who we pitched" });
+    const summerLink = pitches.getByRole("link", { name: /Test only.*Summer festival/ });
+    await expect(pitches.getByRole("link", { name: /Sent.*March support/ })).toBeVisible();
+    await expect(tools.getByTestId("whats-working-summary")).toContainText("1 pitch sent so far");
+    await capture(pitches, "home");
+    expect((await summerLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await summerLink.press("Enter");
+    await expect(page.locator("#campaign-recipient-" + summer)).toBeFocused();
+    await expect(card(summer)).toContainText("No email went out from this test");
+    await capture(card(summer), "test");
+    const broken = await db.query('UPDATE "BookingCampaignDelivery" SET "providerMessageId" = NULL WHERE "recipientId" = $1 AND "artistId" = $2', [spring, artistId]);
+    expect(broken.rowCount).toBe(1);
+    await page.goto("/manager");
+    await expect(desk).toContainText("This send is unconfirmed");
+    await capture(desk, "unknown");
+    await open.press("Enter");
+    await expect(page.locator("#campaign-recipient-" + spring)).toBeFocused();
+    await expect(card(spring)).toContainText("Check Sent");
+    await capture(card(spring), "check");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await capture(card(spring), "desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/manager/market-pitch-desk", route => route.fulfill({
+      status: 403, contentType: "application/json", body: JSON.stringify({ message: "Access unavailable" })
+    }));
+    await page.goto("/manager");
+    await expect(desk.getByRole("alert")).toBeVisible();
+    await expect(desk).not.toContainText(name);
+    await capture(desk, "denied");
+    expect(writes).toEqual([]);
+  } finally {
+    await db.end();
+  }
+});

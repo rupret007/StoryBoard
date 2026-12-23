@@ -130,6 +130,8 @@ test("a declined Gmail write can be prepared again without sending the successfu
   assert.deepEqual(partial.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "sent"]);
   const campaign = await inspect();
   assert.equal(campaign.approvalState.lifecycleStage, "send_rejected");
+  assert.equal(campaign.recipients.find(row => row.status === "sent").sendEvidence, "simulation");
+  assert.doesNotMatch(JSON.stringify(campaign), /executionResult|providerMessageId|"deliveries"/);
   assert.equal(campaign.approvalState.canPrepareReplacement, true);
   const [one, two] = await Promise.all([prepare(), prepare()]);
   assert.notEqual(one.approval.id, first.approval.id);
