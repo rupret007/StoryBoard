@@ -4,6 +4,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Check stream keys, app secrets and database passes in joined, camel, hyphen and underscore forms in both handoffs. Use a backstage pass year as a benign counterexample in video-launch.test.mjs.
+- A slash in a band's display name does not imply a URL. Put matching tribute and genre names alongside URL paths and handle queries in the profile tests.
+
 - Phone keyboards insert smart quotes around credential labels. Exercise quoted passwords, compound passcodes and PIN numbers in both handoffs. Check dress codes, punctuated dates, years and names ending in “key” as ordinary titles in video-launch.test.mjs.
 
 - Spaced equations cannot excuse short passwords, tokens, PINs or door codes. Check both handoffs for those labels alongside ordinary session dates and genres in video-launch.test.mjs.

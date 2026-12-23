@@ -303,7 +303,9 @@ test("labelled short credentials are never copied into either handoff", () => {
   for (const value of ["Wifi pass: abc123", "token: abc123", "pass = abc123", "PIN: 1234", "door code: 4821",
     "code: abc", "session: abc123", "key: a1", "secret: abc123", "client_secret = abc", "PASS = word",
     "Door passcode: 4821", "Wifi passphrase: blue horse", "PIN number: 4821", "pin code is 5821",
-    "“password”: abc", "‘pass code’ = 4821", "PIN: 2027", "Access code 4821", "client_secret: sample"]) {
+    "“password”: abc", "‘pass code’ = 4821", "PIN: 2027", "Access code 4821", "client_secret: sample",
+    "streamKey: ab12-cd34-ef56", "appSecret: 9f8a7b6c5d4e", "stream_key: ab12-cd34-ef56",
+    "appSecret=abc123", "passkey=abc123", "dbpass=abc123", "Stream key: example", "dbPass: example"]) {
     const state = ready();
     state.fields.hook = value;
     assert.ok(ids(state).includes("credentials"), value);
@@ -314,12 +316,23 @@ test("labelled short credentials are never copied into either handoff", () => {
 
 test("a session date, paired genres and a dotted display name are ordinary band details", () => {
   for (const title of ["Jam Session: 12/20/2032", "Session: 2032-12-20", "Live Session: Rock/Metal",
-    "Live Session: 2032", "Jam session: 12/20/2032.", "Turkey: 2027 tour", "Dress code: denim", "The dress code is flannel"]) {
+    "Live Session: 2032", "Jam session: 12/20/2032.", "Turkey: 2027 tour", "Dress code: denim", "The dress code is flannel",
+    "Backstage pass 2027", "Hockey: 2027 tour", "Monkey: 2027 tour"]) {
     const state = ready();
     state.fields.title = title;
     state.copy = draftLaunchCopy(state.fields);
     state.targets.facebook = { intended: "will.i.am", observed: "will.i.am", clear: true };
     assert.deepEqual(ids(state), []);
     assert.ok(launchBrief(state, "owner", now).includes(title));
+  }
+});
+
+test("a slash between profile words is not a link and an actual profile URL still blocks", () => {
+  for (const [label, ok] of [["AC/DC Tribute", true], ["Rock/Pop", true], ["facebook.com/band", false],
+    ["example.org?account", false], ["https://example.org", false], ["@example/path", false]]) {
+    const state = ready();
+    state.targets.facebook = { intended: label, observed: label, clear: true };
+    assert.equal(launchPreflight(state, now).ready, ok, label);
+    assert.equal(Boolean(launchBrief(state, "owner", now)), ok);
   }
 });

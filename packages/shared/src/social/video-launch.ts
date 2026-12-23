@@ -133,22 +133,30 @@ function hasCredential(text: string): boolean {
   const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[“”‘’"']/gu, "");
   // Use a separate label check for passcodes, where even four digits can
   // grant access. Ordinary dress instructions do not name an access code.
-  const normalized = visible.replace(/\bdress[\s-]+code\b/giu, "attire");
+  // Split common config naming conventions before checking the label.
+  // Keep the raw text for provider key and opaque-value tests below.
+  const normalized = visible.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/[_-]+/gu, " ")
+    .replace(/\bdress\s+code\b/giu, "attire")
+    .replace(/\bbackstage pass\s+(?:19|20)\d{2}\b/giu, "backstage admission");
   const access = /\b(?:pass(?:[\s_-]*(?:word|wd|code|phrase))?|pin(?:[\s_-]*(?:number|code))?|pwd|code|otp)(?:\s*[:=]|\s+is\b|\s+#?\d{3,})/iu;
   const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
-  const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+|\bsecret)\s*=|\b(?:key|session)(?:\s*=\S|=)/iu;
+  const configLabel = /\b(?:api|stream|streaming|app|application|client|account|auth|oauth|access|refresh|private|secret|service|db|database|wifi|encryption|signing|session|bot|pass|user|provider)\s*(?:key|secret|pass|password|token|pin|code)(?:\s*[:=]|\s+is\b)/iu;
+  const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+)\s*[:=]|(?:key|secret|pass|session)(?:\s*=\S|=)|\bsecret\s*=/iu;
   // A session title may start with a year, a date or a genre pair.
   // These exceptions do not apply to explicit passwords or keys.
-  const labels = /\b(key|secret|session)(?:[_-][\w-]+)?\s*[:=]\s*([a-z0-9_+./-]+)/giu;
+  const labels = /\b([a-z0-9_-]*?(?:key|secret|session|pass))\s*[:=]\s*([a-z0-9_+./-]+)/giu;
   const opaqueValue = Array.from(visible.matchAll(labels)).some(match => {
     const value = match[2]!.replace(/\.+$/u, "");
-    if (match[1]!.toLowerCase() === "session" &&
+    const label = match[1]!.toLowerCase();
+    if (label !== "key" && label.endsWith("key") && /^(?:19|20)\d{2}$/u.test(value)) return false;
+    if (label === "session" &&
         /^(?:(?:19|20)\d{2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
     return value.length >= 28 || /[0-9_+]/u.test(value) || (value.length >= 8 && /[a-z][A-Z]/u.test(value));
   });
   const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
   const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_])[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
-  return access.test(normalized) || namedAssignment.test(visible) || field.test(visible) || opaqueValue ||
+  return access.test(normalized) || configLabel.test(normalized) || namedAssignment.test(visible) ||
+    field.test(normalized) || opaqueValue ||
     token.test(visible) || providerKey.test(visible);
 }
 
@@ -234,8 +242,8 @@ export function launchPreflight(state: LaunchState, now = Date.now()) {
     // Display names may include dots. A path, URL scheme or handle with a
     // query is not a profile label even if copied identically to both fields.
     const profile = target.intended.normalize("NFKC").trim();
-    if (/(?:www\.|:\/\/|[/?#][\p{L}\p{N}_=%-])/iu.test(profile) ||
-        (profile.startsWith("@") && containsLink(profile))) {
+    if (/(?:www\.|:\/\/|[\p{L}\p{N}]\.[\p{L}\p{N}-]{2,}[/?#])/iu.test(profile.replace(/。/gu, ".")) ||
+        (profile.includes("@") && containsLink(profile))) {
       flag("profile-" + key, label + " needs a name or @handle instead of a link.");
     } else if (!sameProfile(target.intended, target.observed)) {
       flag("profile-" + key, label + " needs matching intended and displayed profiles.");
