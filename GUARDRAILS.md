@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Phone keyboards insert smart quotes around credential labels. Exercise quoted passwords, compound passcodes and PIN numbers in both handoffs. Check dress codes, punctuated dates, years and names ending in “key” as ordinary titles in video-launch.test.mjs.
+
 - Spaced equations cannot excuse short passwords, tokens, PINs or door codes. Check both handoffs for those labels alongside ordinary session dates and genres in video-launch.test.mjs.
 - Matching pasted profile links used to report a mismatch. Use the preflight message beside the fields. Exercise identical links and legitimate dotted display names in the phone and shared launch tests.
 

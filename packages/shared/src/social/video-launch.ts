@@ -130,21 +130,25 @@ function containsLink(text: string): boolean {
 
 // Do not try to guess the end of a secret. A quoted value may contain spaces.
 function hasCredential(text: string): boolean {
-  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  // Always remove explicit labels, even for a short password or access code.
-  // Some music words are also technical labels. Allow ordinary song titles
-  // and equations while rejecting labelled values with token-like structure.
-  const assignment = /(?:\b[a-z][\w-]*_[\w-]+|key|token|password|passwd|pwd|secret|authorization|credential|signature|cookie|bearer|session)["']?(?:\s*=\S|=)/iu;
-  const field = /(?:\bpass|password|passwd|pwd|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|\bpin|\bcode|signature|cookie|bearer)["']?(?:\s*[:=]|\s+is\s+)|\bbearer\s+\S/iu;
-  const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+|secret)["']?\s*=/iu;
-  const labels = /(?:key|secret|session)(?:[_-][\w-]+)?["']?\s*[:=]\s*["']?([a-z0-9_+./-]+)/giu;
-  const opaqueValue = Array.from(visible.matchAll(labels), match => match[1]!).some(value => {
-    if (/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$|^[a-z]+\/[a-z]+$/iu.test(value)) return false;
+  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[“”‘’"']/gu, "");
+  // Use a separate label check for passcodes, where even four digits can
+  // grant access. Ordinary dress instructions do not name an access code.
+  const normalized = visible.replace(/\bdress[\s-]+code\b/giu, "attire");
+  const access = /\b(?:pass(?:[\s_-]*(?:word|wd|code|phrase))?|pin(?:[\s_-]*(?:number|code))?|pwd|code|otp)(?:\s*[:=]|\s+is\b|\s+#?\d{3,})/iu;
+  const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
+  const namedAssignment = /(?:\b[a-z][\w-]*_[\w-]+|\bsecret)\s*=|\b(?:key|session)(?:\s*=\S|=)/iu;
+  // A session title may start with a year, a date or a genre pair.
+  // These exceptions do not apply to explicit passwords or keys.
+  const labels = /\b(key|secret|session)(?:[_-][\w-]+)?\s*[:=]\s*([a-z0-9_+./-]+)/giu;
+  const opaqueValue = Array.from(visible.matchAll(labels)).some(match => {
+    const value = match[2]!.replace(/\.+$/u, "");
+    if (match[1]!.toLowerCase() === "session" &&
+        /^(?:(?:19|20)\d{2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
     return value.length >= 28 || /[0-9_+]/u.test(value) || (value.length >= 8 && /[a-z][A-Z]/u.test(value));
   });
   const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
   const token = /(?:github_pat_|gh[pousr]_|xox[baprs]-|\b(?:sk|rk)[-_])[a-z0-9_-]{8,}|\d{6,}:[a-z0-9_-]{12,}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
-  return assignment.test(visible) || namedAssignment.test(visible) || field.test(visible) || opaqueValue ||
+  return access.test(normalized) || namedAssignment.test(visible) || field.test(visible) || opaqueValue ||
     token.test(visible) || providerKey.test(visible);
 }
 
