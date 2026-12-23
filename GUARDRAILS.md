@@ -57,6 +57,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The latest reminder could override the original thread or leave a stale quick review visible. Pin both the preview and subsequent draft to the original pitch. Recheck both paths in the cadence suite.
 
 ## Duder booking follow-ups
+- Preview only could record an outdated reminder as ready to send. Reuse the approval date check inside the preview transaction and assert a new hold leaves no preview or claim.
+- A market name above an exact generated line made freshly prepared work look stale. Test a custom market heading and keep additional dated text subject to review.
+- A blank line above an empty date slot kept the heading in front of a signature. Cover whitespace between the standalone heading and its token without rewriting saved text.
 - Releasing an earlier hold pushed the reviewed sixth night off the shortlist. Recheck against the complete eligible window and cap only new suggestions and stored evidence at six. Test the unchanged draft through mock execution and a new six-night preview.
 - A custom heading before an empty date placeholder treated the signature as a date. Omit only the standalone empty slot and its heading before rendering. Test that the undated draft still contains the original sign-off and can be approved.
 - A colon or period after a heading made the same template fail repeatedly. Check punctuation with and without additional unreviewed dates before the generated line.

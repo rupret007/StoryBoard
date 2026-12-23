@@ -1202,13 +1202,39 @@ test("reminder dates omit an empty heading before the sign-off in a custom undat
   const artistId = ctx.artist.id;
   await client.artistBookingProfile.update({ where: { artistId }, data: { preferredShowDays: [] } });
   await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { dateWindowStart: null, dateWindowEnd: null } });
-  const bodyTemplate = "Checking in on our inquiry.\nDates to discuss:\n{{openDates}}\nThanks!";
+  const bodyTemplate = "Checking in on our inquiry.\nDates to discuss:\n\n{{openDates}}\nOpen dates we can offer in {{market}}:\n{{openDates}}\nThanks!";
   await client.documentTemplate.create({ data: { artistId, kind: "pitch_followup", name: "Checking in", bodyTemplate } });
   await pitchedVenue(ctx, "Undated Hall");
   const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
   const body = approval.payload.drafts[0].message.body;
-  assert.doesNotMatch(body, /Dates to discuss/);
+  assert.doesNotMatch(body, /Dates to discuss|Open dates we can offer/);
   assert.match(body, /Checking in on our inquiry\.\s+Thanks!/);
   assert.equal((await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id)).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates accept a template heading naming the market above the reviewed list", async t => {
+  const ctx = await reminderWindow(t, "draft_only");
+  const artistId = ctx.artist.id;
+  const bodyTemplate = "Checking in.\nOpen dates we can offer in {{market}}:\n{{openDates}}\nThanks!";
+  await client.documentTemplate.create({ data: { artistId, kind: "pitch_followup", name: "Market", bodyTemplate } });
+  await pitchedVenue(ctx, "Market Hall");
+  const { approvals: [{ approval }] } = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.match(approval.payload.drafts[0].message.body, /Open dates we can offer in Example City:/);
+  assert.equal((await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id)).status, "approved");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("reminder dates stop an execution preview when the calendar has changed", async t => {
+  const ctx = await reminderWindow(t);
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Preview Hall");
+  const id = await preparedAndApproved(ctx, venue);
+  await client.bookingOpportunity.create({ data: { artistId, title: "Later hold", stage: "hold", targetDate: new Date("2027-03-12") } });
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, id, ctx.operator.email,
+    { actorOperatorId: ctx.operator.id, dryRun: true }), /fresh review/);
+  const after = await ctx.approvals.get(artistId, id);
+  assert.equal(after.executionAttemptedAt, null);
+  assert.equal(after.payload.dryRunPreview, undefined);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });

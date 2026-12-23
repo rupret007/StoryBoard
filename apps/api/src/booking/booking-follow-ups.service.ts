@@ -289,7 +289,7 @@ export class BookingFollowUpsService {
       // Remove only a standalone heading and its empty template slot. Do
       // not strip dates or a person's own words from a prepared message.
       const withoutEmptySlot = openDates ? template : template.replace(
-        /^[ \t]*(?:open dates we can offer|(?:a date|dates) to discuss)[ \t:.,?!–—-]*(?:\r?\n[ \t]*)?{{\s*openDates\s*}}[ \t]*(?=\r?$)/gim, "");
+        /^[ \t]*(?:open dates we can offer|(?:a date|dates) to discuss)(?:[ \t]+in[ \t]+{{\s*market\s*}})?[ \t:.,?!–—-]*(?:\r?\n[ \t]*)*{{\s*openDates\s*}}[ \t]*(?=\r?$)/gim, "");
       const { subjectTemplate, bodyTemplate } = splitPitchTemplate("pitch_followup", withoutEmptySlot);
       const values = {
         artistName: artist.name,

@@ -291,6 +291,14 @@ function invalidOutboundPayload(issues: OutboundPayloadIssues, approvalId: strin
   return new BadRequestException(outboundPayloadInvalidMessage(issues));
 }
 
+async function checkReminderDates(tx: Prisma.TransactionClient, artistId: string, now: Date,
+  followUp: NonNullable<ReturnType<typeof parseOutboundPayload>["followUp"]>, drafts: { message: { subject: string; body: string } }[]) {
+  const campaign = await tx.bookingCampaign.findFirst({ where: { id: followUp.campaignId, artistId },
+    select: { id: true, dateWindowStart: true, dateWindowEnd: true } });
+  if (!campaign) throw new BadRequestException("Check the original campaign before approving.");
+  await assertReminderCurrent(tx, artistId, now, campaign, followUp.calendar, drafts.map(draft => draft.message));
+}
+
 export function parseOutboundPayload(payload: unknown, approvalId?: string) {
   const p = outboundEmailBatchPayloadSchema.safeParse(payload);
   if (!p.success) {
@@ -2083,12 +2091,7 @@ export class ApprovalsService {
         const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
         if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
         const { followUp, drafts } = saved.data;
-        if (followUp) {
-          const campaign = await tx.bookingCampaign.findFirst({ where: { id: followUp.campaignId, artistId },
-            select: { id: true, dateWindowStart: true, dateWindowEnd: true } });
-          if (!campaign) throw new BadRequestException("Check the original campaign before approving.");
-          await assertReminderCurrent(tx, artistId, new Date(), campaign, followUp.calendar, drafts.map(draft => draft.message));
-        }
+        if (followUp) await checkReminderDates(tx, artistId, new Date(), followUp, drafts);
       }
       if (await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId)) return SIGNER_CHANGED;
       if (options.send || (execute && approvalRow.actionType === "outbound_email_batch" &&
@@ -2368,6 +2371,7 @@ export class ApprovalsService {
       };
       return this.prisma.client.$transaction(async (tx) => {
         await checkBookingDraft(tx, adapters.gmailReplyTracking);
+        if (followUpContext?.followUp) await checkReminderDates(tx, artistId, now, followUpContext.followUp, followUpContext.drafts);
         const changed = await tx.approvalRequest.updateMany({
           where: {
             id,

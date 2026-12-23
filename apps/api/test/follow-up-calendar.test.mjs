@@ -72,6 +72,8 @@ test("custom headings can coexist with an exact date line but cannot add unrevie
   assert.equal(check("Dates to discuss:\n" + line), true);
   assert.equal(check("Dates to discuss:\n" + line + "\nThanks!"), true);
   assert.equal(check("Dates to discuss:\nJan 15.\n" + line), false);
+  assert.equal(check("Open dates we can offer in Tulsa, OK:\n" + line), true);
+  assert.equal(check("Open dates we can offer in Tulsa on Jan 15:\n" + line), false);
   assert.equal(check("Dates to discuss: Jan 15.\n" + line), false);
   assert.equal(check(line.replace("Feb 29", "Jan 15")), false);
 });

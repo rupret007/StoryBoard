@@ -46,7 +46,14 @@ export function currentReminder(saved: ReminderDates | undefined, current: Remin
       // A heading directly before the reviewed line is harmless. Check the
       // surrounding parts separately so a signature cannot become its value.
       const parts = line ? field.split(line) : [field];
-      if (parts.some(part => /(?:open dates we can offer|(?:a date|dates) to discuss:)[\s\p{P}]*[^\s\p{P}]/iu.test(part))) return false;
+      for (const [index, part] of parts.entries()) {
+        // A market heading before the exact line may contain a place name,
+        // never an additional numeric date or another line of text.
+        const rest = index < parts.length - 1
+          ? part.replace(/(?:^|\n)[ \t]*open dates we can offer in [\p{L}\p{M},.'’ -]+:\s*$/iu, "")
+          : part;
+        if (/(?:open dates we can offer|(?:a date|dates) to discuss:)[\s\p{P}]*[^\s\p{P}]/iu.test(rest)) return false;
+      }
     }
   }
   if (!saved) return !current?.start && !current?.end;
