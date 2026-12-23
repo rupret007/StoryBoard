@@ -3,6 +3,8 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking follow-up recipients
+- A preserved form could take focus from the revision after a failed save and reload. The two-tab test counts the successful PATCH, simulates an outage on the second pitch and verifies focus stays on the refreshed revision with the original text preserved and saving disabled until review.
+- A partially failed batch must preserve a successful recipient's own receipt. The tracked mailbox test in the cadence suite puts a failure first and checks the second address in both preview and preparation.
 - A delayed focus on Recipient took the cursor back from Subject during immediate edits. Focus once when opening the form. The two-tab test in `duder-inline-approval.spec.ts` checks both tabs at each width, the selected field, saved recipient, subject and revision, and the stale tab's unsaved text before approval.
 - Today used an empty approval as proof of a pitch. Give the positive manager-today fixture a matching campaign envelope and separately prove that an empty one offers no reminder or direct preparation.
 - An absent receipt was described as a changed booker. Ask for a mailbox check when proof is missing. The cadence suite invalidates an approved scheduled draft's original receipt, covers two originals and a real draft, and verifies that the blocked claim calls no provider.

@@ -106,8 +106,13 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
   await subject.fill("Another tab");
   await expect(subject).toHaveValue("Another tab");
   await expect(concurrent.getByLabel("Recipient")).toHaveValue("buyer@example.test");
+  const cardUrl = api + "/approvals/" + approval + "/card";
+  let saves = 0;
+  other.on("request", request => {
+    if (request.method() === "PATCH" && request.url() === cardUrl) saves++;
+  });
   const [saved] = await Promise.all([
-    other.waitForResponse(r => r.request().method() === "PATCH" && r.url() === api + "/approvals/" + approval + "/card"),
+    other.waitForResponse(r => r.request().method() === "PATCH" && r.url() === cardUrl),
     concurrent.getByRole("button", { name: "Save revision" }).click()
   ]);
   expect(saved.status()).toBe(200);
@@ -115,6 +120,7 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
     artistId, approvalId: approval, revision: 2, message: { to: "buyer@example.test", subject: "Another tab" }
   });
   await expect(concurrent.getByText(/^Revision 2/)).toBeVisible();
+  expect(saves).toBe(1);
   await other.close();
   await page.bringToFront();
   await card.getByText("Save revision").click();
@@ -142,6 +148,20 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
   const second = await ask(page, 'Show approvals "Second pitch"', "/duder");
   await second.getByText("Edit draft").click();
   await second.getByLabel("Body").fill("Private unsaved band edit");
+  // A failed edit and failed reload hide the form. On recovery the revision
+  // must retain focus even though the form remounts with the unsaved text.
+  const failedCard = "**/approvals/*/card";
+  await page.route(failedCard, route => route.fulfill({ status: 503, json: { message: "Offline" } }));
+  await second.getByRole("button", { name: "Save revision" }).click();
+  await expect(second.getByText(/Could not verify the latest revision/)).toBeVisible();
+  await expect(second.getByLabel("Body")).toHaveCount(0);
+  await page.unroute(failedCard);
+  await second.getByRole("button", { name: "Refresh" }).click();
+  await expect(second.getByLabel("Body")).toHaveValue("Private unsaved band edit");
+  await expect(second.getByRole("heading", { name: /^Revision 1/ })).toBeFocused();
+  await expect(second.getByRole("button", { name: "Save revision" })).toBeDisabled();
+  await expect(second.getByRole("button", { name: "I've reviewed this" })).toBeVisible();
+  if (width === 390) await page.screenshot({ path: screenshots + "/revision-recovered.png" });
   const switcher = page.getByRole("combobox", { name: "Band", exact: true });
   await switcher.selectOption(sourceArtistId);
   await expect(switcher).toHaveValue(sourceArtistId);

@@ -35,7 +35,7 @@ export function InlineApprovalCard({ artistId, approvalId }: { artistId: string;
       {draft ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); void run("edit"); }}>
         <h4 className="font-semibold">Unsaved changes</h4>
         <label className="block">Recipient
-          <input autoFocus className="sb-input min-h-11 w-full" type="email" required maxLength={320} readOnly={card.recipientLocked}
+          <input autoFocus={!needsRefresh} className="sb-input min-h-11 w-full" type="email" required maxLength={320} readOnly={card.recipientLocked}
             disabled={busy} value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })} />
         </label>
         {card.recipientLocked && <p>Recipient locked to the source conversation or campaign.</p>}

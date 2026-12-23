@@ -805,7 +805,7 @@ test("a tracked mailbox needs the actual recipient's send receipt before prepari
   const gmailReplyTracking = { kind: "band", mailboxId: googleMailboxId(accountLabel) };
   await client.integrationConnection.create({ data: { artistId, provider: "google", status: "active", accountLabel, scopes: [] } });
   const expected = [];
-  for (const variant of ["ok", "wrong recipient", "test", "missing result", "duplicate", "missing thread"]) {
+  for (const variant of ["ok", "partial", "wrong recipient", "test", "missing result", "duplicate", "missing thread"]) {
     const venue = await pitchedVenue(ctx, variant);
     const recipientId = venue.recipient.id;
     const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId }, include: { approval: true } });
@@ -819,17 +819,29 @@ test("a tracked mailbox needs the actual recipient's send receipt before prepari
       payload.campaign.recipients.push(payload.campaign.recipients[0]);
       payload.drafts.push(payload.drafts[0]);
     }
-    await client.approvalRequest.update({ where: { id: delivery.approvalId }, data: { payload } });
+    if (variant === "partial") {
+      // The first recipient failed. The second must keep its own address and receipt.
+      const sibling = randomUUID();
+      payload.campaign.recipients.unshift({ ...payload.campaign.recipients[0], recipientId: sibling });
+      payload.drafts.unshift({ message: { to: "failed@example.test", subject: "Another room", body: "Hi" } });
+      payload.executionResult.sent.unshift({ recipientId: sibling, status: "failed" });
+    }
+    await client.approvalRequest.update({ where: { id: delivery.approvalId }, data: {
+      payload, status: variant === "partial" ? "failed" : "executed"
+    } });
     await client.bookingCampaignDelivery.update({ where: { id: delivery.id }, data: {
       providerMessageId: messageId, providerThreadId: variant === "missing thread" ? null : delivery.providerThreadId
     } });
-    if (variant === "ok") expected.push(recipientId);
+    if (variant === "ok" || variant === "partial") expected.push(recipientId);
   }
   const rows = await ctx.followUps.list(artistId, new Date(), ctx.operator.id, true);
-  assert.deepEqual(rows.filter(row => row.due || row.preview).map(row => row.recipientId), expected);
+  assert.deepEqual(rows.filter(row => row.due || row.preview).map(row => row.recipientId).sort(), [...expected].sort());
+  assert.equal(rows.find(row => row.recipientId === expected[1]).preview.to, "partial@example.com");
   const result = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
-  assert.equal(result.prepared, 1);
-  assert.deepEqual(result.approvals[0].recipientIds, expected);
+  assert.equal(result.prepared, 2);
+  assert.deepEqual([...result.approvals[0].recipientIds].sort(), [...expected].sort());
+  const slot = result.approvals[0].recipientIds.indexOf(expected[1]);
+  assert.equal(result.approvals[0].approval.payload.drafts[slot].message.to, "partial@example.com");
 });
 
 test("today's quick review drops a stale thread and the next draft uses only the original thread", async () => {
