@@ -136,8 +136,16 @@ function hasCredential(text: string): boolean {
   // Split common config naming conventions before checking the label.
   // Keep the raw text for provider key and opaque-value tests below.
   const normalized = visible.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/[_-]+/gu, " ")
-    .replace(/\bdress\s+code\b/giu, "attire")
+    .replace(/\b(?:dress|area|zip|postal)\s+codes?\b/giu, "public detail")
+    .replace(/\btime\s+signatures?\b/giu, "meter")
     .replace(/\bbackstage pass\s+(?:19|20)\d{2}\b/giu, "backstage admission");
+  // Check the full label side of every separator. Passwords for a venue
+  // often have several words before the value, or multiple values per label.
+  const sensitiveLabel = /\b(?:pass(?:\s*(?:word|wd|code|phrase))|pwd|pin|code|otp|token|api\s*key|stream\s*key|private\s*key|client\s*secret|credential|authorization)s?\b/iu;
+  if (normalized.split(/[\r\n]/u).some(line => {
+    const separator = Math.max(line.lastIndexOf(":"), line.lastIndexOf("="));
+    return separator >= 0 && sensitiveLabel.test(line.slice(0, separator));
+  })) return true;
   const access = /\b(?:pass(?:[\s_-]*(?:word|wd|code|phrase))?|pin(?:[\s_-]*(?:number|code))?|pwd|code|otp)(?:\s*[:=]|\s+is\b|\s+#?\d{3,})/iu;
   const field = /(?:password|passwd|passcode|passphrase|authorization|credential|(?:api|secret|private|access)[_ -]?key|token|client[_ -]?secret|signature|cookie|bearer)(?:\s*[:=]|\s+is\b)|\bbearer\s+\S/iu;
   const configLabel = /\b(?:api|stream|streaming|app|application|client|account|auth|oauth|access|refresh|private|secret|service|db|database|wifi|encryption|signing|session|bot|pass|user|provider)\s*(?:key|secret|pass|password|token|pin|code)(?:\s*[:=]|\s+is\b)/iu;
@@ -151,7 +159,7 @@ function hasCredential(text: string): boolean {
     const value = match[2]!.replace(/\.+$/u, "");
     const label = match[1]!.toLowerCase();
     const musicHeading = label === "session" || (label !== "key" && label.endsWith("key"));
-    if (musicHeading && /^(?:\d{1,4}s?|\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
+    if (musicHeading && /^(?:\d{1,4}(?:s|st|nd|rd|th)?|take\d{1,3}|\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|[a-z]+\/[a-z]+)$/iu.test(value)) return false;
     return value.length >= 28 || /[0-9_+]/u.test(value) || (value.length >= 8 && /[a-z][A-Z]/u.test(value));
   });
   const providerKey = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-zA-Z0-9_-]{8,}|\bya29\.[\w-]{8,}/u;
@@ -268,10 +276,15 @@ function assistantText(value: string) {
   // an entire field or its remaining sentences when it includes file paths,
   // filenames, assignments, handles, credentials or other technical content.
   function prose(text: string) {
+    // Do not remove arbitrary labels from the character check. Only allow
+    // colon punctuation in a music heading, and a single spaced equation
+    // made of words. Otherwise keep the original strict prose boundary.
+    const punctuation = text.replace(/\b(tour|show|session|video|concert|rehearsal|take|medley|set|live|song|album|release):\s+/giu, "$1 ");
+    const words = /^[\p{L}\p{M}]+(?:[ +\-]+[\p{L}\p{M}]+)+ = [\p{L}\p{M} ]+$/u.test(punctuation)
+      ? punctuation.replace(/[+=]/gu, " ") : punctuation;
     return text.length <= 500 && !hasCredential(text) && !containsLink(text) &&
       !/\.[\p{L}\p{N}]+(?:\b|$)|\d{6,}|(?:\d[\s().-]*){9}|[\p{L}\p{N}]{32,}/u.test(text) &&
-      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(
-        text.replace(/:\s+|\s[+=]\s/gu, " "));
+      /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\s.,!?…'’‘“”"&()–—-]+$/u.test(words);
   }
   const cleaned = scrubCopiedField(raw);
   if (prose(raw) && prose(cleaned)) return cleaned;

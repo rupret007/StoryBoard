@@ -4,6 +4,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Read the whole label before a separator for plural or qualified passwords, PINs and codes. Allow music headings and word equations in assistant text without stripping arbitrary separators. Pair these checks with time signatures, numbered takes and area codes in video-launch.test.mjs.
+
 - Credential qualifiers can follow the label. Require both handoffs to block suffixed stream keys, sessions and tokens even with repeated qualifiers, while allowing numbered session titles, decades and short dates in video-launch.test.mjs.
 
 - Check stream keys, app secrets and database passes in joined, camel, hyphen and underscore forms in both handoffs. Use a backstage pass year as a benign counterexample in video-launch.test.mjs.

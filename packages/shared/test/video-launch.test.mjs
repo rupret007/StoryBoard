@@ -300,7 +300,8 @@ test("the old-word warning names a single word without quoting the whole outside
 });
 
 test("labelled short credentials are never copied into either handoff", () => {
-  for (const value of ["Wifi pass: abc123", "token: abc123", "pass = abc123", "PIN: 1234", "door code: 4821",
+  for (const value of ["Wifi pass: abc123", "token: abc123", "pass = abc123", "PIN: 1234", "Passwords: bluehorse7", "Password for wifi: bluehorse7", "Door codes: 4821",
+    "PINs for the backstage door: 3821", "The password for rehearsal = hello", "door code: 4821",
     "code: abc", "session: abc123", "key: a1", "secret: abc123", "client_secret = abc", "PASS = word",
     "Door passcode: 4821", "Wifi passphrase: blue horse", "PIN number: 4821", "pin code is 5821",
     "“password”: abc", "‘pass code’ = 4821", "PIN: 2027", "Access code 4821", "client_secret: sample",
@@ -319,7 +320,8 @@ test("a session date, paired genres and a dotted display name are ordinary band 
   for (const title of ["Jam Session: 12/20/2032", "Session: 2032-12-20", "Live Session: Rock/Metal",
     "Live Session: 2032", "Jam session: 12/20/2032.", "Turkey: 2027 tour", "Dress code: denim", "The dress code is flannel",
     "Backstage pass 2027", "Hockey: 2027 tour", "Monkey: 2027 tour", "Live Session: 3 songs",
-    "Jam Session: 90s covers", "Studio Session: 12/20", "Whiskey: 2 shots"]) {
+    "Jam Session: 90s covers", "Studio Session: 12/20", "Whiskey: 2 shots", "Session: 2nd take", "Live Session: take2",
+    "Time signature: 7/8", "The time signature is 7/8", "Area Code 512"]) {
     const state = ready();
     state.fields.title = title;
     state.copy = draftLaunchCopy(state.fields);
