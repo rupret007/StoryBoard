@@ -230,7 +230,8 @@ test("isolation probe: a post published for band A never shows up under band B's
       postId: post.id, adapterMode: "real", voiceKey: "unknown", mediaUrl: media.publicUrl, mediaKind: "photo",
       mediaBinding: { id: media.id, version: media.updatedAt.getTime(), byteSize: media.byteSize, mediaType: media.mimeType, storageKey: media.storageKey },
       targets: [{ targetId: target.id, platform: "facebook", enabled: true, caption: target.caption, tags: [], includeFacebookEvent: false,
-        accountExternalId: accountA.externalAccountId, accountLabel: accountA.accountLabel, accountVoiceKey: "unknown" }]
+        accountExternalId: accountA.externalAccountId, accountLabel: accountA.accountLabel, accountVoiceKey: "unknown",
+        accountAdapterMode: accountA.adapterMode }]
     }
   } });
   const claimed = await client.approvalRequest.update({ where: { id: approval.id }, data: {
@@ -255,6 +256,12 @@ test("isolation probe: a post published for band A never shows up under band B's
       artistId: bandA.id, aggregateType: "ApprovalRequest", aggregateId: approval.id, action: "approval.approved",
       actorOperatorId: owner.id, metadata: { ownerApproved: true }
     } });
+    // A band-wide live mode does not authorize a destination on an older snapshot.
+    const legacy = structuredClone(claimed);
+    delete legacy.approvedSnapshot.payload.targets[0].accountAdapterMode;
+    await assert.rejects(execution.executeApproved(bandA.id, approval.id, { label: owner.email, operatorId: owner.id }, legacy),
+      /Account posting mode changed or needs a fresh review/);
+    assert.equal(graphCalls.length, 0, "a legacy snapshot cannot start a live request");
     // Even a valid approval cannot be redirected to another band's account.
     await client.socialPostTarget.update({ where: { id: target.id }, data: { accountId: accountB.id } });
     await assert.rejects(execution.getPost(bandA.id, post.id), /Social post not found/);
