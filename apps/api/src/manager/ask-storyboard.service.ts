@@ -239,14 +239,16 @@ export class AskStoryBoardService {
       const matches = await opportunityDatesConflicts(this.prisma.client, artistId,
         dates.map(date => ({ date, city })), now, { includeBookingSource: true });
       // Project references only. Never put titles, musician names or other bands in the plan.
+      const scope = "planBand=" + encodeURIComponent(artistId);
       const nights = dates.map((date, index) => {
         const sources = new Map<string, BookingCalendarSource>();
         for (const { kind, href, booking } of matches[index]!) {
           const id = booking && encodeURIComponent(booking.id);
           const source: BookingCalendarSource = {
             kind: booking?.confirmed ? "confirmed" : kind === "show" && href === "/calendar" ? "busy" : kind,
-            href: id ? "/booking?opportunity=" + id + "#opportunity-" + id :
-              kind === "time_off" ? "/operations?tab=events#time-off" : href === "/calendar" ? null : href
+            href: id ? "/booking?opportunity=" + id + "&" + scope + "#opportunity-" + id :
+              kind === "time_off" ? "/operations?tab=events&" + scope + "#time-off" :
+              href === "/calendar" ? null : href + "?" + scope
           };
           sources.set(source.kind + source.href, source);
         }

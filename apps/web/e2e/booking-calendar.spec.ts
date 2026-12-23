@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
 
-test("Hey Duder checks just the requested nights without sending edits or reviving stale sources", async ({ page }) => {
+test("Hey Duder checks just the requested nights without sending edits or reviving stale sources", async ({ page, context }) => {
+  test.setTimeout(100000);
   const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
   const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
   await page.goto(api + "/auth/dev/login");
@@ -60,8 +61,8 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     await expect(calendar).toContainText("2 nights need review");
     await expect(links).toHaveCount(2);
     await expect(links.first()).toHaveAccessibleName(/Show on Fri/);
-    await expect(links.first()).toHaveAttribute("href","/operations/events/"+show);
-    await expect(links.last()).toHaveAttribute("href","/booking?opportunity="+hold+"#opportunity-"+hold);
+    await expect(links.first()).toHaveAttribute("href","/operations/events/"+show+"?planBand="+artistId);
+    await expect(links.last()).toHaveAttribute("href","/booking?opportunity="+hold+"&planBand="+artistId+"#opportunity-"+hold);
     for (const source of await links.all()) {
       await expect(source).toHaveAttribute("target","_blank");
       const box = await source.boundingBox();
@@ -119,7 +120,7 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     await save("/members/unavailability", {bandMemberId:member.id, startsOn:date(first+14), endsOn:date(first+14)});
     await button("Recheck").click();
     const away = calendar.getByRole("link",{name:/Time off on Fri/});
-    await expect(away).toHaveAttribute("href","/operations?tab=events#time-off");
+    await expect(away).toHaveAttribute("href","/operations?tab=events&planBand="+artistId+"#time-off");
     await expect(panel).not.toContainText("Private player");
     const opened = page.waitForEvent("popup");
     await away.click();
@@ -127,6 +128,59 @@ test("Hey Duder checks just the requested nights without sending edits or revivi
     await expect(record.locator("#time-off")).toContainText("Private player");
     await record.close();
     await expect(draft).toHaveValue("Private Tulsa edit");
+    // Both bands are authorized. Links from the draft must still guard against the wrong workspace.
+    const alternate = await page.request.post(api + "/onboarding/additional-artist", {
+      headers:{origin}, data:{sourceArtistId:artistId, name:"Daylight Atlas "+Date.now()}
+    });
+    expect(alternate.ok()).toBe(true);
+    const second = (await alternate.json()).artistId;
+    const addOther = async (path:string,data:object) => {
+      const response = await page.request.post(api+path,{headers:{origin,"x-artist-id":second},data});
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const player = await addOther("/manager/members",{name:"Daylight player"});
+    await addOther("/members/unavailability",{bandMemberId:player.id,startsOn:date(first+14),endsOn:date(first+14)});
+    await db.query('INSERT INTO "BookingOpportunity" (id,"artistId",title,stage,"targetDate","updatedAt") VALUES ($1,$2,$3,$4,$5,NOW())',
+      ["other-"+second,second,"Daylight private offer","offer",date(first+7)]);
+    await save("/auth/session/artist", { artistId });
+    const band = (tab: typeof page) => tab.getByRole("combobox",{name:"Band",exact:true});
+    await expect(band(page)).toHaveValue(artistId);
+    const otherTab = await context.newPage();
+    await otherTab.goto("/summary");
+    await expect(band(otherTab)).toHaveValue(artistId);
+    await band(otherTab).selectOption(second);
+    await expect(band(otherTab)).toHaveValue(second);
+    await expect(otherTab.getByRole("heading",{name:"What worked this month"})).toBeVisible();
+    await page.bringToFront();
+    await expect(band(page)).toHaveValue(artistId);
+    expect((await (await page.request.get(api+"/auth/me")).json()).currentArtistId).toBe(second);
+    for (const label of ["Time off","Hold","Show"]) {
+      const opened = page.waitForEvent("popup");
+      await calendar.getByRole("link",{name:new RegExp("^"+label+" on ")}).click();
+      const record = await opened;
+      try {
+        await record.waitForLoadState("load");
+        const mismatch = record.getByRole("heading",{name:"This link is for another band"});
+        const body = record.locator("body");
+        await expect(mismatch).toBeVisible();
+        const content = await body.innerText();
+        await record.screenshot({path:"e2e-artifacts/mobile-390/source-"+label.split(" ")[0]!.toLowerCase()+".png"});
+        expect(content).not.toMatch(/Daylight player|Daylight private offer/);
+        await expect(band(record)).toHaveValue(second);
+        await expect(record.locator("main")).toContainText("Evening Parade");
+        await expect(record.locator("#time-off")).toHaveCount(0);
+        await expect(record.locator("#opportunity-other-"+second)).toHaveCount(0);
+        if (label === "Show") {
+          await band(record).selectOption(artistId);
+          await expect(record.getByRole("heading",{name:"Private show",exact:true})).toBeVisible();
+        }
+      } finally {
+        await record.close();
+      }
+      await expect(draft).toHaveValue("Private Tulsa edit");
+    }
+    await otherTab.close();
     await page.route("**/manager/ask/calendar", route => route.fulfill({status:503,json:{}}), {times:1});
     await button("Recheck").click();
     await expect(calendar).toContainText("Couldn’t check dates");

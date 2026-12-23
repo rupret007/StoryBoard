@@ -276,8 +276,8 @@ test("private calendar checks use one batch, multiple sources on one night and n
   assert.equal(calendar.city, "Oklahoma City");
   assert.equal(calendar.nights.length, 8);
   assert.deepEqual(calendar.nights[0], {date:"2027-03-05",sources:[
-    {kind:"show",href:"/operations/events/gig-1"},
-    {kind:"hold",href:"/booking?opportunity=hold-id#opportunity-hold-id"}
+    {kind:"show",href:"/operations/events/gig-1?planBand=one"},
+    {kind:"hold",href:"/booking?opportunity=hold-id&planBand=one#opportunity-hold-id"}
   ]});
   assert.deepEqual(calendar.nights[1], {date:"2027-03-06",sources:[]});
   assert.equal(calendar.nights[2].sources[0].kind,"offer");
@@ -350,7 +350,7 @@ test("only a band's own time off links to operations, shared and travel conflict
   assert.deepEqual(result.nights.slice(0,3),[
     {date:"2027-03-05",sources:[{kind:"busy",href:null}]},
     {date:"2027-03-06",sources:[{kind:"travel",href:null}]},
-    {date:"2027-03-12",sources:[{kind:"time_off",href:"/operations?tab=events#time-off"}]}
+    {date:"2027-03-12",sources:[{kind:"time_off",href:"/operations?tab=events&planBand=one#time-off"}]}
   ]);
   assert.doesNotMatch(JSON.stringify(result),/sibling|Private|\/calendar/);
 });
