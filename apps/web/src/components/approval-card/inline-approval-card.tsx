@@ -1,6 +1,5 @@
 "use client";
 
-import { useRef } from "react";
 import { ApprovalEmailPreview } from "@/app/(app)/approvals/approval-email-preview";
 import { GuardrailFindings } from "./guardrail-badge";
 import { useApprovalDecision } from "./use-approval-decision";
@@ -19,7 +18,6 @@ function mailboxLabel(mailbox: string) {
 
 export function InlineApprovalCard({ artistId, approvalId }: { artistId: string; approvalId: string }) {
   const { card, draft, setDraft, busy, notice, run, heading, history, toggleHistory, needsRefresh, acknowledgeRefresh } = useApprovalDecision(artistId, approvalId);
-  const recipient = useRef<HTMLInputElement>(null);
   const blocked = !card || !["warn", "pass"].includes(card.report?.verdict) || Boolean(card?.mailboxChanged);
   return <section aria-label="Review email" className="min-w-0 space-y-3 rounded-[var(--radius-lg)] border border-[var(--border)] p-3 text-sm wrap-anywhere">
     <h3 tabIndex={-1} ref={heading} className="scroll-mt-24 font-semibold" aria-live="polite">
@@ -37,7 +35,7 @@ export function InlineApprovalCard({ artistId, approvalId }: { artistId: string;
       {draft ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); void run("edit"); }}>
         <h4 className="font-semibold">Unsaved changes</h4>
         <label className="block">Recipient
-          <input ref={recipient} className="sb-input min-h-11 w-full" type="email" required maxLength={320} readOnly={card.recipientLocked}
+          <input autoFocus className="sb-input min-h-11 w-full" type="email" required maxLength={320} readOnly={card.recipientLocked}
             disabled={busy} value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })} />
         </label>
         {card.recipientLocked && <p>Recipient locked to the source conversation or campaign.</p>}
@@ -54,7 +52,7 @@ export function InlineApprovalCard({ artistId, approvalId }: { artistId: string;
           <button type="button" className={secondary} disabled={busy} onClick={() => { setDraft(undefined); heading.current?.focus(); }}>Discard changes</button>
         </div>
       </form> : <div className="flex flex-wrap gap-2">
-        {card.canEdit && <button className={secondary} disabled={busy || needsRefresh} onClick={() => { setDraft(card.message); requestAnimationFrame(() => recipient.current?.focus()); }}>Edit draft</button>}
+        {card.canEdit && <button className={secondary} disabled={busy || needsRefresh} onClick={() => setDraft(card.message)}>Edit draft</button>}
         {card.canDecide && <>
           <button className={secondary} disabled={busy || blocked || needsRefresh} onClick={() => void run("approve")}>Approve only</button>
           {card.canSend && <button className="sb-btn-primary min-h-11" disabled={busy || blocked || needsRefresh} onClick={() => void run("approve_and_send")}>Approve &amp; Send</button>}

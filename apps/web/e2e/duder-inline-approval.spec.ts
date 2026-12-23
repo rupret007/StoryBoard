@@ -66,12 +66,15 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
   await card.getByLabel("Email checks").evaluate(el => el.scrollIntoView({ block: "center" }));
   await capture("guardrail-blocked");
   const other = await context.newPage();
+  await other.setViewportSize({ width, height: 844 });
   await other.goto("/approvals");
   const queued = other.locator("#approval-" + approval);
   await expect(queued.getByText(/^Blocked ·/)).toBeVisible();
   await expect(queued.getByRole("button", { name: "Approve only" })).toBeDisabled();
   const concurrent = await ask(other, "Draft a follow-up for The Pet Shop", "/duder");
+  await page.bringToFront();
   await card.getByText("Edit draft").click();
+  await expect(card.getByLabel("Recipient")).toBeFocused();
   await card.getByLabel("Recipient").fill("booking@example.test");
   await card.getByLabel("Subject").fill("Opening in OKC");
   await card.getByLabel("Body").fill(fixed.body);
@@ -83,11 +86,37 @@ for (const width of [390, 1280]) test(`inline Pet Shop review at ${width}px`, as
     expect(bounds?.width).toBeGreaterThanOrEqual(44);
   }
   await capture("inline-card-edit");
+  await other.bringToFront();
+  // Select Subject as soon as the form opens, before the next paint.
+  // Delayed initial focus must never redirect typing to the recipient.
+  await concurrent.evaluate(region => {
+    const observer = new MutationObserver(() => {
+      const subject = Array.from(region.querySelectorAll("label"))
+        .find(label => label.textContent?.trim() === "Subject")?.control;
+      if (!subject) return;
+      observer.disconnect();
+      subject.focus();
+    });
+    observer.observe(region, { childList: true, subtree: true });
+  });
   await concurrent.getByText("Edit draft").click();
-  await concurrent.getByLabel("Subject").fill("Another tab");
-  await concurrent.getByText("Save revision").click();
+  await other.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const subject = concurrent.getByLabel("Subject");
+  await expect(subject).toBeFocused();
+  await subject.fill("Another tab");
+  await expect(subject).toHaveValue("Another tab");
+  await expect(concurrent.getByLabel("Recipient")).toHaveValue("buyer@example.test");
+  const [saved] = await Promise.all([
+    other.waitForResponse(r => r.request().method() === "PATCH" && r.url() === api + "/approvals/" + approval + "/card"),
+    concurrent.getByRole("button", { name: "Save revision" }).click()
+  ]);
+  expect(saved.status()).toBe(200);
+  expect(await saved.json()).toMatchObject({
+    artistId, approvalId: approval, revision: 2, message: { to: "buyer@example.test", subject: "Another tab" }
+  });
   await expect(concurrent.getByText(/^Revision 2/)).toBeVisible();
   await other.close();
+  await page.bringToFront();
   await card.getByText("Save revision").click();
   await expect(card.getByText(/Updated to revision 2.*review before approving/)).toBeVisible();
   await expect(card.getByLabel("Body")).toHaveValue(fixed.body);

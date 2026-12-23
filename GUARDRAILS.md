@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking follow-up recipients
+- A delayed focus on Recipient took the cursor back from Subject during immediate edits. Focus once when opening the form. The two-tab test in `duder-inline-approval.spec.ts` checks both tabs at each width, the selected field, saved recipient, subject and revision, and the stale tab's unsaved text before approval.
 - Today used an empty approval as proof of a pitch. Give the positive manager-today fixture a matching campaign envelope and separately prove that an empty one offers no reminder or direct preparation.
 - An absent receipt was described as a changed booker. Ask for a mailbox check when proof is missing. The cadence suite invalidates an approved scheduled draft's original receipt, covers two originals and a real draft, and verifies that the blocked claim calls no provider.
 - Direct ESLint checks found implicit process globals in the cadence and do-not-contact fixtures. Keep the explicit Node import alongside the isolated database check and run the no-undef rule on both test files.
