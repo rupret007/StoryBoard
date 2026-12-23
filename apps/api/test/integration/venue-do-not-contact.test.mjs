@@ -1,3 +1,4 @@
+import process from "node:process";
 import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";

@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Booking follow-up recipients
+- Direct ESLint checks found implicit process globals in the cadence and do-not-contact fixtures. Keep the explicit Node import alongside the isolated database check and run the no-undef rule on both test files.
 - A replacement contact inherited the former booker's thread before preparation, even when the old address was suppressed. Require the same normalized address in the original campaign slot and current band contact. Exercise both delivery modes, a mixed selection and a new contact record for the same mailbox in `booking-follow-up-cadence.test.mjs`.
 - A saved approval and current contact could agree while the original pitch differed. Recheck the original address and thread before claiming a draft or send. Verify unchanged counters, pending deliveries and zero provider calls in the cadence suite.
 - A wrong result or simulation could qualify a tracked reminder. Match the original recipient, campaign and provider receipt. Preserve isolated mock drafts only on the mock adapter. The cadence suite checks missing, duplicate and mismatched evidence, including an adapter change before review.
