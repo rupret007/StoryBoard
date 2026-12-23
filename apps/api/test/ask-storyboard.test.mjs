@@ -1094,3 +1094,13 @@ test("explicit unsupported reply windows ask for a correction without querying u
   assert.ok(audits.every(audit => !audit.metadata.question && !audit.metadata.answer));
   assert.deepEqual(askIntent("Hey, Duder! Who hasn't answered in 2 weeks?"), { kind:"silence", days:14 });
 });
+
+test("reply windows without a count never go to overview or silently substitute a week", () => {
+  for (const q of ["Who hasn't answered in the last week?", "Who hasn't answered this past week?", "Who hasn't answered over the past week?"]) {
+    assert.deepEqual(askIntent(q), { kind: "silence", days: 7 }, q);
+  }
+  for (const q of ["Who hasn't answered in the last month?", "Which venues haven't replied in the last month?",
+    "Who hasn't replied in the past year?", "Which venues haven't replied in more than two weeks?"]) {
+    assert.deepEqual(askIntent(q), { kind: "clarify_window" }, q);
+  }
+});

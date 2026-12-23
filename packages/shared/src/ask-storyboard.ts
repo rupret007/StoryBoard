@@ -1,3 +1,4 @@
+import { stripDuderGreeting } from "./booking-request";
 import type { ApprovalCardReference } from "./approval-card";
 import { z } from "zod";
 
@@ -25,16 +26,27 @@ export type AskStoryBoardAnswer = {
   mode: "deterministic" | "openai";
 };
 
-/** A short continuation of the current unanswered-pitch question. No new action or subject. */
-export function pitchWindowDays(input: string): number | "clarify" | null {
-  const text = input.trim().toLowerCase().replace(/\s+/g, " ");
-  const count = /^(?:what about |how about |make it )?(?:(?:the )?(?:last|past) )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)[?!.]?$/i.exec(text);
-  if (!count) return null;
-  const number = count[1]!;
-  const unit = count[2]!;
-  if (!/^(day|week)/.test(unit)) return "clarify";
+/** Use the same trailing duration for a first pitch question and its short follow-up. */
+export function pitchWindow(input: string) {
+  const text = stripDuderGreeting(input).toLowerCase().replace(/\s+/g, " ").replace(/[?!.]+$/, "").trim();
+  const match = /(?:^| )(?:(?:in|for|after|over) )?(?:((?:(?:the|this) )?(?:last|past)|more than|at least) )?(?:([a-z]+|[+-]?\d+(?:\.\d+)?) )?(days?|weeks?|months?|years?)$/.exec(text);
+  if (!match) return null;
+  const subject = text.slice(0, match.index);
+  const [, modifier, count, unit] = match;
+  // "The last week" implies one. A month has no fixed day count. Never guess a strict cutoff.
+  const implied = modifier && /(?:last|past)$/.test(modifier) && (unit === "week" || unit === "day");
+  const number = count ?? (implied ? "one" : "");
   const words = ["a","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
   const amount = number === "a" ? 1 : /^\d+$/.test(number) ? Number(number) : words.indexOf(number);
-  const days = amount * (unit.startsWith("week") ? 7 : 1);
-  return days >= 1 && days <= 365 ? days : "clarify";
+  const days = amount * (unit?.startsWith("week") ? 7 : 1);
+  if (modifier === "more than" || !unit || !/^(day|week)/.test(unit) || days < 1 || days > 365) {
+    return { subject, days: "clarify" as const };
+  }
+  return { subject, days };
+}
+
+/** Only carry the topic when there is no new question or action. */
+export function pitchWindowDays(input: string): number | "clarify" | null {
+  const window = pitchWindow(input);
+  return window && ["", "what about", "how about", "make it"].includes(window.subject) ? window.days : null;
 }

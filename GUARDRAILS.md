@@ -3,6 +3,7 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Hey Duder
+- “The last week” lost the topic without an explicit number. Share duration parsing between initial and follow-up questions. Test a single implied week, a day, unsupported months and years, strict cutoffs and unrelated actions. Verify a month correction makes no new request on the phone.
 - Addressing “Duder,” directly could expose a private request to general lookup. Verify bare greetings get the same private plan and metadata-only audit as “Hey Duder”.
 - A greeted request to post omitted the no-post message. Apply the same greeting cleanup to the status answer and test the refusal with zero writes and zero model calls.
 - “In the last two months” silently used seven days. Test last and past windows on the first question and the correction. Hide the previous Home result on invalid input while preserving the topic so the next correction works.

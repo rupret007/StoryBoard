@@ -109,6 +109,10 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await expect(panel.getByRole("alert")).toContainText("365");
     await expect(panel).toContainText("14 days old");
     expect(calls).toEqual(Array(4).fill("/manager/ask"));
+    await input.fill("What about the last month?");
+    await input.press("Enter");
+    await expect(panel.getByRole("alert")).toContainText("365");
+    expect(calls).toEqual(Array(4).fill("/manager/ask"));
     await input.fill("What about 1000 days?");
     await input.press("Enter");
     await expect(panel.getByRole("alert")).toContainText("365");

@@ -601,3 +601,16 @@ test("Hey Duder revises just the stated part of this private plan", () => {
   }
   assert.equal(shared.reviseBookingRequest({ ...goal, limited: true }, "Saturdays only"), null);
 });
+
+test("reply follow-ups accept an implied single week and clarify ambiguous windows", () => {
+  for (const value of ["What about the last week?", "How about the past week?", "Duder, what about last week?", "in the past week"]) {
+    assert.equal(shared.pitchWindowDays(value), 7, value);
+  }
+  assert.equal(shared.pitchWindowDays("the past day"), 1);
+  for (const value of ["What about the last month?", "past year", "last months", "more than two weeks", "the past 0 days"]) {
+    assert.equal(shared.pitchWindowDays(value), "clarify", value);
+  }
+  for (const value of ["Post next week", "Draft a follow-up in 3 days", "What about our show last week?"]) {
+    assert.equal(shared.pitchWindowDays(value), null, value);
+  }
+});

@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { stripDuderGreeting, pitchWindowDays, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { stripDuderGreeting, pitchWindow, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -80,9 +80,9 @@ export function askIntent(question: string): AskIntent {
   // Invite and reply reads stay ahead of rehearsal and task lookups.
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
   const waitingForReply = /^(?:who (?:hasn't|has not) (?:answered(?: us| me)?|(?:got|gotten) back to (?:us|me))|who (?:are we|am i) waiting to hear back from)(?: yet)?$/i;
-  const period = / (?:in|for|after|over) (?:(?:the )?(?:last|past) )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)$/i.exec(value);
-  const windowDays = period ? pitchWindowDays(period[1] + " " + period[2]) : null;
-  const subject = period && windowDays !== null ? value.slice(0, period.index) : value;
+  const period = pitchWindow(value);
+  const windowDays = period?.days;
+  const subject = period?.subject ?? value;
   if (waitingForReply.test(subject) || /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
     if (windowDays === "clarify") return { kind: "clarify_window" };
     const days = windowDays ?? Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
