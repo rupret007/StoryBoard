@@ -653,14 +653,23 @@ Every stored OAuth secret (`IntegrationConnection.encryptedSecrets.blob`,
 
 **Roll back**
 
-- Deploy the previous API and web. Leave the columns. The previous code ignores
-  them and reads every row, because no enum value was added. It shows scheduled
-  and unlisted videos as private uploads.
-- A rollback does not cancel a schedule. YouTube still publishes at the saved
-  time. Cancel it in YouTube Studio.
-- Drafts approved but not carried out with a release choice fail validation on
-  the previous API. Reject them and draft again.
-- `integrationsPaused` for a band stops releases and checks without a deploy.
+- First pause new executions for affected bands and account for in-flight
+  attempts. The band switch `integrationsPaused` stops new releases and
+  provider checks. It does not hide data returned by older read endpoints.
+- Preserve the three columns, claims and logs. Check for non-null
+  `youtubeRelease`, `youtubeReceipt` or `youtubeSourceTargetId` before
+  reverting. With no release activity, roll back the API and web together.
+- If any release data exists, retain the current API protections or restrict
+  access to Social, approval and related read endpoints until a compatible
+  fix is ready. The earlier API exposes video IDs to members on private and
+  unlisted results, treats schedules as private uploads and cannot protect
+  against another release of a claimed source. A schema-compatible rollback
+  alone is unsafe. Check read responses before restoring access.
+- YouTube still publishes a confirmed schedule at the saved time. Inspect it
+  in Studio. Changing or cancelling it requires separate owner authorization.
+  Never retry an upload to recover a missing receipt.
+- Older code rejects approved payloads containing new release fields. Keep
+  those approvals held for review after restoring a compatible version.
 
 **Uncertain result.** Use **Check YouTube** on the Social page. Do not draft
 another upload first. Checks require a recorded video ID. If that was lost,
