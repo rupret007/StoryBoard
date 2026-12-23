@@ -331,14 +331,18 @@ export function AskManagerDrawer({
               Read only. You can look through this band. An owner or member asks the manager and confirms any change.
             </p>
           ) : null}
-          {booking && asking ? (
+          {booking && asking && artistId ? (
             <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-2">
               {draft && <div role="status" className="mb-3 rounded-lg border border-[var(--border)] p-3 text-sm wrap-anywhere">
                 <p className="font-semibold">Next question</p>
                 <p>{draft}</p>
                 <p className="text-[var(--text-secondary)]">Close the plan to return to this question.</p>
               </div>}
-              <BookingRequestEditor plan={booking.plan} bandName={booking.plan.bandName} original={booking.original}
+              <BookingRequestEditor artistId={artistId} onDenied={() => {
+                  setBooking(null);
+                  setDraft("");
+                  setError("I can’t verify access to this band. Reload the page to check your access.");
+                }} plan={booking.plan} bandName={booking.plan.bandName} original={booking.original}
                 close={() => {
                   setDraft(current => current || booking.original);
                   setBooking(null);

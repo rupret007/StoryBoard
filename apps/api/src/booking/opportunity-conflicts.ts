@@ -8,7 +8,7 @@ import { sharedMemberBusy, sharedMemberTravelBusy } from "./shared-member-busy";
 
 type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "managerSettings" |
   "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember" | "artistBookingProfile">>;
-type Conflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string; href: string };
+type Conflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string; href: string; booking?: { id: string; confirmed: boolean } };
 /** city: where the new date would be. When left out, the excluded opportunity's venue city is used. */
 type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string; city?: string | null };
 
@@ -37,7 +37,7 @@ export async function assertShowDateReviewed(
   return conflicts.map(({ kind }) => kind);
 }
 
-export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[], now = new Date()) {
+export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[], now = new Date(), options?: { includeBookingSource: true }) {
   const dates = [...new Set(inputs.map(({ date }) => date))];
   if (!dates.length) return [];
   // Query only windows around requested days, even when target dates are years apart.
@@ -113,7 +113,8 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       ...otherBandsTravel.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
       ...matches.shows.filter((show) => show.id !== excludeEventId && (!excludeOpportunityId || show.opportunityId !== excludeOpportunityId))
         .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
-      ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ stage, title }) => ({
+      ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ id, stage, title }) => ({
+        ...(options?.includeBookingSource && { booking: { id, confirmed: stage === "confirmed" } }),
         kind: stage === "hold" ? "hold" as const : "offer" as const,
         label: `${title} (${bookingStageLabel(stage)})`, href: "/booking"
       })),

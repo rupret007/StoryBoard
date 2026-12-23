@@ -1,0 +1,94 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { bandDay, bandDayLabel, type BookingCalendar, type BookingCalendarSource, type BookingRequest } from "@storyboard/shared";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
+
+const reason: Record<BookingCalendarSource["kind"], string> = {
+  show: "Show", hold: "Hold", offer: "Offer", confirmed: "Booked", time_off: "Time off",
+  busy: "Shared member busy", travel: "Check travel"
+};
+
+export function BookingCalendarCheck({ artistId, request, city, dates, calendar, setCalendar, onDenied, edited }: {
+  artistId: string; request: BookingRequest; city: string; dates: string[];
+  calendar: BookingCalendar | null | undefined;
+  setCalendar: (value: BookingCalendar | null | undefined) => void;
+  onDenied: () => void;
+  edited: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  // A local correction may narrow a check but never extend it. Expire it on the band's clock.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const timer = window.setInterval(tick, 30000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+  const current = calendar && calendar.city === city && bandDay(now, calendar.zone) === calendar.today
+    && dates.every(day => calendar.nights.some(night => night.date === day));
+  const nights = current ? calendar.nights.filter(night => dates.includes(night.date)) : [];
+  const flagged = nights.filter(night => night.sources.length);
+  const quiet = nights.filter(night => !night.sources.length);
+  const count = flagged.length;
+
+  async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    setCalendar(undefined);
+    const { month, year, days, slot } = request;
+    try {
+      const result = await scopedApiFetch(artistId)<{ calendar: BookingCalendar | null }>("/manager/ask/calendar", {
+        method: "POST", json: { city, month, year, days, slot }, signal: AbortSignal.timeout(20000)
+      });
+      if (active.current) {
+        setNow(new Date());
+        setCalendar(result.calendar);
+      }
+    } catch (error) {
+      if (error instanceof ApiHttpError && (error.status === 401 || error.status === 403)) onDenied();
+      else if (active.current) setCalendar(null);
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+
+  return <section aria-label="Band calendar" className="rounded-xl border border-[var(--border)] px-3 py-1">
+    <div className="flex flex-wrap items-center gap-x-2">
+      <p role="status" className="min-w-0 flex-auto font-semibold">
+        {busy ? "Checking dates…" : !current ? calendar === null ? "Couldn’t check dates" : "Dates unchecked"
+          : count ? count + (count === 1 ? " night needs review" : " nights need review") : "No recorded conflicts"}
+      </p>
+      <button type="button" disabled={busy} className="sb-btn-ghost min-h-11" onClick={() => void refresh()}>
+        {current ? "Recheck" : "Check dates"}
+      </button>
+    </div>
+    {current && <>
+      {flagged.map(night => <div key={night.date} className="flex flex-wrap items-center justify-between gap-x-2 border-t border-[var(--border)]">
+        <span>{bandDayLabel(night.date)}</span>
+        {night.sources.map(({kind, href}) => <a key={kind + href} href={href} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 min-w-11 items-center text-[var(--accent)] underline"
+          aria-label={reason[kind] + " on " + bandDayLabel(night.date) + " (new tab)"}>{reason[kind]} ↗</a>)}
+      </div>)}
+      {quiet.length > 0 && <details>
+        <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">
+          {quiet.length} {count > 0 && "other "}{quiet.length === 1 ? "night" : "nights"} to confirm
+        </summary>
+        <ul>{quiet.map(({date}) => <li key={date}>{bandDayLabel(date)}</li>)}</ul>
+      </details>}
+    </>}
+    <p className="pb-2 text-[var(--text-secondary)]">
+      {edited ? "Calendar checks cover the plan only. Check your edits separately." :
+        current ? "Confirm travel and availability with the band." : "Check the plan and confirm with the band before offering dates."}
+    </p>
+  </section>;
+}

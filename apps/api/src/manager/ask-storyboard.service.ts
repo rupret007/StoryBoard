@@ -1,6 +1,8 @@
 import { AnalyticsService } from "../observability/analytics.service";
 import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { opportunityDatesConflicts } from "../booking/opportunity-conflicts";
+import { bookingRequestPitch, type BookingRequest, type BookingCalendar, type BookingCalendarSource } from "@storyboard/shared";
 import { stripDuderGreeting, parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
@@ -227,6 +229,35 @@ export class AskStoryBoardService {
     @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
+  async checkCalendar(artistId: string, request: BookingRequest, now = new Date(), knownZone?: string): Promise<BookingCalendar | null | undefined> {
+    const zone = knownZone ?? await venueTimeZone(this.prisma.client, artistId);
+    const today = bandDay(now, zone);
+    const preview = bookingRequestPitch(request, "", today, "");
+    if (!preview.dates) return undefined;
+    const { city, dates } = preview;
+    try {
+      const matches = await opportunityDatesConflicts(this.prisma.client, artistId,
+        dates.map(date => ({ date, city })), now, { includeBookingSource: true });
+      // Project references only. Never put titles, musician names or other bands in the plan.
+      const nights = dates.map((date, index) => {
+        const sources = new Map<string, BookingCalendarSource>();
+        for (const { kind, href, booking } of matches[index]!) {
+          const id = booking && encodeURIComponent(booking.id);
+          const source: BookingCalendarSource = {
+            kind: booking?.confirmed ? "confirmed" : kind === "show" && href === "/calendar" ? "busy" : kind,
+            href: id ? "/booking?opportunity=" + id + "#opportunity-" + id : href
+          };
+          sources.set(source.kind + source.href, source);
+        }
+        return { date, sources: [...sources.values()] };
+      });
+      return { city, today, zone, nights };
+    } catch {
+      // A calendar outage must never look like a clear night or discard the private draft.
+      return null;
+    }
+  }
+
   async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
     if (managerQuestionContainsCredential(question)) {
       throw new BadRequestException("Remove credentials from your question and ask again.");
@@ -269,10 +300,12 @@ export class AskStoryBoardService {
           artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
           actorOperatorId: operator.id, actorLabel: operator.email, metadata: { mode: "deterministic", intent: intent.kind }
         });
+        const request = parseBookingRequest(question);
+        const calendar = await this.checkCalendar(artistId, request, now, zone);
         const result: AskStoryBoardAnswer = {
           bandName: artist.name, mode: "deterministic", proposal: null, citations: [],
           answer: "Check your booking plan. Nothing has been sent or booked.",
-          bookingPlan: { request: parseBookingRequest(question), today: bandDay(now, zone),
+          bookingPlan: { request, ...(calendar !== undefined && { calendar }), today: bandDay(now, zone),
             signOff: voice.preferences.defaultSignOff }
         };
         record("prepared");

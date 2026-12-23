@@ -6,6 +6,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
 ## Hey Duder
+- Expanding quiet dates repeated the same availability advice. Keep one reminder across both states and count it in the expanded phone test.
+- An incomplete plan explicitly assigned an undefined calendar during compilation. Omit the field until a valid check and reserve null for an outage. Verify both shapes in the booking request test and typecheck.
+- A private booking plan omitted a show and hold already on the calendar. Use the same local dates and conflict checks as booking review. Test leap day, expired holds, one batch, safe links, filtered nights, edits, lost access and no event text or outgoing actions in the booking request and phone tests.
 - A frame callback could run before the shortcut answer mounted. Move focus after the answer renders only when the user has not moved elsewhere. Exercise shortcut focus twice around the access-denied recovery.
 - “Twenty one days” could shrink to one day and “less than” could become a minimum. Parse the entire duration after the reply question. Ask for clarification on unsupported bounds, compound numbers and “ago”. Test both question paths and keep unrelated follow-ups separate.
 - Home lost the pitch topic after a network failure. Hide the previous answer but keep the topic during a retry. Interrupt a nine-day follow-up and assert the actual retried request is a pitch read.

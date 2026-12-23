@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BookingCalendarCheck } from "./booking-calendar";
 import { bandWeekdays, bookingMonths, bookingRequestPitch, reviseBookingRequest, type BookingPlan, type BookingRequest } from "@storyboard/shared";
 
 type Pitch = { subject: string; body: string };
 
-export function BookingRequestEditor({ plan, bandName, original, close }: {
+export function BookingRequestEditor({ plan, bandName, original, close, artistId, onDenied }: {
+  artistId: string; onDenied: () => void;
   plan: BookingPlan; bandName: string; original: string; close: () => void;
 }) {
   const render = (input: BookingRequest) => bookingRequestPitch(input, bandName, plan.today, plan.signOff);
+  const [calendar, setCalendar] = useState(plan.calendar);
   const [request, setRequest] = useState(plan.request);
   const [fields, setFields] = useState(plan.request);
   const [editing, setEditing] = useState(() => !render(plan.request).body);
@@ -123,6 +126,8 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
         {draft.body ? <button type="button" className="sb-btn-secondary" onClick={() => setEditing(false)}>Cancel</button> : closeControl}
       </div>
     </form> : <>
+      {draft.dates && <BookingCalendarCheck key={JSON.stringify(request)} artistId={artistId} request={request}
+        city={draft.city} dates={draft.dates} calendar={calendar} setCalendar={setCalendar} edited={hasEdits} onDenied={onDenied} />}
       {lastChange && <div className="space-y-2">
         <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-[var(--surface-3)] px-3 py-2">{lastChange.message}</p>
         <div className="flex flex-wrap items-center gap-x-2">
@@ -164,7 +169,7 @@ export function BookingRequestEditor({ plan, bandName, original, close }: {
           <p className="whitespace-pre-wrap">{item.body}</p>
         </div>)}
       </details>}
-      <p className="text-[var(--text-secondary)]">Still to check · Calendar conflicts, introductions and the right booking contact. Get permission before announcing a show.</p>
+      <p className="text-[var(--text-secondary)]">Still to check · Introductions and the right booking contact. Get permission before announcing a show.</p>
     </>}
     {(!editing || draft.body) && closeControl}
   </div>;

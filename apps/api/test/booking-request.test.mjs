@@ -248,3 +248,84 @@ test("asking for an opener gets a clarification before looking up records or off
   assert.equal(audit.length, 1);
   assert.doesNotMatch(JSON.stringify(audit), /OKC|Friday|March/);
 });
+
+test("private calendar checks use one batch, multiple sources on one night and no event text", async () => {
+  const audit = [];
+  const calls = [];
+  function records(name, rows=[]) {
+    return { findMany: async ({where}) => {
+      calls.push([name,where.artistId]);
+      return rows;
+    }};
+  }
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name:"Example" }) },
+    managerSettings: { findUnique: async () => ({ timezone:"America/Denver" }) },
+    bandEvent: records("show", [{id:"gig-1",title:"Private event",startsAt:new Date("2027-03-06T03:00:00Z"), timezone:"America/Chicago"}]),
+    bookingOpportunity: records("booking", ["hold","offer","confirmed"].map((stage,i) => ({
+      id:stage+"-id",stage,title:"Private opportunity",targetDate:new Date("2027-03-"+["05","12","13"][i])
+    }))),
+    memberUnavailability: records("time_off"),
+    memberUnavailabilityRule: records("rule")
+  };
+  const service = new serviceModule.AskStoryBoardService({client},{log: async e => audit.push(e)}, {}, {}, {});
+  const op = {id:"member", email:"member@example.test"};
+  const now = new Date("2027-01-05T06:30Z");
+  const {bookingPlan} = await service.ask("one",op,question,now);
+  const calendar = bookingPlan.calendar;
+  assert.equal(calendar.city, "Oklahoma City");
+  assert.equal(calendar.nights.length, 8);
+  assert.deepEqual(calendar.nights[0], {date:"2027-03-05",sources:[
+    {kind:"show",href:"/operations/events/gig-1"},
+    {kind:"hold",href:"/booking?opportunity=hold-id#opportunity-hold-id"}
+  ]});
+  assert.deepEqual(calendar.nights[1], {date:"2027-03-06",sources:[]});
+  assert.equal(calendar.nights[2].sources[0].kind,"offer");
+  assert.equal(calendar.nights[3].sources[0].kind,"confirmed");
+  assert.doesNotMatch(JSON.stringify(calendar), /Private/);
+  assert.doesNotMatch(JSON.stringify(audit), /gig-1|hold-id|Private|Oklahoma City/);
+  const batch = [["show","one"],["booking","one"],["time_off","one"],["rule","one"]];
+  assert.deepEqual(calls, batch);
+  for (const [days,day,total] of [[[6],"2027-03-27",1],[[0,1,2,3,4,5,6],"2027-03-01",31]]) {
+    calls.length = 0;
+    const result = await service.checkCalendar("one",{...bookingPlan.request,days},new Date(day+"T12:00Z"));
+    assert.equal(result.nights.length,total);
+    assert.deepEqual(calls,batch);
+  }
+  calls.length = 0;
+  const incomplete = await service.ask("one",op,"Book a show",now);
+  assert.equal(Object.hasOwn(incomplete.bookingPlan,"calendar"),false);
+  assert.deepEqual(calls,[]);
+  client.bandEvent.findMany = async () => { throw new Error("Internal failure"); };
+  const failed = await service.ask("one",op,question,now);
+  assert.equal(failed.bookingPlan.calendar,null);
+  assert.equal(failed.bookingPlan.request.city,"Oklahoma City");
+  assert.doesNotMatch(JSON.stringify(failed),/Internal failure/);
+});
+
+test("calendar rechecks require a fresh resolved role, shared limit and just the structured request", async () => {
+  const { AskStoryBoardController } = (await import("../dist/manager/ask-storyboard.controller.js")).default;
+  const calls = [];
+  let access = false, allowed = false;
+  const controller = new AskStoryBoardController(
+    { resolveArtistId: async () => "resolved" },
+    { assertCanMutateWorkflow: async (op, band) => {
+      assert.deepEqual([op,band],["op","resolved"]);
+      if (!access) throw new Error("denied");
+    }},
+    { checkCalendar: async (...args) => { calls.push(args); return {}; } },
+    { allow: async key => { assert.deepEqual(JSON.parse(key),["resolved","op"]); return allowed; }, retryAfterSeconds: async () => 31 }
+  );
+  const req = {city:"Tulsa",month:"March",year:"2027",days:[5,6],slot:"opening"};
+  const run = body => controller.calendar(body,{id:"op"},{},"untrusted",{header:()=>{}});
+  await assert.rejects(run(req),/denied/);
+  access = true;
+  await assert.rejects(run(req), e => e.getStatus?.() === 429);
+  allowed = true;
+  for (const patch of [{body:"private"},{limited:true},{artistId:"foreign"},{days:[7]},{days:[]},{days:Array(8).fill(3)}]) {
+    await assert.rejects(run({...req,...patch}),e => e.getStatus?.() === 400);
+  }
+  assert.deepEqual(calls,[]);
+  await run(req);
+  assert.deepEqual(calls,[["resolved",req]]);
+});
