@@ -1070,7 +1070,7 @@ test("Hey Duder distinguishes waiting on others from owing them an answer", () =
 
 test("waiting periods in weeks stay on recorded pitch reads", () => {
   for (const q of ["Who hasn't answered in two weeks?", "Which venues haven't replied in 2 weeks?",
-    "Who hasn't answered in the last two weeks?", "Who hasn't answered over the past 2 weeks?"]) {
+    "Which venues haven't replied in 2 weeks or more?", "Who hasn't answered in the last two weeks?", "Who hasn't answered over the past 2 weeks?"]) {
     assert.deepEqual(askIntent(q), { kind: "silence", days: 14 }, q);
   }
 });

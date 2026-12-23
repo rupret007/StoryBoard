@@ -29,7 +29,7 @@ export type AskStoryBoardAnswer = {
 /** Use the same trailing duration for a first pitch question and its short follow-up. */
 export function pitchWindow(input: string) {
   const text = stripDuderGreeting(input).toLowerCase().replace(/\s+/g, " ").replace(/[?!.]+$/, "").trim();
-  const match = /(?:^| )(?:(?:in|for|after|over) )?(?:((?:(?:the|this) )?(?:last|past)|more than|at least) )?(?:([a-z]+|[+-]?\d+(?:\.\d+)?) )?(days?|weeks?|months?|years?)$/.exec(text);
+  const match = /(?:^| )(?:(?:in|for|after|over) )?(?:((?:(?:the|this) )?(?:last|past)|more than|at least) )?(?:([a-z]+|[+-]?\d+(?:\.\d+)?) )?(days?|weeks?|months?|years?)(?: or more)?$/.exec(text);
   if (!match) return null;
   const subject = text.slice(0, match.index);
   const [, modifier, count, unit] = match;

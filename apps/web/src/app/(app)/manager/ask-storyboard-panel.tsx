@@ -42,10 +42,11 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     const days = result?.unansweredDays !== undefined ? pitchWindowDays(text) : null;
     if (days === "clarify") {
       setBusy(null);
-      setError("Choose a window between 1 and 365 days.");
+      setError("Choose a minimum age between 1 and 365 days, like “at least 14 days”.");
       return;
     }
-    if (home) {
+    // Retain the read topic across a network failure, but never retry an earlier action.
+    if (home && days === null) {
       setResult(null);
       setApprovalId(null);
     }
@@ -137,7 +138,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
       </form>}
       {error ? <p className="text-sm text-red-300" role="alert">{error}</p> : null}
       {/* Home has no history labels. Hide stale results on invalid input, keeping the topic for correction. */}
-      {result && !result.bookingPlan && !(home && error && result.unansweredDays !== undefined) ? (
+      {result && !result.bookingPlan && !(home && (error || busy) && result.unansweredDays !== undefined) ? (
         <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-4">
           {!home && <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-[var(--surface-3)] px-3 py-2 text-sm">{asked}</p>}
           <div ref={status} tabIndex={-1} role="status">

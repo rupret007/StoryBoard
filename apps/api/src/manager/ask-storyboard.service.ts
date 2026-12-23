@@ -242,7 +242,7 @@ export class AskStoryBoardService {
       });
       if (intent.kind === "clarify_window") return {
         bandName: artist.name, mode: "deterministic", proposal: null, citations: [], unansweredDays: null,
-        answer: "How far back should I check for unanswered pitches? Choose a window between 1 and 365 days. You can also say “two weeks”."
+        answer: "How old should unanswered pitches be? Choose a minimum age between 1 and 365 days, like “at least 14 days”."
       };
       return {
         bandName: artist.name, mode: "deterministic", proposal: null, citations: [],

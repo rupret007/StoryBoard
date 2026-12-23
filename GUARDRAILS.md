@@ -3,6 +3,8 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Hey Duder
+- Home lost the pitch topic after a network failure. Hide the previous answer but keep the topic during a retry. Interrupt a nine-day follow-up and assert the actual retried request is a pitch read.
+- “Two weeks or more” defaulted to seven days. Verify fourteen days for the question and follow-up. Suggest an explicit minimum age for an unsupported strict cutoff.
 - “The last week” lost the topic without an explicit number. Share duration parsing between initial and follow-up questions. Test a single implied week, a day, unsupported months and years, strict cutoffs and unrelated actions. Verify a month correction makes no new request on the phone.
 - Addressing “Duder,” directly could expose a private request to general lookup. Verify bare greetings get the same private plan and metadata-only audit as “Hey Duder”.
 - A greeted request to post omitted the no-post message. Apply the same greeting cleanup to the status answer and test the refusal with zero writes and zero model calls.

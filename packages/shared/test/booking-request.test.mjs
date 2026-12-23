@@ -607,6 +607,7 @@ test("reply follow-ups accept an implied single week and clarify ambiguous windo
     assert.equal(shared.pitchWindowDays(value), 7, value);
   }
   assert.equal(shared.pitchWindowDays("the past day"), 1);
+  assert.equal(shared.pitchWindowDays("What about two weeks or more?"), 14);
   for (const value of ["What about the last month?", "past year", "last months", "more than two weeks", "the past 0 days"]) {
     assert.equal(shared.pitchWindowDays(value), "clarify", value);
   }

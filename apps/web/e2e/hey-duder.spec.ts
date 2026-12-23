@@ -180,8 +180,17 @@ test("Home clears a stale answer if the next question fails", async ({page}) => 
   await input.press("Enter");
   await expect(panel).toContainText("Pitches sent at least 14 days ago");
   await page.route("**/manager/ask", route => route.abort(), { times: 1 });
+  await input.fill("What about 9 days?");
+  await input.press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("latest records");
+  await expect(panel).not.toContainText("Pitches sent at least 14 days ago");
+  const retry = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/manager/ask"));
+  await input.press("Enter");
+  expect((await retry).postDataJSON()).toEqual({ question: "Which venues haven't replied in 9 days?" });
+  await expect(panel).toContainText("Pitches sent at least 9 days ago");
+  await page.route("**/manager/ask", route => route.abort(), { times: 1 });
   await input.fill("What's our next show?");
   await input.press("Enter");
   await expect(panel.getByRole("alert")).toBeVisible();
-  await expect(panel).not.toContainText("Pitches sent at least 14 days ago");
+  await expect(panel).not.toContainText("Pitches sent at least 9 days ago");
 });
