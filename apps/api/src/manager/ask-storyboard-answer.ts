@@ -80,7 +80,7 @@ export function askIntent(question: string): AskIntent {
   // Invite and reply reads stay ahead of rehearsal and task lookups.
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
   const waitingForReply = /^(?:who (?:hasn't|has not) (?:answered(?: us| me)?|(?:got|gotten) back to (?:us|me))|who (?:are we|am i) waiting to hear back from)(?: yet)?$/i;
-  const period = / (?:in|for|after) ([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)$/i.exec(value);
+  const period = / (?:in|for|after|over) (?:(?:the )?(?:last|past) )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)$/i.exec(value);
   const windowDays = period ? pitchWindowDays(period[1] + " " + period[2]) : null;
   const subject = period && windowDays !== null ? value.slice(0, period.index) : value;
   if (waitingForReply.test(subject) || /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {

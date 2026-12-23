@@ -225,7 +225,7 @@ test("Hey Duder keeps a greeting with a private booking request out of provider 
     managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) }
   } }, { log: async event => audit.push(event) },
   { answerRecordedQuestion: async () => assert.fail("never forward a private booking request") }, {}, {});
-  for (const prefix of ["Hey Duder! ", "hey duder, ", "Hey Duder ", "Hey, Duder! ", "Hey Duder: ", "Hey Duder:","Hey  Duder — ", "Hi Duder, ", "Hey Duder... "]) {
+  for (const prefix of ["Hey Duder! ", "hey duder, ", "Hey Duder ", "Hey, Duder! ", "Hey Duder: ", "Hey Duder:","Hey  Duder — ", "Hi Duder, ", "Hey Duder... ", "Duder, ", "Duder: "]) {
     assert.equal(answerModule.askIntent(prefix + question).kind, "booking_request");
     const result = await service.ask("one", { id: "member", email: "member@example.test" }, prefix + question);
     assert.deepEqual(result.bookingPlan.request, { city: "Oklahoma City", month: "March", year: "2027", slot: "opening", days: [5,6] });

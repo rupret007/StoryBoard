@@ -10,6 +10,7 @@ import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
 export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = "default" }: { artistId: string; artistName?: string; savedChat?: boolean; variant?: "default" | "home" }) {
   const input = useRef<HTMLInputElement>(null);
+  const status = useRef<HTMLDivElement>(null);
   const home = variant === "home";
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AskStoryBoardAnswer | null>(null);
@@ -33,7 +34,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
     setError(failure instanceof ApiHttpError ? failure.message : fallback);
   }
 
-  async function ask(text: string) {
+  async function ask(text: string, fromShortcut = false) {
     if (!text || busy) return;
     setBusy("ask");
     setError(null);
@@ -59,6 +60,11 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
       setAsked(text);
       if (!home && !answer.bookingPlan) setQuestion("");
       setResult(answer);
+      if (fromShortcut && !answer.bookingPlan) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) status.current?.focus();
+        });
+      }
       setApprovalId(answer.approvalCard?.approvalId ?? answer.approvalId ?? null);
     } catch (failure) {
       handleFailure(failure, "I couldn’t check the latest records. Try again when you’re connected.");
@@ -126,14 +132,15 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
         {!question.trim() && (home || !result) && <div className="flex flex-wrap gap-2">
           {(home ? ["Book a show"] : ["Book a show", "Who hasn’t answered?", "What’s our next show?"]).map(prompt =>
             <button key={prompt} className="sb-btn-secondary min-h-11 max-w-full whitespace-normal" type="button" disabled={Boolean(busy)}
-              onClick={() => void ask(prompt)}>{prompt}</button>)}
+              onClick={() => void ask(prompt, true)}>{prompt}</button>)}
         </div>}
       </form>}
       {error ? <p className="text-sm text-red-300" role="alert">{error}</p> : null}
-      {result && !result.bookingPlan ? (
+      {/* Home has no history labels. Hide stale results on invalid input, keeping the topic for correction. */}
+      {result && !result.bookingPlan && !(home && error && result.unansweredDays !== undefined) ? (
         <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-4">
           {!home && <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-[var(--surface-3)] px-3 py-2 text-sm">{asked}</p>}
-          <div role="status">
+          <div ref={status} tabIndex={-1} role="status">
             <p className="text-sm font-medium">{result.bandName}{!home && (result.mode === "deterministic" ? " · Band records" : " · AI assisted")}</p>
             {result.unansweredDays && <p className="text-sm">Pitches sent at least {result.unansweredDays} {result.unansweredDays === 1 ? "day" : "days"} ago</p>}
             <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]">{result.answer}</p>

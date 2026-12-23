@@ -416,7 +416,7 @@ export class AskStoryBoardService {
     const read = presentSocialStatus({
       artistId,
       now,
-      publishRequest: asksToPublishOrSchedule(question),
+      publishRequest: asksToPublishOrSchedule(stripDuderGreeting(question)),
       ...records,
       metricool: readMetricoolBandRecord(artist?.socialMetadata)
     });

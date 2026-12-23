@@ -1069,7 +1069,8 @@ test("Hey Duder distinguishes waiting on others from owing them an answer", () =
 });
 
 test("waiting periods in weeks stay on recorded pitch reads", () => {
-  for (const q of ["Who hasn't answered in two weeks?", "Which venues haven't replied in 2 weeks?"]) {
+  for (const q of ["Who hasn't answered in two weeks?", "Which venues haven't replied in 2 weeks?",
+    "Who hasn't answered in the last two weeks?", "Who hasn't answered over the past 2 weeks?"]) {
     assert.deepEqual(askIntent(q), { kind: "silence", days: 14 }, q);
   }
 });
@@ -1080,15 +1081,16 @@ test("explicit unsupported reply windows ask for a correction without querying u
     artist: { findUniqueOrThrow: async () => ({ name: "Example" }) }
   } }, { log: async event => audits.push(event) },
   { answerRecordedQuestion: async () => assert.fail("unexpected model") }, {}, {});
-  for (const question of ["Who hasn't answered in two months?", "Which venues haven't replied in a month?",
-    "Who hasn't answered in 1000 days?", "Who hasn't replied in 0 days?", "Hey Duder: Who hasn't answered in 53 weeks?"]) {
+  const questions = ["Which venues haven't replied in the last two months?", "Who hasn't answered in two months?", "Which venues haven't replied in a month?",
+    "Who hasn't answered in 1000 days?", "Who hasn't replied in 0 days?", "Hey Duder: Who hasn't answered in 53 weeks?"];
+  for (const question of questions) {
     const answer = await service.ask("one", { id: "member", email: "operator@example.test" }, question);
     assert.match(answer.answer, /1 and 365 days/);
     assert.equal(answer.mode, "deterministic");
     assert.equal(answer.proposal, null);
     assert.deepEqual(answer.citations, []);
   }
-  assert.equal(audits.length, 5);
+  assert.equal(audits.length, questions.length);
   assert.ok(audits.every(audit => !audit.metadata.question && !audit.metadata.answer));
   assert.deepEqual(askIntent("Hey, Duder! Who hasn't answered in 2 weeks?"), { kind:"silence", days:14 });
 });

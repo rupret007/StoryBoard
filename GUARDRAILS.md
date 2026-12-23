@@ -3,6 +3,10 @@
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
 ## Hey Duder
+- Addressing “Duder,” directly could expose a private request to general lookup. Verify bare greetings get the same private plan and metadata-only audit as “Hey Duder”.
+- A greeted request to post omitted the no-post message. Apply the same greeting cleanup to the status answer and test the refusal with zero writes and zero model calls.
+- “In the last two months” silently used seven days. Test last and past windows on the first question and the correction. Hide the previous Home result on invalid input while preserving the topic so the next correction works.
+- Choosing a question shortcut lost keyboard focus when the button disappeared. Test that focus reaches the new answer without opening the keyboard.
 - A comma after Hey or a colon after Duder could route a private pitch through ordinary lookup and record its text. Use the same greeting cleanup for routing and parsing. The service test covers punctuation, spacing, no provider call and metadata-only audit. The phone uses the comma variant.
 - Unsupported month windows could show unrelated results or substitute seven days. Ask for a valid day or week count before reading, including follow-ups and out-of-range initial questions. Check the audit and request count.
 - A path-aware email disclosure broke the disconnected preview test. Both banner fixtures provide a pathname and verify disconnected setup stays optional.

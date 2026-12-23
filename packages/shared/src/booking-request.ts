@@ -43,7 +43,7 @@ const join = (names: string[]) => new Intl.ListFormat("en", { type: "disjunction
 
 /** Keep classification and date extraction in sync, including dictated punctuation. */
 export const stripDuderGreeting = (text: string) =>
-  text.trim().replace(/^(?:hey|hi|hello)(?:\s+|,\s*)duder\b[\s,.!?:;…—–-]+/i, "");
+  text.trim().replace(/^(?:(?:hey|hi|hello)(?:\s+|,\s*))?duder\b[\s,.!?:;…—–-]+/i, "");
 
 /** A one-off request for a private plan. Leave status questions, follow-ups and commands on their existing routes. */
 export function isBookingRequest(text: string) {

@@ -28,7 +28,7 @@ export type AskStoryBoardAnswer = {
 /** A short continuation of the current unanswered-pitch question. No new action or subject. */
 export function pitchWindowDays(input: string): number | "clarify" | null {
   const text = input.trim().toLowerCase().replace(/\s+/g, " ");
-  const count = /^(?:what about |how about |make it )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)[?!.]?$/i.exec(text);
+  const count = /^(?:what about |how about |make it )?(?:(?:the )?(?:last|past) )?([a-z]+|[+-]?\d+(?:\.\d+)?) (days?|weeks?|months?|years?)[?!.]?$/i.exec(text);
   if (!count) return null;
   const number = count[1]!;
   const unit = count[2]!;

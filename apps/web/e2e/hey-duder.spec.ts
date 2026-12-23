@@ -92,6 +92,7 @@ test("Hey Duder keeps a private revision local and carries a verified read acros
     await expect(body).toHaveCount(0);
     await button("Who hasn’t answered?").click();
     await expect(panel).toContainText("No verified open pitches found at least 7 days old");
+    await expect.soft(panel.getByRole("status")).toBeFocused({ timeout: 1000 });
     await input.fill("What about 10 days?");
     await input.press("Enter");
     await expect(panel).toContainText("No verified open pitches found at least 10 days old");
@@ -167,9 +168,16 @@ test("Home clears a stale answer if the next question fails", async ({page}) => 
   await input.fill("Who hasn't answered?");
   await input.press("Enter");
   await expect(panel).toContainText("Pitches sent at least 7 days ago");
+  await input.fill("What about two months?");
+  await input.press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("365");
+  await expect.soft(panel).not.toContainText("Pitches sent at least 7 days ago", { timeout: 1000 });
+  await input.fill("What about the last two weeks?");
+  await input.press("Enter");
+  await expect(panel).toContainText("Pitches sent at least 14 days ago");
   await page.route("**/manager/ask", route => route.abort(), { times: 1 });
   await input.fill("What's our next show?");
   await input.press("Enter");
   await expect(panel.getByRole("alert")).toBeVisible();
-  await expect(panel).not.toContainText("Pitches sent at least 7 days ago");
+  await expect(panel).not.toContainText("Pitches sent at least 14 days ago");
 });
