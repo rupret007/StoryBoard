@@ -15,7 +15,14 @@ function fixture() {
     $transaction: fn => fn(db),
     artistMembership: { findUnique: async () => ({ role: "member" }) },
     artistPlan: { findUnique: async () => ({ plan: "pro" }) },
-    bandEvent: { findFirst: async () => null, findMany: async () => [show] },
+    bandEvent: {
+      findFirst: async () => null,
+      findMany: async ({ select } = {}) => {
+        const venue = show.venue && (!select?.venue?.where?.artistId || show.venue.artistId === select.venue.where.artistId)
+          ? { name: show.venue.name } : (select?.venue ? null : show.venue);
+        return [{ ...show, venue }];
+      }
+    },
     artist: { findUnique: async () => ({ id: "band", socialMetadata: null }) },
     socialAccount: { findMany: async () => [account] },
     socialMediaAsset: { findMany: async () => [] },
@@ -180,10 +187,15 @@ test("a generated caption uses a recorded place and does not treat the show titl
   assert.match(named.caption, /Example Hall/);
   const venued = fixture();
   venued.show.title = "Friday Night";
-  venued.show.venue = { name: "Saved Hall" };
+  venued.show.venue = { artistId: "band", name: "Saved Hall" };
   const { previews: [venue] } = await venued.call(venued.preview);
   assert.match(venue.caption, /Saved Hall/);
   assert.doesNotMatch(venue.caption, /Friday Night/);
+  const foreign = fixture();
+  foreign.show.title = "Friday Night";
+  foreign.show.venue = { artistId: "other", name: "Private Room" };
+  const { previews: [borrowed] } = await foreign.call(foreign.preview);
+  assert.doesNotMatch(borrowed.caption, /Private Room|Friday Night/);
 });
 
 test("verified long links stay whole in evidence and each generated caption saves", async () => {
