@@ -55,7 +55,7 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
   return (
     <div className="mt-2 space-y-3">
       {review.skipOnly ? complete ? null : (
-        <p className="text-sm">This comment changed or the reply is out of date. Check Social inbox, draft the reply again if needed, or skip this comment.</p>
+        <p className="text-sm">This comment changed, the reply is out of date, or this person asked for no more replies. Check Social inbox, draft the reply again if needed, or skip this comment.</p>
       ) : state === "uncertain" && words !== review.reply ? (
         <label className="block text-sm">Your edit • save unconfirmed
           <textarea readOnly className="sb-input" rows={4} value={words} />

@@ -184,7 +184,11 @@ export class SocialInboxService {
       const candidate = row && ownerDecision(row, operatorId);
       if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
       // An unedited draft must still be the reply current rules would write.
-      if (!candidate.skipOnly && row && await this.staleUneditedCommentDraft(tx, artistId, row, draftId)) {
+      // A later opt-out from the same recorded author also keeps the review skip-only.
+      if (!candidate.skipOnly && row && (
+        await this.recordedAuthorOptedOut(tx, artistId, row)
+        || await this.staleUneditedCommentDraft(tx, artistId, row, draftId)
+      )) {
         return { ...candidate, reply: "", skipOnly: true as const };
       }
       return candidate;
@@ -202,7 +206,12 @@ export class SocialInboxService {
         where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
       });
       let review = item && (change.action === "skip" ? ownerDecision : reviewableComment)(item, actor.operatorId);
-      if (item && review && change.action === "skip" && !review.skipOnly
+      if (item && await this.recordedAuthorOptedOut(tx, artistId, item)) {
+        if (change.action === "edit") {
+          throw new ConflictException("This person asked for no more replies. Skip this comment. Nothing was sent.");
+        }
+        if (review && !review.skipOnly) review = { ...review, reply: "", skipOnly: true };
+      } else if (item && review && change.action === "skip" && !review.skipOnly
         && await this.staleUneditedCommentDraft(tx, artistId, item, draftId)) {
         review = { ...review, reply: "", skipOnly: true };
       }
@@ -521,6 +530,10 @@ export class SocialInboxService {
             throw new ConflictException("This review changed. Reopen the original comment before deciding.");
           }
           if (recorded && reviewableComment(recorded, actor.operatorId)
+            && await this.recordedAuthorOptedOut(tx, artistId, recorded)) {
+            throw new ConflictException("This person asked for no more replies. Skip this comment. Nothing was sent.");
+          }
+          if (recorded && reviewableComment(recorded, actor.operatorId)
             && await this.staleUneditedCommentDraft(tx, artistId, recorded, row.id)) {
             throw new ConflictException("This reply is out of date. Draft it again in Social inbox. Nothing was sent.");
           }
@@ -785,15 +798,7 @@ export class SocialInboxService {
     item: { id: string; platform: string; body: string; authorLabel: string }
   ) {
     const ctx = await this.context(db, artistId);
-    const sameAuthor = await db.socialInboxItem.findMany({
-      where: { artistId, platform: item.platform },
-      select: { id: true, body: true, authorLabel: true }
-    });
-    const authorOptedOut = sameAuthor.some((row) =>
-      row.id !== item.id
-      && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
-      && socialInboxOptedOut(row.body)
-    );
+    const authorOptedOut = await this.recordedAuthorOptedOut(db, artistId, item);
     return draftSocialInboxReply({
       voice: ctx.voiceKey,
       triage: classifySocialInbox(item.body),
@@ -803,6 +808,23 @@ export class SocialInboxService {
       excludeNames: [ctx.name, "Jeff", "BandDuder"],
       authorOptedOut
     });
+  }
+
+  /** A later comment from the same recorded author can ask the band to stop. */
+  private async recordedAuthorOptedOut(
+    db: InboxDb,
+    artistId: string,
+    item: { id: string; platform: string; authorLabel: string }
+  ) {
+    const sameAuthor = await db.socialInboxItem.findMany({
+      where: { artistId, platform: item.platform },
+      select: { id: true, body: true, authorLabel: true }
+    });
+    return sameAuthor.some((row) =>
+      row.id !== item.id
+      && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
+      && socialInboxOptedOut(row.body)
+    );
   }
 
   /** Owner-edited wording stays. An unedited draft that current rules would not write cannot be approved. */

@@ -371,8 +371,8 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const excluded = await Promise.all([
       fixture("private", { kind: "dm" }),
       fixture("foreign", { artistId: radDad.id }),
-      fixture("sensitive", { body: "Please stop messaging me" }),
-      fixture("phone-opt-out", { body: "Thanks, but don’t contact me" }),
+      fixture("sensitive", { authorLabel: "Stop Guest", body: "Please stop messaging me" }),
+      fixture("phone-opt-out", { authorLabel: "Contact Guest", body: "Thanks, but don’t contact me" }),
       fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
       fixture("hidden", { body: `Bearer ${token}` }),
       fixture("skip", { body: "Buy followers", triage: "spam", needsReply: false }),

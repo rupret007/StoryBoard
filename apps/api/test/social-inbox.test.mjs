@@ -1022,6 +1022,56 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a later opt-out keeps an earlier reply from that author skip-only", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const original = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(original.skipOnly, undefined);
+  const edited = await service.reviseComment("band-a", drafted.draftId, {
+    action: "edit", review: original, reply: "Thanks, Riley!"
+  }, actor);
+  const pending = await service.commentReview("band-a", actor.operatorId, edited.nextDraftId);
+  assert.equal(pending.reply, "Thanks, Riley!");
+  await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "riley", body: "Please stop messaging me"
+  }, actor, now);
+  const held = await service.commentReview("band-a", actor.operatorId, edited.nextDraftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [edited.nextDraftId] }, actor, now, { reviewed: pending }),
+    (error) => error.getStatus() === 409
+  );
+  await assert.rejects(
+    service.reviseComment("band-a", edited.nextDraftId, { action: "edit", review: pending, reply: "Thanks again!" }, actor),
+    (error) => error.getStatus() === 409
+  );
+  const skipped = await service.reviseComment("band-a", edited.nextDraftId, { action: "skip", review: held }, actor);
+  assert.equal(skipped.nextDraftId, null);
+  const open = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  const openDraft = await service.draftReply("band-a", open.recordedId, actor, now);
+  const openReview = await service.commentReview("band-a", actor.operatorId, openDraft.draftId);
+  await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Please stop messaging me"
+  }, actor, now);
+  const stale = await service.commentReview("band-a", actor.operatorId, openDraft.draftId);
+  assert.equal(stale.skipOnly, true);
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [openDraft.draftId] }, actor, now, { reviewed: openReview }),
+    (error) => error.getStatus() === 409
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a same-text re-paste after an owner skip keeps the comment closed", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
