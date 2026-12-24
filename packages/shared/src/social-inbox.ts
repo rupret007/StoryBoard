@@ -289,7 +289,10 @@ function thanksOnlyQuestionMark(text: string): boolean {
   const trimmed = text.trim();
   if (!THANKS.test(trimmed) || QUESTION_WORD.test(trimmed) || !/\?/.test(trimmed)) return false;
   // Keep “Loved the set?” as thanks. A later sentence or leftover ask is a question.
-  return !/[.!?]/.test(trimmed.replace(/[?!.\s]+$/, ""));
+  const body = trimmed.replace(/[?!.\s]+$/, "");
+  if (/[.!?;]/.test(body)) return false;
+  const last = body.split(",").pop()?.trim() ?? "";
+  return !(body.includes(",") && last && !THANKS.test(last) && last.split(/\s+/).length <= 3);
 }
 
 export function classifySocialInbox(body: string): SocialInboxTriage {

@@ -1134,6 +1134,12 @@ test("a thanks line with a later ask stays on the question path", async () => {
   const thanksDraft = await service.draftReply("band-a", thanksOnly.recordedId, actor, now);
   assert.equal(thanksDraft.items.find((row) => row.id === thanksOnly.recordedId).triage, "thanks");
   assert.doesNotMatch(thanksDraft.items.find((row) => row.id === thanksOnly.recordedId).draft.body, /That is not on file/);
+  const commaAsk = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Morgan", body: "Loved the set, encore?"
+  }, actor, now);
+  const commaDraft = await service.draftReply("band-a", commaAsk.recordedId, actor, now);
+  assert.equal(commaDraft.items.find((row) => row.id === commaAsk.recordedId).triage, "question");
+  assert.match(commaDraft.items.find((row) => row.id === commaAsk.recordedId).draft.body, /That is not on file/);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
