@@ -123,6 +123,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Settlement show picker
 - The settlement show list named only the title, so two nights at the same room were hard to tell apart. Include the recorded date when one is on file. The settlement show copy test checks that label.
 
+## Venue rebooking
+- After a show outcome said the band would play again, the venue card stopped at that label. Keep a private-pitch next step and send nothing. The venue rebook copy test checks that line.
+
 ## Booking follow-up recipients
 - The weekly list could say the band was caught up while a campaign still needed dates. Keep the two creation links without that claim. The phone booking workspace test checks the next actions beside an expired reminder.
 - A test opened Approvals without the route parameters used by reminder links. The approval reply checks now exercise both routes, a matching band and mismatched or repeated band parameters. Read neither the queue nor reply settings on a mismatch or missing access.
