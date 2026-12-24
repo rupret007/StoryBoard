@@ -38,7 +38,9 @@ const TROLL = /\b(you suck|worst band|this is trash|garbage band|you're trash|yo
 const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
 const PLAY_ASK = /\b(?:can|could|will) you play\b/i;
 const PLAY_BOOKING_CUE = /\b(?:our|venue|bar|club|festival|wedding|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2}-\d{2})\b/i;
-const QUESTION = /\?|\b(?:what(?! a\b)|when|where|who|how|which|do you|does the|could you|can i)\b/i;
+const QUESTION_WORD = /\b(?:what(?! a\b)|when|where|who|how|which|do you|does the|could you|can i)\b/i;
+const GREETING = /^(?:(?:hey|hi|hello|yo)[,!.]?\s+)?(?:how are you(?: doing)?|how'?s it going|what'?s up)[?!.,\s]*$/i;
+const HOW_COMPLIMENT = /\bhow (?:cool|great|amazing|awesome|good)\b/i;
 const THANKS = /\b(thank you|thanks|thank|loved|love this|love the|great show|great set|amazing set|killed it|watched|watching|unreal)\b/i;
 const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave (?:me|us) alone|never contact (?:me|us)(?:\s+(?:me|us|please|again|anymore|any more|to my comments?|to my messages?|to me|on my posts?|on my page|on my comments?))*(?=\s*(?:[.!?,;:]|$))|no more (?:replies|comments|messages|texts|dms?)(?:\s+(?:me|us|please|again|anymore|any more|to my comments?|to my messages?|to me|on my posts?|on my page|on my comments?))*(?=\s*(?:[.!?,;:]|$))|please stop(?:\s+(?:replying|messaging|contacting|emailing|commenting|dming|responding)(?:\s+(?:me|us|please|again|anymore|any more|to my comments?|to my messages?|to me|on my posts?|on my page|on my comments?))*(?=\s*(?:[.!?,;:]|$))|\s+texting\s+(?:me|us)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$))|\s+sending\s+(?:me|us)(?:\s+(?:any more|anymore))?\s+(?:messages?|replies|comments?|texts?|dms?)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$))|[.!]?\s*$)|(?<!don['’]?t )(?<!do not )stop (?:replying|messaging|contacting|emailing|commenting|dming|responding)(?:\s+(?:me|us|please|again|anymore|any more|to my comments?|to my messages?|to me|on my posts?|on my page|on my comments?))*(?=\s*(?:[.!?,;:]|$))|(?<!don['’]?t )(?<!do not )stop texting\s+(?:me|us)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$))|(?<!don['’]?t )(?<!do not )stop sending\s+(?:me|us)(?:\s+(?:any more|anymore))?\s+(?:messages?|replies|comments?|texts?|dms?)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$))|remove me(?:\s+from (?:your |the )?(?:e-?mails?|mailing list|list|comments?|replies|contact(?:s| list)?))?(?!\s+from\b)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply|comment|respond)(?:\s+(?:me|us|please|again|anymore|any more|to my comments?|to my messages?|to me|on my posts?|on my page|on my comments?))*(?=\s*(?:[.!?,;:]|$))|(?:don['’]?t|do not) text\s+(?:me|us)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$))|(?:don['’]?t|do not) send\s+(?:me|us)(?:\s+(?:any more|anymore))?\s+(?:messages?|replies|comments?|texts?|dms?)(?:\s+(?:please|again|anymore|any more))*(?=\s*(?:[.!?,;:]|$)))(?!\w)/i;
 const COMPLAINT = /\b(?:refund|money back|complain\w*|rude|couldn't hear|could not hear|can't hear|cannot hear)\b/i;
@@ -274,6 +276,15 @@ export function cleanConfirmedFacts(raw: unknown): string[] {
   return facts;
 }
 
+function greetingOnly(text: string): boolean {
+  return GREETING.test(text.trim());
+}
+
+function howComplimentOnly(text: string): boolean {
+  if (!HOW_COMPLIMENT.test(text)) return false;
+  return !QUESTION_WORD.test(text.replace(HOW_COMPLIMENT, " "));
+}
+
 export function classifySocialInbox(body: string): SocialInboxTriage {
   const text = body ?? "";
   if (SPAM.test(text)) return "spam";
@@ -281,7 +292,10 @@ export function classifySocialInbox(body: string): SocialInboxTriage {
   if (BOOKING.test(text) || (PLAY_ASK.test(text) && PLAY_BOOKING_CUE.test(text))) return "booking";
   // A question or thanks line must not hide a complaint or a negative review.
   if (COMPLAINT.test(text) || NEGATIVE.test(text)) return "unknown";
-  if (QUESTION.test(text)) return "question";
+  // A greeting or how-compliment is not a missing-fact question.
+  if (greetingOnly(text) || howComplimentOnly(text)) return THANKS.test(text) ? "thanks" : "unknown";
+  // A question mark on a thanks line is not a fact ask.
+  if (QUESTION_WORD.test(text) || (/\?/.test(text) && !THANKS.test(text))) return "question";
   if (THANKS.test(text)) return "thanks";
   return "unknown";
 }

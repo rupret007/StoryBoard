@@ -65,12 +65,33 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("What a night!"), "unknown");
   assert.equal(classifySocialInbox("What a great show"), "thanks");
   assert.equal(classifySocialInbox("What time are doors?"), "question");
+  assert.equal(classifySocialInbox("How are you?"), "unknown");
+  assert.equal(classifySocialInbox("Hey, how are you?"), "unknown");
+  assert.equal(classifySocialInbox("How cool is this song"), "unknown");
+  assert.equal(classifySocialInbox("How cool is this song?"), "unknown");
+  assert.equal(classifySocialInbox("Loved the set?"), "thanks");
+  assert.equal(classifySocialInbox("How was the show?"), "question");
+  assert.equal(classifySocialInbox("How are you getting to the venue?"), "question");
+  assert.equal(classifySocialInbox("What's up with Friday's show?"), "question");
+  assert.equal(classifySocialInbox("How much are tickets?"), "question");
   const compliment = draftSocialInboxReply({
     voice: "stalemate", triage: classifySocialInbox("What a show!"), platform: "instagram",
     message: "What a show!", confirmedFacts: []
   });
   assert.equal(compliment.willReply, true);
   assert.doesNotMatch(compliment.body, /That is not on file/);
+  const greeting = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("How are you?"), platform: "instagram",
+    message: "How are you?", confirmedFacts: []
+  });
+  assert.equal(greeting.willReply, true);
+  assert.doesNotMatch(greeting.body, /That is not on file/);
+  const howCompliment = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("How cool is this song?"), platform: "instagram",
+    message: "How cool is this song?", confirmedFacts: []
+  });
+  assert.equal(howCompliment.willReply, true);
+  assert.doesNotMatch(howCompliment.body, /That is not on file/);
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
   assert.ok(socialInboxPriority("booking", "dm", "date?") > socialInboxPriority("question", "dm", "what time?"));

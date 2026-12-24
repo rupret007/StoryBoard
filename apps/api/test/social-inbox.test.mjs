@@ -1085,6 +1085,32 @@ test("a what-a compliment stays off the question path", async () => {
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a greeting or how-compliment stays off the missing-fact question path", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  for (const body of ["How are you?", "How cool is this song?", "Loved the set?"]) {
+    const recorded = await service.recordItem("band-a", {
+      platform: "facebook", kind: "comment", authorLabel: body, body
+    }, actor, now);
+    const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+    const item = drafted.items.find((row) => row.id === recorded.recordedId);
+    assert.equal(item.draft.willReply, true);
+    assert.doesNotMatch(item.draft.body, /That is not on file/);
+    const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+    assert.equal(review.comment, body);
+    assert.doesNotMatch(review.reply, /That is not on file/);
+  }
+  const doors = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "What time are doors?"
+  }, actor, now);
+  const doorsDraft = await service.draftReply("band-a", doors.recordedId, actor, now);
+  assert.equal(doorsDraft.items.find((row) => row.id === doors.recordedId).triage, "question");
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("owner review follows the current comment wording, not a stale spam label", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
