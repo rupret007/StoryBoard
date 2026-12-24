@@ -267,6 +267,22 @@ test("a drafted comment can still be redrafted without offering bulk Select", ()
   assert.equal(nodes.some(node => node.props?.["data-testid"] === "select-social-reply-" + draft.id), false);
 });
 
+test("an owner-skipped comment does not offer a redraft the API will refuse", () => {
+  const item = { ...list.items[1], kind: "comment", kindLabel: "Comment", needsReply: false };
+  const draft = {
+    ...item.draft, status: "skipped", statusLabel: "No reply", ownerReviewOnly: true,
+    approvalRequestId: null, willReply: false, body: "No reply. Skipped by the band owner."
+  };
+  const nodes = elements(view({ isOwner: true, list: { ...list, items: [{ ...item, draft }] } }));
+  assert.equal(nodes.some(node => node.props?.["data-testid"] === "draft-social-reply-" + item.id), false);
+  const optedOut = {
+    ...item, id: "item-opt-out",
+    draft: { ...draft, id: "draft-opt-out", ownerReviewOnly: undefined, body: "No reply. This person asked for no more replies." }
+  };
+  const open = elements(view({ list: { ...list, items: [optedOut] } }));
+  assert.equal(open.some(node => node.props?.["data-testid"] === "draft-social-reply-" + optedOut.id), true);
+});
+
 test("an owner can open one recorded comment from Social inbox without using bulk approval", () => {
   const item = { ...list.items[1], kind: "comment", kindLabel: "Comment" };
   const draft = { ...item.draft, status: "drafted", approvalRequestId: null };

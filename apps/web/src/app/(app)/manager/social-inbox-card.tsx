@@ -297,7 +297,10 @@ export function SocialInboxView({
                   const canRedraft = Boolean(canManage && (
                     !draft
                     || canCheck
-                    || (item.kind === "comment" && !draft.approvalRequestId && (draft.status === "drafted" || draft.status === "skipped"))
+                    || (item.kind === "comment" && !draft.approvalRequestId && (
+                      draft.status === "drafted"
+                      || (draft.status === "skipped" && !draft.ownerReviewOnly)
+                    ))
                     || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)
                   ));
                   return (
