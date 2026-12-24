@@ -287,6 +287,46 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.ok(filtered.json().items.every((item) => item.triage === "booking"));
     assert.doesNotMatch(filtered.body, /Private Room|Brightside|access_token/);
     assert.doesNotMatch(filtered.body, new RegExp(token));
+
+    // A tap on the first phone and a revision on the second must never both succeed.
+    const comment = await client.socialInboxItem.create({
+      data: {
+        artistId: stalemate.id, platform: "facebook", kind: "comment", externalId: `race-${suffix}`,
+        authorLabel: "Fan", body: "What time are doors?", triage: "question", needsReply: true
+      }
+    });
+    const original = await client.socialReplyDraft.create({
+      data: { inboxItemId: comment.id, body: "Doors at seven.", status: "drafted" }
+    });
+    const [tap, revision] = await Promise.all([
+      app.inject({
+        method: "POST", url: "/manager/social-inbox/approve-selected",
+        payload: { draftIds: [original.id] }, headers: headers(member.id)
+      }),
+      app.inject({
+        method: "POST", url: `/manager/social-inbox/${comment.id}/draft-reply`,
+        payload: {}, headers: headers(member.id)
+      })
+    ]);
+    const remaining = await client.socialReplyDraft.findMany({ where: { inboxItemId: comment.id } });
+    assert.equal(remaining.length, 1);
+    const [reply] = remaining;
+    if (tap.statusCode === 200) {
+      assert.equal(revision.statusCode, 409, revision.body);
+      assert.equal(reply.id, original.id);
+      assert.equal(reply.body, original.body);
+      assert.equal(reply.status, "approved");
+      assert.ok(reply.approvalRequestId);
+    } else {
+      assert.equal(tap.statusCode, 404, tap.body);
+      assert.equal(revision.statusCode, 200, revision.body);
+      assert.notEqual(reply.id, original.id);
+      assert.match(reply.body, /Doors at nine/);
+      assert.equal(reply.status, "drafted");
+      assert.equal(reply.approvalRequestId, null);
+    }
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), tap.statusCode === 200 ? 3 : 2);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
   } finally {
     await app.close();
   }
