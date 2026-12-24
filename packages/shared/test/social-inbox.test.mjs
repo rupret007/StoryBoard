@@ -299,6 +299,29 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(age.needsJeff, true);
   assert.match(age.body, /Needs Jeff: age/);
   assert.doesNotMatch(age.body, /Doors at seven|all ages welcome/i);
+
+  const length = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "How long is the set?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(length.needsJeff, true);
+  assert.match(length.body, /Needs Jeff: set length/);
+  assert.doesNotMatch(length.body, /Doors at seven|45 minutes|an hour/i);
+});
+
+test("a booking money comment stays noncommittal and does not accept a deadline", () => {
+  const message = "We want you for our spring festival. Would you do it for $1,500? Need a yes today.";
+  assert.equal(classifySocialInbox(message), "booking");
+  const draft = draftSocialInboxReply({
+    voice: "unknown", triage: "booking", platform: "instagram", message, confirmedFacts: []
+  });
+  assert.equal(draft.needsJeff, true);
+  assert.match(draft.body, /Send the date, the room, and the offer/);
+  assert.match(draft.body, /Needs Jeff:/);
+  assert.doesNotMatch(draft.body, /we accept|\$1,500 works|usual fee|we are available|yes today|we'll review|we will review/i);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {

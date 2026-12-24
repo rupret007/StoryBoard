@@ -75,7 +75,8 @@ const TOPICS: TopicRule[] = [
   { label: "parking", ask: /\b(parking|where (?:do|can) (?:we|i) park)\b/i, specific: "none" },
   { label: "access", ask: /\b(wheelchair|accessible|accessibility|\bada\b)\b/i, specific: "none" },
   { label: "age", ask: /\b(all ages|21\+|age limit|how old)\b/i, specific: "none" },
-  { label: "setlist", ask: /\b(setlist|set list|what songs|which songs)\b/i, specific: "none" }
+  { label: "setlist", ask: /\b(setlist|set list|what songs|which songs)\b/i, specific: "none" },
+  { label: "set length", ask: /\b(how long|set length|how many songs)\b/i, specific: "none" }
 ];
 
 export class SocialInboxInputError extends Error {

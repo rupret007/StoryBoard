@@ -80,6 +80,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A generic merch fact answered “Do you sell shirts on Friday?” Keep a named night or room on hold for merch, parking, access, age, and release questions unless the fact names that night or room. The shared social-inbox test covers a Friday shirt question against a generic merch fact and a matching Friday merch fact.
 - “What songs are you playing?” drafted a generic holding line with no setlist hold. Keep that question on hold unless a setlist fact is on file. The shared social-inbox test covers the setlist question against an unrelated door-time fact.
 - “Is it all ages?” already had an age topic, but the missing-fact suite did not cover it. Keep that question on hold unless an age fact is on file. The shared social-inbox test covers the all-ages question against an unrelated door-time fact.
+- “How long is the set?” drafted a generic holding line with no set-length hold. Keep that question on hold unless a set-length fact is on file. The shared social-inbox test covers the set-length question against an unrelated door-time fact.
+- A public booking comment that named a fee and a same-day yes must stay noncommittal. Keep the booking opener on date, room, and offer, and keep acceptance, availability, and deadline promises out of the draft. The shared social-inbox test covers the spring-festival $1,500 comment.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

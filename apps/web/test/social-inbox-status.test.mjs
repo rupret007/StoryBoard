@@ -42,3 +42,13 @@ test("an age question holds a named missing fact", () => {
   assert.match(inbox, /label: "age"/);
   assert.match(inbox, /all ages\|21\\\+\|age limit\|how old/);
 });
+
+test("a set-length question holds a named missing fact", () => {
+  assert.match(inbox, /label: "set length"/);
+  assert.match(inbox, /how long\|set length\|how many songs/);
+});
+
+test("a booking draft stays noncommittal", () => {
+  assert.match(inbox, /Send the date, the room, and the offer\./);
+  assert.doesNotMatch(inbox, /we accept|yes today|usual fee/i);
+});
