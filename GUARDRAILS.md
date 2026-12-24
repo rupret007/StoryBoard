@@ -4,6 +4,16 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Video launch planner
 
+- Put the title before the channel in search copy. A title colon after a band named MorseCode looked like a private code. Check four valid channels and an actual credential in video-launch.test.mjs, plus standalone destinations versus credits after commas.
+
+- Keep title and hook link guidance consistent with teaser search wording. In video-launch.test.mjs verify the correction omits the at sign, allow a venue credit, and check standalone channel tags after punctuation.
+- A channel ending in “Pass” and a numbered title used to create a false credential warning. Separate channel and title in search copy. Pair the regression with an actual blocked door code in video-launch.test.mjs.
+
+- A separate musician credit after “on YouTube” is safe. In video-launch.test.mjs check it alongside a standalone channel on the next line, parenthesized tags, “channel is” and reverse “at … on YouTube” wording.
+
+- A YouTube @handle in a Reel can open a local profile. Generate plain search words for band and member captions, keep the exact channel in owner checks, and flag direct YouTube mentions without changing edits. Cover dotted names, separate artist credits, renamed channels and a phone correction in video-launch.test.mjs and video-launch.spec.ts.
+- A scheduled ID can differ from a public Reel link. The owner brief must request independent publication checks for personal shares and band posts before any replacement. Check this reminder in video-launch.test.mjs.
+
 - Read the whole label before a separator for plural or qualified passwords, PINs and codes. Allow music headings and word equations in assistant text without stripping arbitrary separators. Pair these checks with time signatures, numbered takes and area codes in video-launch.test.mjs.
 
 - Credential qualifiers can follow the label. Require both handoffs to block suffixed stream keys, sessions and tokens even with repeated qualifiers, while allowing numbered session titles, decades and short dates in video-launch.test.mjs.
