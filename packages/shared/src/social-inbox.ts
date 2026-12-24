@@ -413,11 +413,12 @@ export function draftSocialInboxReply(input: {
   message: string;
   confirmedFacts: readonly string[];
   excludeNames?: readonly string[];
+  authorOptedOut?: boolean;
 }): SocialInboxDraftText {
   const voice = input.voice === "stalemate" || input.voice === "rad_dad" || input.voice === "unknown" ? input.voice : "unknown";
   const manual = input.platform === "tiktok";
   const reminder = "Manual reminder. BandDuder does not reply on TikTok.";
-  if (input.triage === "spam" || input.triage === "troll" || socialInboxOptedOut(input.message)) {
+  if (input.triage === "spam" || input.triage === "troll" || socialInboxOptedOut(input.message) || input.authorOptedOut) {
     return {
       body: [input.triage === "spam" ? "No reply. Marked as spam." : input.triage === "troll" ? "No reply. Marked as troll." : "No reply. This person asked for no more replies.", manual ? reminder : null].filter((line) => line != null).join("\n"),
       needsJeff: false,

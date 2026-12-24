@@ -582,3 +582,32 @@ test("delivery history cannot be overwritten by a local approval or redraft", as
     assert.equal(db.forbidden.length, 0);
   }
 });
+
+test("a later comment from the same recorded author stays skipped after an opt-out", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Fan", body: "Please stop replying to my comments. Not interested."
+  }, actor, now);
+  const later = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", later.recordedId, actor, now);
+  const reply = drafted.items.find((item) => item.id === later.recordedId).draft;
+  assert.equal(reply.status, "skipped");
+  assert.equal(reply.willReply, false);
+  assert.match(reply.body, /asked for no more replies/);
+  assert.doesNotMatch(reply.body, /Thanks for the note/);
+  const otherAuthor = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Other Fan", body: "Loved the set"
+  }, actor, now);
+  const otherDraft = await service.draftReply("band-a", otherAuthor.recordedId, actor, now);
+  assert.equal(otherDraft.items.find((item) => item.id === otherAuthor.recordedId).draft.willReply, true);
+  const otherBand = await service.recordItem("band-b", {
+    platform: "instagram", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+  }, actor, now);
+  const otherBandDraft = await service.draftReply("band-b", otherBand.recordedId, actor, now);
+  assert.equal(otherBandDraft.items.find((item) => item.id === otherBand.recordedId).draft.willReply, true);
+  assert.equal(db.approvals.length, 0);
+});

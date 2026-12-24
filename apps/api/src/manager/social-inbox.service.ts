@@ -16,6 +16,7 @@ import {
   resolveSocialInboxVoice,
   socialInboxApprovalNotice,
   socialInboxLocalExternalId,
+  socialInboxOptedOut,
   socialInboxApprovalPayload,
   SOCIAL_INBOX_APPROVAL_ACTION,
   SOCIAL_INBOX_APPROVAL_VERSION,
@@ -372,13 +373,19 @@ export class SocialInboxService {
         const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
         const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
+        const sameAuthor = await tx.socialInboxItem.findMany({
+          where: { artistId, platform: item.platform, authorLabel: item.authorLabel },
+          select: { id: true, body: true }
+        });
+        const authorOptedOut = sameAuthor.some((row) => row.id !== item.id && socialInboxOptedOut(row.body));
         const drafted = draftSocialInboxReply({
           voice: ctx.voiceKey,
           triage,
           platform: item.platform as SocialPlatform,
           message: item.body,
           confirmedFacts: ctx.facts,
-          excludeNames: [ctx.name, "Jeff", "BandDuder"]
+          excludeNames: [ctx.name, "Jeff", "BandDuder"],
+          authorOptedOut
         });
         // Review selections refer to the exact wording displayed on the device.
         const editable = item.replies.filter(isEditableSocialReply);

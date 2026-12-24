@@ -208,6 +208,13 @@ test("an opt-out comment gets no reply draft", () => {
   }
   assert.equal(socialInboxOptedOut("Don't stop believing"), false);
   assert.equal(socialInboxOptedOut("Loved the set"), false);
+  const later = draftSocialInboxReply({
+    voice: "stalemate", triage: "thanks", platform: "instagram",
+    message: "Loved the set", confirmedFacts: [], authorOptedOut: true
+  });
+  assert.equal(later.status, "skipped");
+  assert.equal(later.willReply, false);
+  assert.match(later.body, /asked for no more replies/);
 });
 
 test("spam and TikTok stay unsent reminders, and secrets stay out of the digest", () => {
