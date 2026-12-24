@@ -421,6 +421,7 @@ function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.label === "requests" && /\b(?:requests?|song requests?)\b/i.test(fact)) return true;
   if (topic.label === "photos" && /\b(?:photos?|pictures?|cameras?|photography|film(?:ing)?)\b/i.test(fact)) return true;
   if (topic.label === "set length" && (/\bset length\b/i.test(fact) || /\b\d+\s*(?:min|mins|minutes|hours?)\b/i.test(fact))) return true;
+  if (topic.label === "meet and greet" && /\b(?:meet and greet|meet[- ]and[- ]greet|autographs?|(?:we |will )?sign)\b/i.test(fact)) return true;
   if (topic.label === "release" && /\b(?:vinyl|cassette|release|album)\b/i.test(fact)) return true;
   if (topic.label === "access" && /\b(?:wheelchair|accessible|accessibility)\b/i.test(fact)) return true;
   if (topic.label === "age" && (/\b(?:all ages|under 18|kids|children|minors?)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;

@@ -826,6 +826,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
     assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`));
     assert.doesNotMatch(held.body, /Doors at seven/);
   }
+
+  const meetOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Is there a meet and greet?"),
+    platform: "facebook",
+    message: "Is there a meet and greet?",
+    confirmedFacts: ["We sign after the show."]
+  });
+  assert.equal(meetOnFile.needsJeff, false);
+  assert.match(meetOnFile.body, /We sign after the show/);
+  assert.doesNotMatch(meetOnFile.body, /Needs Jeff/);
+
+  const signOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Will you sign after the show?"),
+    platform: "facebook",
+    message: "Will you sign after the show?",
+    confirmedFacts: ["We sign after the show."]
+  });
+  assert.equal(signOnFile.needsJeff, false);
+  assert.match(signOnFile.body, /We sign after the show/);
+  assert.doesNotMatch(signOnFile.body, /Needs Jeff/);
+
+  const fridayMeet = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Is there a meet and greet on Friday?"),
+    platform: "facebook",
+    message: "Is there a meet and greet on Friday?",
+    confirmedFacts: ["We sign after the show."]
+  });
+  assert.equal(fridayMeet.needsJeff, true);
+  assert.match(fridayMeet.body, /Needs Jeff: meet and greet/);
+  assert.doesNotMatch(fridayMeet.body, /On file: We sign/);
 });
 
 test("ordinary comments do not hold unrelated missing facts", () => {
