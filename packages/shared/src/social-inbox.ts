@@ -305,6 +305,19 @@ export function socialInboxLocalExternalId(input: {
   return `local-${fnv(text)}${fnv(`${text}\n${text.length}`)}`;
 }
 
+/** Local paste identity ignores case. A provider externalId still binds the exact recorded wording. */
+export function socialInboxSameLocalWording(
+  left: { authorLabel: string; body: string },
+  right: { authorLabel: string; body: string }
+): boolean {
+  return left.authorLabel.trim().toLowerCase() === right.authorLabel.trim().toLowerCase()
+    && left.body.trim().toLowerCase() === right.body.trim().toLowerCase();
+}
+
+export function socialInboxSameAuthor(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
 function collect(pattern: RegExp, text: string): string[] {
   const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
   return [...text.matchAll(new RegExp(pattern.source, flags))].map((match) => (match[1] ?? match[0]).trim()).filter(Boolean);

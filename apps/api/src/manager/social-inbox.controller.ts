@@ -100,7 +100,7 @@ export class SocialInboxController {
     // Only Auto within rules acts here. Approve first and Draft only leave the item as recorded.
     const automation = await this.inbox.autoReplyIfAllowed(artistId, recorded.recordedId, actor);
     return automation.changed
-      ? { ...await this.inbox.listInbox(artistId), recordedId: recorded.recordedId, automation }
+      ? { ...await this.inbox.listInbox(artistId), recordedId: recorded.recordedId, possibleEdit: recorded.possibleEdit, automation }
       : { ...recorded, automation };
   }
 

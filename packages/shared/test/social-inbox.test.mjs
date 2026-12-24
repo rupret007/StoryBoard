@@ -21,6 +21,8 @@ const {
   socialInboxComplaint,
   socialInboxNegative,
   socialInboxLocalExternalId,
+  socialInboxSameAuthor,
+  socialInboxSameLocalWording,
   socialInboxNamedSong,
   socialInboxPaymentAsk,
   socialInboxPlayRequest,
@@ -742,6 +744,10 @@ test("the digest sorts booking first, filters a category, and approvals do not s
   assert.equal(parseSocialInboxCategory("unknown"), "unknown");
   assert.throws(() => parseSocialInboxCategory("posted"), /Nothing was sent/);
   assert.equal(socialInboxLocalExternalId({ platform: "tiktok", kind: "comment", authorLabel: "Fan", body: "Hello" }), socialInboxLocalExternalId({ platform: "tiktok", kind: "comment", authorLabel: " fan ", body: "hello" }));
+  assert.equal(socialInboxSameLocalWording({ authorLabel: "Fan", body: "Loved the set" }, { authorLabel: " fan ", body: "loved the set" }), true);
+  assert.equal(socialInboxSameLocalWording({ authorLabel: "Fan", body: "Loved the set" }, { authorLabel: "Fan", body: "Loved the set. Encore?" }), false);
+  assert.equal(socialInboxSameAuthor("Fan", " fan "), true);
+  assert.equal(socialInboxSameAuthor("Fan", "Other Fan"), false);
 
   const payload = socialInboxApprovalPayload({
     id: "item-1",

@@ -17,6 +17,8 @@ import {
   socialInboxApprovalNotice,
   socialInboxLocalExternalId,
   socialInboxOptedOut,
+  socialInboxSameAuthor,
+  socialInboxSameLocalWording,
   socialInboxApprovalPayload,
   SOCIAL_INBOX_APPROVAL_ACTION,
   SOCIAL_INBOX_APPROVAL_VERSION,
@@ -284,7 +286,9 @@ export class SocialInboxService {
         } else {
           const locked = existing.replies.some((reply) => !isEditableSocialReply(reply)
             && !(existing.ownerReviewOnly && reply.status === "pending_approval" && reply.approvalRequestId === null));
-          const sameText = existing.body === parsed.body && existing.authorLabel === parsed.authorLabel;
+          const sameText = parsed.externalId
+            ? existing.body === parsed.body && existing.authorLabel === parsed.authorLabel
+            : socialInboxSameLocalWording(existing, parsed);
           recordedId = existing.id;
           if (locked || sameText) {
             await this.audit.log({
@@ -325,11 +329,14 @@ export class SocialInboxService {
         const list = await this.listOn(tx, artistId, null, ctx);
         const siblings = existing ? [] : await tx.socialInboxItem.findMany({
           where: {
-            artistId, platform: parsed.platform, kind: parsed.kind,
-            authorLabel: parsed.authorLabel, needsReply: true
+            artistId, platform: parsed.platform, kind: parsed.kind, needsReply: true
           }
         });
-        const possibleEdit = siblings.some((row) => row.id !== recordedId && row.body !== parsed.body);
+        const possibleEdit = siblings.some((row) =>
+          row.id !== recordedId
+          && socialInboxSameAuthor(row.authorLabel, parsed.authorLabel)
+          && row.body !== parsed.body
+        );
         return { ...list, recordedId, possibleEdit };
       });
     } catch (error) {
@@ -377,10 +384,14 @@ export class SocialInboxService {
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
         const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
         const sameAuthor = await tx.socialInboxItem.findMany({
-          where: { artistId, platform: item.platform, authorLabel: item.authorLabel },
-          select: { id: true, body: true }
+          where: { artistId, platform: item.platform },
+          select: { id: true, body: true, authorLabel: true }
         });
-        const authorOptedOut = sameAuthor.some((row) => row.id !== item.id && socialInboxOptedOut(row.body));
+        const authorOptedOut = sameAuthor.some((row) =>
+          row.id !== item.id
+          && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
+          && socialInboxOptedOut(row.body)
+        );
         const drafted = draftSocialInboxReply({
           voice: ctx.voiceKey,
           triage,

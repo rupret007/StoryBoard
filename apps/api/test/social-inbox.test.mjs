@@ -177,6 +177,7 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
   assert.equal(approvalActionIsExecutable(SOCIAL_INBOX_APPROVAL_ACTION), false);
   assert.doesNotMatch(source, /https?:\/\/|\bfetch\s*\(|axios|googleapis|graph\.facebook|tiktok\.com|openai|socialSendLog/i);
   assert.doesNotMatch(controller, /\bfetch\s*\(|axios|googleapis/);
+  assert.match(controller, /possibleEdit: recorded\.possibleEdit/);
   const db = memory();
   const service = serviceFor(db);
   const actor = { label: "member@example.test", operatorId: "member" };
@@ -827,6 +828,58 @@ test("a refund question stays on the holding draft instead of a normal question 
   const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
   assert.equal(review.skipOnly, undefined);
   assert.match(review.reply, /Thanks for telling us/);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
+test("a local re-paste that only changes case keeps the recorded reply", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const first = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", first.recordedId, actor, now);
+  const opened = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  const edited = await service.reviseComment("band-a", drafted.draftId, {
+    action: "edit", review: opened, reply: "Thanks, Casey!"
+  }, actor);
+  const again = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "fan", body: "loved the set"
+  }, actor, now);
+  assert.equal(again.recordedId, first.recordedId);
+  assert.equal(again.possibleEdit, false);
+  assert.equal(db.items.length, 1);
+  assert.equal(db.items[0].body, "Loved the set");
+  assert.equal(db.items[0].authorLabel, "Fan");
+  assert.equal(db.replies.length, 1);
+  assert.equal(db.replies[0].id, edited.nextDraftId);
+  assert.equal(db.replies[0].status, "pending_approval");
+  assert.equal(db.replies[0].body, "Thanks, Casey!");
+  const later = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "FAN", body: "Loved the set. Encore?"
+  }, actor, now);
+  assert.equal(later.possibleEdit, true);
+  assert.notEqual(later.recordedId, first.recordedId);
+  await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Please stop replying to my comments. Not interested."
+  }, actor, now);
+  const afterOptOut = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "casey", body: "Loved the set"
+  }, actor, now);
+  const skipped = await service.draftReply("band-a", afterOptOut.recordedId, actor, now);
+  assert.equal(skipped.items.find((item) => item.id === afterOptOut.recordedId).draft.status, "skipped");
+  const provider = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Riley", body: "Loved the set", externalId: "case-one"
+  }, actor, now);
+  await service.draftReply("band-a", provider.recordedId, actor, now);
+  const refreshed = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Riley", body: "loved the set", externalId: "case-one"
+  }, actor, now);
+  assert.equal(refreshed.recordedId, provider.recordedId);
+  assert.equal(db.items.find((row) => row.id === provider.recordedId).body, "loved the set");
+  assert.equal(db.replies.some((row) => row.inboxItemId === provider.recordedId), false);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
