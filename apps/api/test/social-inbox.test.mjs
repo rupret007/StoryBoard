@@ -1154,6 +1154,11 @@ test("a thanks line with a later ask stays on the question path", async () => {
   const praiseDraft = await service.draftReply("band-a", praiseComma.recordedId, actor, now);
   assert.equal(praiseDraft.items.find((row) => row.id === praiseComma.recordedId).triage, "thanks");
   assert.doesNotMatch(praiseDraft.items.find((row) => row.id === praiseComma.recordedId).draft.body, /That is not on file/);
+  const namedPlay = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Play Free Bird"
+  }, actor, now);
+  const namedPlayDraft = await service.draftReply("band-a", namedPlay.recordedId, actor, now);
+  assert.match(namedPlayDraft.items.find((row) => row.id === namedPlay.recordedId).draft.body, /Needs Jeff: Free Bird/);
   const hiddenAsk = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Jamie", body: "Thanks, can you send the setlist"
   }, actor, now);

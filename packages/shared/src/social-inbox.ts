@@ -384,7 +384,7 @@ function extractSpecifics(message: string): string[] {
     ...collect(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, message),
     ...collect(new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), message),
     ...collect(/\b\d{4}-\d{2}-\d{2}\b/g, message),
-    ...collect(/\b(?:at|play|coming to|play in)\s+(?:the\s+|our\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
+    ...collect(/\b(?:[Aa]t|[Pp]lay in|[Pp]lay|[Cc]oming to)\s+(?:[Tt]he\s+|[Oo]ur\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
       .map((name) => name.replace(/^The\s+/i, ""))
   ];
   const unique: string[] = [];

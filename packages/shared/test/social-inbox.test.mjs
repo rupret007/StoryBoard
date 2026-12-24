@@ -520,6 +520,28 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(city.body, /Needs Jeff:/);
   assert.doesNotMatch(city.body, /Doors at seven|On file: Doors/);
 
+  const comingCity = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Coming to Chicago?"),
+    platform: "facebook",
+    message: "Coming to Chicago?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(comingCity.needsJeff, true);
+  assert.match(comingCity.body, /Needs Jeff: Chicago/);
+  assert.doesNotMatch(comingCity.body, /Doors at seven/);
+
+  const playSong = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Play Free Bird"),
+    platform: "facebook",
+    message: "Play Free Bird",
+    confirmedFacts: []
+  });
+  assert.equal(playSong.needsJeff, true);
+  assert.match(playSong.body, /Needs Jeff: Free Bird/);
+  assert.doesNotMatch(playSong.body, /we will play|Free Bird is/);
+
   const requests = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
