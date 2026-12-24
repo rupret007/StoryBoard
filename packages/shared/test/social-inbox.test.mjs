@@ -149,6 +149,18 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(unknownSocialInboxFacts("What time are doors?", ["Doors at seven."]).length, 0);
 });
 
+test("a complaint draft holds without promising a refund or blame", () => {
+  const message = "Paid $25 and couldn't hear the vocals all night. Door staff were rude too. I want my money back.";
+  assert.equal(classifySocialInbox(message), "unknown");
+  const draft = draftSocialInboxReply({
+    voice: "unknown", triage: "unknown", platform: "facebook", message, confirmedFacts: []
+  });
+  assert.match(draft.body, /Thanks for telling us/);
+  assert.match(draft.body, /do not have a confirmed answer/);
+  assert.doesNotMatch(draft.body, /refund|you will get|venue was at fault|sound was fine|investigat/i);
+  assert.doesNotMatch(draft.body, /^Noted\./);
+});
+
 test("an opt-out comment gets no reply draft", () => {
   for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me"]) {
     assert.equal(socialInboxOptedOut(message), true, message);

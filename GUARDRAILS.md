@@ -51,6 +51,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - Praise such as “Just watched the live video” or “You guys were unreal” missed thanks triage, so the owner never got a review alert. Classify those lines as thanks and keep a question such as “What video is this?” on the question path. The shared social-inbox tests cover both.
 - Recording a comment left the owner without a draft or Home alert until a second tap. After a successful record, draft the local reply unless one already exists. Keep approval separate and send nothing. The social inbox card test checks the record path drafts once and still says nothing was sent.
 - An opt-out such as “Please stop replying” or “Thanks, but don’t contact me” could still get a thanks draft. Skip the reply and keep skipping one comment separate from a later opt-out. The shared social-inbox tests cover those lines and leave “Don't stop believing” alone.
+- A refund complaint drafted “Noted.” That neither holds the request nor refuses a promise. Use a holding line with no refund, blame, or investigation claim. The shared social-inbox tests cover the vocal-and-refund comment.
 - The record form defaulted to DM, so a pasted comment missed owner review and the Home alert. Default Kind to Comment and keep DM available. The social inbox card test checks the default and the Comment hint.
 
 ## Hey Duder
