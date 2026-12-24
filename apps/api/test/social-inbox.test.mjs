@@ -945,6 +945,24 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.doesNotMatch(stopByReply.body, /asked for no more replies/);
   const stopByReview = await service.commentReview("band-a", actor.operatorId, stopByDraft.draftId);
   assert.equal(stopByReview.comment, "Please stop by the merch table");
+  const keepGoing = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Jordan", body: "Don't stop replying"
+  }, actor, now);
+  const keepGoingDraft = await service.draftReply("band-a", keepGoing.recordedId, actor, now);
+  const keepGoingReply = keepGoingDraft.items.find((item) => item.id === keepGoing.recordedId).draft;
+  assert.equal(keepGoingReply.willReply, true);
+  assert.doesNotMatch(keepGoingReply.body, /asked for no more replies/);
+  const keepGoingReview = await service.commentReview("band-a", actor.operatorId, keepGoingDraft.draftId);
+  assert.equal(keepGoingReview.comment, "Don't stop replying");
+  const stopCommenting = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Quinn", body: "Stop commenting"
+  }, actor, now);
+  const stopCommentingDraft = await service.draftReply("band-a", stopCommenting.recordedId, actor, now);
+  assert.equal(stopCommentingDraft.items.find((item) => item.id === stopCommenting.recordedId).draft.status, "skipped");
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, stopCommentingDraft.draftId),
+    (error) => error.getStatus() === 404
+  );
   const opted = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Please stop replying to my comments. Not interested."
   }, actor, now);

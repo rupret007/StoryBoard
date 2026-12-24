@@ -652,7 +652,7 @@ test("a negative comment draft holds without dismissing the fan", () => {
 });
 
 test("an opt-out comment gets no reply draft", () => {
-  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me"]) {
+  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment"]) {
     assert.equal(socialInboxOptedOut(message), true, message);
     const draft = draftSocialInboxReply({
       voice: "stalemate", triage: classifySocialInbox(message) === "thanks" ? "thanks" : "unknown",
@@ -664,6 +664,8 @@ test("an opt-out comment gets no reply draft", () => {
     assert.doesNotMatch(draft.body, /Thanks for the note|Glad you/);
   }
   assert.equal(socialInboxOptedOut("Don't stop believing"), false);
+  assert.equal(socialInboxOptedOut("Don't stop replying"), false);
+  assert.equal(socialInboxOptedOut("Don't stop commenting"), false);
   assert.equal(socialInboxOptedOut("Loved the set"), false);
   assert.equal(socialInboxOptedOut("Please stop by the merch table"), false);
   assert.equal(socialInboxOptedOut("Please stop by after the show"), false);
