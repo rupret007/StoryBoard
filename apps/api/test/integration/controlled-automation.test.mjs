@@ -236,6 +236,19 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
     assert.equal(held.decision, "require_approval", body);
     assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId, sourceKey: { contains: id } } }), 0, body);
   }
+  const hiddenThanks = await client.socialInboxItem.create({
+    data: {
+      artistId: a.artistId, platform: "instagram", kind: "dm",
+      externalId: `hidden-thanks-${randomUUID().slice(0, 8)}`,
+      authorLabel: "Hidden Thanks", body: `Loved the set ${"f".repeat(32)}`,
+      triage: "thanks", needsReply: true
+    }
+  });
+  const heldHidden = await inbox.autoReplyIfAllowed(a.artistId, hiddenThanks.id, actor);
+  assert.equal(heldHidden.executed, false);
+  assert.equal(heldHidden.decision, "require_approval");
+  assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId, sourceKey: { contains: hiddenThanks.id } } }), 0);
+  assert.equal((await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: hiddenThanks.id } })).status, "drafted");
   assert.equal(await autoRuns(a.artistId, "automation.social_reply.auto_sent"), 1);
   assert.ok(await autoRuns(a.artistId, "automation.held") >= 5);
 

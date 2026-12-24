@@ -118,6 +118,8 @@ export class SocialInboxService {
       if (authorOptedOut) flags.isOptedOut = true;
       // TikTok replies are manual reminders only.
       if (platform === "tiktok" || !PLATFORMS.includes(platform) || !KINDS.includes(item.kind as typeof KINDS[number])) flags.isUnclearIntent = true;
+      // A redacted DM stays off Auto, matching the bulk-approval hold.
+      if (draft && this.unreadableSocialReply(item, draft.body)) flags.isUnclearIntent = true;
       const decision = await automation.decide(artistId, "social_replies", flags, now, [
         { text: draft?.body ?? "", metadata: { inboundText: item.body } }
       ], tx);
