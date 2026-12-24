@@ -129,7 +129,7 @@ export function ungroundedSocialCaptionSpans(body: string, facts: ConfirmedSocia
   const glue = new Set<string>(SOCIAL_CAPTION_CONNECTIVES);
   // Code-owned tags are formatting metadata; they never establish a venue or lineup.
   const voiceTags = facts.voice === "rad_dad"
-    ? ["raddadband", "poppunk", "singalong", "cover band", "reel"] : ["live"];
+    ? ["raddadband", "poppunk", "cover band", "reel"] : ["live"];
   if (voiceTags.includes(wordText(body))) return [];
   const unsupported: string[] = [];
   // Inline tags are checked separately against the exact tag allowlist.
