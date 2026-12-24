@@ -327,6 +327,33 @@ function factCovers(topic: TopicRule, fact: string): boolean {
   return false;
 }
 
+const WEEKDAY = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/i;
+
+function namedWhen(text: string): string[] {
+  const found: string[] = [];
+  for (const match of text.matchAll(new RegExp(WEEKDAY.source, "gi"))) {
+    const day = match[1]!.toLowerCase();
+    if (!found.includes(day)) found.push(day);
+  }
+  for (const value of extractSpecifics(text)) {
+    if (specificKind(value) === "date" && !found.some((item) => item.toLowerCase() === value.toLowerCase())) found.push(value);
+  }
+  return found;
+}
+
+/** A generic door time does not answer a question that names a different night. */
+function factCoversWhen(fact: string, message: string): boolean {
+  const named = namedWhen(message);
+  if (named.length === 0) return true;
+  const hay = fact.toLowerCase();
+  return named.every((value) => hay.includes(value.toLowerCase()));
+}
+
+function factAnswers(topic: TopicRule, fact: string, message: string): boolean {
+  if (!factCovers(topic, fact)) return false;
+  return topic.specific !== "time" || factCoversWhen(fact, message);
+}
+
 function usableFacts(facts: readonly string[], voice: SocialVoiceKey): string[] {
   const usable: string[] = [];
   for (const fact of facts) {
@@ -346,7 +373,7 @@ export function unknownSocialInboxFacts(message: string, facts: readonly string[
   const unknown: string[] = [];
   for (const topic of TOPICS) {
     if (!topic.ask.test(message)) continue;
-    if (facts.some((fact) => factCovers(topic, fact))) continue;
+    if (facts.some((fact) => factAnswers(topic, fact, message))) continue;
     const related = topic.specific === "none" ? [] : specifics.filter((value) => specificKind(value) === topic.specific);
     if (related.length > 0) continue;
     unknown.push(topic.label);
@@ -361,7 +388,7 @@ function relevantFacts(message: string, facts: readonly string[]): string[] {
   const specifics = extractSpecifics(message);
   return facts.filter((fact) => {
     if (specifics.some((value) => fact.toLowerCase().includes(value.toLowerCase()))) return true;
-    return TOPICS.some((topic) => topic.ask.test(message) && factCovers(topic, fact));
+    return TOPICS.some((topic) => topic.ask.test(message) && factAnswers(topic, fact, message));
   }).slice(0, 3);
 }
 

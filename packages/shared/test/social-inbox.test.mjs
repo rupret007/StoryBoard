@@ -165,6 +165,27 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(stripped.body, /doors at seven/i);
   assert.doesNotMatch(stripped.body, /can't wait/i);
   assert.equal(unknownSocialInboxFacts("What time are doors?", ["Doors at seven."]).length, 0);
+
+  const friday = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "What time are doors on Friday? Coming from two hours away.",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.deepEqual(friday.unknownFacts, ["doors"]);
+  assert.match(friday.body, /Needs Jeff: doors/);
+  assert.doesNotMatch(friday.body, /seven|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|follow up|I'll|we will/i);
+
+  const fridayOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "What time are doors on Friday?",
+    confirmedFacts: ["Friday doors at seven."]
+  });
+  assert.equal(fridayOnFile.needsJeff, false);
+  assert.match(fridayOnFile.body, /Friday doors at seven/);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
