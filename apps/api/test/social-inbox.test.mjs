@@ -1483,6 +1483,39 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   assert.equal(db.forbidden.length, 0);
 });
 
+test("phone-formatted opt-outs close the current reply and hold earlier comments and DMs", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const record = async (kind, body) => {
+    const { recordedId } = await service.recordItem("band-a", {
+      platform: "instagram", kind, authorLabel: "Casey", body
+    }, actor, now);
+    return service.draftReply("band-a", recordedId, actor, now);
+  };
+  const original = "Thanks, donʼt  stop believing";
+  const comment = await record("comment", original);
+  const reviewed = await service.commentReview("band-a", actor.operatorId, comment.draftId);
+  assert.equal(reviewed.comment, original);
+  assert.equal(reviewed.skipOnly, undefined);
+  const dm = await record("dm", "Loved the set");
+
+  const stop = await record("comment", "Thanks, donʼt\ncontact me");
+  assert.equal(db.replies.find((row) => row.id === stop.draftId).status, "skipped");
+  await assert.rejects(service.commentReview("band-a", actor.operatorId, stop.draftId),
+    (error) => error.getStatus() === 404);
+  const held = await service.commentReview("band-a", actor.operatorId, comment.draftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  await assert.rejects(service.approveSelected("band-a", { draftIds: [comment.draftId] }, actor, now, { reviewed }),
+    (error) => error.getStatus() === 409);
+  await assert.rejects(service.approveSelected("band-a", { draftIds: [dm.draftId] }, actor, now),
+    (error) => error.getStatus() === 409);
+  assert.equal(db.approvals.length, 0);
+  assert.deepEqual(db.forbidden, []);
+});
+
 test("a later opt-out keeps an earlier reply from that author skip-only", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

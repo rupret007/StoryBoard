@@ -462,7 +462,7 @@ export function describeAutomationState(view: Pick<BandAutomationView, "settings
 }
 
 // Map keyboard punctuation before NFKC can split an acute accent into two characters.
-function replyRiskText(value: string): string {
+export function replyRiskText(value: string): string {
   return value.replace(/[‘’ʼ´\x60′]/g, "'").normalize("NFKC").replace(/\s+/g, " ");
 }
 

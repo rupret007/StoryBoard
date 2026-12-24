@@ -4,6 +4,7 @@
  * Standing auto-rules stay off.
  */
 import { z } from "zod";
+import { replyRiskText } from "./automation-policy";
 import { SOCIAL_PLATFORMS, containsBannedPhrase, stripBannedPhrases, voiceProfileFor, type SocialPlatform, type SocialVoiceKey } from "./social";
 
 export const SOCIAL_INBOX_VERSION = "social_inbox_v1" as const;
@@ -48,7 +49,7 @@ const NEGATIVE = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|d
 
 /** A fan asked this band to stop replying. Skipping one comment is a separate decision. */
 export function socialInboxOptedOut(body: string): boolean {
-  return OPT_OUT.test(body ?? "");
+  return OPT_OUT.test(replyRiskText(body ?? ""));
 }
 
 /** A complaint or refund ask needs the owner, not bulk approval. */
