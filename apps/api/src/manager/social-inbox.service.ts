@@ -557,6 +557,14 @@ export class SocialInboxService {
             throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           }
           if (draft.status === "approved" && draft.approvalRequestId) continue;
+          // A skip draft still has to match the reply current rules would write.
+          // Later-author opt-out stays on the thanks/question path so that 409 keeps its own message.
+          if (draft.inboxItem.kind === "dm" && draft.body.startsWith("No reply.")
+            && await this.staleUneditedCommentDraft(
+              tx, artistId, { ...draft.inboxItem, replies: [draft] }, draft.id
+            )) {
+            throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
+          }
           if (draft.body.startsWith("No reply.")) continue;
           if (await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
             throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");

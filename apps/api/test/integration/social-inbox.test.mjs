@@ -329,6 +329,27 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(heldStale.statusCode, 409, heldStale.body);
     assert.match(heldStale.body, /out of date/);
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
+    const staleSkip = await app.inject({
+      method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
+      payload: { platform: "facebook", kind: "dm", authorLabel: "Stale Skip", body: "Loved the set" }
+    });
+    assert.equal(staleSkip.statusCode, 200, staleSkip.body);
+    const staleSkipDraft = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${staleSkip.json().recordedId}/draft-reply`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(staleSkipDraft.statusCode, 200, staleSkipDraft.body);
+    await client.socialReplyDraft.update({
+      where: { id: staleSkipDraft.json().draftId },
+      data: { body: "No reply. Marked as spam.", status: "skipped" }
+    });
+    const heldSkip = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [staleSkipDraft.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(heldSkip.statusCode, 409, heldSkip.body);
+    assert.match(heldSkip.body, /out of date/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
+    assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: staleSkipDraft.json().draftId } })).status, "skipped");
     const hiddenApprove = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [otherDraft.id] }, headers: headers(member.id)

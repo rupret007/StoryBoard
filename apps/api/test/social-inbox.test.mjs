@@ -1135,6 +1135,38 @@ test("a DM draft that current rules would not write stays unapproved", async () 
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a skip DM draft that current rules would not write stays unapproved", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  db.replies[0].body = "No reply. Marked as spam.";
+  db.replies[0].status = "skipped";
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /out of date/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies[0].status, "skipped");
+  const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const reply = redrafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.equal(reply.willReply, true);
+  assert.doesNotMatch(reply.body, /^No reply\./);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [redrafted.draftId] }, actor, now)).createdCount, 1);
+  const spam = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Spam Guest", body: "Buy followers now"
+  }, actor, now);
+  const spamDraft = await service.draftReply("band-a", spam.recordedId, actor, now);
+  const skipped = spamDraft.items.find((item) => item.id === spam.recordedId).draft;
+  assert.equal(skipped.status, "skipped");
+  assert.match(skipped.body, /Marked as spam/);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [spamDraft.draftId] }, actor, now)).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a same-text re-paste after an owner skip keeps the comment closed", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
