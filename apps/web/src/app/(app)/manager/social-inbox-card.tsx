@@ -40,7 +40,7 @@ function triageVariant(triage: string): "warning" | "neutral" | "success" | "dan
   return "neutral";
 }
 
-export function SocialInboxCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
+export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: string; canManage: boolean; isOwner: boolean }) {
   const [list, setList] = useState<SocialInboxList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<SocialInboxCategory | "">("");
@@ -149,6 +149,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
       list={list}
       error={error}
       canManage={canManage}
+      isOwner={isOwner}
       category={category}
       onCategory={(next) => { void changeCategory(next); }}
       selected={selected}
@@ -172,6 +173,7 @@ export function SocialInboxView({
   list,
   error,
   canManage,
+  isOwner,
   category,
   onCategory,
   selected,
@@ -191,6 +193,7 @@ export function SocialInboxView({
   list: SocialInboxList | null;
   error: string | null;
   canManage: boolean;
+  isOwner: boolean;
   category: SocialInboxCategory | "";
   onCategory: (category: SocialInboxCategory | "") => void;
   selected: string[];
@@ -297,6 +300,9 @@ export function SocialInboxView({
                               <Badge variant="warning">Needs Jeff</Badge>
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
+                          ) : null}
+                          {isOwner && draft.ownerReviewOnly && (draft.status === "pending_approval" || draft.status === "drafted") ? (
+                            <a className="sb-btn-secondary" href={`/social/review/${encodeURIComponent(draft.id)}`}>Owner review</a>
                           ) : null}
                           {draft.status === "failed" ? (
                             <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>

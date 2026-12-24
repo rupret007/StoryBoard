@@ -438,6 +438,61 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: nextId } })).status, "drafted");
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 1);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+
+    // A hand edit is a new, private decision. Neither the old button nor bulk approval can authorize it.
+    const revise = (review, patch, who = owner.id) => app.inject({
+      method: "POST", url: reviewPath + review.draftId + "/revise", headers: headers(who), payload: { review, ...patch }
+    });
+    const initialReview = (await readReview(reviewPath + nextId)).json();
+    const edit = { action: "edit", reply: "Thanks, Casey! Glad you came out." };
+    assert.equal((await revise(initialReview, edit, member.id)).statusCode, 403);
+    assert.equal((await revise(initialReview, edit, otherOwner.id)).statusCode, 409);
+    assert.equal((await revise({ ...initialReview, comment: "Something different" }, edit)).statusCode, 409);
+    for (const invalid of [
+      { ...edit, reply: "Not sure" }, { ...edit, reply: "Possibly" }, { ...edit, reply: "ＴＢＤ" },
+      { action: "skip", reply: "not allowed" }, { ...edit, approve: true },
+      { action: "edit", reply: " " }, { action: "edit", reply: "x".repeat(1001) },
+      { action: "edit", reply: `Bearer ${token}` }, { action: "edit", reply: "Pay us $500." }
+    ]) {
+      assert.equal((await revise(initialReview, invalid)).statusCode, 400);
+    }
+    assert.equal((await readReview(reviewPath + nextId)).statusCode, 200);
+    const edits = await Promise.all([revise(initialReview, edit), revise(initialReview, edit)]);
+    assert.deepEqual(edits.map(result => result.statusCode).sort(), [200, 409]);
+    const changedId = edits.find(result => result.statusCode === 200).json().nextDraftId;
+    assert.ok(changedId && changedId !== nextId);
+    assert.equal((await decide(initialReview, owner.id, nextId)).statusCode, 404);
+    assert.equal((await readReview(reviewPath + nextId)).statusCode, 404);
+    const changed = (await readReview(reviewPath + changedId)).json();
+    assert.equal(changed.reply, edit.reply);
+    const bulk = (draftId) => app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [draftId] }, headers: headers(member.id)
+    });
+    assert.equal((await bulk(changedId)).statusCode, 409);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 1);
+    assert.equal((await decide(changed, owner.id, changedId)).statusCode, 200);
+    const finalDraft = await client.socialReplyDraft.findUniqueOrThrow({ where: { id: changedId } });
+    assert.equal(finalDraft.body, edit.reply);
+    assert.equal(finalDraft.status, "approved");
+    const toSkip = await fixture("skip-this");
+    const target = (await readReview(reviewPath + toSkip.replies[0].id)).json();
+    const skip = await revise(target, { action: "skip" });
+    assert.equal(skip.statusCode, 200, skip.body);
+    assert.equal(skip.json().nextDraftId, null);
+    assert.equal((await revise(target, edit)).statusCode, 409);
+    assert.equal((await decide(target, owner.id, target.draftId)).statusCode, 404);
+    const skipped = await client.socialInboxItem.findUniqueOrThrow({ where: { id: toSkip.id }, include: { replies: true } });
+    assert.equal(skipped.needsReply, false);
+    assert.equal(skipped.replies[0].status, "skipped");
+    assert.equal((await bulk(skipped.replies[0].id)).statusCode, 409);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 2);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+    const decisions = await client.auditEvent.findMany({
+      where: { artistId: stalemate.id, action: { in: ["social_inbox.owner_skipped", "social_inbox.owner_edited"] } }
+    });
+    assert.equal(decisions.length, 2);
+    assert.doesNotMatch(JSON.stringify(decisions), /Casey|Same Guest|Loved the show/);
   } finally {
     await app.close();
   }

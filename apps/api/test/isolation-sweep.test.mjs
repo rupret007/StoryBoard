@@ -367,6 +367,7 @@ test("members cannot reach owner comment reads or decisions before the service",
   for (const key of [
     "GET /manager/social-inbox/comment-alerts",
     "GET /manager/social-inbox/comment-review/:draftId",
+    "POST /manager/social-inbox/comment-review/:draftId/revise",
     "POST /manager/social-inbox/comment-review/:draftId/approve"
   ]) {
     await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));

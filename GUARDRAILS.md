@@ -18,6 +18,12 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - Retrying a prior local approval could obscure a failed, sent or pending reply on the same comment. The legacy duplicate test now requires a conversation check before returning a successful retry.
 
+## Owner reply changes
+- Saving an edit as a normal draft would expose it to bulk approval and Auto. Keep the comment owner-only through changes, use a new draft ID for each revision and require another decision. Social inbox and controlled automation integration tests cover stale taps, simultaneous edits, changed comments and a later Auto rule.
+- Skipping is a decision to leave one comment unanswered. The owner phone test distinguishes Cancel, Decide later and Confirm skip. The integration test verifies skip creates no approval and cannot enter bulk approval.
+
+- Short edits could bypass the ambiguity check. Share the normalized wording check with Auto. The social inbox integration suite rejects “Not sure”, “Possibly” and full-width “ＴＢＤ”. The isolation suite compares edit and skip against missing drafts across bands.
+
 ## Owner alert on Home
 - The reply reminder added a second initial read and the review screen showed unrelated email setup. Owner reply browser tests require the initial Home aggregate, a refresh on return and no Gmail banner on the review screen. Gmail banner tests keep the booking prompt and prevent unrelated client reads.
 

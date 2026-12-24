@@ -141,6 +141,36 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   assert.equal(await client.approvalRequest.count({ where: { artistId: uncertain.artistId } }), 0);
   assert.equal(await client.socialReplyDraft.count({ where: { inboxItemId: pending.recordedId } }), 1);
 
+  // An owner edit must not become eligible when an Auto rule is enabled later.
+  const manual = await band("manual-reply");
+  const author = { label: manual.owner.email, operatorId: manual.owner.id };
+  const makeReview = async (externalId) => {
+    const comment = await inbox.recordItem(manual.artistId, {
+      platform: "instagram", kind: "comment", authorLabel: "Guest", body: "Great show!", externalId
+    }, author);
+    const draft = await inbox.draftReply(manual.artistId, comment.recordedId, author);
+    return inbox.commentReview(manual.artistId, author.operatorId, draft.draftId);
+  };
+  const edit = await makeReview("edited");
+  const skip = await makeReview("skipped");
+  const changed = await inbox.reviseComment(manual.artistId, edit.draftId,
+    { action: "edit", review: edit, reply: "Thanks!" }, author);
+  await inbox.reviseComment(manual.artistId, skip.draftId, { action: "skip", review: skip }, author);
+  await automation.update(manual.artistId, manual.owner, autoAll);
+  for (const comment of [edit, skip]) {
+    assert.equal((await inbox.autoReplyIfAllowed(manual.artistId, comment.itemId, author)).executed, false);
+    await assert.rejects(inbox.draftReply(manual.artistId, comment.itemId, author), error => error.getStatus() === 409);
+  }
+  assert.equal((await inbox.processAutoReplies(manual.artistId, author)).checked, 0);
+  assert.equal((await inbox.commentReview(manual.artistId, author.operatorId, changed.nextDraftId)).reply, "Thanks!");
+  await inbox.recordItem(manual.artistId, {
+    platform: "instagram", kind: "comment", authorLabel: "Guest", body: "Loved the songs!", externalId: "edited"
+  }, author);
+  await assert.rejects(inbox.commentReview(manual.artistId, author.operatorId, changed.nextDraftId),
+    error => error.getStatus() === 404);
+  assert.equal((await inbox.autoReplyIfAllowed(manual.artistId, edit.itemId, author)).executed, false);
+  assert.equal(await client.approvalRequest.count({ where: { artistId: manual.artistId } }), 0);
+
   const thanksId = await record("Great show last night, thank you!");
   const idle = await inbox.autoReplyIfAllowed(a.artistId, thanksId, actor);
   assert.deepEqual([idle.decision, idle.executed], ["require_approval", false], "the default never auto-replies");
