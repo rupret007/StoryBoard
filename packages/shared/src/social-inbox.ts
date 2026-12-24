@@ -66,7 +66,7 @@ type TopicRule = {
 };
 
 const TOPICS: TopicRule[] = [
-  { label: "doors", ask: /\b(doors?|start time|set time|showtime|downbeat|what time (?:are|is|do) (?:the )?(?:doors?|show|set|you))\b/i, specific: "time" },
+  { label: "doors", ask: /\b(doors?|start time|set time|showtime|downbeat|what time (?:are|is) (?:the )?(?:doors?|show|set)|what time are you on|what time do you (?:go on|play|start))\b/i, specific: "time" },
   { label: "price", ask: /\b(price|tickets?|cover charge|how much (?:are|is|for) (?:the )?(?:tickets?|entry|cover)|(?:ticket|door) fee)\b|\$\d/i, specific: "money" },
   { label: "place", ask: /\b(?:address|location|what room|which room|coming to|play in|where(?:'s| is| are) (?:the |your )?(?:show|gig|concert|venue|room|it)|where are you playing|where do you play)\b/i, specific: "place" },
   { label: "lineup", ask: /\b(?:line-?up|opener|support act|who else (?:is|are) (?:playing|opening|on))\b/i, specific: "place" },

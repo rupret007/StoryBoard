@@ -492,6 +492,8 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   for (const message of [
     "How long have you been a band?",
     "What time should we leave?",
+    "What time do you practice?",
+    "What time do you rehearse?",
     "How much do you practice?",
     "Nice shirt!",
     "Ada said hi",
@@ -566,6 +568,13 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   });
   assert.equal(parkingOnFile.needsJeff, false);
   assert.match(parkingOnFile.body, /Parking is behind the venue/);
+  for (const message of ["What time are doors?", "What time do you go on?", "What time are you on?"]) {
+    const held = draftSocialInboxReply({
+      voice: "unknown", triage: "question", platform: "facebook", message, confirmedFacts: ["We play Mr. Brightside."]
+    });
+    assert.equal(held.needsJeff, true, message);
+    assert.match(held.body, /Needs Jeff: doors/, message);
+  }
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
