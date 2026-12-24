@@ -21,3 +21,8 @@ test("owner review says a local approval is not provider identity or delivery", 
 test("social inbox marks the provider account unverified", () => {
   assert.match(card, /Account unverified\./);
 });
+
+test("bulk approve stays on DMs and comments stay on owner review", () => {
+  assert.match(card, /Approve selected is for DMs only\. Comment replies need the owner\./);
+  assert.match(card, /item\.kind === "dm" && draft && isEditableSocialReply\(draft\)/);
+});

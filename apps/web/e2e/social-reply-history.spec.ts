@@ -19,7 +19,7 @@ test("reviewed replies stay read-only and an uncertain delivery asks for a conve
   const inbox = api + "/manager/social-inbox";
   const recorded = await page.request.post(inbox, {
     headers,
-    data: { platform: "instagram", kind: "comment", authorLabel: "Guest", body: "Great show, thank you!" }
+    data: { platform: "instagram", kind: "dm", authorLabel: "Guest", body: "Great show, thank you!" }
   });
   expect(recorded.ok(), await recorded.text()).toBe(true);
   const itemId = (await recorded.json()).recordedId;

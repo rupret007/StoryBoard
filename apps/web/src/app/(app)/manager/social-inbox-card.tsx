@@ -254,6 +254,7 @@ export function SocialInboxView({
           )}
         </div>
         <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in BandDuder. Nothing is sent. Standing auto-rules are off."}</p>
+        {canManage ? <p className="text-sm text-[var(--text-secondary)]">Approve selected is for DMs only. Comment replies need the owner.</p> : null}
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {draftError ? <p className="text-sm text-[var(--danger)]" role="alert">{draftError}</p> : null}
