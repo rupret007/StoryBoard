@@ -364,7 +364,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       fixture("phone-opt-out", { body: "Thanks, but don’t contact me" }),
       fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
       fixture("hidden", { body: `Bearer ${token}` }),
-      fixture("skip", { triage: "spam" }),
+      fixture("skip", { body: "Buy followers", triage: "spam", needsReply: false }),
       fixture("failed", { replies: { create: { status: "failed", body: "Check this" } } })
     ]);
     const alertPath = "/manager/social-inbox/comment-alerts";

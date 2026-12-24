@@ -945,6 +945,35 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.equal(db.forbidden.length, 0);
 });
 
+test("owner review follows the current comment wording, not a stale spam label", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the show!"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  db.items[0].triage = "spam";
+  assert.equal((await service.listInbox("band-a")).items.find((row) => row.id === recorded.recordedId).triage, "thanks");
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(review.comment, "Loved the show!");
+  assert.equal(review.skipOnly, undefined);
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(alerts.reviews.some((row) => row.draftId === drafted.draftId), true);
+  assert.equal(JSON.stringify(alerts).includes("Loved the show!"), false);
+  const spam = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Promo", body: "Buy followers"
+  }, actor, now);
+  const skipped = await service.draftReply("band-a", spam.recordedId, actor, now);
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, skipped.draftId),
+    (error) => error.getStatus() === 404
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a redraft uses the current comment wording, not a stale triage label", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
