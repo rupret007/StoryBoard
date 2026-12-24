@@ -1244,6 +1244,7 @@ test("owner review follows the current comment wording, not a stale spam label",
   }, actor, now);
   const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
   db.items[0].triage = "spam";
+  db.items[0].needsReply = false;
   assert.equal((await service.listInbox("band-a")).items.find((row) => row.id === recorded.recordedId).triage, "thanks");
   const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
   assert.equal(review.comment, "Loved the show!");

@@ -20,7 +20,7 @@ export async function requireReviewOwner(tx: Prisma.TransactionClient, artistId:
 
 /** Never guess which reply was intended or offer internal instructions as copy. */
 export function reviewableComment(row: RecordedComment, operatorId: string): CommentReview | null {
-  if (row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
+  if (row.kind !== "comment" || row.replies?.length !== 1) return null;
   const [draft] = row.replies;
   if (!draft || draft.approvalRequestId !== null) return null;
   // After the owner has already decided, a later redraft is skip-only. The source changed.
@@ -61,7 +61,7 @@ export function approvedOwnerReview(row: RecordedComment, operatorId: string): C
 export function ownerDecision(row: RecordedComment, operatorId: string): CommentReview | null {
   const ready = reviewableComment(row, operatorId);
   if (ready) return ready;
-  if (row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
+  if (row.kind !== "comment" || row.replies?.length !== 1) return null;
   const [draft] = row.replies;
   const item = presentSocialInboxItem(row);
   if (!draft || draft.status !== "drafted" || draft.approvalRequestId !== null ||
@@ -106,7 +106,7 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     }
     const rows = await tx.socialInboxItem.findMany({
       where: {
-        artistId, kind: "comment", needsReply: true,
+        artistId, kind: "comment",
         OR: [
           { replies: { some: { status: "drafted", approvalRequestId: null } } },
           { ownerReviewOnly: true, replies: { some: { status: "pending_approval", approvalRequestId: null } } }
