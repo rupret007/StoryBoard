@@ -2537,6 +2537,12 @@ export class ApprovalsService {
           actorLabel,
           actorOperatorId
         );
+        const confirmedEventId = typeof updated.payload === "object" && updated.payload !== null && !Array.isArray(updated.payload)
+          && typeof (updated.payload as { executionResult?: { eventId?: unknown } }).executionResult?.eventId === "string"
+          ? (updated.payload as { executionResult: { eventId: string } }).executionResult.eventId
+          : null;
+        const { prepareShowPromotionIfReady } = await import("../operations/prepare-show-promotion");
+        await prepareShowPromotionIfReady(this.prisma, this, this.audit, artistId, confirmedEventId, actorOperatorId, actorLabel);
         await this.audit.log({
           artistId,
           aggregateType: "ApprovalRequest",

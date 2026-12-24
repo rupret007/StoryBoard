@@ -21,6 +21,7 @@ import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplat
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "./show-advance";
 import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, eventLogisticsCalendarInclude, planEventLogisticsApprovals } from "./event-logistics";
 import { queueShowCalendarApproval } from "./calendar-approval";
+import { prepareShowPromotionIfReady } from "./prepare-show-promotion";
 import { summarizeMerchSales } from "./merch.service";
 
 type EventCreate = z.infer<typeof eventCreateSchema>;
@@ -471,12 +472,17 @@ export class OperationsService {
     // Repeat the date review on a fresh snapshot only after a proven abort.
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
+        const saved = await this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
+        await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
+        return saved;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
         if (attempt >= 3) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
       }
     }
+  }
+  private async afterEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
@@ -505,7 +511,10 @@ export class OperationsService {
         metadata: { fields: Object.keys(fields), status: row.status, ...(acknowledgedConflicts.length && { acknowledgedConflicts }) } }, tx);
       if (this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, row, { actorLabel, actorOperatorId });
       return this.event(artistId, id, tx);
-    }, { isolationLevel: "Serializable" });
+    }, { isolationLevel: "Serializable" }).then(async (saved) => {
+      await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
+      return saved;
+    });
   }
   async setLiveSetPosition(artistId: string, eventId: string, input: EventLiveSetPosition, actorLabel: string, actorOperatorId: string) {
     const event = await this.prisma.client.bandEvent.findFirst({
@@ -616,7 +625,7 @@ export class OperationsService {
     await this.auditWrite(artistId, "EventScheduleItem", id, "event.schedule_item_removed", actorLabel, actorOperatorId, { eventId, title: existing.title, startsAt: existing.startsAt, endsAt: existing.endsAt, sortOrder: existing.sortOrder });
     return { id, deleted: true };
   }
-  async eventFromOpportunity(artistId: string, opportunityId: string, actorLabel: string, actorOperatorId: string) { const opportunity = await this.prisma.client.bookingOpportunity.findFirst({ where: { id: opportunityId, artistId }, include: { venue: true } }); if (!opportunity) throw new NotFoundException("Booking opportunity not found"); const existing = await this.prisma.client.bandEvent.findUnique({ where: { opportunityId } }); const row = await this.prisma.client.bandEvent.upsert({ where: { opportunityId }, create: { artistId, opportunityId, venueId: opportunity.venueId, type: "gig", status: "confirmed", title: opportunity.title, startsAt: opportunity.targetDate, locationName: opportunity.venue?.name ?? null }, update: {} }); if (!existing) await this.auditWrite(artistId, "BandEvent", row.id, "event.created_from_opportunity", actorLabel, actorOperatorId, { opportunityId }); return this.event(artistId, row.id); }
+  async eventFromOpportunity(artistId: string, opportunityId: string, actorLabel: string, actorOperatorId: string) { const opportunity = await this.prisma.client.bookingOpportunity.findFirst({ where: { id: opportunityId, artistId }, include: { venue: true } }); if (!opportunity) throw new NotFoundException("Booking opportunity not found"); const existing = await this.prisma.client.bandEvent.findUnique({ where: { opportunityId } }); const row = await this.prisma.client.bandEvent.upsert({ where: { opportunityId }, create: { artistId, opportunityId, venueId: opportunity.venueId, type: "gig", status: "confirmed", title: opportunity.title, startsAt: opportunity.targetDate, locationName: opportunity.venue?.name ?? null }, update: {} }); if (!existing) await this.auditWrite(artistId, "BandEvent", row.id, "event.created_from_opportunity", actorLabel, actorOperatorId, { opportunityId }); const saved = await this.event(artistId, row.id); await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId); return saved; }
   async participant(artistId: string, eventId: string, input: ParticipantInput, actorLabel: string, actorOperatorId: string, forSelf = false) {
     return this.prisma.client.$transaction(async (tx) => {
       const event = await tx.bandEvent.findFirst({ where: { id: eventId, artistId }, select: { id: true } });

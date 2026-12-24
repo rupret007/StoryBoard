@@ -79,6 +79,12 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
     const result = await db.query(`UPDATE "ArtistPlan" SET plan = 'pilot'
       WHERE "artistId" IN ($1,$2) AND plan = 'free'`, [artistId, sibling]);
     expect(result.rowCount).toBe(2);
+    const ready = await db.query(`SELECT count(*)::int AS n FROM "ApprovalRequest"
+      WHERE "artistId" = $1 AND "eventId" = $2 AND "actionType" = 'show_promotion_review'`, [artistId, eventId]);
+    const skipped = await db.query(`SELECT count(*)::int AS n FROM "ApprovalRequest"
+      WHERE "artistId" = $1 AND "eventId" = $2 AND "actionType" = 'show_promotion_review'`, [artistId, past]);
+    expect(ready.rows[0].n).toBe(1);
+    expect(skipped.rows[0].n).toBe(0);
   } finally {
     await db.end();
   }
@@ -214,7 +220,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
     try {
       const result = await checks.query(`SELECT
         (SELECT count(*)::int FROM "SocialPost" WHERE "artistId" = $1) AS posts,
-        (SELECT count(*)::int FROM "ApprovalRequest" WHERE "artistId" = $1) AS approvals,
+        (SELECT count(*)::int FROM "ApprovalRequest" WHERE "artistId" = $1 AND "actionType" <> 'show_promotion_review') AS approvals,
         (SELECT count(*)::int FROM "SocialSendLog" WHERE "artistId" = $1) AS sends`, [artistId]);
       expect(result.rows[0]).toEqual({ posts, approvals, sends: 0 });
     } finally {
@@ -249,6 +255,16 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   const afterTickets = await (await post(path, { ...preview, goal: "tickets" })).json();
   expect(afterTickets.previews[0].history).toEqual(saved.previews[0].history);
   expect(afterTickets.previews[1].history).toEqual([short]);
-  await checkWrites(2, 1);
+  await checkWrites(2, 0);
+  const approvedPromo = new Client({ connectionString: requireTestDatabaseUrl() });
+  await approvedPromo.connect();
+  try {
+    const result = await approvedPromo.query(`SELECT status FROM "ApprovalRequest"
+      WHERE "artistId" = $1 AND "eventId" = $2 AND "actionType" = 'show_promotion_review'
+      ORDER BY "createdAt" DESC, id DESC LIMIT 1`, [artistId, eventId]);
+    expect(result.rows[0]?.status).toBe("approved");
+  } finally {
+    await approvedPromo.end();
+  }
   expect(forbidden).toEqual([]);
 });

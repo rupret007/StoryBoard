@@ -611,6 +611,22 @@ export class BookingAgentService {
         return { reply, claim, action };
       });
       if (!result) continue;
+      if (result.reply.status === "confirmed" && actor) {
+        try {
+          const confirmed = await this.prisma.client.bandEvent.findFirst({
+            where: {
+              artistId, status: "confirmed", type: "gig",
+              bookingAgentHoldReply: { artistId, threadId: result.reply.threadId }
+            },
+            select: { id: true },
+            orderBy: { updatedAt: "desc" }
+          });
+          const { prepareShowPromotionIfReady } = await import("../operations/prepare-show-promotion");
+          await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, confirmed?.id, actor.id, actor.email);
+        } catch {
+          // Confirmation stays. Promote this show can still request approval.
+        }
+      }
       replies.push("claim" in result ? await this.dispatchReply(result.reply, result.claim, {
         rfcMessageId: result.reply.rfcMessageId ?? undefined
       }, now, actor, result.action) : result.reply);

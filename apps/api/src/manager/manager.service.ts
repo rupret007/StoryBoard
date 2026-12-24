@@ -11,6 +11,7 @@ import type { BandMemberCheckInCreateInput, BandMemberCreateInput, ManagerDecisi
 import { ArtistMembershipRole, ManagerGoalStatus, ManagerInitiativeStatus, ManagerRecommendationOutcome, ManagerRunCadence, ManagerWorkstream, WorkflowNotificationKind, type ManagerGoalMeasurementKind } from "../generated/prisma/enums";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai-sdk";
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
@@ -2206,6 +2207,9 @@ export class ManagerService {
       return updatedRecommendation;
     }, { isolationLevel: "Serializable" });
     if (eventLogisticsCreatedApprovalIds.length && this.approvals) this.approvals.notifyCreatedApprovals(artistId, eventLogisticsCreatedApprovalIds);
+    if (conversationEventAction?.status === "confirmed" && row.eventId && this.approvals) {
+      await prepareShowPromotionIfReady(this.prisma, this.approvals as ApprovalsService, this.audit, artistId, row.eventId, actorOperatorId, actorLabel);
+    }
     const taskUpdatePrevious = conversationTaskUpdatePrevious as { status: string; dueAt: Date | null; blockedReason: string | null; waitingOn: string | null; deferralCount: number } | null;
     const taskUpdateCurrent = conversationTaskUpdateCurrent as { status: string; dueAt: Date | null; blockedReason: string | null; waitingOn: string | null; deferralCount: number } | null;
     if (outcome === "accepted" && row.decisionId) await this.audit.log({ artistId, aggregateType: "ManagerDecision", aggregateId: row.decisionId, action: "manager.decision_draft_created", actorLabel, actorOperatorId, metadata: { recommendationId: id } });

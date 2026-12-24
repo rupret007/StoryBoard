@@ -1184,9 +1184,9 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(page.getByTestId("run-of-show-editor").getByText(`Band meal ${suffix}`, { exact: true })).toBeVisible();
   await expect(page.getByTestId("run-of-show-editor").getByText(/Artist lounge/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lineup and assignments" })).toBeVisible();
-  await expect(page.getByText("4 open · 0 overdue", { exact: true })).toBeVisible();
+  await expect(page.getByText("8 open · 0 overdue", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).first().click();
-  await expect(page.getByText("3 open · 0 overdue", { exact: true })).toBeVisible();
+  await expect(page.getByText("7 open · 0 overdue", { exact: true })).toBeVisible();
 
   await page.goto("/manager");
   const showQuestion = page.getByPlaceholder("Ask about priorities, shows, booking, money, or the band...");

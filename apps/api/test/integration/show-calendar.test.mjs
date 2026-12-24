@@ -71,7 +71,7 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
   const event = await create({ ...eventInput, acknowledgeConflicts: true });
   assert.equal(event.logisticsAssessment.channels.calendar.state, "pending");
-  const request = await client.approvalRequest.findFirstOrThrow({ where: { eventId: event.id, artistId } });
+  const request = await client.approvalRequest.findFirstOrThrow({ where: { eventId: event.id, artistId, actionType: "calendar_hold_batch" } });
   assert.equal(request.status, "pending");
   const [hold] = request.payload.holds;
   assert.equal(hold.location, "Example Hall, 12 Example Way, Example City");
@@ -79,7 +79,8 @@ test("confirmation checks availability, queues one Calendar approval, and publis
     assert.ok(hold.description.includes(label));
   }
   await operations.patchEvent(artistId, event.id, { guestListNotes: "Four names" }, owner.email, owner.id);
-  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId } }), 1);
+  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId, actionType: "calendar_hold_batch" } }), 1);
+  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId, actionType: "show_promotion_review" } }), 1);
   assert.deepEqual(providerCalls, []);
   assert.deepEqual(notifications, []);
   await assert.rejects(afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id }));
@@ -126,7 +127,7 @@ test("a timed Booked it reschedule writes one pending Calendar approval for the 
 
   assert.equal(confirmed.event.id, event.id);
   assert.equal(confirmed.event.status, "confirmed");
-  const request = await client.approvalRequest.findFirstOrThrow({ where: { eventId: event.id, artistId } });
+  const request = await client.approvalRequest.findFirstOrThrow({ where: { eventId: event.id, artistId, actionType: "calendar_hold_batch" } });
   assert.equal(request.status, "pending");
   assert.equal(request.actionType, "calendar_hold_batch");
   const [hold] = request.payload.holds;
@@ -135,5 +136,5 @@ test("a timed Booked it reschedule writes one pending Calendar approval for the 
   assert.equal(hold.timeZone, "America/Chicago");
 
   assert.deepEqual(await book(), confirmed);
-  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId } }), 1);
+  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId, actionType: "calendar_hold_batch" } }), 1);
 });

@@ -5,7 +5,7 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-test("a confirmed gig opens one no-account draft and only explicit preparation creates tasks", async ({ page }) => {
+test("a confirmed gig prepares one no-account draft and opening the kit does not write again", async ({ page }) => {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
@@ -47,11 +47,8 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await expect(plan.getByText("Instagram draft")).toBeInViewport();
   await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   await expect(page.getByTestId("connect-gmail-banner")).toBeHidden();
-  await expect(plan).toContainText("Saves all channel drafts and sets up tasks. Nothing posts or sends.");
-  const prepare = plan.getByRole("button", { name: "Request approval", exact: true });
-  await expect(prepare).toBeInViewport({ ratio: 1 });
-  const button = await prepare.boundingBox();
-  expect(button!.y + button!.height).toBeLessThanOrEqual(844 - 60);
+  await expect(plan.getByText("Waiting for approval")).toBeVisible();
+  await expect(plan.getByRole("link", { name: "Review in Approvals" })).toBeVisible();
   await snapshot("first");
 
   await plan.getByText(/Customize ·/).click();
@@ -63,10 +60,12 @@ test("a confirmed gig opens one no-account draft and only explicit preparation c
   await tag.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   await snapshot("custom");
   const initial = await (await page.request.get(api + event + "/promotion", { headers })).json();
-  expect(initial.approval).toBeNull();
-  expect(initial.tasks).toEqual([]);
+  expect(initial.approval?.status).toBe("pending");
+  expect(initial.tasks.map((task: { key: string }) => task.key)).toEqual(["remind", "day-of", "thank"]);
   expect(writes).toEqual([]);
 
+  const prepare = plan.getByRole("button", { name: "Request a new approval", exact: true });
+  await expect(prepare).toBeInViewport({ ratio: 1 });
   await prepare.click();
   await expect(plan.getByText("Waiting for approval")).toBeVisible();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
