@@ -30,6 +30,8 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { eventLocalDate } from "../operations/member-unavailability";
+import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
+import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { answerSelect, assertLatest, contactAddress, replyAfter, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
@@ -705,6 +707,10 @@ export class DealFlowService {
       return { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview, draftSkipped };
     });
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
+    await prepareShowPromotionIfReady(
+      this.prisma, this.approvals, new AuditService(this.prisma), artistId, result.event?.id,
+      actor.actorOperatorId, actor.actorLabel
+    );
     return result;
   }
 

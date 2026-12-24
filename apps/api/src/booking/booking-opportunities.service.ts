@@ -5,6 +5,7 @@ import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
+import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
@@ -135,7 +136,8 @@ export class BookingOpportunitiesService {
     if (!Number.isFinite(expectedVersion.getTime())) {
       throw new BadRequestException("A valid opportunity version is required");
     }
-    return this.stageTransaction(async (tx) => {
+    let confirmedEventId: string | undefined;
+    const updated = await this.stageTransaction(async (tx) => {
       const existing = await this.loadForStage(tx, artistId, id);
       if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
@@ -152,15 +154,22 @@ export class BookingOpportunitiesService {
       // An unchanged stage returned above, so reaching here is a real move.
       onConfirmed?.(input.stage === BookingStage.confirmed);
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
+      if (input.stage === BookingStage.confirmed) confirmedEventId = event?.id;
       return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
     });
+    if (input.stage === BookingStage.confirmed) {
+      await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, confirmedEventId, actorOperatorId, actorLabel);
+    }
+    return updated;
   }
 
   async booked(
     artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string,
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
-    return this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }, onConfirmed), 1);
+    const booked = await this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }, onConfirmed), 1);
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, booked.event?.id, actorOperatorId, actorLabel);
+    return booked;
   }
 
   /**

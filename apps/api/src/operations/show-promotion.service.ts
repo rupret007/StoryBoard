@@ -115,6 +115,27 @@ export class ShowPromotionService {
     return (await this.load(this.prisma.client, artistId, eventId, now)).workspace;
   }
 
+  async prepareIfReady(artistId: string, eventId: string, actor: RequestOperator, now = new Date()) {
+    const event = await this.prisma.client.bandEvent.findFirst({
+      where: { id: eventId, artistId },
+      select: {
+        type: true, status: true, startsAt: true, timezone: true, locationName: true,
+        venue: { where: { artistId }, select: { name: true } }
+      }
+    });
+    if (!event || event.type !== "gig" || event.status !== "confirmed") return;
+    if (!event.startsAt || !event.timezone?.trim()) return;
+    if (!(event.locationName?.trim() || event.venue?.name.trim())) return;
+    const existing = await this.prisma.client.approvalRequest.findFirst({
+      where: { artistId, eventId, actionType: SHOW_PROMOTION_APPROVAL },
+      select: { id: true }
+    });
+    if (existing) return;
+    const workspace = await this.get(artistId, eventId, now);
+    if (!workspace.timing.remaining.length) return;
+    await this.prepare(artistId, eventId, { expectedRevision: workspace.revision, details: {} }, actor, now);
+  }
+
   async prepare(artistId: string, eventId: string, input: ShowPromotionPrepare, actor: RequestOperator, now = new Date()) {
     try {
       return await this.prisma.client.$transaction(async (tx) => {

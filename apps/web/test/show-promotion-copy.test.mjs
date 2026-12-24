@@ -8,6 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const promotion = readFileSync(join(root, "packages/shared/src/show-promotion.ts"), "utf8");
 const weekly = readFileSync(join(root, "packages/shared/src/social-weekly-plan.ts"), "utf8");
 const kit = readFileSync(join(root, "apps/web/src/app/(app)/operations/events/[id]/promotion/promotion-kit.tsx"), "utf8");
+const shows = readFileSync(join(root, "apps/web/src/app/(app)/operations/operations-client.tsx"), "utf8");
 
 test("thank-you steps thank the venue and do not title the step as thanking fans", () => {
   assert.match(promotion, /title: "Thank the venue"/);
@@ -29,6 +30,14 @@ test("a Rad Dad weekly promo idea does not invite the reader or claim a singalon
 
 test("the promotion kit asks for a public announcement check before sharing", () => {
   assert.match(kit, /Confirm the venue allows a public announcement before sharing\./);
+});
+
+test("a draft gig card asks to confirm the show and add the venue before promotion drafts", () => {
+  assert.match(shows, /Confirm this show and add the venue to prepare promotion drafts\./);
+  assert.match(shows, /This show is confirmed/);
+  assert.match(shows, /Confirm show and prepare drafts/);
+  assert.match(shows, /Nothing posts or sends\. Drafts wait for your approval\./);
+  assert.match(shows, /data-testid=\{`show-promotion-next-\$\{event\.id\}`\}/);
 });
 
 test("a day-of draft does not assume the reader is coming", () => {

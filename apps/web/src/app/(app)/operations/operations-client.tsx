@@ -185,12 +185,72 @@ function EventCard({ event, readiness, members, contacts, venues, setlists, focu
         {event.status === "completed" ? "Review show promotion" : "Promote this show"}
       </a>
     ) : null}
+    {event.type === "gig" && event.status !== "cancelled" && event.status !== "completed" ? (
+      <ShowPromotionNextStep event={event} venues={venues} busy={busy} create={create} />
+    ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
     {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" data-testid={`event-next-action-${event.id}`}>Next: {next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
     <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor event={event} members={members} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;
+}
+
+function gigVenueLabel(event: BandEvent) {
+  return event.locationName?.trim() || event.venue?.name.trim() || "";
+}
+
+function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEvent; venues: Venue[]; busy: boolean; create: Mutate }) {
+  const zoneDefault = event.timezone?.trim() && isValidIanaTimeZone(event.timezone) ? event.timezone : "America/Chicago";
+  const [confirmed, setConfirmed] = useState(event.status === "confirmed");
+  const [venueId, setVenueId] = useState(event.venueId ?? "");
+  const [locationName, setLocationName] = useState(event.locationName ?? "");
+  const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, zoneDefault));
+  const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, zoneDefault));
+  const [timezone, setTimezone] = useState(zoneDefault);
+  const [timeError, setTimeError] = useState("");
+  const [schedulingWarning, setSchedulingWarning] = useState("");
+  const ready = event.status === "confirmed" && Boolean(event.startsAt && event.timezone && gigVenueLabel(event));
+  if (ready) return null;
+  async function saveNextStep(submit: FormEvent<HTMLFormElement>) {
+    submit.preventDefault();
+    const start = startsAt ? dateTimeLocalToIso(startsAt, timezone) : { ok: true as const, value: null };
+    if (!start.ok) return setTimeError(`Event start: ${start.message}`);
+    const end = endsAt ? dateTimeLocalToIso(endsAt, timezone) : { ok: true as const, value: null };
+    if (!end.ok) return setTimeError(`Event end: ${end.message}`);
+    if (start.value && end.value && new Date(end.value) <= new Date(start.value)) {
+      return setTimeError("Event end must be after the event start.");
+    }
+    if (!isValidIanaTimeZone(timezone)) return setTimeError("Pick a timezone such as America/Chicago.");
+    setTimeError("");
+    try {
+      await create(`/events/${event.id}`, {
+        status: confirmed ? "confirmed" : event.status,
+        venueId: venueId || null,
+        locationName: locationName.trim() || null,
+        startsAt: start.value,
+        endsAt: end.value,
+        timezone,
+        ...(schedulingWarning && { acknowledgeConflicts: true })
+      }, "PATCH");
+      setSchedulingWarning("");
+    } catch (err) {
+      setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
+    }
+  }
+  return <form className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} data-testid={`show-promotion-next-${event.id}`}>
+    <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
+    <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
+    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
+    <label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label>
+    <label><span className="sb-label">Venue name</span><input aria-label={`Venue name for ${event.title}`} className="sb-input mt-1.5 min-h-11" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Room, club, or festival stage" /></label>
+    <label><span className="sb-label">Starts</span><input aria-label={`Starts for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(change) => { setStartsAt(change.target.value); setTimeError(""); }} /></label>
+    <label><span className="sb-label">Ends</span><input aria-label={`Ends for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={endsAt} onChange={(change) => { setEndsAt(change.target.value); setTimeError(""); }} /></label>
+    <label><span className="sb-label">Show timezone</span><select aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}><option value="America/Chicago">America/Chicago (Central)</option><option value="America/New_York">America/New_York (Eastern)</option><option value="America/Denver">America/Denver (Mountain)</option><option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option><option value="America/Phoenix">America/Phoenix</option><option value="UTC">UTC</option></select></label>
+    {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
+    {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
+    <button className="sb-btn-primary min-h-11" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
+  </form>;
 }
 
 function localDateTime(value?: string | null, timezone?: string | null) { if (!value) return ""; const result = instantToDateTimeLocal(value, timezone); return result.ok ? result.value : ""; }

@@ -1,16 +1,18 @@
 # Show promotion
 
-In **Shows**, find the confirmed gig and choose **Promote this show**.
-From Social on Free, **Open Shows** takes you to the list. The same preview
-is available from the gig’s day-of view. No connected account is required.
-The recorded venue, start time and timezone drive the drafts and due dates.
-Check the time for bookings that originally had a date only. Add the official
-public ticket URL and ticket type when available. Add the venue handle if you
-know it.
+In **Shows**, add the gig, then confirm it and add the venue on the show card.
+A confirmed gig with a venue, start time and timezone prepares announcement,
+week-of, day-of and thank-you drafts for review. Choose **Promote this show**
+to read them. From Social on Free, **Open Shows** takes you to the list. The
+same drafts are available from the gig’s day-of view. No connected account is
+required. Check the time for bookings that originally had a date only. Add the
+official public ticket URL and ticket type when available. Add the venue handle
+if you know it.
 
-1. Choose a channel to preview. Opening the page saves nothing. **Request
-   approval** saves all channel drafts and sets up tasks for the remaining
-   steps. It does not send or publish anything.
+1. Opening **Promote this show** does not send or publish anything. If the
+   drafts are already waiting, review them in **Approvals**. **Request
+   approval** saves a new review when you add ticket details or the show
+   facts change.
 2. Review the draft in **Approvals**, then approve it for manual export.
 3. Open the kit to copy the reviewed drafts and listing fields. Check each
    destination for an existing event and confirm any missing fields.
