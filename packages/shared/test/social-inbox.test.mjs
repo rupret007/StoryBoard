@@ -749,6 +749,24 @@ test("the digest sorts booking first, filters a category, and approvals do not s
   assert.match(presentSocialInboxList({ artistId: "band-a", voiceKey: "rad_dad", category: "spam", items, truncated: false }).emptyDetail, /No spam items/);
   const unclear = presentSocialInboxList({ artistId: "band-a", voiceKey: "stalemate", category: "unknown", items, truncated: false });
   assert.deepEqual(unclear.items.map((item) => item.body), ["Can I get a refund?"]);
+  const staleRefund = presentSocialInboxItem({
+    id: "item-stale-refund",
+    artistId: "band-a",
+    platform: "facebook",
+    kind: "comment",
+    authorLabel: "Riley",
+    body: "Can I get a refund?",
+    triage: "question",
+    needsReply: true,
+    receivedAt,
+    replies: []
+  });
+  assert.equal(staleRefund.triage, "unknown");
+  assert.equal(staleRefund.triageLabel, "Unclear");
+  const staleUnclear = presentSocialInboxList({
+    artistId: "band-a", voiceKey: "stalemate", category: "unknown", items: [staleRefund], truncated: false
+  });
+  assert.deepEqual(staleUnclear.items.map((item) => item.id), ["item-stale-refund"]);
   assert.equal(parseSocialInboxCategory("booking"), "booking");
   assert.equal(parseSocialInboxCategory("unknown"), "unknown");
   assert.throws(() => parseSocialInboxCategory("posted"), /Nothing was sent/);

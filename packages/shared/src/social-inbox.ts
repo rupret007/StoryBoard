@@ -694,7 +694,8 @@ export function presentSocialInboxItem(row: {
   if (Number.isNaN(row.receivedAt?.getTime?.() ?? Number.NaN)) return null;
   const platform = row.platform as SocialPlatform;
   const kind = row.kind as SocialInboxKind;
-  const triage = SOCIAL_INBOX_TRIAGE.includes(row.triage as SocialInboxTriage) ? row.triage as SocialInboxTriage : "unknown";
+  // Show the current comment wording. A stored label can lag a later classify rule.
+  const triage = classifySocialInbox(row.body);
   const author = redactInboxText(row.authorLabel);
   const body = redactInboxText(row.body);
   const replies = [...(row.replies ?? [])].sort((a, b) =>

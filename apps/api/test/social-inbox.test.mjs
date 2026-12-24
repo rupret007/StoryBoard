@@ -926,6 +926,8 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   await service.draftReply("band-a", recorded.recordedId, actor, now);
   db.items[0].triage = "question";
   db.replies[0].body = "That is not on file.";
+  assert.equal((await service.listInbox("band-a", "unknown")).items.some((row) => row.id === recorded.recordedId), true);
+  assert.equal((await service.listInbox("band-a", "question")).items.some((row) => row.id === recorded.recordedId), false);
   const replayed = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Can I get a refund?"
   }, actor, now);

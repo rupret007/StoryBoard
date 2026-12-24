@@ -561,8 +561,8 @@ export class SocialInboxService {
           if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           const platform = draft.inboxItem.platform;
           const kind = draft.inboxItem.kind;
-          const triage = draft.inboxItem.triage;
-          if (!PLATFORMS.includes(platform as typeof PLATFORMS[number]) || !KINDS.includes(kind as typeof KINDS[number]) || !TRIAGE.includes(triage as typeof TRIAGE[number])) {
+          const triage = classifySocialInbox(draft.inboxItem.body);
+          if (!PLATFORMS.includes(platform as typeof PLATFORMS[number]) || !KINDS.includes(kind as typeof KINDS[number]) || !TRIAGE.includes(triage)) {
             throw new BadRequestException("This reply could not be read. Nothing was sent.");
           }
           const willReply = !draft.body.startsWith("No reply.");
