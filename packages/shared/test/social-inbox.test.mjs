@@ -243,6 +243,19 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(vinyl.needsJeff, true);
   assert.match(vinyl.body, /Needs Jeff: release/);
   assert.doesNotMatch(vinyl.body, /vinyl is coming|release date|\$|Doors at seven/i);
+
+  for (const [message, fact] of [
+    ["Do you sell shirts?", "merch"],
+    ["Where is parking?", "parking"],
+    ["Is the venue wheelchair accessible?", "access"]
+  ]) {
+    const held = draftSocialInboxReply({
+      voice: "unknown", triage: "question", platform: "facebook", message, confirmedFacts: ["Doors at seven."]
+    });
+    assert.equal(held.needsJeff, true, message);
+    assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`));
+    assert.doesNotMatch(held.body, /Doors at seven/);
+  }
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {

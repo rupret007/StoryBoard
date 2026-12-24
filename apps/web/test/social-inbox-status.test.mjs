@@ -21,3 +21,9 @@ test("a vinyl question holds a release fact instead of inventing one", () => {
   assert.match(inbox, /label: "release"/);
   assert.match(inbox, /vinyl\|album\|cassette/);
 });
+
+test("merch, parking, and access questions hold a named missing fact", () => {
+  assert.match(inbox, /label: "merch"/);
+  assert.match(inbox, /label: "parking"/);
+  assert.match(inbox, /label: "access"/);
+});

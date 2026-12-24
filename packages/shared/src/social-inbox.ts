@@ -71,6 +71,9 @@ const TOPICS: TopicRule[] = [
   { label: "date", ask: /\b(what date|which date|when is|when are|availability|open dates?|what day|are you free|you free)\b/i, specific: "date" },
   { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled)|(?:cancelled|canceled|postponed|rescheduled)\b.{0,40}\b(?:show|gig|concert)s?|still on|still happening|going ahead)\b/i, specific: "date" },
   { label: "release", ask: /\b(vinyl|album|cassette|cd release|new release|any chance of a .{0,40}release)\b/i, specific: "none" },
+  { label: "merch", ask: /\b(merch|shirts?|hoodie|t-?shirts?)\b/i, specific: "none" },
+  { label: "parking", ask: /\b(parking|where (?:do|can) (?:we|i) park)\b/i, specific: "none" },
+  { label: "access", ask: /\b(wheelchair|accessible|accessibility|\bada\b)\b/i, specific: "none" },
   { label: "age", ask: /\b(all ages|21\+|age limit|how old)\b/i, specific: "none" }
 ];
 
