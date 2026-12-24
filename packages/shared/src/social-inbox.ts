@@ -37,7 +37,7 @@ const SPAM = /\b(followers|crypto|bitcoin|\bnft\b|onlyfans|forex|click here|act 
 const TROLL = /\b(you suck|worst band|this is trash|garbage band|you're trash|you are trash|cringe|sellout|sell out|overrated|nobody cares|go away|shut up|so mid|that's mid)\b/i;
 const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|can you play|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
 const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|can i)\b/i;
-const THANKS = /\b(thank you|thanks|thank|loved|love this|great show|great set|amazing set|killed it)\b/i;
+const THANKS = /\b(thank you|thanks|thank|loved|love this|love the|great show|great set|amazing set|killed it|watched|watching|unreal)\b/i;
 const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|remove me|please stop|stop (?:replying|messaging|contacting|emailing)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply)(?: me)?)\b/i;
 
 /** A fan asked this band to stop replying. Skipping one comment is a separate decision. */

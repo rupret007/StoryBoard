@@ -37,6 +37,10 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("Loved it, you suck"), "troll");
   assert.equal(classifySocialInbox("Book us and buy followers"), "spam");
   assert.equal(classifySocialInbox("Where is the show?"), "question");
+  assert.equal(classifySocialInbox("Just watched the Harbor Light live video three times in a row. That guitar solo!"), "thanks");
+  assert.equal(classifySocialInbox("You guys were unreal"), "thanks");
+  assert.equal(classifySocialInbox("Loved the set"), "thanks");
+  assert.equal(classifySocialInbox("What video is this?"), "question");
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
   assert.ok(socialInboxPriority("booking", "dm", "date?") > socialInboxPriority("question", "dm", "what time?"));
