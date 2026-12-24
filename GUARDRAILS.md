@@ -95,6 +95,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - Booking inbox draft starters promised a follow-up, availability, or a send. Keep those starters on a check with the band, and keep “I'll get back to you,” “we'd love to play,” and “send it over soon” out of the starter. The inbox-reader draft copy test checks those lines.
 - Booking reply drafts for an offer or a date promised a callback, and a dated voice line said the date could work. Keep those drafts on a check with the band. The booking reply draft copy test checks those lines.
 - A yes or interested booking reply locked the date or claimed open weeks with no confirmed calendar. Ask for the date and terms, and keep “lock it in,” “We can do,” and “dates that work for us” out of the starter. The booking reply draft copy test checks those lines.
+- A quiet-venue follow-up claimed the band was flexible, locked an offer, or promised a later check. Keep those nudges on a date or offer question, with no calendar claim. The booking reply draft copy test checks those lines.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

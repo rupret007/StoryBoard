@@ -89,22 +89,22 @@ const SIGN_OFFS = ["Thanks", "Thanks!", "Cheers", "Talk soon", "Appreciate it"] 
 const NUDGE_LINES: Record<QuietStage, Record<ReplyVoiceTone, string[][]>> = {
   conversation: {
     casual: [
-      ["Just bumping this up in case it got buried. Still up for having us at {venue}? Happy to work around your calendar.", "Wanted to circle back on this. Any nights open coming up? We're pretty flexible."],
-      ["Last nudge from me on this one. If the timing's not right, no worries at all, just let me know and I'll check back later in the year."]
+      ["Just checking on my last note about {venue}. Are you still looking at a date?", "Checking back on this. Do you have any nights coming up?"],
+      ["Last check from me on this one. If the timing's not right, no worries."]
     ],
     plain: [
-      ["Following up on my last note. Are you still looking to book us at {venue}? We can work around your calendar.", "Checking back on this. Do you have any open nights coming up? We're flexible."],
-      ["One last check on this. If now isn't a good time, just let me know and I'll follow up later in the year."]
+      ["Following up on my last note. Are you still looking to book us at {venue}?", "Checking back on this. Do you have any open nights coming up?"],
+      ["One last check on this. If now isn't a good time, just let me know."]
     ]
   },
   offer: {
     casual: [
-      ["Just checking in on the offer for {venue}. Anything else you need from us to lock it in?", "Circling back on this. Are we good to go on the date and terms we talked about?"],
-      ["Last check on this one. If plans changed, totally fine, just give me a heads up so we can free up the date."]
+      ["Just checking on the offer for {venue}. Is there anything else you need from us?", "Checking back on the date and terms we discussed."],
+      ["Last check on this one. If plans changed, that's fine."]
     ],
     plain: [
-      ["Following up on the offer for {venue}. Is there anything else you need from us to confirm?", "Checking back on the date and terms we discussed. Are we good to confirm?"],
-      ["One last check on this. If plans changed, let me know so we can release the date."]
+      ["Following up on the offer for {venue}. Is there anything else you need from us?", "Checking back on the date and terms we discussed."],
+      ["One last check on this. If plans changed, let me know."]
     ]
   }
 };
