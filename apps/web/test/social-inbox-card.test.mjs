@@ -197,6 +197,9 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   assert.doesNotMatch(text(form), /TikTok/);
   assert.match(text(form), /does not call Facebook/);
   assert.match(text(form), /drafts a local reply for review/);
+  const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
+  assert.match(card, /kind: "comment"/);
+  assert.match(text(form), /Choose Comment for a public comment/);
 });
 
 test("recording an inbox item drafts a local reply without sending", () => {

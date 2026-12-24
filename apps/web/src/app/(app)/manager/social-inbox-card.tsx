@@ -28,7 +28,7 @@ export type SocialInboxPaste = {
 
 const EMPTY_PASTE: SocialInboxPaste = {
   platform: "instagram",
-  kind: "dm",
+  kind: "comment",
   authorLabel: "",
   body: ""
 };
@@ -354,8 +354,8 @@ export function SocialInboxView({
             <label className="block min-w-0">
               <span className="sb-label">Kind</span>
               <select className="sb-select mt-1" value={paste.kind} onChange={(event) => onPaste({ ...paste, kind: event.target.value as SocialInboxKind })}>
-                <option value="dm">DM</option>
                 <option value="comment">Comment</option>
+                <option value="dm">DM</option>
               </select>
             </label>
             <label className="block min-w-0 sm:col-span-2">
@@ -370,7 +370,7 @@ export function SocialInboxView({
               <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-social-inbox" disabled={saving}>
                 {saving ? "Recording item" : "Record inbox item"}
               </button>
-              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. BandDuder drafts a local reply for review. This does not call Facebook, Instagram, or YouTube.</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. Choose Comment for a public comment. BandDuder drafts a local reply for review. This does not call Facebook, Instagram, or YouTube.</p>
             </div>
           </form>
         ) : null}

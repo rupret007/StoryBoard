@@ -49,6 +49,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 - Thanks drafts assumed the commenter attended. Named band voices said “Glad you came” or “Glad you were in the room” for comments such as “Loved the set”. Thank someone for coming or watching only when that comment says so. Otherwise keep a neutral note. The shared social-inbox tests cover ambiguous praise, a video comment, a self-reported attendance line and a YouTube “Great show”.
 - Recording a comment left the owner without a draft or Home alert until a second tap. After a successful record, draft the local reply unless one already exists. Keep approval separate and send nothing. The social inbox card test checks the record path drafts once and still says nothing was sent.
+- The record form defaulted to DM, so a pasted comment missed owner review and the Home alert. Default Kind to Comment and keep DM available. The social inbox card test checks the default and the Comment hint.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.
