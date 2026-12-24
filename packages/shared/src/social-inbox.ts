@@ -422,7 +422,7 @@ function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.label === "photos" && /\b(?:photos?|pictures?|cameras?|photography|film(?:ing)?)\b/i.test(fact)) return true;
   if (topic.label === "release" && /\b(?:vinyl|cassette|release|album)\b/i.test(fact)) return true;
   if (topic.label === "access" && /\b(?:wheelchair|accessible|accessibility)\b/i.test(fact)) return true;
-  if (topic.label === "age" && (/\b(?:all ages|under 18)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;
+  if (topic.label === "age" && (/\b(?:all ages|under 18|kids|children|minors?)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;
   if (topic.label === "place" && placeFact(fact)) return true;
   if (topic.specific === "time" && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(fact)) return true;
   if (topic.specific === "money" && /\$\d/.test(fact)) return true;

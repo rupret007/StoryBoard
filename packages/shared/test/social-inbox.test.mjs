@@ -518,6 +518,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(age.body, /Needs Jeff: age/);
   assert.doesNotMatch(age.body, /Doors at seven|all ages welcome/i);
 
+  const ageKidsOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Is it all ages?"),
+    platform: "facebook",
+    message: "Is it all ages?",
+    confirmedFacts: ["Kids are welcome."]
+  });
+  assert.equal(ageKidsOnFile.needsJeff, false);
+  assert.match(ageKidsOnFile.body, /Kids are welcome/);
+  assert.doesNotMatch(ageKidsOnFile.body, /Needs Jeff/);
+
+  const kidsOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I bring kids?"),
+    platform: "facebook",
+    message: "Can I bring kids?",
+    confirmedFacts: ["Kids are welcome."]
+  });
+  assert.equal(kidsOnFile.needsJeff, false);
+  assert.match(kidsOnFile.body, /Kids are welcome/);
+  assert.doesNotMatch(kidsOnFile.body, /Needs Jeff/);
+
+  const fridayKids = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I bring kids on Friday?"),
+    platform: "facebook",
+    message: "Can I bring kids on Friday?",
+    confirmedFacts: ["Kids are welcome."]
+  });
+  assert.equal(fridayKids.needsJeff, true);
+  assert.match(fridayKids.body, /Needs Jeff: age/);
+  assert.doesNotMatch(fridayKids.body, /On file: Kids/);
+
   const length = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
