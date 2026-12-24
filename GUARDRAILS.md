@@ -29,6 +29,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Owner alert on Home
 - The reply reminder added a second initial read and the review screen showed unrelated email setup. Owner reply browser tests require the initial Home aggregate, a refresh on return and no Gmail banner on the review screen. Gmail banner tests keep the booking prompt and prevent unrelated client reads.
+- The Home comment alert named the platform but not the band. Keep the band name on that private reminder and keep comment text off it. The comment alert copy test checks both.
 
 - The transaction refused non-owners but the approval controller still entered the service. The isolation sweep checks all three comment review routes for member and viewer refusal before the service runs. Keep the transaction membership check for concurrent demotions.
 

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 
 /** A read-only projection of open local drafts. No push, tracking or provider calls. */
-export function CommentAlert({ artistId, initial }: { artistId: string; initial: CommentAlerts | null }) {
+export function CommentAlert({ artistId, artistName, initial }: { artistId: string; artistName?: string; initial: CommentAlerts | null }) {
   const [alerts, setAlerts] = useState<CommentAlerts | null>(initial);
   const [selected, setSelected] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(!initial);
@@ -45,7 +45,7 @@ export function CommentAlert({ artistId, initial }: { artistId: string; initial:
       <div className="min-w-0">
         <span className="sb-kicker">Social inbox</span>
         <p aria-live="polite" className="text-sm font-semibold text-[var(--text-primary)]">
-          {alerts.reviews.length === 1 && !alerts.truncated ? `${first.platform} reply to review` : `${first.platform} · ${index + 1} of ${alerts.reviews.length}${alerts.truncated ? "+" : ""}`}
+          {alerts.reviews.length === 1 && !alerts.truncated ? `${artistName ? `${artistName} · ` : ""}${first.platform} reply to review` : `${artistName ? `${artistName} · ` : ""}${first.platform} · ${index + 1} of ${alerts.reviews.length}${alerts.truncated ? "+" : ""}`}
         </p>
       </div>
       <div className="flex flex-wrap gap-1">
