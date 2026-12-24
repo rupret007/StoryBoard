@@ -70,6 +70,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A thanks comment that named another band's song drafted a generic note with no catalog hold. Keep that song unnamed, do not claim or deny it, and require an owner edit before approval. The shared social-inbox test covers “your song Dust Road” and leaves “Love this song!” unheld.
 - The owner review screen said the provider account was unverified, but it did not say a local approval is only recorded wording. Keep saved, approved, submitted, and confirmed separate. The social inbox card test checks that review copy.
 - A generic “Doors at seven” fact answered “What time are doors on Friday?” Keep a named night or room on hold unless the fact names that night or room. The same rule covers a Friday ticket-price question against a generic price. The shared social-inbox test covers the Friday doors question, a matching Friday fact, a venue-named doors question, and a Friday ticket question.
+- “Is Friday’s show cancelled?” drafted a generic holding line with no show-status hold. Keep a named-night cancellation question on hold unless a fact names that night. The shared social-inbox test covers a generic confirmed-show fact and a matching Friday status fact.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

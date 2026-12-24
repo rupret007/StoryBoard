@@ -69,6 +69,7 @@ const TOPICS: TopicRule[] = [
   { label: "place", ask: /\b(where|address|location|what room|which room)\b/i, specific: "place" },
   { label: "lineup", ask: /\b(line-?up|who else|opener|support act)\b/i, specific: "place" },
   { label: "date", ask: /\b(what date|which date|when is|when are|availability|open dates?|what day|are you free|you free)\b/i, specific: "date" },
+  { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled)|(?:cancelled|canceled|postponed|rescheduled)\b.{0,40}\b(?:show|gig|concert)s?|still on|still happening|going ahead)\b/i, specific: "date" },
   { label: "age", ask: /\b(all ages|21\+|age limit|how old)\b/i, specific: "none" }
 ];
 

@@ -210,6 +210,27 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(fridayPrice.needsJeff, true);
   assert.match(fridayPrice.body, /Needs Jeff:/);
   assert.doesNotMatch(fridayPrice.body, /\$15|On file: Tickets/);
+
+  const cancelled = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Edited: Love this song, but is Friday's show cancelled? Seeing mixed posts.",
+    confirmedFacts: ["Show is confirmed."]
+  });
+  assert.equal(cancelled.needsJeff, true);
+  assert.match(cancelled.body, /Needs Jeff: show status/);
+  assert.doesNotMatch(cancelled.body, /cancelled|going ahead|follow up|I'll|we will/i);
+
+  const fridayStatus = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Is Friday's show cancelled?",
+    confirmedFacts: ["Friday show is still on."]
+  });
+  assert.equal(fridayStatus.needsJeff, false);
+  assert.match(fridayStatus.body, /Friday show is still on/);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
