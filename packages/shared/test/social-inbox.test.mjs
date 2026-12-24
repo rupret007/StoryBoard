@@ -437,6 +437,7 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
     ["Do you sell shirts?", "merch"],
     ["Where is parking?", "parking"],
     ["Is there parking?", "parking"],
+    ["Is there parking", "parking"],
     ["Is the venue wheelchair accessible?", "access"],
     ["Any vinyl?", "release"],
     ["Do you sell vinyl?", "release"],
@@ -1085,6 +1086,8 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     ["Who else is playing?", "lineup"],
     ["When is the show?", "date"],
     ["Where is parking?", "parking"],
+    ["Is there parking?", "parking"],
+    ["Is there parking", "parking"],
     ["Parking?", "parking"],
     ["Is the venue wheelchair accessible?", "access"],
     ["Is it accessible?", "access"],
@@ -1106,6 +1109,16 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   });
   assert.equal(parkingOnFile.needsJeff, false);
   assert.match(parkingOnFile.body, /Parking is behind the venue/);
+  const thanksParking = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Loved the set, is there parking"),
+    platform: "facebook",
+    message: "Loved the set, is there parking",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(thanksParking.needsJeff, true);
+  assert.match(thanksParking.body, /Needs Jeff: parking/);
+  assert.doesNotMatch(thanksParking.body, /^Thanks for the note\.$/);
   const accessOnFile = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("Is it accessible?"),
