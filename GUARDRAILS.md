@@ -118,6 +118,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Booking campaign recipients
 - A campaign listed every venue in one pile, so Check Sent and They replied were hard to scan on a phone. Group recipients into Needs you, Check Sent, They replied, and Closed. The campaign follow-up test checks those headings.
 - A campaign recipient showed a saved email with no check. Keep “Check this saved email before using it.” next to a saved address. The campaign follow-up test checks that line.
+- Marking a campaign recipient Booked did not confirm a show, but the row did not say that. Keep “Recorded as booked. Confirm the show in Band Operations before promoting it.” on a booked recipient. The campaign follow-up test checks that line.
 - A prospect row showed a saved buyer email with no check. Keep “Check this saved email before using it.” next to a saved buyer address. The prospects contact copy test checks that line.
 
 ## Settlement show picker

@@ -20,6 +20,10 @@ test("a saved campaign email stays marked for a person to check", () => {
   assert.match(client, /No booking email saved\./);
 });
 
+test("a booked campaign recipient is not treated as a confirmed show", () => {
+  assert.match(client, /Recorded as booked\. Confirm the show in Band Operations before promoting it\./);
+});
+
 test("campaign recipients are grouped into Needs you, Check Sent, They replied, and Closed", () => {
   assert.match(client, /\["Needs you", \["needs_contact", "ready", "approval_requested", "drafted"\]\]/);
   assert.match(client, /\["Check Sent", \["sent"\]\]/);
