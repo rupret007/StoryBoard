@@ -1470,6 +1470,27 @@ test("a skip DM draft that current rules would not write stays unapproved", asyn
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a redraft of the current comment draft keeps owner review open", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "What time are doors?"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.match(review.reply, /Doors at seven/);
+  const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  assert.equal(redrafted.draftId, drafted.draftId);
+  const again = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(again.reply, review.reply);
+  assert.equal(again.skipOnly, undefined);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now, { reviewed: again })).createdCount, 1);
+  assert.equal(db.replies[0].status, "approved");
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a same-text re-paste after an owner skip keeps the comment closed", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

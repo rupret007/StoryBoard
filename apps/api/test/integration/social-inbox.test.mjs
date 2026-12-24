@@ -363,7 +363,10 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.doesNotMatch(filtered.body, /Private Room|Brightside|access_token/);
     assert.doesNotMatch(filtered.body, new RegExp(token));
 
-    // A tap on the first phone and a revision on the second must never both succeed.
+    // A bulk tap must stay refused. A redraft of the current matching draft may
+    // return beside an owner approval, but those two phones must not create two
+    // approvals or approve stale wording. An owner approval and a skip must not
+    // both succeed.
     const raceOwner = await client.operator.create({ data: { email: `reply-race-${suffix}@example.test` } });
     operators.push(raceOwner.id);
     await client.artistMembership.create({
@@ -407,20 +410,58 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const remaining = await client.socialReplyDraft.findMany({ where: { inboxItemId: comment.id } });
     assert.equal(remaining.length, 1);
     const [reply] = remaining;
-    assert.equal([tap.statusCode, revision.statusCode].filter((status) => status === 200).length, 1);
-    if (tap.statusCode === 200) {
-      assert.equal(revision.statusCode, 409, revision.body);
-      assert.equal(reply.id, original.id);
-      assert.equal(reply.status, "approved");
-      assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeRace + 1);
+    assert.equal(tap.statusCode, 200, tap.body);
+    assert.ok([200, 409].includes(revision.statusCode), revision.body);
+    assert.equal(reply.id, original.id);
+    assert.equal(reply.status, "approved");
+    assert.match(reply.body, /Doors at nine/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeRace + 1);
+    if (revision.statusCode === 200) assert.equal(revision.json().draftId, original.id);
+    const skipRaceDraft = draftSocialInboxReply({
+      voice: "stalemate", triage: classifySocialInbox("Loved the show!"), platform: "facebook",
+      message: "Loved the show!", confirmedFacts: ["Doors at nine."],
+      excludeNames: ["Stalemate", "Jeff", "BandDuder"]
+    });
+    const skipRaceItem = await client.socialInboxItem.create({
+      data: {
+        artistId: stalemate.id, platform: "facebook", kind: "comment", externalId: `skip-race-${suffix}`,
+        authorLabel: "Skip Fan", body: "Loved the show!", triage: "thanks", needsReply: true
+      }
+    });
+    const skipRaceOriginal = await client.socialReplyDraft.create({
+      data: { inboxItemId: skipRaceItem.id, body: skipRaceDraft.body, status: skipRaceDraft.status }
+    });
+    const skipRaceReview = await app.inject({
+      method: "GET", url: `/manager/social-inbox/comment-review/${skipRaceOriginal.id}`,
+      headers: headers(raceOwner.id)
+    });
+    assert.equal(skipRaceReview.statusCode, 200, skipRaceReview.body);
+    const beforeSkipRace = await client.approvalRequest.count({ where: { artistId: stalemate.id } });
+    const [skipApprove, skipTap] = await Promise.all([
+      app.inject({
+        method: "POST", url: `/manager/social-inbox/comment-review/${skipRaceOriginal.id}/approve`,
+        payload: skipRaceReview.json(), headers: headers(raceOwner.id)
+      }),
+      app.inject({
+        method: "POST", url: `/manager/social-inbox/comment-review/${skipRaceOriginal.id}/revise`,
+        payload: { action: "skip", review: skipRaceReview.json() }, headers: headers(raceOwner.id)
+      })
+    ]);
+    const skipRemaining = await client.socialReplyDraft.findMany({ where: { inboxItemId: skipRaceItem.id } });
+    assert.equal(skipRemaining.length, 1);
+    const [skipReply] = skipRemaining;
+    assert.equal([skipApprove.statusCode, skipTap.statusCode].filter((status) => status === 200).length, 1);
+    if (skipApprove.statusCode === 200) {
+      assert.equal(skipTap.statusCode, 409, skipTap.body);
+      assert.equal(skipReply.id, skipRaceOriginal.id);
+      assert.equal(skipReply.status, "approved");
+      assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeSkipRace + 1);
     } else {
-      assert.equal(tap.statusCode, 409, tap.body);
-      assert.equal(revision.statusCode, 200, revision.body);
-      assert.notEqual(reply.id, original.id);
-      assert.match(reply.body, /Doors at nine/);
-      assert.equal(reply.status, "drafted");
-      assert.equal(reply.approvalRequestId, null);
-      assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeRace);
+      assert.equal(skipApprove.statusCode, 409, skipApprove.body);
+      assert.equal(skipTap.statusCode, 200, skipTap.body);
+      assert.equal(skipReply.status, "skipped");
+      assert.equal(skipReply.approvalRequestId, null);
+      assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeSkipRace);
     }
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
 
