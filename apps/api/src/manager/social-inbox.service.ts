@@ -336,8 +336,16 @@ export class SocialInboxService {
             metadata: this.auditMetadata(parsed.platform, parsed.kind, triage)
           }, tx);
         } else {
-          const locked = existing.replies.some((reply) => !isEditableSocialReply(reply)
+          let locked = existing.replies.some((reply) => !isEditableSocialReply(reply)
             && !(existing.ownerReviewOnly && reply.status === "pending_approval" && reply.approvalRequestId === null));
+          if (!locked) {
+            for (const reply of existing.replies) {
+              if (await this.savedReplyApproval(tx, artistId, reply.id)) {
+                locked = true;
+                break;
+              }
+            }
+          }
           const sameText = parsed.externalId
             ? existing.body === parsed.body && existing.authorLabel === parsed.authorLabel
             : socialInboxSameLocalWording(existing, parsed);

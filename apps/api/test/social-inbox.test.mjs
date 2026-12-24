@@ -601,6 +601,22 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   assert.equal((await service.commentAlerts("band-a", actor.operatorId)).reviews.some((row) => row.draftId === unbound.reply.id), false);
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
+  const bound = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Bound Guest", body: "Loved the set", externalId: "night-bound"
+  }, actor, now);
+  const boundDraft = await service.draftReply("band-a", bound.recordedId, actor, now);
+  const boundReview = await service.commentReview("band-a", actor.operatorId, boundDraft.draftId);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [boundDraft.draftId] }, actor, now, { reviewed: boundReview })).createdCount, 1);
+  const boundReply = db.replies.find((row) => row.id === boundDraft.draftId);
+  Object.assign(boundReply, { status: "drafted", approvalRequestId: null });
+  await assert.rejects(
+    service.recordItem("band-a", {
+      platform: "facebook", kind: "comment", authorLabel: "Bound Guest", body: "What time are doors?", externalId: "night-bound"
+    }, actor, now),
+    (error) => error.getStatus() === 409 && /new wording was not saved/.test(error.message)
+  );
+  assert.equal(db.items.find((row) => row.id === bound.recordedId).body, "Loved the set");
+  assert.equal(boundReply.status, "drafted");
   assert.deepEqual(db.forbidden, []);
 });
 
