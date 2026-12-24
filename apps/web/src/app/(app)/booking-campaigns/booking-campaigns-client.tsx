@@ -413,7 +413,34 @@ function CampaignCard({
         ) : null}
         {canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign is full. Start another draft to add more venues.</p> : null}
         {canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select min-w-0 flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}
-        <div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div>
+        <div className="mt-4 space-y-4">{(() => {
+          const groups: Array<[string, BookingCampaignRecipient["status"][]]> = [
+            ["Needs you", ["needs_contact", "ready", "approval_requested", "drafted"]],
+            ["Check Sent", ["sent"]],
+            ["They replied", ["replied"]],
+            ["Closed", ["declined", "booked"]]
+          ];
+          const known = new Set(groups.flatMap(([, statuses]) => statuses));
+          const leftover = campaign.recipients.filter((recipient) => !known.has(recipient.status));
+          return [
+            ...groups.map(([heading, statuses]) => {
+              const rows = campaign.recipients.filter((recipient) => statuses.includes(recipient.status));
+              if (rows.length === 0) return null;
+              return (
+                <section key={heading} className="space-y-2">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">{heading}</h3>
+                  {rows.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}
+                </section>
+              );
+            }),
+            leftover.length === 0 ? null : (
+              <section key="Check campaign" className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">Check campaign</h3>
+                {leftover.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}
+              </section>
+            )
+          ];
+        })()}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div>
       </SurfaceCard>
     </article>
   );

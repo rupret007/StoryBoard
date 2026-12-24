@@ -14,3 +14,10 @@ test("campaign recipient follow-up blur can clear a stored date and resyncs from
   assert.match(client, /setDate\(recipient\.followUpDueAt\?\.slice\(0, 10\) \?\? ""\)/);
   assert.doesNotMatch(client, /if \(date\) void onUpdate/);
 });
+
+test("campaign recipients are grouped into Needs you, Check Sent, They replied, and Closed", () => {
+  assert.match(client, /\["Needs you", \["needs_contact", "ready", "approval_requested", "drafted"\]\]/);
+  assert.match(client, /\["Check Sent", \["sent"\]\]/);
+  assert.match(client, /\["They replied", \["replied"\]\]/);
+  assert.match(client, /\["Closed", \["declined", "booked"\]\]/);
+});

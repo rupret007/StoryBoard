@@ -101,6 +101,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 - At 200% text the fixed header obscured the start of the band name when the draft button was centered. Give the button enough scroll margin to see the band and action together. Check the top and bottom of both elements against the actual phone controls in summary-band.spec.ts.
 - Changing bands in a second tab could draft and audit the wrong monthly numbers, even after the visible band downgraded the editor to viewer. Pin every Summary read and the draft request to the membership on screen. Clear old drafts on band and month changes. In summary-band.spec.ts verify the displayed count, request header and stored audit band, and require a denied attempt to create no audit.
 
+## Booking campaign recipients
+- A campaign listed every venue in one pile, so Check Sent and They replied were hard to scan on a phone. Group recipients into Needs you, Check Sent, They replied, and Closed. The campaign follow-up test checks those headings.
+
 ## Booking follow-up recipients
 - The weekly list could say the band was caught up while a campaign still needed dates. Keep the two creation links without that claim. The phone booking workspace test checks the next actions beside an expired reminder.
 - A test opened Approvals without the route parameters used by reminder links. The approval reply checks now exercise both routes, a matching band and mismatched or repeated band parameters. Read neither the queue nor reply settings on a mismatch or missing access.
