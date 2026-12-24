@@ -76,6 +76,10 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("Loved the set, encore?"), "question");
   assert.equal(classifySocialInbox("Thanks, encore?"), "question");
   assert.equal(classifySocialInbox("Thanks, that was unreal?"), "thanks");
+  assert.equal(classifySocialInbox("Loved the set, so good?"), "thanks");
+  assert.equal(classifySocialInbox("Loved the set, is there an encore?"), "question");
+  assert.equal(classifySocialInbox("Thanks, can you send the setlist?"), "question");
+  assert.equal(classifySocialInbox("Loved the set, any chance of vinyl?"), "question");
   assert.equal(classifySocialInbox("How was the show?"), "question");
   assert.equal(classifySocialInbox("How are you getting to the venue?"), "question");
   assert.equal(classifySocialInbox("What's up with Friday's show?"), "question");
@@ -105,6 +109,24 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(encore.willReply, true);
   assert.match(encore.body, /That is not on file/);
   assert.doesNotMatch(encore.body, /^Thanks for the note\.$/);
+  const setlistAsk = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Thanks, can you send the setlist?"), platform: "instagram",
+    message: "Thanks, can you send the setlist?", confirmedFacts: []
+  });
+  assert.equal(setlistAsk.needsJeff, true);
+  assert.match(setlistAsk.body, /Needs Jeff: setlist/);
+  assert.doesNotMatch(setlistAsk.body, /^Thanks for the note\.$/);
+  const vinylAsk = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Loved the set, any chance of vinyl?"), platform: "instagram",
+    message: "Loved the set, any chance of vinyl?", confirmedFacts: []
+  });
+  assert.equal(vinylAsk.needsJeff, true);
+  assert.match(vinylAsk.body, /Needs Jeff: release/);
+  const praiseComma = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Loved the set, so good?"), platform: "instagram",
+    message: "Loved the set, so good?", confirmedFacts: []
+  });
+  assert.doesNotMatch(praiseComma.body, /That is not on file/);
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
   assert.ok(socialInboxPriority("booking", "dm", "date?") > socialInboxPriority("question", "dm", "what time?"));

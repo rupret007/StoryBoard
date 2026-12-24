@@ -1140,6 +1140,20 @@ test("a thanks line with a later ask stays on the question path", async () => {
   const commaDraft = await service.draftReply("band-a", commaAsk.recordedId, actor, now);
   assert.equal(commaDraft.items.find((row) => row.id === commaAsk.recordedId).triage, "question");
   assert.match(commaDraft.items.find((row) => row.id === commaAsk.recordedId).draft.body, /That is not on file/);
+  const setlistAsk = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Quinn", body: "Thanks, can you send the setlist?"
+  }, actor, now);
+  const setlistDraft = await service.draftReply("band-a", setlistAsk.recordedId, actor, now);
+  const setlistItem = setlistDraft.items.find((row) => row.id === setlistAsk.recordedId);
+  assert.equal(setlistItem.triage, "question");
+  assert.match(setlistItem.draft.body, /Needs Jeff: setlist/);
+  assert.doesNotMatch(setlistItem.draft.body, /^Thanks for the note\.$/);
+  const praiseComma = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Avery", body: "Loved the set, so good?"
+  }, actor, now);
+  const praiseDraft = await service.draftReply("band-a", praiseComma.recordedId, actor, now);
+  assert.equal(praiseDraft.items.find((row) => row.id === praiseComma.recordedId).triage, "thanks");
+  assert.doesNotMatch(praiseDraft.items.find((row) => row.id === praiseComma.recordedId).draft.body, /That is not on file/);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });

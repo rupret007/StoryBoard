@@ -285,14 +285,26 @@ function howComplimentOnly(text: string): boolean {
   return !QUESTION_WORD.test(text.replace(HOW_COMPLIMENT, " "));
 }
 
+const THANKS_GLUE = /^(?:(?:i|we|you(?: guys| all)?|y'all|guys|all|everyone|just|so much|again|were|was|is|are|for|to|the|this|that|your|my|our|a|an|show|set|song|night|music|note|gig|concert|album|ep|record|video|comment|message|live)\s*)+$/i;
+const PRAISE_CLAUSE = /^(?:what a (?:(?:great|amazing|awesome|good) )?(?:show|set|night|song)|(?:(?:that|this|it|you(?: guys| all)?|y'all)(?:'s| is| was| were)?\s+)?(?:so |really |absolutely |just )?(?:unreal|amazing|incredible|great|awesome|perfect|good|killer|fantastic|wonderful|fire|sick|the best)(?:\s+(?:show|set|night|song|one))?|killed it|love (?:it|this|that)|loved (?:it|this|that)|so good|the best)$/i;
+const ASK_MARK = /\b(?:is|are|was|were|can|could|will|would|do|does|did|any|got|have|has|please)\b/i;
+
+function thanksOrPraiseClause(clause: string): boolean {
+  const text = clause.replace(/^[,\s]+|[?!.\s]+$/g, "").trim();
+  if (!text) return true;
+  if (PRAISE_CLAUSE.test(text)) return true;
+  // A watch line can name a video without becoming a fact ask.
+  if (/\b(?:watched|watching)\b/i.test(text) && !ASK_MARK.test(text) && !QUESTION_WORD.test(text)) return true;
+  if (!THANKS.test(text)) return false;
+  const rest = text.replace(new RegExp(THANKS.source, "gi"), " ").replace(/\s+/g, " ").trim();
+  return !rest || THANKS_GLUE.test(rest);
+}
+
 function thanksOnlyQuestionMark(text: string): boolean {
   const trimmed = text.trim();
   if (!THANKS.test(trimmed) || QUESTION_WORD.test(trimmed) || !/\?/.test(trimmed)) return false;
-  // Keep “Loved the set?” as thanks. A later sentence or leftover ask is a question.
-  const body = trimmed.replace(/[?!.\s]+$/, "");
-  if (/[.!?;]/.test(body)) return false;
-  const last = body.split(",").pop()?.trim() ?? "";
-  return !(body.includes(",") && last && !THANKS.test(last) && last.split(/\s+/).length <= 3);
+  // Keep a thanks-only question mark as thanks. A leftover ask is a question.
+  return trimmed.replace(/[?!.\s]+$/, "").split(/[.!?;,]+/).every(thanksOrPraiseClause);
 }
 
 export function classifySocialInbox(body: string): SocialInboxTriage {
@@ -304,7 +316,7 @@ export function classifySocialInbox(body: string): SocialInboxTriage {
   if (COMPLAINT.test(text) || NEGATIVE.test(text)) return "unknown";
   // A greeting or how-compliment is not a missing-fact question.
   if (greetingOnly(text) || howComplimentOnly(text)) return THANKS.test(text) ? "thanks" : "unknown";
-  // A question mark on a thanks-only line is not a fact ask. A later ask still is.
+  // A question mark on a thanks-only line is not a fact ask. A leftover ask still is.
   if (QUESTION_WORD.test(text) || (/\?/.test(text) && !thanksOnlyQuestionMark(text))) return "question";
   if (THANKS.test(text)) return "thanks";
   return "unknown";
