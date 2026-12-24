@@ -165,7 +165,11 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
         json: { draftIds: selected }
       });
       setSelected([]);
-      await load(category);
+      try {
+        await load(category);
+      } catch {
+        setApproveError("Those replies were approved. Reload to see the inbox. Nothing was sent.");
+      }
     } catch (failure: unknown) {
       setApproveError(failure instanceof Error ? failure.message : "Those replies were not approved. Nothing was sent.");
     } finally {

@@ -228,6 +228,10 @@ test("recording an inbox item drafts a local reply without sending", () => {
   assert.match(recordFn, /The item was saved\. Reload to see the inbox/);
   const draftFn = card.slice(card.indexOf("async function draft("), card.indexOf("async function approve("));
   assert.match(draftFn, /The reply was drafted\. Reload to see the inbox/);
+  const approveStart = card.indexOf("async function approve(");
+  const approveFn = card.slice(approveStart, card.indexOf("\n  return (", approveStart));
+  assert.match(approveFn, /Those replies were approved\. Reload to see the inbox/);
+  assert.match(approveFn, /Those replies were not approved\. Nothing was sent/);
 });
 
 test("Social hub renders the inbox and Manager keeps one status link", () => {
