@@ -21,7 +21,11 @@ test("campaign preview asks for a public announcement check before sharing", () 
 
 test("a generated campaign caption does not invite the reader", () => {
   assert.match(campaign, /platform === "instagram" \? "On stage" : "Live show"/);
-  assert.doesNotMatch(campaign, /Join us live|Catch us live/);
+  assert.match(campaign, /Share the show details\./);
+  assert.match(campaign, /Save the date\./);
+  assert.doesNotMatch(campaign, /Join us live|Catch us live|Save the date and join us|Send this to a friend/);
+  assert.match(guide, /Share the show date/);
+  assert.doesNotMatch(guide, /Bring people to the show/);
 });
 
 test("a generated Rad Dad Instagram caption does not claim a singalong", () => {

@@ -244,7 +244,7 @@ export class SocialWeeklyPlanService {
         const week = socialWeekForInstant(show.startsAt, bandTimeZone(show.timezone));
         const ticket = await campaignTicket(tx, artistId, show.id);
         const cta = input.goal === "tickets" ? (ticket?.type ?? "Ticket link unverified")
-          : input.goal === "share" ? "Send this to a friend!" : "Save the date and join us!";
+          : input.goal === "share" ? "Share the show details." : "Save the date.";
         const closing = input.goal === "tickets" ? (ticket ? `\n${cta} · ${ticket.url}` : "") : "\n" + cta;
         const today = socialWeekForInstant(now, show.timezone).bandDay;
         const items = accounts.map(account => {

@@ -171,7 +171,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
             </label>
             <label className="block">Goal
               <select className="sb-input min-h-11 w-full" value={goal} onChange={e => { reset(); setGoal(e.target.value); }}>
-                <option value="attendance">Bring people to the show</option>
+                <option value="attendance">Share the show date</option>
                 <option value="tickets">Share ticket details</option>
                 <option value="share">Get more shares</option>
               </select>
