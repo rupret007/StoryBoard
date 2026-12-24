@@ -50,6 +50,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
   const [saveError, setSaveError] = useState<string | null>(null);
   const [draftingId, setDraftingId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [possibleEdit, setPossibleEdit] = useState(false);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
 
@@ -63,6 +64,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     setPaste(EMPTY_PASTE);
     setSaveError(null);
     setDraftError(null);
+    setPossibleEdit(false);
     setApproveError(null);
     scopedApiFetch(artistId)<SocialInboxList>("/manager/social-inbox", { signal: controller.signal })
       .then((value) => { if (active) setList(value); })
@@ -97,6 +99,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     setSaving(true);
     setSaveError(null);
     setDraftError(null);
+    setPossibleEdit(false);
     try {
       const authorLabel = paste.authorLabel.trim();
       const body = paste.body.trim();
@@ -106,6 +109,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
         json: { platform: paste.platform, kind: paste.kind, authorLabel, body }
       });
       setPaste((current) => ({ ...current, authorLabel: "", body: "" }));
+      setPossibleEdit(saved.possibleEdit === true);
       const recorded = saved.items.find((item) => item.id === saved.recordedId);
       if (saved.recordedId && !recorded?.draft) {
         try {
@@ -170,6 +174,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
       onRecord={() => { void record(); }}
       draftingId={draftingId}
       draftError={draftError}
+      possibleEdit={possibleEdit}
       onDraft={(id) => { void draft(id); }}
       approving={approving}
       approveError={approveError}
@@ -194,6 +199,7 @@ export function SocialInboxView({
   onRecord,
   draftingId,
   draftError,
+  possibleEdit,
   onDraft,
   approving,
   approveError,
@@ -214,6 +220,7 @@ export function SocialInboxView({
   onRecord: () => void;
   draftingId: string | null;
   draftError: string | null;
+  possibleEdit: boolean;
   onDraft: (itemId: string) => void;
   approving: boolean;
   approveError: string | null;
@@ -250,6 +257,7 @@ export function SocialInboxView({
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {draftError ? <p className="text-sm text-[var(--danger)]" role="alert">{draftError}</p> : null}
+        {possibleEdit ? <p className="text-sm" role="status">This author already has an open comment with different wording. Check whether this is an edit. The earlier comment was kept. Nothing was sent.</p> : null}
         {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!list && !error ? <p className="text-sm text-[var(--text-secondary)]">Checking the social inbox.</p> : null}
         {list ? (

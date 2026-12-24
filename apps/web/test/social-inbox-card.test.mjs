@@ -130,6 +130,7 @@ function view(props) {
     onRecord() {},
     draftingId: null,
     draftError: null,
+    possibleEdit: false,
     onDraft() {},
     approving: false,
     approveError: null,
@@ -200,6 +201,15 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
   assert.match(card, /kind: "comment"/);
   assert.match(text(form), /Choose Comment for a public comment/);
+});
+
+test("recording a changed comment from the same author warns that the earlier comment was kept", () => {
+  const tree = view({ possibleEdit: true });
+  assert.match(text(tree), /already has an open comment with different wording/);
+  assert.match(text(tree), /earlier comment was kept/);
+  assert.match(text(tree), /Nothing was sent/);
+  const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
+  assert.match(card, /saved\.possibleEdit === true/);
 });
 
 test("recording an inbox item drafts a local reply without sending", () => {

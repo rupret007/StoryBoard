@@ -184,7 +184,14 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
     platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue on June 12?"
   }, actor, now);
   assert.equal(again.recordedId, booking.recordedId);
+  assert.equal(again.possibleEdit, false);
   assert.equal(db.items.length, 2);
+  const edited = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set. Encore?"
+  }, actor, now);
+  assert.equal(edited.possibleEdit, true);
+  assert.notEqual(edited.recordedId, thanks.recordedId);
+  assert.equal(db.items.find((item) => item.id === thanks.recordedId).body, "Loved the set");
   const drafted = await service.draftReply("band-a", booking.recordedId, actor, now);
   const reply = drafted.items.find((item) => item.id === booking.recordedId).draft;
   assert.match(reply.body, /We'll look/);

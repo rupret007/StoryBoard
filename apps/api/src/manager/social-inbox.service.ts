@@ -320,7 +320,14 @@ export class SocialInboxService {
           }
         }
         const list = await this.listOn(tx, artistId, null, ctx);
-        return { ...list, recordedId };
+        const siblings = existing ? [] : await tx.socialInboxItem.findMany({
+          where: {
+            artistId, platform: parsed.platform, kind: parsed.kind,
+            authorLabel: parsed.authorLabel, needsReply: true
+          }
+        });
+        const possibleEdit = siblings.some((row) => row.id !== recordedId && row.body !== parsed.body);
+        return { ...list, recordedId, possibleEdit };
       });
     } catch (error) {
       if (error instanceof ConflictException || error instanceof BadRequestException || error instanceof NotFoundException) throw error;

@@ -141,7 +141,7 @@ export type SocialInboxList = {
   items: SocialInboxItemView[];
 };
 
-export type SocialInboxRecordResult = SocialInboxList & { recordedId: string };
+export type SocialInboxRecordResult = SocialInboxList & { recordedId: string; possibleEdit?: boolean };
 export type SocialInboxDraftResult = SocialInboxList & { itemId: string; draftId: string };
 
 export type SocialInboxApprovalResult = {
