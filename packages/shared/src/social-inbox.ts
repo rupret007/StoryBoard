@@ -380,7 +380,7 @@ function specificKind(value: string): "time" | "money" | "date" | "place" {
 
 const NAMED_PLACE = "([A-Z][a-zA-Z'&]+(?:\\s+[A-Z][a-zA-Z'&]+)*)";
 const AT_PLACE = new RegExp(`\\b[Aa]t\\s+(?:[Tt]he\\s+|[Oo]ur\\s+)?${NAMED_PLACE}`, "g");
-const ASK_PLACE = new RegExp(`\\b(?:[Pp]lay in|[Pp]lay|[Cc]oming to)\\s+(?:[Tt]he\\s+|[Oo]ur\\s+)?${NAMED_PLACE}`, "g");
+const ASK_PLACE = new RegExp(`\\b(?:[Pp]laying in|[Pp]laying|[Pp]lay in|[Pp]lay|[Cc]oming to)\\s+(?:[Tt]he\\s+|[Oo]ur\\s+)?${NAMED_PLACE}`, "g");
 
 function namedPlaces(message: string, pattern: RegExp): string[] {
   return collect(pattern, message).map((name) => name.replace(/^The\s+/i, ""));

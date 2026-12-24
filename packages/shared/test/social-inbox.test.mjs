@@ -651,6 +651,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(comingCityOnFile.body, /Chicago, Friday/);
   assert.doesNotMatch(comingCityOnFile.body, /Needs Jeff/);
 
+  const playingCity = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Are you playing in Tulsa?"),
+    platform: "facebook",
+    message: "Are you playing in Tulsa?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(playingCity.needsJeff, true);
+  assert.match(playingCity.body, /Needs Jeff: Tulsa/);
+  assert.doesNotMatch(playingCity.body, /Doors at seven/);
+
+  const playingComments = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Are you playing in the comments?"),
+    platform: "facebook",
+    message: "Are you playing in the comments?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(playingComments.needsJeff, false);
+  assert.equal(playingComments.body, "That is not on file.");
+  assert.doesNotMatch(playingComments.body, /Needs Jeff/);
+
+  const playingBareCity = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Are you playing Tulsa?"),
+    platform: "facebook",
+    message: "Are you playing Tulsa?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(playingBareCity.needsJeff, true);
+  assert.match(playingBareCity.body, /Needs Jeff: Tulsa/);
+  assert.doesNotMatch(playingBareCity.body, /Doors at seven/);
+
   const whereShowOnFile = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("Where is the show?"),
