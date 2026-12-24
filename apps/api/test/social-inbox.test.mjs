@@ -1099,6 +1099,7 @@ test("a later opt-out keeps an earlier DM reply from that author from being appr
   const skipped = redrafted.items.find((item) => item.id === recorded.recordedId).draft;
   assert.equal(skipped.status, "skipped");
   assert.match(skipped.body, /asked for no more replies/);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [redrafted.draftId] }, actor, now)).createdCount, 1);
   const otherAuthor = await service.recordItem("band-a", {
     platform: "facebook", kind: "dm", authorLabel: "Other Riley", body: "Loved the set"
   }, actor, now);
