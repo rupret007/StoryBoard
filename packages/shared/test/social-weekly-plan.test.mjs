@@ -97,6 +97,20 @@ test("a draft uses confirmed shows and ready media, and keeps the two voices apa
   const radThank = rad.items.find((item) => item.eventId === "show-done" && item.step === "thank");
   assert.equal(radThank.idea, "Thanks to Done Hall.");
   assert.doesNotMatch(radThank.idea, /singing|came|attended|everyone who/i);
+  const unnamed = buildSocialWeeklyPlan({
+    artistId: "band-a", now, voiceKey: "stalemate", timeZone: zone,
+    shows: [show({ id: "show-unnamed", locationName: null, venueName: null })],
+    assets: []
+  });
+  assert.equal(unnamed.items.some((item) => item.eventId === "show-unnamed"), false);
+  assert.doesNotMatch(JSON.stringify(unnamed), /the room/);
+  const venueNamed = buildSocialWeeklyPlan({
+    artistId: "band-a", now, voiceKey: "stalemate", timeZone: zone,
+    shows: [show({ id: "show-venue", locationName: null, venueName: "Saved Hall" })],
+    assets: []
+  });
+  assert.match(venueNamed.items.find((item) => item.eventId === "show-venue").idea, /Saved Hall/);
+  assert.doesNotMatch(JSON.stringify(venueNamed), /the room/);
   assert.notEqual(stale.items.find((item) => item.kind === "promo_arc").idea, rad.items.find((item) => item.kind === "promo_arc").idea);
   assert.equal(socialVoiceNote("stalemate"), "Dry and direct. No hype.");
   assert.equal(socialVoiceNote("rad_dad"), "Crowd-first and energetic.");

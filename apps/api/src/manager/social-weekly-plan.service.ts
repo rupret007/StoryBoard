@@ -88,7 +88,8 @@ const SHOW_SELECT = {
   title: true,
   startsAt: true,
   timezone: true,
-  locationName: true
+  locationName: true,
+  venue: { select: { name: true } }
 } as const;
 
 const venueSelect = (artistId: string) => ({ venueId: true, locationName: true, address: true,
@@ -619,7 +620,7 @@ export class SocialWeeklyPlanService {
       voiceKey: ctx.voiceKey,
       timeZone: ctx.timeZone,
       weekStart: week.weekStart,
-      shows,
+      shows: shows.map((show) => ({ ...show, venueName: show.venue?.name ?? null })),
       assets,
       undatedConfirmedShows: ctx.undatedConfirmedShows
     });

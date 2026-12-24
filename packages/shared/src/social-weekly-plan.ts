@@ -103,6 +103,7 @@ export type SocialWeeklyPlanShow = {
   startsAt: Date | string | null;
   timezone: string | null;
   locationName: string | null;
+  venueName?: string | null;
 };
 
 export type SocialWeeklyPlanAsset = {
@@ -354,7 +355,8 @@ export function buildSocialWeeklyPlan(input: {
     const day = showDay(show, week.timeZone);
     const title = plain(show.title, 80);
     if (!day || !title) continue;
-    const place = plain(show.locationName ?? "", 80) || "the room";
+    const place = plain(show.locationName ?? "", 80) || plain(show.venueName ?? "", 80);
+    if (!place) continue;
     const when = bandDayLabel(day);
     for (const step of ARC) {
       if (step.key === "thank" ? show.status !== "completed" : show.status !== "confirmed") continue;
