@@ -170,6 +170,7 @@ export class SocialInboxService {
     const externalId = parsed.externalId ?? socialInboxLocalExternalId(parsed);
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const ctx = await this.context(tx, artistId);
         const triage = classifySocialInbox(parsed.body);
         const needsReply = triage !== "spam" && triage !== "troll";
@@ -274,6 +275,7 @@ export class SocialInboxService {
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new NotFoundException("Inbox item not found");
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const ctx = await this.context(tx, artistId);
         const item = await tx.socialInboxItem.findFirst({
           where: { id, artistId },
@@ -294,12 +296,20 @@ export class SocialInboxService {
           confirmedFacts: ctx.facts,
           excludeNames: [ctx.name, "Jeff", "BandDuder"]
         });
-        const current = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped") ?? null;
-        const saved = current
-          ? await tx.socialReplyDraft.update({
-            where: { id: current.id },
-            data: { body: drafted.body, status: drafted.status }
-          })
+        // Review selections refer to the exact wording displayed on the device.
+        const editable = item.replies.filter((reply) => reply.status === "drafted" || reply.status === "skipped");
+        const current = editable[0];
+        const unchanged = editable.length === 1 && current?.body === drafted.body && current.status === drafted.status;
+        if (current && !unchanged) {
+          const removed = await tx.socialReplyDraft.deleteMany({
+            where: { inboxItemId: item.id, approvalRequestId: null, status: { in: ["drafted", "skipped"] } }
+          });
+          if (removed.count !== editable.length) {
+            throw new ConflictException("Reload to review the latest reply. Nothing was sent.");
+          }
+        }
+        const saved = unchanged && current
+          ? current
           : await tx.socialReplyDraft.create({
             data: { inboxItemId: item.id, body: drafted.body, status: drafted.status }
           });
@@ -347,6 +357,7 @@ export class SocialInboxService {
     }
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const rows = await tx.socialReplyDraft.findMany({
           where: { id: { in: parsed.draftIds } },
           include: { inboxItem: true }
@@ -354,11 +365,11 @@ export class SocialInboxService {
         const found = new Map(rows.map((row) => [row.id, row]));
         const selected = parsed.draftIds.map((id) => found.get(id));
         if (selected.some((row) => !row || row.inboxItem.artistId !== artistId)) {
-          throw new NotFoundException("Reply draft not found");
+          throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
         }
         const planned = [];
         for (const draft of selected) {
-          if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply draft not found");
+          if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           const platform = draft.inboxItem.platform;
           const kind = draft.inboxItem.kind;
           const triage = draft.inboxItem.triage;
@@ -395,7 +406,7 @@ export class SocialInboxService {
             }
           });
           if (!existing) createdCount += 1;
-          if (approval.artistId !== artistId) throw new NotFoundException("Reply draft not found");
+          if (approval.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           if (draft.status !== "approved" || draft.approvalRequestId !== approval.id || !draft.approvedAt) {
             await tx.socialReplyDraft.update({
               where: { id: draft.id },
