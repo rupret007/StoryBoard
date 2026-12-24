@@ -600,7 +600,8 @@ export class SocialInboxService {
             throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
           }
           if (draft.body.startsWith("No reply.")) continue;
-          if (await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
+          // Comments stay on owner review. A later DM opt-out still blocks that earlier DM.
+          if (draft.inboxItem.kind === "dm" && await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
             throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");
           }
           if (draft.inboxItem.kind === "dm" && await this.staleUneditedCommentDraft(

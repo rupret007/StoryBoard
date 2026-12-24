@@ -1435,6 +1435,10 @@ test("a later opt-out keeps an earlier reply from that author skip-only", async 
     service.approveSelected("band-a", { draftIds: [openDraft.draftId] }, actor, now, { reviewed: openReview }),
     (error) => error.getStatus() === 409
   );
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [openDraft.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /owner review/.test(error.message)
+  );
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
