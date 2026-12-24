@@ -39,7 +39,7 @@ const list = {
       sends: false,
       draft: {
         id: "draft-booking",
-        body: "Date, room, and the offer. We'll look.\nNeeds Jeff: June 12\nThis reply does not name them.",
+        body: "Date, room, and the offer.\nNeeds Jeff: June 12\nThis reply does not name them.",
         status: "drafted",
         statusLabel: "Draft",
         needsJeff: true,
@@ -149,7 +149,8 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
   const items = elements(stale).filter((node) => node.props?.["data-testid"] === "social-inbox-item");
   assert.deepEqual(items.map((node) => node.props["data-triage"]), ["booking", "thanks"]);
   assert.match(text(stale), /Dry and direct/);
-  assert.match(text(stale), /We'll look/);
+  assert.match(text(stale), /Date, room, and the offer/);
+  assert.doesNotMatch(text(stale), /We'll look/);
   assert.match(text(stale), /Needs Jeff/);
   assert.match(text(stale), /June 12/);
   assert.match(text(rad), /Crowd-first and energetic/);

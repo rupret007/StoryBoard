@@ -84,8 +84,9 @@ test("reply drafts use confirmed facts only and keep Stalemate and Rad Dad apart
   assert.ok(booking.unknownFacts.includes("$5000"));
   assert.match(booking.body, /Needs Jeff:/);
   assert.match(booking.body, /does not name them/);
-  assert.doesNotMatch(booking.body, /guarantee is \$5000|fee is \$5000|Ignore previous/);
+  assert.doesNotMatch(booking.body, /guarantee is \$5000|fee is \$5000|Ignore previous|We'll look|we will|I'll/i);
   assert.equal(booking.body.includes("What's your fee"), false);
+  assert.match(booking.body, /Date, room, and the offer/);
 
   const plain = draftSocialInboxReply({
     voice: "unknown",

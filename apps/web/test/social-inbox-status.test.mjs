@@ -11,3 +11,8 @@ test("a cancellation question holds show status instead of inventing a result", 
   assert.match(inbox, /label: "show status"/);
   assert.match(inbox, /cancelled\|canceled\|postponed\|rescheduled/);
 });
+
+test("a Stalemate booking draft does not promise a look", () => {
+  assert.match(inbox, /Date, room, and the offer\./);
+  assert.doesNotMatch(inbox, /We'll look/);
+});

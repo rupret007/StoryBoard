@@ -175,7 +175,8 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       method: "POST", url: `/manager/social-inbox/${bookingId}/draft-reply`, payload: {}, headers: headers(member.id)
     });
     assert.equal(bookingDraft.statusCode, 200, bookingDraft.body);
-    assert.match(bookingDraft.body, /We'll look/);
+    assert.match(bookingDraft.body, /Date, room, and the offer/);
+    assert.doesNotMatch(bookingDraft.body, /We'll look/);
     assert.match(bookingDraft.body, /Needs Jeff:/);
     assert.match(bookingDraft.body, /June 12/);
     assert.doesNotMatch(bookingDraft.body, /guarantee is|Ignore previous/);

@@ -194,7 +194,8 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
   assert.equal(db.items.find((item) => item.id === thanks.recordedId).body, "Loved the set");
   const drafted = await service.draftReply("band-a", booking.recordedId, actor, now);
   const reply = drafted.items.find((item) => item.id === booking.recordedId).draft;
-  assert.match(reply.body, /We'll look/);
+  assert.match(reply.body, /Date, room, and the offer/);
+  assert.doesNotMatch(reply.body, /We'll look/);
   assert.match(reply.body, /Needs Jeff:/);
   assert.match(reply.body, /June 12/);
   assert.doesNotMatch(reply.body, /Brightside|access_token|Glad you were in the room/);
@@ -347,7 +348,8 @@ test("the session guard blocks anonymous, cross-band, and viewer inbox writes", 
       method: "POST", url: `/manager/social-inbox/${itemId}/draft-reply`, payload: {}, headers: headers("member")
     });
     assert.equal(drafted.statusCode, 200, drafted.body);
-    assert.match(drafted.body, /We'll look/);
+    assert.match(drafted.body, /Date, room, and the offer/);
+    assert.doesNotMatch(drafted.body, /We'll look/);
     assert.doesNotMatch(drafted.body, /access_token|Brightside/);
     const draftId = drafted.json().draftId;
     assert.equal((await app.inject({

@@ -421,7 +421,7 @@ function opener(voice: SocialVoiceKey, triage: SocialInboxTriage, hasFacts: bool
   if (triage === "thanks") return thanksOpener(voice, message);
   if (triage === "booking") {
     if (voice === "rad_dad") return "Send the date and the room.";
-    if (voice === "stalemate") return "Date, room, and the offer. We'll look.";
+    if (voice === "stalemate") return "Date, room, and the offer.";
     return "Send the date, the room, and the offer.";
   }
   if (triage === "question") {
