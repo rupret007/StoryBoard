@@ -159,7 +159,11 @@ async function preparePromotion(db, show, details) {
   const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
   show.locationName = "Example Club";
   const approvals = [];
-  db.bandEvent.findFirst = async () => ({ ...show, artist: { name: "Example Band" }, approvals, tasks: [] });
+  db.bandEvent.findFirst = async ({ select } = {}) => {
+    const venue = show.venue && (!select?.venue?.where?.artistId || show.venue.artistId === select.venue.where.artistId)
+      ? show.venue : (select?.venue ? null : show.venue);
+    return { ...show, venue, artist: { name: "Example Band" }, approvals, tasks: [] };
+  };
   db.approvalRequest = { updateManyAndReturn: async () => [] };
   db.task = { create: async () => {} };
   const promotions = new ShowPromotionService({ client: db }, {
@@ -196,6 +200,23 @@ test("a generated caption uses a recorded place and does not treat the show titl
   foreign.show.venue = { artistId: "other", name: "Private Room" };
   const { previews: [borrowed] } = await foreign.call(foreign.preview);
   assert.doesNotMatch(borrowed.caption, /Private Room|Friday Night/);
+});
+
+test("a ticket preview keeps a foreign venue name out of the campaign", async () => {
+  const { db, call, show, preview } = fixture();
+  show.venue = { artistId: "other", name: "Private Room" };
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  await preparePromotion(db, show, details);
+  let ticketSelect;
+  const findFirst = db.bandEvent.findFirst;
+  db.bandEvent.findFirst = async (query) => {
+    ticketSelect = query?.select;
+    return findFirst(query);
+  };
+  const body = await call({ ...preview, goal: "tickets" });
+  assert.deepEqual(ticketSelect?.venue?.where, { artistId: "band" });
+  assert.equal(body.previews[0].ticketUrl, details.ticketUrl);
+  assert.doesNotMatch(JSON.stringify(body), /Private Room/);
 });
 
 test("verified long links stay whole in evidence and each generated caption saves", async () => {
