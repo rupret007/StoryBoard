@@ -94,6 +94,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A public booking comment that named a fee and a same-day yes must stay noncommittal. Keep the booking opener on date, room, and offer, and keep acceptance, availability, and deadline promises out of the draft. The shared social-inbox test covers the spring-festival $1,500 comment.
 - Booking inbox draft starters promised a follow-up, availability, or a send. Keep those starters on a check with the band, and keep “I'll get back to you,” “we'd love to play,” and “send it over soon” out of the starter. The inbox-reader draft copy test checks those lines.
 - Booking reply drafts for an offer or a date promised a callback, and a dated voice line said the date could work. Keep those drafts on a check with the band. The booking reply draft copy test checks those lines.
+- A yes or interested booking reply locked the date or claimed open weeks with no confirmed calendar. Ask for the date and terms, and keep “lock it in,” “We can do,” and “dates that work for us” out of the starter. The booking reply draft copy test checks those lines.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

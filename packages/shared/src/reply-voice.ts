@@ -155,11 +155,11 @@ const SIGN_OFFS = ["Thanks", "Thanks!", "Cheers", "Talk soon", "Appreciate it"] 
 /** Body lines per category. {venue} and {date} are filled in; options without them are used when unknown. */
 const LINES: Record<string, { casual: string[]; plain: string[]; dated?: { casual: string[]; plain: string[] } }> = {
   yes: {
-    casual: ["Awesome, glad it works out at {venue}. Can you send over the date you're thinking, set times, load-in and the deal so we can lock it in?", "That's great news. What date are you looking at, and what does the deal look like? Once I have set times and load-in we're good to go."],
-    plain: ["Good to hear. Can you confirm the date, set times, load-in and the terms you have in mind? Then we'll lock it in.", "Thanks, that works for us. Send the date, set times, load-in and the deal when you get a sec and we'll confirm."],
+    casual: ["Thanks. Can you send over the date you're thinking, set times, load-in and the deal?", "Thanks. What date are you looking at, and what does the deal look like?"],
+    plain: ["Thanks. Can you confirm the date, set times, load-in and the terms you have in mind?", "Thanks. Send the date, set times, load-in and the deal when you get a sec."],
     dated: {
-      casual: ["Awesome, {date} at {venue} sounds good. Can you send set times, load-in and the deal so we can lock it in?", "That's great. {date} works on our end. What are set times and load-in, and what's the deal?"],
-      plain: ["Thanks, {date} works for us. Can you confirm set times, load-in and the terms? Then we'll lock it in.", "Good to hear. We can do {date}. Send set times, load-in and the deal and we'll confirm."]
+      casual: ["Thanks for {date} at {venue}. Can you send set times, load-in and the deal?", "Thanks for {date}. What are set times and load-in, and what's the deal?"],
+      plain: ["Thanks, {date}. Can you confirm set times, load-in and the terms?", "Thanks, {date}. Send set times, load-in and the deal."]
     }
   },
   offer: {
@@ -175,8 +175,8 @@ const LINES: Record<string, { casual: string[]; plain: string[]; dated?: { casua
     }
   },
   interested: {
-    casual: ["Glad it sounds like a fit for {venue}. What dates do you have open? We're pretty flexible the next few weeks.", "Cool, thanks for getting back to me. What nights are you looking to fill? Happy to send anything else you need."],
-    plain: ["Thanks for getting back to me. What dates do you have open? We're flexible over the next few weeks.", "Glad it's a fit. Which nights are you looking to fill? I can send anything else you need."]
+    casual: ["Thanks. What dates do you have open at {venue}?", "Thanks for getting back to me. What nights are you looking to fill?"],
+    plain: ["Thanks for getting back to me. What dates do you have open?", "Thanks. Which nights are you looking to fill?"]
   },
   needs_info: {
     casual: ["Sure thing. [Answer their question here.]", "Yep, no problem. [Answer their question here.]"],

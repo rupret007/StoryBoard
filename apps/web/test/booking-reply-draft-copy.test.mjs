@@ -15,3 +15,11 @@ test("booking reply drafts stay noncommittal on offers and dates", () => {
   assert.doesNotMatch(voice, /I'll get back to you|I'll get right back to you|will circle back soon|I'll follow up soon|I'll let you know quick|\{date\} could work/);
   assert.doesNotMatch(triage, /will come back to you shortly|get right back to you/);
 });
+
+test("booking reply drafts do not lock a yes or claim open dates", () => {
+  assert.match(voice, /Can you send over the date you're thinking, set times, load-in and the deal\?/);
+  assert.match(triage, /Could you confirm the date, set times, load-in and the terms you have in mind/);
+  assert.match(triage, /Thanks\. \[add dates\]\./);
+  assert.doesNotMatch(voice, /lock it in|that works for us|works on our end|We can do \{date\}|we're good to go|pretty flexible|flexible over the next few weeks|Glad it's a fit/);
+  assert.doesNotMatch(triage, /Before we lock it in|dates that work for us|Glad it's a fit/);
+});
