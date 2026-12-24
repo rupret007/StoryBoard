@@ -284,6 +284,30 @@ test("a payment ask stays on hold even when the comment also says thanks", () =>
   assert.equal(cashThanks.needsJeff, true);
   assert.match(cashThanks.body, /Needs Jeff: payment/);
 
+  const setlistThanks = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Thanks, can you send the setlist"),
+    platform: "instagram", message: "Thanks, can you send the setlist", confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(classifySocialInbox("Thanks, can you send the setlist"), "thanks");
+  assert.equal(setlistThanks.needsJeff, true);
+  assert.match(setlistThanks.body, /Thanks for the note/);
+  assert.match(setlistThanks.body, /Needs Jeff: setlist/);
+  assert.doesNotMatch(setlistThanks.body, /Doors at seven/);
+
+  const vinylThanks = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Loved the set, any chance of vinyl"),
+    platform: "instagram", message: "Loved the set, any chance of vinyl", confirmedFacts: []
+  });
+  assert.equal(vinylThanks.needsJeff, true);
+  assert.match(vinylThanks.body, /Needs Jeff: release/);
+
+  const plainThanks = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Loved the set"),
+    platform: "instagram", message: "Loved the set", confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(plainThanks.needsJeff, false);
+  assert.equal(plainThanks.body, "Thanks for the note.");
+
   const cashCovered = draftSocialInboxReply({
     voice: "unknown", triage: "question", platform: "facebook",
     message: "Is it cash only?", confirmedFacts: ["Cash only at the door."]

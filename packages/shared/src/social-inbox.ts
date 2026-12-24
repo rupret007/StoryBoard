@@ -556,18 +556,20 @@ export function draftSocialInboxReply(input: {
   }
   const facts = usableFacts(input.confirmedFacts, voice);
   const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
-  const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
+  // Thanks triage used to skip topic holds. A thanks line must not hide a fact ask.
+  const holdFacts = asks || input.triage === "thanks";
+  const unknown = holdFacts ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
   if ((socialInboxNamedSong(input.message) || socialInboxPlayRequest(input.message)) && !unknown.some((item) => item.toLowerCase() === "song")) {
     unknown.push("song");
   }
-  // Thanks triage skips topic holds. Keep a payment ask on hold even then.
+  // Keep a payment ask on hold even when the topic list does not name it.
   if (socialInboxPaymentAsk(input.message) && !unknown.some((item) => item.toLowerCase() === "payment")) {
     const paymentTopic = TOPICS.find((topic) => topic.label === "payment");
     const methodOnly = Boolean(paymentTopic?.ask.test(input.message) && !PAYMENT_ASK.test(input.message));
     const covered = methodOnly && facts.some((fact) => paymentTopic && factAnswers(paymentTopic, fact, input.message, input.excludeNames ?? []));
     if (!covered) unknown.push("payment");
   }
-  const included = asks ? relevantFacts(input.message, facts, input.excludeNames ?? []) : [];
+  const included = holdFacts ? relevantFacts(input.message, facts, input.excludeNames ?? []) : [];
   const lines = [opener(voice, input.triage, included.length > 0, input.message)];
   if (included.length > 0) lines.push(`On file: ${included.join(" ")}`);
   if (unknown.length > 0) {
