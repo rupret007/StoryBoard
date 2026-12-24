@@ -265,7 +265,7 @@ export class SocialWeeklyPlanService {
           const duplicate = posts.some(p => p.id !== id && p.targets.some(t => t.platform === platform) &&
             (p.eventId === show.id || !distinctVenues(show, p.event)));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
-          const lead = platform === "instagram" ? "On stage" : platform === "youtube" ? "Catch us live" : "Join us live";
+          const lead = platform === "instagram" ? "On stage" : "Live show";
           const place = show.locationName || show.venue?.name;
           const proposed = place ? `${lead} · ${place}\n${date}${closing}` : `${lead} · ${date}${closing}`;
           const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
