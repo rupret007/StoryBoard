@@ -577,6 +577,9 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   assert.match(paid.reply.body, /Needs Jeff: payment/);
   await assert.rejects(paid.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
   await assert.rejects(paid.individual(), (error) => error.getStatus() === 409 && /missing facts|edit the reply/.test(error.message));
+  const heldComment = await prepare("Date Guest", "When do you play?");
+  assert.match(heldComment.reply.body, /Needs Jeff: date/);
+  await assert.rejects(heldComment.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
   assert.equal(db.approvals.length, 1);
 
   const upset = await prepare("Upset Guest", "This was terrible.");

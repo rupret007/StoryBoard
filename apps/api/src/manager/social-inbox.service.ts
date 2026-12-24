@@ -608,10 +608,9 @@ export class SocialInboxService {
           )) {
             throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
           }
-          if (/^Needs Jeff:/m.test(draft.body)) {
-            throw new ConflictException(ownerReview
-              ? "Add the missing facts or edit the reply before approving."
-              : "Add the missing facts and draft that reply again. Nothing was sent.");
+          // Comments stay on owner review. A Needs Jeff DM still cannot be bulk approved.
+          if (draft.inboxItem.kind === "dm" && /^Needs Jeff:/m.test(draft.body)) {
+            throw new ConflictException("Add the missing facts and draft that reply again. Nothing was sent.");
           }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
