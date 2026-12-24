@@ -4,7 +4,9 @@ import {
   AUTOMATION_APPROVER_LABEL,
   type CommentAlerts,
   classifySocialInbox,
+  inboxTextRejected,
   isEditableSocialReply,
+  redactInboxText,
   socialReplyAutomationFlags,
   cleanConfirmedFacts,
   draftSocialInboxReply,
@@ -591,6 +593,10 @@ export class SocialInboxService {
             throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           }
           if (draft.status === "approved" && draft.approvalRequestId) continue;
+          // Comments stay on owner review. A redacted DM still cannot be bulk approved.
+          if (draft.inboxItem.kind === "dm" && this.unreadableSocialReply(draft.inboxItem, draft.body)) {
+            throw new ConflictException("This reply could not be read. Nothing was sent.");
+          }
           // A skip draft still has to match the reply current rules would write.
           // Later-author opt-out stays on the thanks/question path so that 409 keeps its own message.
           if (draft.inboxItem.kind === "dm" && draft.body.startsWith("No reply.")
@@ -767,6 +773,13 @@ export class SocialInboxService {
       }
       throw error;
     }
+  }
+
+  private unreadableSocialReply(item: { authorLabel: string; body: string }, draftBody: string) {
+    return redactInboxText(item.authorLabel).redacted
+      || redactInboxText(item.body).redacted
+      || redactInboxText(draftBody).redacted
+      || [item.authorLabel, item.body, draftBody].some((value) => inboxTextRejected(value));
   }
 
   private savedReplyApproval(db: InboxDb, artistId: string, draftId: string) {

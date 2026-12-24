@@ -262,6 +262,28 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
   assert.equal(db.approvals.length, 0);
 });
 
+test("a redacted DM draft cannot be bulk approved", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "Hidden Guest", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  db.items.find((row) => row.id === recorded.recordedId).body = `secret ${token}`;
+  const hidden = await service.listInbox("band-a");
+  const item = hidden.items.find((row) => row.id === recorded.recordedId);
+  assert.equal(item.redacted, true);
+  assert.equal(JSON.stringify(hidden).includes(token), false);
+  await assert.rejects(
+    () => service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /could not be read/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies.find((row) => row.id === drafted.draftId).status, "drafted");
+  assert.deepEqual(db.forbidden, []);
+});
+
 test("approving selected drafts writes one local approval each and a foreign id approves nothing", async () => {
   const db = memory();
   const service = serviceFor(db);

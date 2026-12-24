@@ -126,6 +126,19 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.doesNotMatch(read.body, new RegExp(token));
     assert.doesNotMatch(read.body, /Bearer|access_token/);
     assert.equal(read.json().items[0].redacted, true);
+    const redactedDraft = await app.inject({
+      method: "POST", url: `/manager/social-inbox/ctest9pm${suffix}/draft-reply`,
+      payload: {}, headers: headers(member.id)
+    });
+    assert.equal(redactedDraft.statusCode, 200, redactedDraft.body);
+    assert.equal(redactedDraft.json().items.find((item) => item.id === `ctest9pm${suffix}`).redacted, true);
+    const redactedApprove = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [redactedDraft.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(redactedApprove.statusCode, 409, redactedApprove.body);
+    assert.match(redactedApprove.body, /could not be read/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 0);
 
     const recorded = await app.inject({
       method: "POST", url: "/manager/social-inbox", headers: headers(member.id),

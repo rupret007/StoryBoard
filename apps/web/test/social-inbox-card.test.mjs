@@ -189,6 +189,21 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
   assert.doesNotMatch(text(button), /post|send/i);
 });
 
+test("a redacted DM draft stays off bulk approval", () => {
+  const redacted = {
+    ...list.items[0],
+    redacted: true,
+    body: "secret [hidden]",
+    draft: { ...list.items[0].draft, body: "Date, room, and the offer.", needsJeff: false, unknownFacts: [] }
+  };
+  const shown = view({ list: { ...list, items: [redacted, list.items[1]] } });
+  assert.equal(elements(shown).some((node) => node.props?.["data-testid"] === "select-social-reply-draft-booking"), false);
+  assert.match(text(shown), /Some stored text was hidden/);
+  const heldSelected = view({ list: { ...list, items: [redacted, list.items[1]] }, selected: ["draft-booking"] });
+  assert.equal(elements(heldSelected).find((node) => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
+  assert.doesNotMatch(text(heldSelected), /reply selected|replies selected/);
+});
+
 test("a viewer can read and cannot record, draft, or approve", () => {
   const reader = view({
     canManage: false,
