@@ -11,7 +11,7 @@ const steps = [
   { key: "announce", days: -25, title: "Announce the show", note: "Review the announcement and get the show listed." },
   { key: "remind", days: -5, title: "Share a week-of reminder", note: "Confirm the time and ticket link before sharing." },
   { key: "day-of", days: 0, title: "Share a day-of reminder", note: "Check doors and set time with the venue." },
-  { key: "thank", days: 1, title: "Thank fans and the venue", note: "Check that the show happened before using the thank-you draft." }
+  { key: "thank", days: 1, title: "Thank fans and the venue", note: "Check that the show happened before using the thank-you draft. Do not claim attendance unless it is recorded." }
 ] as const;
 
 export type ShowPromotionStepKey = (typeof steps)[number]["key"];
@@ -130,9 +130,9 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
     announce: "We have a show coming up.",
     remind: "A reminder about this week's show.",
     "day-of": "See you at the show today.",
-    thank: `Thanks to everyone who came out and to ${location} for having us.`
+    thank: `Thank you, ${location}, for having us.`
   };
-  const subjects = { announce: "Upcoming show", remind: "This week's show", "day-of": "Today's show", thank: "Thanks for coming out" };
+  const subjects = { announce: "Upcoming show", remind: "This week's show", "day-of": "Today's show", thank: "Thank you" };
 
   const schedule = steps.map((step) => {
     const after = step.key === "thank";

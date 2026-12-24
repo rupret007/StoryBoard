@@ -72,3 +72,13 @@ test("the first useful step follows the venue calendar and a thank-you requires 
   assert.deepEqual(remaining("2030-06-17T05:00Z", true), ["thank"]);
   assert.deepEqual(remaining("2030-06-12T17:00Z", true), []);
 });
+
+test("a thank-you draft thanks the venue without inventing attendance", () => {
+  const kit = buildShowPromotion(gig);
+  const thank = kit.steps.find((step) => step.key === "thank");
+  assert.equal(thank.note.includes("Do not claim attendance unless it is recorded."), true);
+  for (const text of Object.values(thank.drafts)) {
+    assert.match(text, /Example Hall/);
+    assert.doesNotMatch(text, /came out|attended|everyone who|in the room/i);
+  }
+});
