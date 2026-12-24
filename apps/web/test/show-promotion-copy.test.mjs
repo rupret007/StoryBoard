@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const promotion = readFileSync(join(root, "packages/shared/src/show-promotion.ts"), "utf8");
 const weekly = readFileSync(join(root, "packages/shared/src/social-weekly-plan.ts"), "utf8");
+const kit = readFileSync(join(root, "apps/web/src/app/(app)/operations/events/[id]/promotion/promotion-kit.tsx"), "utf8");
 
 test("thank-you steps thank the venue and do not title the step as thanking fans", () => {
   assert.match(promotion, /title: "Thank the venue"/);
@@ -18,4 +19,8 @@ test("thank-you steps thank the venue and do not title the step as thanking fans
 test("a Rad Dad weekly reminder does not claim the audience knows the choruses", () => {
   assert.match(weekly, /This week at \$\{place\}\./);
   assert.doesNotMatch(weekly, /know every chorus/);
+});
+
+test("the promotion kit asks for a public announcement check before sharing", () => {
+  assert.match(kit, /Confirm the venue allows a public announcement before sharing\./);
 });

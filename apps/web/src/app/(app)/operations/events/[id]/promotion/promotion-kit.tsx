@@ -144,6 +144,9 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
         {!awaitingShow ? (
+          <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+        ) : null}
+        {!awaitingShow ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>
             <label>

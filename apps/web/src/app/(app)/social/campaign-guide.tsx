@@ -203,6 +203,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
                 <p className="font-semibold">{active.account} · {active.mode}</p>
+                <p>Confirm the venue allows a public announcement before sharing.</p>
                 <p>Week of {active.weekStart}</p>
                 <p>{active.title} · {active.date}</p>
                 <p>Doors · {active.doors ?? "Unverified"}</p>
