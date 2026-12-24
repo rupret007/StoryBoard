@@ -464,6 +464,28 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(fridayMerchOnFile.needsJeff, false);
   assert.match(fridayMerchOnFile.body, /Friday merch: shirts/);
 
+  const merchShirtsOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Do you have merch?",
+    confirmedFacts: ["Shirts are at the table."]
+  });
+  assert.equal(merchShirtsOnFile.needsJeff, false);
+  assert.match(merchShirtsOnFile.body, /Shirts are at the table/);
+  assert.doesNotMatch(merchShirtsOnFile.body, /Needs Jeff/);
+
+  const fridayMerchShirts = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Do you sell shirts on Friday?",
+    confirmedFacts: ["Shirts are at the table."]
+  });
+  assert.equal(fridayMerchShirts.needsJeff, true);
+  assert.match(fridayMerchShirts.body, /Needs Jeff: merch/);
+  assert.doesNotMatch(fridayMerchShirts.body, /On file: Shirts/);
+
   const setlist = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",

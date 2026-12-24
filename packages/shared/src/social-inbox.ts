@@ -417,6 +417,7 @@ function namedPlaceSpecifics(message: string, excludeNames: readonly string[] = 
 function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.ask.test(fact)) return true;
   if (topic.label === "parking" && /\b(?:parking|park)\b/i.test(fact)) return true;
+  if (topic.label === "merch" && /\b(?:merch|shirts?|hoodies?|t-shirts?)\b/i.test(fact)) return true;
   if (topic.label === "release" && /\b(?:vinyl|cassette|release|album)\b/i.test(fact)) return true;
   if (topic.label === "access" && /\b(?:wheelchair|accessible|accessibility)\b/i.test(fact)) return true;
   if (topic.label === "age" && (/\b(?:all ages|under 18)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;
