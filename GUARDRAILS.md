@@ -22,6 +22,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 - Bulk selections did not bind a decision to the wording an owner saw. The individual review path checks membership, band, comment and reply under the band lock. The social inbox integration test rejects altered fields, different operators, old links, second taps and batches.
 - A private Home reminder must never quote the comment or imply live delivery. Owner reply phone tests check two comments by the same person, a changed comment, one local approval and no automatic replacement.
 
+- Repeated spaces hid eligible replies and phone punctuation bypassed an opt-out check. Keep exact unredacted wording on the review screen and normalize whitespace and apostrophes only for risk checks. Automation policy and social inbox integration tests enforce both behaviors.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 

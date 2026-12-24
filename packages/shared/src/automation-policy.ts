@@ -468,8 +468,8 @@ export function socialReplyAutomationFlags(input: {
   willReply: boolean;
   needsJeff: boolean;
 }): AutomationDecisionFlags {
-  const text = input.body.normalize("NFKC").toLowerCase();
-  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|don'?t (?:message|contact|dm) me|remove me)\b/.test(text);
+  const text = input.body.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ");
+  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don'?t|do not) (?:message|contact|email|dm) me|remove me)\b/.test(text);
   const negative = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|angry|rude|hate|ripped off|never again)\b/.test(text);
   return {
     isOptedOut: optOut,

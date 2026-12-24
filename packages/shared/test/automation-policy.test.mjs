@@ -112,6 +112,9 @@ test("social reply flags hold spam, trolls, opt-outs, money, and unclear asks", 
   assert.equal(flags("troll", "You suck").isDisputeOrNegativeSentiment, true);
   assert.equal(flags("thanks", "Worst show ever, I want a refund").isDisputeOrNegativeSentiment, true);
   assert.equal(flags("question", "Please stop messaging me").isOptedOut, true);
+  for (const text of ["Thanks, but don’t contact me", "Thanks, do not  email me", "Don’t message me"]) {
+    assert.equal(flags("thanks", text).isOptedOut, true, text);
+  }
   assert.equal(flags("booking", "Can you play our bar?").isFinancialOrContractual, true);
   assert.equal(flags("question", "What is your fee?").isFinancialOrContractual, true);
   assert.equal(flags("unknown", "hmm").isUnclearIntent, true);

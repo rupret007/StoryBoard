@@ -355,7 +355,10 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
         replies: { create: { body: "Thanks for joining us.", status: "drafted" } }, ...overrides
       }, include: { replies: true }
     });
-    const first = await fixture("first");
+    const first = await fixture("first", {
+      authorLabel: "Same  Guest", body: "Loved the show!  Thanks!",
+      replies: { create: { body: "Thanks  for joining us.", status: "drafted" } }
+    });
     const second = await fixture("second");
     const id = first.replies[0].id;
     const nextId = second.replies[0].id;
@@ -363,6 +366,9 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       fixture("private", { kind: "dm" }),
       fixture("foreign", { artistId: radDad.id }),
       fixture("sensitive", { body: "Please stop messaging me" }),
+      fixture("phone-opt-out", { body: "Thanks, but don’t contact me" }),
+      fixture("financial", { body: "Thanks, please send payment" }),
+      fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
       fixture("hidden", { body: `Bearer ${token}` }),
       fixture("skip", { triage: "spam" }),
       fixture("unsure", { replies: { create: { status: "drafted", body: "Needs Jeff: venue" } } }),
@@ -388,7 +394,9 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     }
     const snapshot = (await readReview(reviewPath + id)).json();
     assert.equal(snapshot.itemId, first.id);
+    assert.equal(snapshot.author, first.authorLabel);
     assert.equal(snapshot.comment, first.body);
+    assert.equal((await decide({ ...snapshot, reply: snapshot.reply.replace("  ", " ") })).statusCode, 409);
     assert.equal(snapshot.reply, first.replies[0].body);
     assert.equal((await readReview(reviewPath + id, owner.id, radDad.id)).statusCode, 404);
     const beforeCount = await client.approvalRequest.count({ where: { artistId: stalemate.id } });
