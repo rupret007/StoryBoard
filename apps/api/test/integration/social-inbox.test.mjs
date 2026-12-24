@@ -449,7 +449,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal((await revise(initialReview, edit, otherOwner.id)).statusCode, 409);
     assert.equal((await revise({ ...initialReview, comment: "Something different" }, edit)).statusCode, 409);
     for (const invalid of [
-      { ...edit, reply: "Not sure" }, { ...edit, reply: "Possibly" }, { ...edit, reply: "ＴＢＤ" },
+      { ...edit, reply: "Not sure" }, { ...edit, reply: "Not  sure" }, { ...edit, reply: "Not\nsure" }, { ...edit, reply: "Possibly" }, { ...edit, reply: "ＴＢＤ" },
       { action: "skip", reply: "not allowed" }, { ...edit, approve: true },
       { action: "edit", reply: " " }, { action: "edit", reply: "x".repeat(1001) },
       { action: "edit", reply: `Bearer ${token}` }, { action: "edit", reply: "Pay us $500." }

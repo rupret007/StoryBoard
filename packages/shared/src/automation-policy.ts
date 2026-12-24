@@ -493,7 +493,7 @@ export type AutomationCandidate = {
 
 export function isAmbiguousReply(text: string) {
   const draft = text.normalize("NFKC").trim();
-  return !/\p{L}/u.test(draft) || /\b(?:maybe|not sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft);
+  return !/\p{L}/u.test(draft) || /\b(?:maybe|not\s+sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft);
 }
 
 export function scoreAutomationCandidate({ channel, text, metadata }: AutomationCandidate & { channel: AutomationChannel }) {
