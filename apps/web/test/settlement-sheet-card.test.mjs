@@ -11,7 +11,7 @@ const sheet = (patch = {}) => ({
   splits: [{ bandMemberId: "m1", name: "Example One", basisPoints: 5000, amountMinor: 18750 }, { bandMemberId: "m2", name: "Example Two", basisPoints: 5000, amountMinor: 18750 }],
   splitsReason: null, members: [], ...patch
 });
-const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
+const shows = [{ id: "e1", title: "Example Hall show", type: "gig", startsAt: "2027-06-02T01:00:00Z", timezone: "America/Chicago" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
 
 function load(requests, respond, globals = {}) {
   let component;
@@ -60,6 +60,8 @@ test("choosing a show loads its sheet, previews the deal, and saves the terms as
   let tree = component.render(props);
   const options = elements(tree).filter(({ type }) => type === "option").map(({ props: p }) => p.value);
   assert.deepEqual(options, ["", "e1"], "only gigs are offered");
+  const gig = elements(tree).find(node => node.type === "option" && node.props.value === "e1");
+  assert.match(text(gig), /Example Hall show · .*Jun 1, 2027, 8:00 PM CDT/);
   assert.match(text(tree), /Nothing is paid or sent\./);
   tree = await card.loadSheet(props);
   assert.match(text(tree), /Filled in from the accepted deal/);

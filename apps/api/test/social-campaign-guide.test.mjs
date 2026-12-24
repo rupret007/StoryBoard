@@ -298,3 +298,49 @@ test("a show starting during the save transaction invalidates the preview", asyn
     Date.now = original;
   }
 });
+
+test("an exact previous promotion can verify its ticket, never the new wording or a changed show", async () => {
+  const { createHash } = require("node:crypto");
+  const { buildShowPromotion } = require("@storyboard/shared");
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
+  const { db, call, show, preview } = fixture();
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  const row = await preparePromotion(db, show, details);
+  const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  function previousKit(options) {
+    const kit = buildShowPromotion({ ...show, bandName: "Example Band", voice: "unknown" }, options);
+    const day = kit.steps.find(step => step.key === "day-of");
+    for (const channel of ["instagram", "facebook", "email"]) {
+      day.drafts[channel] = day.drafts[channel].replace("The show is today.", "See you at the show today.");
+    }
+    const thank = kit.steps.find(step => step.key === "thank");
+    const text = "Thanks to everyone who came out and to Example Club for having us.";
+    thank.title = "Thank fans and the venue";
+    thank.note = "Check that the show happened before using the thank-you draft.";
+    thank.drafts = { instagram: text, facebook: text, x: text,
+      email: `Subject: Thanks for coming out - Example Band\n\n${text}\n\nExample Band` };
+    return kit;
+  }
+  const kit = previousKit(details);
+  row.payload = { ...row.payload, kit, factsRevision: digest(previousKit()), kitRevision: digest(kit) };
+  const freeze = () => Object.assign(row, { contentHash: approvalContentHash(row), approvedSnapshot: structuredClone(freezeApproval(row)) });
+  freeze();
+  const original = structuredClone(row);
+  const ticket = async () => (await call({ ...preview, goal: "tickets" })).previews[0].ticketUrl;
+  assert.equal(await ticket(), details.ticketUrl);
+  const workspace = await new ShowPromotionService({ client: db }, {}, {}).get("band", show.id);
+  assert.equal(workspace.approval, null);
+  assert.equal(workspace.needsRefresh, true);
+  assert.doesNotMatch(JSON.stringify(workspace.kit), /everyone who came out/);
+  assert.deepEqual(row, original);
+  show.locationName = "Moved show";
+  assert.equal(await ticket(), null);
+  show.locationName = "Example Club";
+  row.approvedSnapshot = null;
+  assert.equal(await ticket(), null);
+  kit.steps[0].drafts.facebook = "Unrelated copy";
+  row.payload.kitRevision = digest(kit);
+  freeze();
+  assert.equal(await ticket(), null);
+});

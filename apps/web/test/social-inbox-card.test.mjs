@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { elements, loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const list = {
   version: "social_inbox_v1",
@@ -444,4 +444,58 @@ test("an owner can review a financial comment and bulk approval stays off that p
   const member = elements(view({ isOwner: false, list: { ...list, items: [item] } }));
   assert.equal(owner.some(node => node.props?.href === "/social/review/draft-financial"), true);
   assert.equal(member.some(node => node.props?.href === "/social/review/draft-financial"), false);
+});
+
+test("check-required and pending delivery records cannot be reopened or claimed as local approvals", () => {
+  for (const status of ["needs_check", "pending_approval", "sent", "failed"]) {
+    for (const kind of ["comment", "dm"]) {
+      const draft = { ...list.items[1].draft, status, statusLabel: status, approvalRequestId: null };
+      const item = { ...list.items[1], kind, draft };
+      const tree = view({ isOwner: true, list: { ...list, items: [item] }, selected: [draft.id] });
+      const nodes = elements(tree);
+      assert.doesNotMatch(text(tree), /Approved in BandDuder|Review reply|Draft reply again/);
+      if (status === "needs_check") assert.match(text(tree), /approval record needs checking/);
+      assert.equal(nodes.find(node => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
+      assert.equal(nodes.some(node => node.props?.["data-testid"] === "select-social-reply-" + draft.id), false);
+    }
+  }
+});
+
+function decisionView(reply, response) {
+  const review = { artistId: "band-a", operatorId: "owner", itemId: "item", draftId: "draft",
+    platform: "Instagram", author: "Casey", comment: "Great show!", reply };
+  let component;
+  const { ReplyDecision } = loadWebModule("../src/app/(app)/social/review/[draftId]/reply-decision.tsx", {
+    imports: {
+      react: { useState: value => component.useState(value) },
+      "@/lib/api": { scopedApiFetch: () => async () => response }
+    }
+  });
+  component = mountComponent(ReplyDecision);
+  return () => component.render({ review });
+}
+
+test("the phone confirms an exact replay and refuses a wrong draft, count or delivery receipt", async () => {
+  const receipt = { artistId: "band-a", draftId: "draft", createdCount: 0, sends: false, externalWrites: false };
+  for (const [change, confirmed] of [
+    [{}, true], [{ createdCount: 1 }, true], [{ createdCount: 2 }, false], [{ createdCount: null }, false],
+    [{ artistId: "band-b" }, false], [{ draftId: "different" }, false], [{ sends: true }, false], [{ externalWrites: true }, false]
+  ]) {
+    const render = decisionView("Thanks!", { ...receipt, ...change });
+    const approve = elements(render()).find(node => node.type === "button" && text(node) === "Approve this reply");
+    approve.props.onClick();
+    await new Promise(setImmediate);
+    const after = text(render());
+    assert.equal(after.includes("Approved in BandDuder. Nothing was posted."), confirmed);
+    assert.equal(after.includes("Couldn’t confirm this decision"), !confirmed);
+    assert.doesNotMatch(after, /Approve this reply/);
+  }
+});
+
+test("the phone offers edit and skip but no approval for indented internal notes", () => {
+  const tree = decisionView("Check back.\n  Needs Jeff: doors")();
+  assert.match(text(tree), /Edit the reply to remove missing-fact notes/);
+  assert.match(text(tree), /Edit reply/);
+  assert.match(text(tree), /Skip reply/);
+  assert.doesNotMatch(text(tree), /Approve this reply/);
 });

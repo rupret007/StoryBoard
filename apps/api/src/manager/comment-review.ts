@@ -101,6 +101,16 @@ export function commentApprovalBinding(
   return { version, sha256: createHash("sha256").update(content).digest("hex") };
 }
 
+/** The source key still closes a draft if its approval link has been lost. */
+export async function savedReplyKeys(db: Prisma.TransactionClient, artistId: string, draftIds: string[]) {
+  if (!draftIds.length) return new Set<string>();
+  const rows = await db.approvalRequest.findMany({
+    where: { artistId, sourceKey: { in: draftIds.map(socialInboxReplySourceKey) } },
+    select: { sourceKey: true }
+  });
+  return new Set(rows.map(row => row.sourceKey));
+}
+
 export function readCommentAlerts(db: PrismaService["client"], artistId: string, operatorId: string): Promise<CommentAlerts> {
   return db.$transaction(async (tx) => {
     const member = await requireReviewOwner(tx, artistId, operatorId);
@@ -119,18 +129,12 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
       take: SOCIAL_INBOX_FETCH_CAP + 1,
       include: { replies: { take: 2 } }
     });
-    const reviews = [];
-    for (const row of rows.slice(0, SOCIAL_INBOX_FETCH_CAP)) {
-      // Include skip-only changed comments. The owner still has to decide.
+    const candidates = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap(row => {
       const candidate = ownerDecision(row, operatorId);
-      if (!candidate) continue;
-      // A saved approval stays closed even if the draft link was cleared.
-      const saved = await tx.approvalRequest.findUnique({
-        where: { artistId_sourceKey: { artistId, sourceKey: socialInboxReplySourceKey(candidate.draftId) } }
-      });
-      if (saved) continue;
-      reviews.push({ draftId: candidate.draftId, platform: candidate.platform });
-    }
+      return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
+    });
+    const saved = await savedReplyKeys(tx, artistId, candidates.map(row => row.draftId));
+    const reviews = candidates.filter(row => !saved.has(socialInboxReplySourceKey(row.draftId)));
     return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
   });
 }

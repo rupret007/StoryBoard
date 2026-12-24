@@ -1,6 +1,6 @@
 "use client";
 
-import { socialInboxReplyClaimsUnstatedAttendance, type CommentReview } from "@storyboard/shared";
+import { socialInboxDraftFlags, socialInboxReplyClaimsUnstatedAttendance, type CommentReview } from "@storyboard/shared";
 import { useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -15,9 +15,12 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
   const [error, setError] = useState("");
   const path = `/manager/social-inbox/comment-review/${encodeURIComponent(review.draftId)}`;
   const request = scopedApiFetch(review.artistId);
+  const needsFacts = socialInboxDraftFlags(review.reply).needsJeff;
+  const claimsAttendance = socialInboxReplyClaimsUnstatedAttendance(review.reply, review.comment);
 
   async function decide() {
     if (review.skipOnly && state !== "skip") return;
+    if (state === "open" && (needsFacts || claimsAttendance)) return;
     if (busy || (state !== "open" && state !== "edit" && state !== "skip")) return;
     setBusy(true);
     setError("");
@@ -25,7 +28,7 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
       if (state === "open") {
         const receipt = await request<Receipt>(path + "/approve", { method: "POST", json: review });
         const confirmed = receipt.artistId === review.artistId && receipt.draftId === review.draftId &&
-          receipt.createdCount === 1 && receipt.sends === false && receipt.externalWrites === false;
+          (receipt.createdCount === 1 || receipt.createdCount === 0) && receipt.sends === false && receipt.externalWrites === false;
         setState(confirmed ? "saved" : "uncertain");
         setBusy(false);
         return;
@@ -81,15 +84,15 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
             ) : state === "skip" ? (
               <p className="text-sm">Close this comment without replying? This also stops automatic replies for this comment.</p>
             ) : null}
-            {state === "open" && /^Needs Jeff:/m.test(review.reply) ? (
+            {state === "open" && needsFacts ? (
               <p className="text-sm">Edit the reply to remove missing-fact notes before approving.</p>
             ) : null}
-            {state === "open" && socialInboxReplyClaimsUnstatedAttendance(review.reply, review.comment) ? (
+            {state === "open" && claimsAttendance ? (
               <p className="text-sm">Edit the reply so it does not claim attendance or watching unless the comment says so.</p>
             ) : null}
             {review.skipOnly && state === "open" ? (
               <button type="button" className="sb-btn-secondary w-full" onClick={() => setState("skip")}>Skip reply</button>
-            ) : state === "open" && (/^Needs Jeff:/m.test(review.reply) || socialInboxReplyClaimsUnstatedAttendance(review.reply, review.comment)) ? null : <button type="button" className="sb-btn-primary w-full"
+            ) : state === "open" && (needsFacts || claimsAttendance) ? null : <button type="button" className="sb-btn-primary w-full"
               disabled={busy || (state === "edit" && (!words.trim() || words.trim() === review.reply))}
               onClick={() => void decide()}>
               {busy ? "Saving…" : state === "open" ? "Approve this reply" : state === "edit" ? "Save and review" : "Confirm skip"}

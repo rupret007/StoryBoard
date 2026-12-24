@@ -6,6 +6,17 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The agent test double assumed every opportunity query used a stage list. Keep the negotiation and date window queries distinct. The agent open dates test in `booking-agent-tick.test.mjs` covers holds through their final day, expired and undated expiries, offers, confirmed dates and other bands.
 
 ## Social reply review
+- A stale owner screen could save an old door time by appending a word. Recompute an unedited draft under the band lock before editing or approving. The stale doors test in `apps/api/test/social-inbox.test.mjs` checks the rejected edit leaves the ID, audit and owner flag untouched and a fresh redraft can be edited.
+- An orphaned source key made changed, failed, sent and pending replies look locally approved. Preserve delivery states, require the matching link and evidence for a local receipt, and keep conflicts read-only. The API source-key and simulated receipt cases and the web inbox card test check these outcomes.
+- Indented internal notes passed approval even when the digest flagged them. Use `socialInboxDraftFlags` for the digest, phone, owner and DM checks. The shared, API and phone inbox suites cover indentation, blank notes, removing a note and approval afterward.
+- A second identical tap looked uncertain. A successful bound replay creates zero new approvals and confirms the same local decision. The phone test rejects mismatched IDs, counts or send flags. The API unit and integration races require one stored decision, one winner against Skip and separate audit evidence per actor. Check reviewed siblings before advising a DM redraft.
+- A page of spam could hide every later DM. Page in received-time and ID order, classify current text and keep the 50-decision limit, pause and cap stops. The API sweep test puts a stale-flag DM after a full page of spam and trolls.
+- Home and the digest read one approval per draft. Batch source keys within the open band, restrict digest evidence to displayed items and share facts and opt-out reads across a DM selection. The API inbox tests count reads and isolate foreign keys.
+- Home passed an undefined band name into an optional string prop. Omit the name when unavailable and pass the current band's name when present. `apps/web/test/home-hub.test.mjs` checks both paths alongside the band-scoped alert.
+- A broken JSX condition exposed Review reply for members and closed drafts. Keep it on readable owner comments only, keep checked comments out of DM approval and lead with the highest-priority group. The rendered card tests exercise role, history, hidden text and booking priority.
+- A substring match let June 12 answer June 1. Match whole dates in both hold checks and quoted facts, including an explicit year. The shared inbox suite checks ordinals, other nights, ISO dates and mixed facts.
+- Named song requests picked up a venue from the same words. The shared inbox test keeps “Can you play Harbor Light?” on the song hold without quoting a place. Keep negative opt-out controls on an author who has not already opted out, as in the API “Don't write me off” case.
+
 - A stale selection could approve revised wording on another device. Serialize inbox changes by band and give changed drafts a fresh ID. The unit and integration social-inbox tests cover stable retries, concurrent redrafts, approval racing a revision and rejection of an entire selection containing an obsolete ID.
 
 - Older races could leave competing drafts for one comment. Hold automatic replies and reject even a single selection on ambiguous items. The social-inbox legacy duplicate test requires a fresh review after consolidation.
@@ -340,6 +351,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 - An interested booking next step said to reply with open dates and no calendar check. Keep that step on a calendar check first. The booking next-step copy test checks those lines.
 
 ## Guided social campaigns (roadmap 40)
+- A template update hid the approved ticket for an unchanged gig. Only an exact match of the current or previous template, both revisions, frozen payload and binding can verify a link. New wording still needs review. The campaign guide and promotion kit tests check the prior ticket, moved venue, missing snapshot, altered copy and export hold.
+- A gig completed after week approval lost its thank-you. Keep the week frozen and open the current promotion step from its day-of item. The API weekly-plan test checks Friday completion and the separate, unapproved thank-you. The weekly card test checks the link and guidance.
 - Bind media to the band open in this tab. The phone spec changes the shared session, proves the original preview still loads and rejects conflicting, repeated or unauthorized band identifiers.
 
 - Check the recovery links for missing Pro and accounts, selected tab contrast and keyboard expansion of the complete long link in social-campaign-guide.spec.ts.

@@ -84,7 +84,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
     setList(value);
     setCategory(nextCategory);
-    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]"))));
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.kind === "dm" && item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]"))));
     return value;
   }
 
@@ -247,7 +247,13 @@ export function SocialInboxView({
   onApprove: () => void;
 }) {
   const voice = list?.voiceKey ?? "unknown";
-  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]")));
+  // The API sorts by priority. Put the group with the leading item first.
+  const groups: [string, SocialInboxList["items"]][] = list ? [
+    ["Comment replies", list.items.filter((item) => item.kind === "comment")],
+    ["DMs", list.items.filter((item) => item.kind === "dm")]
+  ] : [];
+  if (list?.items[0]?.kind === "dm") groups.reverse();
+  const selectable = selected.filter((id) => list?.items.some((item) => item.kind === "dm" && item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]")));
 
   return (
     <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
@@ -304,10 +310,7 @@ export function SocialInboxView({
             {list.emptyDetail ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{list.emptyDetail}</p> : null}
             {list.items.length > 0 ? (
               <div className="space-y-4" data-testid="social-inbox-items">
-                {([
-                  ["Comment replies", list.items.filter((item) => item.kind === "comment")],
-                  ["DMs", list.items.filter((item) => item.kind === "dm")]
-                ] as Array<[string, typeof list.items]>).map(([heading, rows]) => rows.length === 0 ? null : (
+                {groups.map(([heading, rows]) => rows.length === 0 ? null : (
                   <section key={heading} className="space-y-2">
                     <h3 className="text-sm font-semibold text-[var(--text-primary)]">{heading}</h3>
                     <ul className="space-y-3">
@@ -356,14 +359,17 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
-                          {isOwner && draft && !draft.approvalRequestId && !item.manualReminder && !item.redacted
+                          {isOwner && item.kind === "comment" && !draft.approvalRequestId && !item.manualReminder && !item.redacted
                             && !draft.body.includes("[hidden]")
-                            && (draft.status === "drafted" || draft.status === "pending_approval")
-                            && (draft.ownerReviewOnly || (item.kind === "comment" && draft.willReply))) ? (
+                            && ((draft.status === "drafted" && (draft.ownerReviewOnly || draft.willReply))
+                              || (draft.status === "pending_approval" && draft.ownerReviewOnly)) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}
                           {draft.status === "failed" ? (
                             <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>
+                          ) : null}
+                          {draft.status === "needs_check" ? (
+                            <p className="text-sm text-[var(--text-primary)]">The approval record needs checking. Check the original conversation before replying.</p>
                           ) : null}
                           {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in BandDuder. Nothing was sent.</p> : null}
                         </div>

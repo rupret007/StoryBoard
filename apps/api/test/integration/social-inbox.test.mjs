@@ -503,7 +503,9 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       assert.equal(skipReply.status, "approved");
       assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeSkipRace + 1);
     } else {
-      assert.equal(skipApprove.statusCode, 409, skipApprove.body);
+      // Skip replaces the draft. The original id is now unavailable, as after an edit.
+      assert.equal(skipApprove.statusCode, 404, skipApprove.body);
+      assert.notEqual(skipReply.id, skipRaceOriginal.id);
       assert.equal(skipTap.statusCode, 200, skipTap.body);
       assert.equal(skipReply.status, "skipped");
       assert.equal(skipReply.approvalRequestId, null);
@@ -619,9 +621,11 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.deepEqual((await readReview(alertPath)).json().reviews, []);
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount);
     const race = await Promise.all([decide(snapshot), decide(snapshot)]);
-    assert.deepEqual(race.map(result => result.statusCode).sort(), [200, 409]);
-    const saved = race.find(result => result.statusCode === 200).json();
-    assert.deepEqual(saved, { artistId: stalemate.id, draftId: id, createdCount: 1, sends: false, externalWrites: false });
+    for (const result of race) assert.equal(result.statusCode, 200, result.body);
+    const receipts = race.map(result => result.json()).sort((a, b) => a.createdCount - b.createdCount);
+    assert.deepEqual(receipts, [0, 1].map(createdCount => ({
+      artistId: stalemate.id, draftId: id, createdCount, sends: false, externalWrites: false
+    })));
     assert.equal((await readReview(reviewPath + id)).statusCode, 404);
     const remainingAlerts = (await readReview(alertPath, otherOwner.id)).json().reviews.map(row => row.draftId);
     assert.ok(!remainingAlerts.includes(id) && remainingAlerts.includes(nextId));
@@ -727,9 +731,11 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 2);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
     const decisions = await client.auditEvent.findMany({
-      where: { artistId: stalemate.id, action: { in: ["social_inbox.owner_skipped", "social_inbox.owner_edited"] } }
+      where: { artistId: stalemate.id, actorOperatorId: owner.id, action: { in: ["social_inbox.owner_skipped", "social_inbox.owner_edited"] } }
     });
-    assert.equal(decisions.length, 2);
+    assert.deepEqual(decisions.map(row => [row.action, row.aggregateId]).sort(), [
+      ["social_inbox.owner_edited", changedId], ["social_inbox.owner_skipped", skipped.replies[0].id]
+    ]);
     assert.doesNotMatch(JSON.stringify(decisions), /Casey|Same Guest|Loved the show/);
   } finally {
     await app.close();

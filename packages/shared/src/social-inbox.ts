@@ -121,7 +121,8 @@ export type SocialInboxDraftView = {
   ownerReviewOnly?: boolean;
   id: string;
   body: string;
-  status: SocialInboxReplyStatus;
+  // A conflicting saved approval is a read-only warning, never a persisted draft state.
+  status: SocialInboxReplyStatus | "needs_check";
   statusLabel: string;
   needsJeff: boolean;
   unknownFacts: string[];
@@ -375,7 +376,7 @@ function collect(pattern: RegExp, text: string): string[] {
 function specificKind(value: string): "time" | "money" | "date" | "place" {
   if (value.startsWith("$")) return "money";
   if (/\b(?:am|pm)\b/i.test(value)) return "time";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value) || new RegExp(`^(?:${MONTH})\\b`, "i").test(value)) return "date";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) || new RegExp(`^(?:${MONTH})\\s+\\d`, "i").test(value)) return "date";
   return "place";
 }
 
@@ -387,14 +388,31 @@ function namedPlaces(message: string, pattern: RegExp): string[] {
   return collect(pattern, message).map((name) => name.replace(/^The\s+/i, ""));
 }
 
+const MONTH_DAY = new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4}\\b)?`, "gi");
+
+function factIncludesSpecific(fact: string, value: string): boolean {
+  if (specificKind(value) !== "date") return fact.toLowerCase().includes(value.toLowerCase());
+  if (/^\d{4}-/.test(value)) return collect(/\b\d{4}-\d{2}-\d{2}\b/g, fact).includes(value);
+  // Compare whole days, including the year when the question provides it.
+  const parts = (date: string) => [date.slice(0, 3).toLowerCase(), ...date.match(/\d+/g)!];
+  const [month, day, year] = parts(value);
+  return collect(MONTH_DAY, fact).some((date) => {
+    const [factMonth, factDay, factYear] = parts(date);
+    return month === factMonth && Number(day) === Number(factDay) && (!year || year === factYear);
+  });
+}
+
 function extractSpecifics(message: string): string[] {
+  // "Can you play Harbor Light?" asks about a song, unlike "Play in Tulsa".
+  const placeText = socialInboxPlayRequest(message) && !/\bplay in\b/i.test(message)
+    ? message.replace(PLAY_ASK, "") : message;
   const found = [
     ...collect(/\$\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\d+(?:\.\d{2})?/g, message),
     ...collect(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, message),
-    ...collect(new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), message),
+    ...collect(MONTH_DAY, message),
     ...collect(/\b\d{4}-\d{2}-\d{2}\b/g, message),
     ...namedPlaces(message, AT_PLACE),
-    ...namedPlaces(message, ASK_PLACE)
+    ...namedPlaces(placeText, ASK_PLACE)
   ];
   const unique: string[] = [];
   for (const value of found) {
@@ -459,8 +477,7 @@ function namedWhen(text: string, excludeNames: readonly string[] = []): string[]
 function factCoversWhen(fact: string, message: string, excludeNames: readonly string[] = []): boolean {
   const named = namedWhen(message, excludeNames);
   if (named.length === 0) return true;
-  const hay = fact.toLowerCase();
-  return named.every((value) => hay.includes(value.toLowerCase()));
+  return named.every((value) => factIncludesSpecific(fact, value));
 }
 
 function factAnswers(topic: TopicRule, fact: string, message: string, excludeNames: readonly string[] = []): boolean {
@@ -488,7 +505,7 @@ export function unknownSocialInboxFacts(message: string, facts: readonly string[
   const excluded = new Set(excludeNames.map((name) => name.trim().toLowerCase()).filter(Boolean));
   let specifics = extractSpecifics(message).filter((value) => {
     if (excluded.has(value.toLowerCase())) return false;
-    return !facts.some((fact) => fact.toLowerCase().includes(value.toLowerCase()));
+    return !facts.some((fact) => factIncludesSpecific(fact, value));
   });
   // A thanks or unclear line that only names a room is not a place ask.
   if (triage === "thanks" || triage === "unknown") {
@@ -519,7 +536,7 @@ export function unknownSocialInboxFacts(message: string, facts: readonly string[
 function relevantFacts(message: string, facts: readonly string[], excludeNames: readonly string[] = []): string[] {
   const specifics = extractSpecifics(message);
   return facts.filter((fact) => {
-    if (specifics.some((value) => fact.toLowerCase().includes(value.toLowerCase()))) return true;
+    if (specifics.some((value) => factIncludesSpecific(fact, value)) && factCoversWhen(fact, message, excludeNames)) return true;
     return TOPICS.some((topic) => topic.ask.test(message) && factAnswers(topic, fact, message, excludeNames));
   }).slice(0, 3);
 }
@@ -643,10 +660,10 @@ export function draftSocialInboxReply(input: {
 }
 
 export function socialInboxDraftFlags(body: string): { needsJeff: boolean; unknownFacts: string[] } {
-  const line = body.split("\n").map((row) => row.trim()).find((row) => row.startsWith("Needs Jeff: "));
-  if (!line) return { needsJeff: false, unknownFacts: [] };
-  const unknownFacts = line.slice("Needs Jeff: ".length).split(" · ").map((row) => row.trim()).filter(Boolean);
-  return { needsJeff: unknownFacts.length > 0, unknownFacts };
+  const note = /^\s*Needs\s+Jeff\s*:(.*)$/im.exec(body);
+  if (!note) return { needsJeff: false, unknownFacts: [] };
+  const unknownFacts = note[1]!.split(" · ").map((row) => row.trim()).filter(Boolean);
+  return { needsJeff: true, unknownFacts };
 }
 
 export function parseSocialInboxCategory(value: unknown): SocialInboxCategory | null {

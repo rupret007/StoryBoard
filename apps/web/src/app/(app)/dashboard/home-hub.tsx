@@ -25,7 +25,14 @@ export function HomeHub({ artistId, artistName, canManage, isOwner, commentAlert
           <AskStoryBoardPanel key={artistId} artistId={artistId} variant="home" />
         </SurfaceCard>
       )}
-      {isOwner && canManage ? <CommentAlert key={artistId} artistId={artistId} artistName={artistName} initial={commentAlerts?.artistId === artistId ? commentAlerts : null} /> : null}
+      {isOwner && canManage ? (
+        <CommentAlert
+          key={artistId}
+          artistId={artistId}
+          {...(artistName ? { artistName } : {})}
+          initial={commentAlerts?.artistId === artistId ? commentAlerts : null}
+        />
+      ) : null}
       <HomeQuickActions key={artistId} canManage={canManage} isOwner={isOwner} />
       {canManage ? <Scorecard data={scorecard?.artistId === artistId ? scorecard : null} /> : null}
       {canManage ? <AutomationSummary data={automation?.artistId === artistId ? automation : null} isOwner={isOwner} /> : null}

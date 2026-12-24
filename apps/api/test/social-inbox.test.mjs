@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { SOCIAL_INBOX_APPROVAL_ACTION } from "@storyboard/shared";
+import { SOCIAL_INBOX_APPROVAL_ACTION, SOCIAL_INBOX_FETCH_CAP } from "@storyboard/shared";
 
 const require = createRequire(import.meta.url);
 const { Test } = require("@nestjs/testing");
@@ -91,9 +91,12 @@ function memory() {
     artist: { findUnique: async ({ where }) => artists[where.id] ?? null },
     socialVoiceProfile: { findUnique: async ({ where }) => voices[where.artistId] ?? null },
     socialInboxItem: {
-      findMany: async ({ where, include, take }) => {
-        const rows = items.filter((row) => itemMatches(row, where, replies)).sort((a, b) => new Date(b.receivedAt) - new Date(a.receivedAt) || String(a.id).localeCompare(String(b.id)));
-        const page = take ? rows.slice(0, take) : rows;
+      findMany: async ({ where, include, take, orderBy, cursor, skip = 0 }) => {
+        const direction = orderBy?.[0]?.receivedAt === "asc" ? 1 : -1;
+        const rows = items.filter((row) => itemMatches(row, where, replies)).sort((a, b) =>
+          direction * (new Date(a.receivedAt) - new Date(b.receivedAt)) || String(a.id).localeCompare(String(b.id)));
+        const start = (cursor ? rows.findIndex(row => row.id === cursor.id) : 0) + skip;
+        const page = take ? rows.slice(start, start + take) : rows;
         return include?.replies ? page.map(withReplies) : page;
       },
       findFirst: async ({ where, include }) => {
@@ -110,7 +113,7 @@ function memory() {
         return include?.replies ? withReplies(row) : row;
       },
       create: async ({ data }) => {
-        const row = { id: `inbox-${items.length + 1}`, createdAt: now, ...data };
+        const row = { id: `inbox-${items.length + 1}`, createdAt: now, ownerReviewOnly: false, ...data };
         items.push(row);
         return row;
       },
@@ -141,6 +144,7 @@ function memory() {
       }
     },
     approvalRequest: {
+      findMany: async ({ where }) => approvals.filter(row => matches(row, where)),
       findUnique: async ({ where }) => {
         const key = where.artistId_sourceKey;
         if (key) return approvals.find((row) => row.artistId === key.artistId && row.sourceKey === key.sourceKey) ?? null;
@@ -660,18 +664,18 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   );
   await assert.rejects(
     service.draftReply("band-a", unbound.item.id, actor, now),
-    (error) => error.getStatus() === 409 && /already approved/.test(error.message)
+    (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message)
   );
   assert.equal((await service.commentAlerts("band-a", actor.operatorId)).reviews.some((row) => row.draftId === unbound.reply.id), false);
   const unboundListed = (await service.listInbox("band-a")).items.find((row) => row.id === unbound.item.id);
-  assert.equal(unboundListed.draft.approvalRequestId, unboundApproval.id);
-  assert.equal(unboundListed.draft.status, "approved");
+  assert.equal(unboundListed.draft.approvalRequestId, null);
+  assert.equal(unboundListed.draft.status, "needs_check");
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
   Object.assign(plain.reply, { status: "drafted", approvalRequestId: null });
   const plainListed = (await service.listInbox("band-a")).items.find((row) => row.id === plain.item.id);
-  assert.equal(plainListed.draft.approvalRequestId, plainApproval.id);
-  assert.equal(plainListed.draft.status, "approved");
+  assert.equal(plainListed.draft.approvalRequestId, null);
+  assert.equal(plainListed.draft.status, "needs_check");
   await assert.rejects(plain.bulk(), (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message));
   const bound = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Bound Guest", body: "Loved the set", externalId: "night-bound"
@@ -1121,7 +1125,7 @@ test("a comment that only says stop stays on owner review", async () => {
     (error) => error.getStatus() === 404
   );
   const writeOff = await service.recordItem("band-a", {
-    platform: "facebook", kind: "comment", authorLabel: "Quinn", body: "Don't write me off"
+    platform: "facebook", kind: "comment", authorLabel: "Sky", body: "Don't write me off"
   }, actor, now);
   const writeOffDraft = await service.draftReply("band-a", writeOff.recordedId, actor, now);
   const writeOffReply = writeOffDraft.items.find((item) => item.id === writeOff.recordedId).draft;
@@ -1709,4 +1713,202 @@ test("a same-text re-paste after an owner skip keeps the comment closed", async 
   assert.equal(alerts.reviews.length, 0);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
+});
+
+async function ownerFixture(body = "Loved the set") {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const { recordedId } = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body
+  }, actor, now);
+  const { draftId } = await service.draftReply("band-a", recordedId, actor, now);
+  const read = id => service.commentReview("band-a", actor.operatorId, id);
+  const review = await read(draftId);
+  const revise = (snapshot, patch) =>
+    service.reviseComment("band-a", snapshot.draftId, { review: snapshot, ...patch }, actor);
+  const approve = reviewed => service.approveSelected("band-a", { draftIds: [reviewed.draftId] }, actor, now, { reviewed });
+  return { db, service, actor, read, review, revise, approve };
+}
+
+test("a stale doors reply cannot be turned into a fresh owner edit", async () => {
+  const { db, service, actor, read, review, revise, approve } = await ownerFixture("What time are doors?");
+  assert.match(review.reply, /Doors at seven/);
+  db.client.socialVoiceProfile.findUnique = async () => ({ voiceKey: "stalemate", confirmedFacts: ["Doors at eight."] });
+  const stale = error => error.getStatus() === 409 && /out of date/.test(error.message);
+  await assert.rejects(approve(review), stale);
+  await assert.rejects(revise(review, { action: "edit", reply: review.reply + " Thanks!" }), stale);
+  assert.equal(db.replies[0].id, review.draftId);
+  assert.equal(db.items[0].ownerReviewOnly, false);
+  assert.equal(db.audits.some(event => event.action === "social_inbox.owner_edited"), false);
+  const held = await read(review.draftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  await assert.rejects(revise(held, { action: "edit", reply: "Thanks!" }), stale);
+  const fresh = await service.draftReply("band-a", review.itemId, actor, now);
+  const current = await read(fresh.draftId);
+  assert.match(current.reply, /Doors at eight/);
+  assert.notEqual(current.draftId, review.draftId);
+  const edit = await revise(current, { action: "edit", reply: current.reply + " Thanks!" });
+  assert.equal((await approve(await read(edit.nextDraftId))).createdCount, 1);
+  assert.equal(db.approvals.length, 1);
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("indented internal notes block an owner approval until removed", async () => {
+  const { db, review, read, revise, approve } = await ownerFixture();
+  const edit = await revise(review, { action: "edit", reply: "Check back.\n  Needs Jeff: doors" });
+  const held = await read(edit.nextDraftId);
+  await assert.rejects(approve(held), error => error.getStatus() === 409 && /missing facts/.test(error.message));
+  assert.equal(db.approvals.length, 0);
+  const clean = await revise(held, { action: "edit", reply: "Check back." });
+  assert.equal((await approve(await read(clean.nextDraftId))).createdCount, 1);
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("a source key alone cannot replace delivery evidence or certify changed wording", async () => {
+  const { db, service, review, approve } = await ownerFixture();
+  const [raw] = db.replies;
+  const listed = async () => (await service.listInbox("band-a")).items[0].draft;
+  await approve(review);
+  assert.equal((await listed()).status, "approved");
+  const [saved] = db.approvals;
+  raw.body += " Changed.";
+  assert.equal((await listed()).status, "needs_check");
+  raw.body = review.reply;
+  saved.executionAttemptedAt = now;
+  assert.equal((await listed()).status, "needs_check");
+  saved.executionAttemptedAt = null;
+  raw.approvalRequestId = null;
+  raw.body += " Different.";
+  for (const status of ["failed", "sent", "pending_approval", "drafted", "approved"]) {
+    raw.status = status;
+    const shown = await listed();
+    assert.equal(shown.status, ["drafted", "approved"].includes(status) ? "needs_check" : status);
+    assert.notEqual(shown.statusLabel, "Approved");
+    assert.equal(shown.approvalRequestId, null);
+    assert.equal(raw.status, status);
+  }
+  assert.equal(db.approvals.length, 1);
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("both serialized orders of owner approval and skip have exactly one winner", async () => {
+  for (const skipFirst of [true, false]) {
+    const { db, review, revise, approve } = await ownerFixture();
+    const skip = () => revise(review, { action: "skip" });
+    if (skipFirst) {
+      await skip();
+      await assert.rejects(approve(review), { status: 404 });
+    } else {
+      assert.equal((await approve(review)).createdCount, 1);
+      await assert.rejects(skip(), { status: 409 });
+      assert.equal((await approve(review)).createdCount, 0);
+    }
+    assert.equal(db.replies.length, 1);
+    assert.equal(db.replies[0].status, skipFirst ? "skipped" : "approved");
+    assert.equal(db.approvals.length, skipFirst ? 0 : 1);
+    assert.equal(db.audits.filter(row => row.action === "social_inbox.owner_skipped").length, skipFirst ? 1 : 0);
+    assert.equal(db.audits.filter(row => row.action === "social_inbox.approved").length, skipFirst ? 0 : 1);
+    assert.deepEqual(db.forbidden, []);
+  }
+});
+
+test("the DM sweep advances past full spam pages and still stops at the decision limit or a global hold", async () => {
+  const db = memory();
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const settings = { socialRepliesLevel: "AUTO_WITHIN_RULES", pausedAll: false };
+  const service = new SocialInboxService(db.prisma, new AuditService(db.prisma), { settings: async () => ({ settings }) });
+  const row = { artistId: "band-a", kind: "dm", ownerReviewOnly: false, receivedAt: now, needsReply: false, triage: "spam" };
+  for (let i = 0; i < SOCIAL_INBOX_FETCH_CAP; i++) {
+    db.items.push({ ...row, id: `a-${i}`, body: i % 2 ? "Buy followers" : "You suck" });
+  }
+  db.items.push({ ...row, id: "b-comment", kind: "comment", body: "Thanks!" },
+    { ...row, id: "b-foreign", artistId: "band-b", body: "Thanks!" },
+    { ...row, id: "b-owner", ownerReviewOnly: true, body: "Thanks!" });
+  const add = i => db.items.push({ ...row, id: `c-${i}`, body: "Loved the set!" });
+  add(100);
+  let reason = "held";
+  service.autoReplyIfAllowed = async (artistId, itemId) => {
+    assert.equal(artistId, "band-a");
+    return { itemId, executed: false, reason };
+  };
+  const sweep = () => service.processAutoReplies("band-a", actor, now);
+  assert.deepEqual((await sweep()).results.map(r => r.itemId), ["c-100"]);
+  for (let i = 101; i <= 152; i++) add(i);
+  const batch = await sweep();
+  assert.equal(batch.checked, 50);
+  assert.equal(batch.results.at(-1).itemId, "c-149");
+  reason = "daily_cap_reached";
+  assert.equal((await sweep()).checked, 1);
+  settings.pausedAll = true;
+  assert.equal((await sweep()).checked, 0);
+  assert.equal(db.approvals.length, 0);
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("Home and the inbox each batch approval evidence once, scoped to the band", async () => {
+  const { db, service, actor, review } = await ownerFixture();
+  const { recordedId } = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Taylor", body: "Great show!"
+  }, actor, now);
+  const { draftId } = await service.draftReply("band-a", recordedId, actor, now);
+  const keys = [review.draftId, draftId].map(id => "social_reply:" + id).sort();
+  db.approvals.push({ artistId: "band-b", sourceKey: keys[0] }, { artistId: "band-a", sourceKey: keys[1] });
+  let reads = 0;
+  const many = db.client.approvalRequest.findMany;
+  db.client.approvalRequest.findUnique = async () => assert.fail("unexpected per-draft lookup");
+  db.client.approvalRequest.findMany = async query => {
+    reads++;
+    assert.equal(query.where.artistId, "band-a");
+    assert.deepEqual([...query.where.sourceKey.in].sort(), keys);
+    return many(query);
+  };
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(reads, 1);
+  assert.deepEqual(alerts.reviews, [{ draftId: review.draftId, platform: "Instagram" }]);
+  const list = await service.listInbox("band-a");
+  assert.equal(reads, 2);
+  assert.equal(list.items.find(item => item.draft.id === draftId).draft.status, "needs_check");
+  assert.equal(list.items.find(item => item.draft.id === review.draftId).draft.status, "drafted");
+});
+
+test("bulk DMs share reads across platforms and a simulated receipt cannot replay as a manual approval", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const draftIds = [];
+  for (const platform of ["instagram", "facebook"]) {
+    const { recordedId } = await service.recordItem("band-a", {
+      platform, kind: "dm", authorLabel: "Casey", body: "Great show!"
+    }, actor, now);
+    draftIds.push((await service.draftReply("band-a", recordedId, actor, now)).draftId);
+  }
+  const reads = [];
+  for (const [model, method] of [["artist", "findUnique"], ["socialVoiceProfile", "findUnique"],
+    ["socialInboxItem", "findMany"], ["approvalRequest", "findMany"], ["approvalRequest", "findUnique"]]) {
+    const original = db.client[model][method];
+    db.client[model][method] = async query => {
+      reads.push(model + "." + method);
+      return original(query);
+    };
+  }
+  const result = await service.approveSelected("band-a", { draftIds }, actor, now);
+  assert.equal(result.createdCount, 2);
+  assert.ok(result.list.items.every(row => row.draft.status === "approved"));
+  assert.deepEqual(reads.sort(), ["approvalRequest.findMany", "approvalRequest.findMany", "artist.findUnique",
+    "socialInboxItem.findMany", "socialInboxItem.findMany", "socialVoiceProfile.findUnique"]);
+  const [approval] = db.approvals;
+  const draft = db.replies.find(row => row.approvalRequestId === approval.id);
+  approval.executionAttemptedAt = now;
+  Object.assign(approval.payload, { automated: true, delivery: "simulated" });
+  draft.sentExternalId = "simulated:" + draft.id;
+  const listed = async () => (await service.listInbox("band-a")).items.find(item => item.draft.id === draft.id).draft;
+  assert.equal((await listed()).statusLabel, "Simulated reply");
+  await assert.rejects(service.approveSelected("band-a", { draftIds }, actor, now), { status: 409 });
+  draft.sentExternalId = "other";
+  assert.equal((await listed()).status, "needs_check");
+  assert.equal(db.approvals.length, 2);
+  assert.deepEqual(db.forbidden, []);
 });

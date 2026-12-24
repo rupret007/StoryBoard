@@ -138,7 +138,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {needsRefresh && !awaitingShow ? (
           <p className="text-sm text-amber-100">
             {workspace.previousStartLabel ? <>Show time changed. Last draft used {workspace.previousStartLabel}.</> :
-              "Show details changed. Check the new draft before review."}{" "}
+              "Show details or draft wording changed. Check the new draft before review."}{" "}
             Requesting approval replaces any pending review for this promotion.
           </p>
         ) : null}

@@ -17,6 +17,7 @@ import {
   presentSocialInboxList,
   resolveSocialInboxVoice,
   socialInboxApprovalNotice,
+  socialInboxDraftFlags,
   socialInboxLocalExternalId,
   socialInboxOptedOut,
   socialInboxReplyClaimsUnstatedAttendance,
@@ -37,7 +38,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
-import { approvedOwnerReview, commentApprovalBinding, ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
+import { approvedOwnerReview, commentApprovalBinding, ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment, savedReplyKeys } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -45,6 +46,8 @@ import { mockSocialReplySender, SOCIAL_REPLY_SENDER, type SocialReplySender } fr
 import { PrismaService } from "../prisma/prisma.service";
 
 type InboxDb = PrismaService["client"] | Prisma.TransactionClient;
+type InboxSource = { id: string; platform: SocialPlatform; authorLabel: string; body: string };
+type InboxContext = { name: string; voiceKey: SocialInboxList["voiceKey"]; facts: string[] };
 
 const TRIAGE = ["thanks", "question", "booking", "troll", "spam", "unknown"] as const;
 const PLATFORMS = ["facebook", "instagram", "youtube", "tiktok"] as const;
@@ -112,7 +115,8 @@ export class SocialInboxService {
         });
       }
       const willReply = Boolean(draft && draft.status === "drafted" && !draft.body.startsWith("No reply."));
-      const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
+      const needsJeff = Boolean(draft && (draft.body.includes("Needs Jeff") || socialInboxDraftFlags(draft.body).needsJeff));
+      const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff });
       // A later opt-out from the same recorded author must hold an earlier open draft.
       const authorOptedOut = await this.recordedAuthorOptedOut(tx, artistId, item);
       if (authorOptedOut) flags.isOptedOut = true;
@@ -131,7 +135,7 @@ export class SocialInboxService {
       }
       // Keep Auto from sending a draft that current facts or rules would not write.
       if (decision.decision === "auto_execute" && draft && !authorOptedOut
-        && await this.staleUneditedCommentDraft(tx, artistId, item, draft.id)) {
+        && await this.staleUneditedDraft(tx, artistId, item, draft.id)) {
         await automation.recordHeld(tx, artistId, "social_replies", decision, {
           inboxItemId: item.id, triage, reason: "stale_draft", summary: "Held an out-of-date reply for review."
         });
@@ -175,15 +179,24 @@ export class SocialInboxService {
     if (!this.automation) return { checked: 0, executed: 0, results };
     const { settings } = await this.automation.settings(artistId);
     if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
-    const open = await this.prisma.client.socialInboxItem.findMany({
-      where: { artistId, kind: "dm", ownerReviewOnly: false, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
-      orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: SOCIAL_INBOX_FETCH_CAP, select: { id: true, body: true }
-    });
-    // Follow the current DM wording. A stored reply flag can lag a later classify rule.
-    const due = open.filter((row) => {
-      const triage = classifySocialInbox(row.body);
-      return triage !== "spam" && triage !== "troll";
-    }).slice(0, 50);
+    // Page past spam and trolls without trusting stale triage flags. Keep the 50-decision limit.
+    const due: { id: string }[] = [];
+    let cursor: string | undefined;
+    while (due.length < 50) {
+      const page = await this.prisma.client.socialInboxItem.findMany({
+        where: { artistId, kind: "dm", ownerReviewOnly: false, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
+        orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        take: SOCIAL_INBOX_FETCH_CAP, select: { id: true, body: true }
+      });
+      for (const row of page) {
+        const triage = classifySocialInbox(row.body);
+        if (triage !== "spam" && triage !== "troll") due.push({ id: row.id });
+        if (due.length === 50) break;
+      }
+      if (page.length < SOCIAL_INBOX_FETCH_CAP) break;
+      cursor = page[page.length - 1]!.id;
+    }
     for (const { id } of due) {
       const result = await this.autoReplyIfAllowed(artistId, id, actor, now);
       results.push(result);
@@ -212,7 +225,7 @@ export class SocialInboxService {
       // A later opt-out from the same recorded author also keeps the review skip-only.
       if (!candidate.skipOnly && row && (
         await this.recordedAuthorOptedOut(tx, artistId, row)
-        || await this.staleUneditedCommentDraft(tx, artistId, row, draftId)
+        || await this.staleUneditedDraft(tx, artistId, row, draftId)
       )) {
         return { ...candidate, reply: "", skipOnly: true as const };
       }
@@ -236,8 +249,11 @@ export class SocialInboxService {
           throw new ConflictException("This person asked for no more replies. Skip this comment. Nothing was sent.");
         }
         if (review && !review.skipOnly) review = { ...review, reply: "", skipOnly: true };
-      } else if (item && review && change.action === "skip" && !review.skipOnly
-        && await this.staleUneditedCommentDraft(tx, artistId, item, draftId)) {
+      } else if (item && review && !review.skipOnly
+        && await this.staleUneditedDraft(tx, artistId, item, draftId)) {
+        if (change.action === "edit") {
+          throw new ConflictException("This reply is out of date. Draft it again in Social inbox. Nothing was sent.");
+        }
         review = { ...review, reply: "", skipOnly: true };
       }
       if (!item || !review || review.draftId !== draftId || !matchesCommentReview(review, change.review)) {
@@ -343,12 +359,7 @@ export class SocialInboxService {
           let locked = existing.replies.some((reply) => !isEditableSocialReply(reply)
             && !(existing.ownerReviewOnly && reply.status === "pending_approval" && reply.approvalRequestId === null));
           if (!locked) {
-            for (const reply of existing.replies) {
-              if (await this.savedReplyApproval(tx, artistId, reply.id)) {
-                locked = true;
-                break;
-              }
-            }
+            locked = (await savedReplyKeys(tx, artistId, existing.replies.map(reply => reply.id))).size > 0;
           }
           const sameText = parsed.externalId
             ? existing.body === parsed.body && existing.authorLabel === parsed.authorLabel
@@ -460,10 +471,8 @@ export class SocialInboxService {
         }
         const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
-        for (const reply of item.replies) {
-          if (await this.savedReplyApproval(tx, artistId, reply.id)) {
-            throw new ConflictException("This reply is already approved. Nothing was sent.");
-          }
+        if ((await savedReplyKeys(tx, artistId, item.replies.map(reply => reply.id))).size) {
+          throw new ConflictException("The approval record needs checking. Check the original conversation before replying.");
         }
         // Draft from the current comment text. A stored label can lag a later classify rule.
         const triage = classifySocialInbox(item.body);
@@ -474,24 +483,8 @@ export class SocialInboxService {
             data: { triage, needsReply }
           });
         }
-        const sameAuthor = await tx.socialInboxItem.findMany({
-          where: { artistId, platform: item.platform },
-          select: { id: true, body: true, authorLabel: true }
-        });
-        const authorOptedOut = sameAuthor.some((row) =>
-          row.id !== item.id
-          && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
-          && socialInboxOptedOut(row.body)
-        );
-        const drafted = draftSocialInboxReply({
-          voice: ctx.voiceKey,
-          triage,
-          platform: item.platform as SocialPlatform,
-          message: item.body,
-          confirmedFacts: ctx.facts,
-          excludeNames: [ctx.name, "Jeff", "BandDuder"],
-          authorOptedOut
-        });
+        const authorOptedOut = await this.recordedAuthorOptedOut(tx, artistId, item);
+        const drafted = this.currentLocalDraft(item, ctx, authorOptedOut);
         // Review selections refer to the exact wording displayed on the device.
         const editable = item.replies.filter(isEditableSocialReply);
         const current = editable[0];
@@ -569,61 +562,24 @@ export class SocialInboxService {
           const [row] = rows;
           const recorded = row && rows.length === 1 && parsed.draftIds.length === 1
             ? { ...row.inboxItem, replies: [row] } : null;
-          const current = recorded
-            ? reviewableComment(recorded, actor.operatorId) ?? approvedOwnerReview(recorded, actor.operatorId)
-            : null;
+          const open = recorded && reviewableComment(recorded, actor.operatorId);
+          const current = open ?? (recorded && approvedOwnerReview(recorded, actor.operatorId));
           if (!current || current.skipOnly || !matchesCommentReview(current, ownerReview.reviewed)) {
             throw new ConflictException("This review changed. Reopen the original comment before deciding.");
           }
-          if (recorded && reviewableComment(recorded, actor.operatorId)
+          if (recorded && open
             && await this.recordedAuthorOptedOut(tx, artistId, recorded)) {
             throw new ConflictException("This person asked for no more replies. Skip this comment. Nothing was sent.");
           }
-          if (recorded && reviewableComment(recorded, actor.operatorId)
-            && await this.staleUneditedCommentDraft(tx, artistId, recorded, row.id)) {
+          if (recorded && open
+            && await this.staleUneditedDraft(tx, artistId, recorded, current.draftId)) {
             throw new ConflictException("This reply is out of date. Draft it again in Social inbox. Nothing was sent.");
           }
-          if (/^Needs Jeff:/m.test(current.reply)) {
+          if (socialInboxDraftFlags(current.reply).needsJeff) {
             throw new ConflictException("Add the missing facts or edit the reply before approving.");
           }
           if (recorded && socialInboxReplyClaimsUnstatedAttendance(current.reply, recorded.body)) {
             throw new ConflictException("Edit the reply so it does not claim attendance or watching unless the comment says so.");
-          }
-        }
-        for (const draft of selected) {
-          if (!draft || draft.inboxItem.artistId !== artistId) {
-            throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
-          }
-          if (draft.status === "approved" && draft.approvalRequestId) continue;
-          // Comments stay on owner review. A redacted DM still cannot be bulk approved.
-          if (draft.inboxItem.kind === "dm" && this.unreadableSocialReply(draft.inboxItem, draft.body)) {
-            throw new ConflictException("This reply could not be read. Nothing was sent.");
-          }
-          // Comments stay on owner review. A TikTok DM stays a manual reminder.
-          if (draft.inboxItem.kind === "dm" && draft.inboxItem.platform === "tiktok") {
-            throw new ConflictException("BandDuder does not reply on TikTok. Nothing was sent.");
-          }
-          // A skip draft still has to match the reply current rules would write.
-          // Later-author opt-out stays on the thanks/question path so that 409 keeps its own message.
-          if (draft.inboxItem.kind === "dm" && draft.body.startsWith("No reply.")
-            && await this.staleUneditedCommentDraft(
-              tx, artistId, { ...draft.inboxItem, replies: [draft] }, draft.id
-            )) {
-            throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
-          }
-          if (draft.body.startsWith("No reply.")) continue;
-          // Comments stay on owner review. A later DM opt-out still blocks that earlier DM.
-          if (draft.inboxItem.kind === "dm" && await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
-            throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");
-          }
-          if (draft.inboxItem.kind === "dm" && await this.staleUneditedCommentDraft(
-            tx, artistId, { ...draft.inboxItem, replies: [draft] }, draft.id
-          )) {
-            throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
-          }
-          // Comments stay on owner review. A Needs Jeff DM still cannot be bulk approved.
-          if (draft.inboxItem.kind === "dm" && /^Needs Jeff:/m.test(draft.body)) {
-            throw new ConflictException("Add the missing facts and draft that reply again. Nothing was sent.");
           }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
@@ -670,6 +626,34 @@ export class SocialInboxService {
           }
           throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
         }
+        const openDMs = rows.filter(draft => draft.inboxItem.kind === "dm"
+          && !(draft.status === "approved" && draft.approvalRequestId));
+        const ctx = await this.context(tx, artistId);
+        if (openDMs.length) {
+          const optedOut = await this.authorOptOutCheck(tx, artistId, openDMs.map(draft => draft.inboxItem.platform));
+          for (const draft of openDMs) {
+            const item = draft.inboxItem;
+            if (this.unreadableSocialReply(item, draft.body)) {
+              throw new ConflictException("This reply could not be read. Nothing was sent.");
+            }
+            if (item.platform === "tiktok") {
+              throw new ConflictException("BandDuder does not reply on TikTok. Nothing was sent.");
+            }
+            const authorOptedOut = optedOut(item);
+            if (authorOptedOut && !draft.body.startsWith("No reply.")) {
+              throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");
+            }
+            if (socialInboxDraftFlags(draft.body).needsJeff) {
+              throw new ConflictException("Add the missing facts and draft that reply again. Nothing was sent.");
+            }
+            // Even a saved skip must still be the exact decision current rules would produce.
+            const expected = this.currentLocalDraft(item, ctx, authorOptedOut);
+            if (draft.status !== expected.status || draft.body !== expected.body) {
+              throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
+            }
+          }
+        }
+        const saved = await this.replyApprovals(tx, artistId, parsed.draftIds);
         const planned = [];
         for (const draft of selected) {
           if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
@@ -686,16 +670,18 @@ export class SocialInboxService {
             kind: kind as SocialInboxKind,
             triage: triage as SocialInboxTriage
           }, { id: draft.id, willReply });
-          const existing = await tx.approvalRequest.findUnique({
-            where: { artistId_sourceKey: { artistId, sourceKey: spec.sourceKey } }
-          });
+          const existing = saved.get(spec.sourceKey);
           if (draft.status === "approved" && (!existing || draft.approvalRequestId !== existing.id)) {
             throw new ConflictException("The approval record needs checking. Nothing was sent.");
           }
           const binding = commentApprovalBinding(draft.inboxItem, draft);
           if (existing) {
-            this.assertLocalReplyApproval(existing, artistId, draft.id, draft.inboxItem.id);
-            this.assertCommentBinding(existing.payload, binding, Boolean(ownerReview));
+            if (draft.sentExternalId || this.replyReceipt(existing, artistId, draft.id, draft.inboxItem.id) !== "local") {
+              throw new ConflictException("This reply is already tied to different work. Check the original conversation.");
+            }
+            if (!this.matchesCommentBinding(existing.payload, binding, Boolean(ownerReview))) {
+              throw new ConflictException("The comment or reply no longer matches what the owner approved. Check Social inbox.");
+            }
             // A saved approval can replay only while this draft is still linked to it.
             if (draft.status !== "approved" || draft.approvalRequestId !== existing.id) {
               throw new ConflictException("The approval record needs checking. Nothing was sent.");
@@ -757,7 +743,7 @@ export class SocialInboxService {
             sends: false
           }
         }, tx);
-        const list = await this.listOn(tx, artistId, null);
+        const list = await this.listOn(tx, artistId, null, ctx);
         return {
           version: SOCIAL_INBOX_VERSION,
           artistId,
@@ -790,24 +776,20 @@ export class SocialInboxService {
 
   private savedReplyApproval(db: InboxDb, artistId: string, draftId: string) {
     return db.approvalRequest.findUnique({
-      where: { artistId_sourceKey: { artistId, sourceKey: socialInboxReplySourceKey(draftId) } }
+      where: { artistId_sourceKey: { artistId, sourceKey: socialInboxReplySourceKey(draftId) } },
+      select: { id: true }
     });
   }
 
-  /** A saved approval stays closed on Social inbox even if the draft link was cleared. */
-  private async closeSavedApproval(db: InboxDb, artistId: string, view: SocialInboxList["items"][number]) {
-    if (!view.draft || view.draft.approvalRequestId) return view;
-    const saved = await this.savedReplyApproval(db, artistId, view.draft.id);
-    if (!saved) return view;
-    return {
-      ...view,
-      draft: {
-        ...view.draft,
-        status: "approved" as const,
-        statusLabel: "Approved",
-        approvalRequestId: saved.id
+  private async replyApprovals(db: InboxDb, artistId: string, draftIds: string[]) {
+    const rows = draftIds.length ? await db.approvalRequest.findMany({
+      where: { artistId, sourceKey: { in: draftIds.map(socialInboxReplySourceKey) } },
+      select: {
+        id: true, artistId: true, sourceKey: true, actionType: true, status: true,
+        approvedAt: true, executionAttemptedAt: true, payload: true
       }
-    };
+    }) : [];
+    return new Map(rows.map(row => [row.sourceKey, row]));
   }
 
   private category(value: unknown) {
@@ -819,7 +801,7 @@ export class SocialInboxService {
     }
   }
 
-  private assertLocalReplyApproval(
+  private replyReceipt(
     existing: {
       artistId: string;
       actionType: string;
@@ -842,20 +824,14 @@ export class SocialInboxService {
       && payload.publishes === false
       && payload.externalWrites === false
       && payload.sends === false;
-    if (
-      existing.artistId !== artistId ||
-      existing.actionType !== SOCIAL_INBOX_APPROVAL_ACTION ||
-      existing.status !== "approved" ||
-      !existing.approvedAt ||
-      existing.executionAttemptedAt ||
-      !same
-    ) {
-      throw new ConflictException("This reply is already tied to different work. Nothing was sent.");
-    }
+    if (!same || existing.artistId !== artistId || existing.actionType !== SOCIAL_INBOX_APPROVAL_ACTION
+      || existing.status !== "approved" || !existing.approvedAt) return null;
+    if (payload.automated === true && payload.delivery === "simulated" && existing.executionAttemptedAt) return "simulated";
+    return !existing.executionAttemptedAt && !payload.automated && !payload.delivery ? "local" : null;
   }
 
   /** Older and bulk approvals have no binding. Keep their replay, but never upgrade one to an owner review. */
-  private assertCommentBinding(
+  private matchesCommentBinding(
     payload: unknown,
     expected: ReturnType<typeof commentApprovalBinding>,
     required: boolean
@@ -864,10 +840,7 @@ export class SocialInboxService {
       ? payload as Record<string, unknown>
       : {};
     const ownerBound = required || saved.individualOwnerReview === true || "commentBinding" in saved;
-    if (!ownerBound) return;
-    if (!("commentBinding" in saved) || !isDeepStrictEqual(saved.commentBinding, expected)) {
-      throw new ConflictException("The comment or reply no longer matches what the owner approved. Check Social inbox.");
-    }
+    return !ownerBound || isDeepStrictEqual(saved.commentBinding, expected);
   }
 
   private auditMetadata(platform: string, kind: string, triage: string) {
@@ -896,33 +869,49 @@ export class SocialInboxService {
       include: { replies: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] } }
     });
     const more = rows.length > SOCIAL_INBOX_FETCH_CAP;
-    const items = [];
-    for (const row of more ? rows.slice(0, SOCIAL_INBOX_FETCH_CAP) : rows) {
-      const view = presentSocialInboxItem(row);
-      if (!view || view.artistId !== artistId) continue;
-      items.push(await this.closeSavedApproval(db, artistId, view));
-    }
-    return presentSocialInboxList({
+    const byId = new Map(rows.slice(0, SOCIAL_INBOX_FETCH_CAP).map(row => [row.id, row]));
+    const list = presentSocialInboxList({
       artistId,
       voiceKey: voice.voiceKey,
       category,
-      items,
+      items: [...byId.values()].flatMap(row => presentSocialInboxItem(row) ?? []),
       truncated: more
     });
+    // Look up only the visible items, in one band-scoped read. Never infer delivery
+    // or a valid local approval from a source key alone.
+    const saved = await this.replyApprovals(db, artistId,
+      list.items.flatMap(item => byId.get(item.id)!.replies.map(reply => reply.id)));
+    for (const item of list.items) {
+      const draft = item.draft;
+      if (!draft || draft.status === "failed" || draft.status === "sent") continue;
+      if (draft.status === "pending_approval" && !draft.ownerReviewOnly) continue;
+      const row = byId.get(item.id)!;
+      const raw = row.replies.find(reply => reply.id === draft.id)!;
+      const approval = saved.get(socialInboxReplySourceKey(draft.id));
+      if (draft.status === "approved" && approval && draft.approvalRequestId === approval.id) {
+        const receipt = this.replyReceipt(approval, artistId, draft.id, item.id);
+        if (receipt === "local" && !raw.sentExternalId
+          && this.matchesCommentBinding(approval.payload, commentApprovalBinding(row, raw), item.kind === "comment")) continue;
+        if (receipt === "simulated" && item.kind === "dm" && raw.sentExternalId === `simulated:${draft.id}`) {
+          draft.statusLabel = "Simulated reply";
+          continue;
+        }
+      }
+      if (draft.status === "approved" || draft.approvalRequestId
+        || row.replies.some(reply => saved.has(socialInboxReplySourceKey(reply.id)))) {
+        draft.status = "needs_check";
+        draft.statusLabel = "Check approval";
+      }
+    }
+    return list;
   }
 
   /** Recompute the local draft current rules would write for this recorded item. */
-  private async currentLocalDraft(
-    db: InboxDb,
-    artistId: string,
-    item: { id: string; platform: string; body: string; authorLabel: string }
-  ) {
-    const ctx = await this.context(db, artistId);
-    const authorOptedOut = await this.recordedAuthorOptedOut(db, artistId, item);
+  private currentLocalDraft(item: InboxSource, ctx: InboxContext, authorOptedOut: boolean) {
     return draftSocialInboxReply({
       voice: ctx.voiceKey,
       triage: classifySocialInbox(item.body),
-      platform: item.platform as SocialPlatform,
+      platform: item.platform,
       message: item.body,
       confirmedFacts: ctx.facts,
       excludeNames: [ctx.name, "Jeff", "BandDuder"],
@@ -930,41 +919,34 @@ export class SocialInboxService {
     });
   }
 
-  /** A later comment from the same recorded author can ask the band to stop. */
-  private async recordedAuthorOptedOut(
-    db: InboxDb,
-    artistId: string,
-    item: { id: string; platform: string; authorLabel: string }
-  ) {
-    const sameAuthor = await db.socialInboxItem.findMany({
-      where: { artistId, platform: item.platform },
-      select: { id: true, body: true, authorLabel: true }
+  /** A later comment or DM can hold every earlier reply by that author on this platform. */
+  private async authorOptOutCheck(db: InboxDb, artistId: string, platforms: SocialPlatform[]) {
+    const rows = await db.socialInboxItem.findMany({
+      where: { artistId, platform: { in: [...new Set(platforms)] } },
+      select: { id: true, platform: true, body: true, authorLabel: true }
     });
-    return sameAuthor.some((row) =>
-      row.id !== item.id
-      && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
-      && socialInboxOptedOut(row.body)
+    const stops = rows.filter(row => socialInboxOptedOut(row.body));
+    return (item: InboxSource) => stops.some(row =>
+      row.id !== item.id && row.platform === item.platform && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
     );
   }
 
-  /** Owner-edited wording stays. An unedited draft that current rules would not write cannot be approved. */
-  private async staleUneditedCommentDraft(
+  private async recordedAuthorOptedOut(db: InboxDb, artistId: string, item: InboxSource) {
+    const optedOut = await this.authorOptOutCheck(db, artistId, [item.platform]);
+    return optedOut(item);
+  }
+
+  /** Call after the recorded-author opt-out check. Owner edits keep their own wording. */
+  private async staleUneditedDraft(
     db: InboxDb,
     artistId: string,
-    row: {
-      ownerReviewOnly?: boolean;
-      id: string;
-      platform: string;
-      body: string;
-      authorLabel: string;
-      replies?: { id: string; body: string; status: string }[];
-    },
+    row: InboxSource & { ownerReviewOnly?: boolean; replies: { id: string; body: string; status: string }[] },
     draftId: string
   ) {
     if (row.ownerReviewOnly) return false;
-    const draft = row.replies?.find((reply) => reply.id === draftId);
-    if (!draft) return false;
-    const expected = await this.currentLocalDraft(db, artistId, row);
+    const draft = row.replies.find(reply => reply.id === draftId);
+    if (!draft) return true;
+    const expected = this.currentLocalDraft(row, await this.context(db, artistId), false);
     return draft.body !== expected.body || draft.status !== expected.status;
   }
 

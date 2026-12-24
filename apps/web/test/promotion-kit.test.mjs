@@ -48,7 +48,9 @@ test("one preview opens, completed tasks are skipped, and a changed or blocked d
   const tasks = [{ key: "remind", status: "done" }];
   assert.deepEqual(focused(render(null, { workspace: { timing, tasks } })), ["day-of"]);
   assert.deepEqual(focused(render(null, { workspace: { tasks: kit.steps.map(({ key }) => ({ key, status: "done" })) } })), []);
-  assert.deepEqual(copy(render(approved, { workspace: { timing, needsRefresh: true } })), []);
+  const refreshed = render(approved, { workspace: { timing, needsRefresh: true } });
+  assert.deepEqual(copy(refreshed), []);
+  assert.ok(refreshed.some(row => row.type === "p" && JSON.stringify(row.props.children).includes("draft wording changed")));
   assert.deepEqual(copy(render(approved, { workspace: { timing, tasks: [{ key: "remind", status: "blocked" }] } })), ["Copy Instagram draft"]);
   for (const rows of [render(null, { canManage: false }), render(approved, { workspace: { timing: { today: "2030-06-16", remaining: [] } } })]) {
     assert.equal(rows.some(row => row.type === "form"), false);

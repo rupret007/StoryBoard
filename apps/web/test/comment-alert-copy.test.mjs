@@ -1,20 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const alert = readFileSync(join(root, "src/app/(app)/dashboard/comment-alert.tsx"), "utf8");
-const hub = readFileSync(join(root, "src/app/(app)/dashboard/home-hub.tsx"), "utf8");
+const { CommentAlert } = loadWebModule("../src/app/(app)/dashboard/comment-alert.tsx", {
+  imports: {
+    react: { useState: value => [value, () => {}], useEffect: () => {} },
+    "@/lib/api": { scopedApiFetch: () => assert.fail("Rendering a saved reminder must not fetch") }
+  }
+});
+
+function reminder(artistName) {
+  const reviews = [{ draftId: "one", platform: "Instagram", authorLabel: "Casey", comment: "Private source wording" }];
+  return renderToStaticMarkup(CommentAlert({
+    artistId: "a", ...(artistName ? { artistName } : {}), initial: { artistId: "a", reviews, truncated: false }
+  }));
+}
 
 test("the Home comment alert names the band and keeps comment text off the reminder", () => {
-  assert.match(hub, /artistName=\{artistName\}/);
-  assert.match(alert, /artistName \? `\$\{artistName\} · ` : ""/);
-  assert.match(alert, /reply to review/);
-  assert.doesNotMatch(alert, /comment text|authorLabel|review\.comment/);
+  const named = reminder("Band A");
+  assert.match(named, /Band A · Instagram reply to review/);
+  assert.doesNotMatch(named, /Casey|Private source wording/);
+  assert.match(reminder(), />Instagram reply to review</);
 });
 
 test("the Home comment alert marks the provider account unverified", () => {
-  assert.match(alert, /Account unverified\./);
+  assert.match(reminder("Band A"), /Account unverified\./);
 });

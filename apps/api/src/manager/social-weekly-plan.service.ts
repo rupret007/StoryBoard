@@ -42,6 +42,7 @@ import {
   type PrelaunchAnalyticsReport,
   type SocialAnalyticsSnapshotList,
   type SocialAnalyticsSnapshotView,
+  type ShowPromotion,
   type SocialVoiceKey,
   type SocialWeeklyPlanApprovalResult,
   type SocialWeeklyPlanList,
@@ -125,6 +126,34 @@ function validCampaignCaption(text: string, limit: number, on: string, today: st
     (!/\btomorrow\b/i.test(words) || on === bandAddDays(today, 1));
 }
 
+// Reconstruct only the previous template for an exact digest and snapshot check.
+// Never export these words or apply the old approval to newly generated copy.
+function priorTicketKit(kit: ShowPromotion, voice: SocialVoiceKey) {
+  const steps = kit.steps.map(step => {
+    const drafts = { ...step.drafts };
+    if (voice === "rad_dad") {
+      drafts.instagram = drafts.instagram.replace("\n\n#raddad #poppunk", "\n\n#raddad #poppunk #singalong");
+    }
+    if (step.key === "day-of") {
+      const prior = "See you at the show today.";
+      drafts.instagram = drafts.instagram.replace(/^The show is today\./, prior);
+      drafts.facebook = drafts.facebook.replace(/^The show is today\./, prior);
+      drafts.email = drafts.email.replace("\n\nThe show is today.", "\n\n" + prior);
+    }
+    if (step.key !== "thank") return { ...step, drafts };
+    const prior = "Thanks to everyone who came out and to $1 for having us.";
+    const thanks = /^Thank you, (.+), for having us\./;
+    drafts.instagram = drafts.instagram.replace(thanks, prior);
+    drafts.facebook = drafts.facebook.replace(thanks, prior);
+    drafts.x = drafts.x.replace(thanks, prior);
+    drafts.email = drafts.email.replace(/^Subject: Thank you - /, "Subject: Thanks for coming out - ")
+      .replace(/\n\nThank you, (.+), for having us\./, "\n\n" + prior);
+    return { ...step, title: "Thank fans and the venue",
+      note: "Check that the show happened before using the thank-you draft.", drafts };
+  });
+  return { ...kit, steps };
+}
+
 // Match the promotion workspace's facts and kit revisions before trusting its CTA.
 async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id: string) {
   const event = await db.bandEvent.findFirst({
@@ -154,9 +183,12 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     // Legacy bindings may lack a snapshot. The guide never backfills approval evidence.
     const frozen = frozenSource(approval);
     if (!frozen || !matchesBinding(approval) || !isDeepStrictEqual(frozen.payload, approval.payload)) return null;
+    const base = buildShowPromotion(facts);
     const kit = buildShowPromotion(facts, details);
-    if (digest(buildShowPromotion(facts)) !== factsRevision ||
-        digest(kit) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(kit)))) return null;
+    const prior = digest(base) !== factsRevision;
+    if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
+    const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
+    if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
     return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
   } catch {
     // Promotion requires a complete venue and valid recorded timezone.

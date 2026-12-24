@@ -31,6 +31,7 @@ test("only managers can ask, band changes remount interactions and foreign resul
     if (alert) {
       assert.equal(alert.key, "a");
       assert.equal(alert.props.initial, null);
+      assert.equal(Object.hasOwn(alert.props, "artistName"), false);
     }
     const ask = tree.find((node) => node.type === "ask");
     assert.equal(Boolean(ask), permissions.canManage);
@@ -50,6 +51,16 @@ test("only managers can ask, band changes remount interactions and foreign resul
       "/booking?tab=replies", "/social?tab=inbox"
     ]);
   }
+});
+
+test("Home passes the current band name and its own comment alerts together", () => {
+  const commentAlerts = { artistId: "a", reviews: [{ draftId: "d1", platform: "Instagram" }], truncated: false };
+  const tree = elements(HomeHub({
+    artistId: "a", artistName: "Band A", isOwner: true, canManage: true, commentAlerts, scorecard: null, automation: null
+  }));
+  const alert = tree.find((node) => node.type === "comment-alert");
+  assert.equal(alert.props.artistName, "Band A");
+  assert.equal(alert.props.initial, commentAlerts);
 });
 
 test("real zero, unsupported, disconnected, missing and sample results remain distinct", () => {

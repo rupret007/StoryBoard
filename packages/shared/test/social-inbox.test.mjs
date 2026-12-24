@@ -1480,3 +1480,34 @@ test("a newer abandoned draft never hides the reviewed reply or an uncertain del
     }
   }
 });
+
+test("a date must match in both the hold and the facts quoted in a reply", () => {
+  const doors = (day, confirmedFacts) => draftSocialInboxReply({
+    voice: "stalemate", platform: "instagram", triage: "question",
+    message: `What time are doors on ${day}?`, confirmedFacts
+  });
+  for (const [day, wrong] of [
+    ["June 1", "June 12"], ["June 1st", "June 11th"], ["September 2", "September 20"],
+    ["2027-06-01", "2027-06-12"], ["June 1, 2027", "June 1, 2028"]
+  ]) {
+    const held = doors(day, [`${wrong} doors at nine.`]);
+    assert.equal(held.needsJeff, true, day);
+    assert.doesNotMatch(held.body, /nine|On file:/);
+    const ready = doors(day, [`${wrong} doors at nine.`, `${day} doors at seven.`]);
+    assert.equal(ready.needsJeff, false, day);
+    assert.match(ready.body, /doors at seven/);
+    assert.doesNotMatch(ready.body, /nine/);
+  }
+  assert.equal(doors("Jun 1", ["June 1st, 2027 doors at seven."]).needsJeff, false);
+  const mixed = doors("Friday June 1", ["Friday June 12 doors at eight.", "June 1 doors at nine."]);
+  assert.equal(mixed.needsJeff, true);
+  assert.doesNotMatch(mixed.body, /eight|nine/);
+});
+
+test("the digest recognizes indented and empty internal notes but not ordinary prose", () => {
+  for (const marker of ["  Needs Jeff: doors", "\tNeeds Jeff:doors", "  needs  Jeff : doors"]) {
+    assert.deepEqual(shared.socialInboxDraftFlags(`Check back.\n${marker}`), { needsJeff: true, unknownFacts: ["doors"] });
+  }
+  assert.equal(shared.socialInboxDraftFlags("Check back.\n Needs Jeff:").needsJeff, true);
+  assert.equal(shared.socialInboxDraftFlags("The club needs Jeff to check.").needsJeff, false);
+});

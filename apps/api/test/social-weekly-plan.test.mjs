@@ -192,7 +192,7 @@ function memory(clock = now) {
     auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
     $transaction: async (fn) => fn(client)
   };
-  return { client, plans, snapshots, approvals, audits, forbidden, prisma: { client } };
+  return { client, shows, plans, snapshots, approvals, audits, forbidden, prisma: { client } };
 }
 
 function serviceFor(db) {
@@ -529,4 +529,29 @@ test("the session guard blocks anonymous, cross-band, and viewer drafts", async 
   } finally {
     await app.close();
   }
+});
+
+test("completing a Friday gig leaves Monday's approved plan frozen and its promotion kit available", async () => {
+  const monday = new Date("2026-12-14T16:00:00Z");
+  const saturday = new Date("2026-12-19T16:00:00Z");
+  const db = memory(monday);
+  const show = db.shows.find(row => row.id === "show-a");
+  show.startsAt = evening("2026-12-18");
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const [plan] = (await service.draftPlan("band-a", {}, actor, monday)).plans;
+  assert.equal(plan.items.some(item => item.step === "thank"), false);
+  assert.ok(plan.items.some(item => item.step === "day-of" && item.eventId === show.id));
+  await service.approvePlan("band-a", plan.id, actor, monday);
+  const original = structuredClone(db.plans);
+  show.status = "completed";
+  await assert.rejects(service.draftPlan("band-a", {}, actor, saturday), { status: 409 });
+  assert.deepEqual(db.plans, original);
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  db.client.bandEvent.findFirst = async () => ({ ...show, artist: { name: "Stalemate" }, approvals: [], tasks: [] });
+  const kit = await new ShowPromotionService(db.prisma, {}, {}).get("band-a", show.id, saturday);
+  assert.deepEqual(kit.timing.remaining, ["thank"]);
+  assert.equal(kit.approval, null);
+  assert.equal(db.approvals.length, plan.items.length);
+  assert.deepEqual(db.forbidden, []);
 });
