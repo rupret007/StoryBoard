@@ -883,3 +883,34 @@ test("a local re-paste that only changes case keeps the recorded reply", async (
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
+
+test("a comment that only says stop stays on owner review", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Don't stop believing"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const reply = drafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.equal(reply.willReply, true);
+  assert.doesNotMatch(reply.body, /asked for no more replies/);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(review.skipOnly, undefined);
+  assert.equal(review.comment, "Don't stop believing");
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(alerts.reviews.some((row) => row.draftId === drafted.draftId), true);
+  assert.equal(JSON.stringify(alerts).includes("Don't stop believing"), false);
+  const opted = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Please stop replying to my comments. Not interested."
+  }, actor, now);
+  const skipped = await service.draftReply("band-a", opted.recordedId, actor, now);
+  assert.equal(skipped.items.find((item) => item.id === opted.recordedId).draft.status, "skipped");
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, skipped.draftId),
+    (error) => error.getStatus() === 404
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});

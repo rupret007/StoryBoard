@@ -3,7 +3,7 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
   inboxTextRejected, isAmbiguousReply, isEditableSocialReply, presentSocialInboxItem,
-  redactInboxText, socialInboxOptedOut, socialReplyAutomationFlags, type CommentReview
+  redactInboxText, socialInboxOptedOut, type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -30,10 +30,8 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   const item = presentSocialInboxItem(row);
   if (!item?.draft || item.manualReminder || item.redacted || redactInboxText(draft.body).redacted
     || !draft.body.trim() || [draft.body, row.authorLabel, row.body].some(inboxTextRejected)) return null;
-  const flags = socialReplyAutomationFlags({
-    triage: item.triage, body: item.body, willReply: item.draft.willReply, needsJeff: item.draft.needsJeff
-  });
-  if (socialInboxOptedOut(item.body) || flags.isSpam || flags.isOptedOut || !item.draft.willReply
+  // Auto holds a bare "stop". Owner review uses the inbox opt-out, so "Don't stop believing" stays reviewable.
+  if (socialInboxOptedOut(item.body) || !item.draft.willReply
     || item.triage === "troll" || item.triage === "spam") return null;
   // Keep a priced answer reviewable. Block only unclear wording or a payment promise.
   if (isAmbiguousReply(draft.body) || /\b(?:pay us|we(?:['’]ll| will) pay|send (?:you )?(?:payment|money))\b/i.test(draft.body)) {
