@@ -115,6 +115,14 @@ test("social reply flags hold spam, trolls, opt-outs, money, and unclear asks", 
   for (const text of ["Thanks, but don’t contact me", "Thanks, do not  email me", "Don’t message me"]) {
     assert.equal(flags("thanks", text).isOptedOut, true, text);
   }
+  for (const mark of ["‘", "’", "ʼ", "´", "′", "\x60", "'"]) {
+    const body = `Thanks, don${mark}t  contact me`;
+    assert.equal(flags("thanks", body).isOptedOut, true, body);
+    const score = shared.scoreAutomationCandidate({
+      channel: "social_replies", text: "Thanks for being there.", metadata: { inboundText: body }
+    });
+    assert.ok(score.riskReasons.includes("opt_out"), body);
+  }
   assert.equal(flags("booking", "Can you play our bar?").isFinancialOrContractual, true);
   assert.equal(flags("question", "What is your fee?").isFinancialOrContractual, true);
   assert.equal(flags("unknown", "hmm").isUnclearIntent, true);

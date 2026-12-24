@@ -24,6 +24,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - Repeated spaces hid eligible replies and phone punctuation bypassed an opt-out check. Keep exact unredacted wording on the review screen and normalize whitespace and apostrophes only for risk checks. Automation policy and social inbox integration tests enforce both behaviors.
 
+- Keyboard apostrophe variants could bypass opt-outs. Automation policy tests cover seven forms in both the reply flags and the candidate scorer, including accents that split during Unicode normalization.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
