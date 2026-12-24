@@ -230,6 +230,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A prospect row showed a saved buyer email with no check. Keep “Check this saved email before using it.” next to a saved buyer address. The prospects contact copy test checks that line.
 
 ## Settlement show picker
+- The phone test expected a title alone after the settlement picker added dates. The mobile visual test now requires the full recorded date, time and zone for its UTC fixture.
 - The settlement show list named only the title, so two nights at the same room were hard to tell apart. Include the recorded date when one is on file. The settlement show copy test checks that label.
 
 ## Venue rebooking

@@ -146,7 +146,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       if (view.slug === "05-advance-settlement") {
         await expect(page.getByRole("heading", { name: "Show-night settlement sheet", exact: true })).toBeVisible();
         await expect(page.locator("#advance-packet option")).toHaveText(["Pick a show", "Example Visual Show"]);
-        await expect(page.locator("#settlement-sheet select option")).toHaveText(["Choose a show", "Example Visual Show"]);
+        await expect(page.locator("#settlement-sheet select option")).toHaveText(["Choose a show", "Example Visual Show · Sun, Jun 16, 2030, 1:00 AM UTC"]);
       }
       if (view.slug === "06-venues") {
         await expect(page.getByText("Example Visual Hall", { exact: true }).first()).toBeVisible();
