@@ -164,7 +164,7 @@ export function dealAcceptDraft(context: DraftContext, terms: DealTerms) {
     greeting(context.contactName),
     "",
     `Thanks. ${context.artistName} is glad to confirm the show${when}${fee}.`,
-    "We'll follow up about load-in, set times and the rest of the advance.",
+    "Please send load-in, set times and the rest of the advance when you can.",
     "",
     "Thanks,",
     context.artistName
