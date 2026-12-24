@@ -109,6 +109,8 @@ export class SocialInboxService {
       }
       const willReply = Boolean(draft && draft.status === "drafted" && !draft.body.startsWith("No reply."));
       const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
+      // A later opt-out from the same recorded author must hold an earlier open draft.
+      if (await this.recordedAuthorOptedOut(tx, artistId, item)) flags.isOptedOut = true;
       // TikTok replies are manual reminders only.
       if (platform === "tiktok" || !PLATFORMS.includes(platform) || !KINDS.includes(item.kind as typeof KINDS[number])) flags.isUnclearIntent = true;
       const decision = await automation.decide(artistId, "social_replies", flags, now, [
@@ -539,6 +541,16 @@ export class SocialInboxService {
           }
           if (/^Needs Jeff:/m.test(current.reply)) {
             throw new ConflictException("Add the missing facts or edit the reply before approving.");
+          }
+        }
+        for (const draft of selected) {
+          if (!draft || draft.inboxItem.artistId !== artistId) {
+            throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
+          }
+          if (draft.status === "approved" && draft.approvalRequestId) continue;
+          if (draft.body.startsWith("No reply.")) continue;
+          if (await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
+            throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");
           }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.

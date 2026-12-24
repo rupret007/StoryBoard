@@ -1072,6 +1072,42 @@ test("a later opt-out keeps an earlier reply from that author skip-only", async 
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a later opt-out keeps an earlier DM reply from that author from being approved", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const reply = drafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.equal(reply.willReply, true);
+  await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "riley", body: "Please stop messaging me"
+  }, actor, now);
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /no more replies/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies.find((row) => row.id === drafted.draftId).status, "drafted");
+  const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const skipped = redrafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.equal(skipped.status, "skipped");
+  assert.match(skipped.body, /asked for no more replies/);
+  const otherAuthor = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Other Riley", body: "Loved the set"
+  }, actor, now);
+  const otherDraft = await service.draftReply("band-a", otherAuthor.recordedId, actor, now);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [otherDraft.draftId] }, actor, now)).createdCount, 1);
+  const otherBand = await service.recordItem("band-b", {
+    platform: "facebook", kind: "dm", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const otherBandDraft = await service.draftReply("band-b", otherBand.recordedId, actor, now);
+  assert.equal((await service.approveSelected("band-b", { draftIds: [otherBandDraft.draftId] }, actor, now)).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a same-text re-paste after an owner skip keeps the comment closed", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

@@ -227,7 +227,7 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
     ["Buy cheap followers now at spam.example", {}],
     ["You guys are trash and you suck", {}],
     ["Can you play our bar on Friday? What is your fee?", {}],
-    ["Please stop messaging me", {}],
+    ["Please stop messaging me", { authorLabel: "Stop Fan" }],
     ["Great show, thanks!", { platform: "tiktok" }]
   ]) {
     const id = await record(body, a.artistId, extra);
@@ -238,6 +238,15 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   }
   assert.equal(await autoRuns(a.artistId, "automation.social_reply.auto_sent"), 1);
   assert.ok(await autoRuns(a.artistId, "automation.held") >= 5);
+
+  const earlierThanks = await record("Loved the encore, thank you!", a.artistId, { authorLabel: "Earlier Fan" });
+  await inbox.draftReply(a.artistId, earlierThanks, actor);
+  await record("Please stop messaging me", a.artistId, { authorLabel: "Earlier Fan" });
+  const heldEarlier = await inbox.autoReplyIfAllowed(a.artistId, earlierThanks, actor);
+  assert.equal(heldEarlier.executed, false);
+  assert.equal(heldEarlier.reason, "opted_out");
+  assert.equal((await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: earlierThanks } })).status, "drafted");
+  assert.equal(await autoRuns(a.artistId, "automation.social_reply.auto_sent"), 1);
 
   // Daily cap of two: the second routine reply runs, the third holds.
   const second = await inbox.autoReplyIfAllowed(a.artistId, await record("Loved the set, thanks so much!"), actor);

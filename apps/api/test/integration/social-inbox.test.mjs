@@ -287,6 +287,28 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(again.statusCode, 200, again.body);
     assert.equal(again.json().createdCount, 0);
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
+    const laterGuest = await app.inject({
+      method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
+      payload: { platform: "facebook", kind: "dm", authorLabel: "Later Guest", body: "Loved the set" }
+    });
+    assert.equal(laterGuest.statusCode, 200, laterGuest.body);
+    const laterDraft = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${laterGuest.json().recordedId}/draft-reply`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(laterDraft.statusCode, 200, laterDraft.body);
+    const laterOptOut = await app.inject({
+      method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
+      payload: { platform: "facebook", kind: "dm", authorLabel: "later guest", body: "Please stop messaging me" }
+    });
+    assert.equal(laterOptOut.statusCode, 200, laterOptOut.body);
+    const heldLater = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [laterDraft.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(heldLater.statusCode, 409, heldLater.body);
+    assert.match(heldLater.body, /no more replies/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
+    assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: laterDraft.json().draftId } })).status, "drafted");
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
     const hiddenApprove = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
