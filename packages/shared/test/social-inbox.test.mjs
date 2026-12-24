@@ -693,6 +693,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(photos.body, /Needs Jeff: photos/);
   assert.doesNotMatch(photos.body, /Doors at seven|photos are fine|you can film/i);
 
+  const photosOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I take photos?"),
+    platform: "facebook",
+    message: "Can I take photos?",
+    confirmedFacts: ["Photos are allowed."]
+  });
+  assert.equal(photosOnFile.needsJeff, false);
+  assert.match(photosOnFile.body, /Photos are allowed/);
+  assert.doesNotMatch(photosOnFile.body, /Needs Jeff/);
+
+  const cameraOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I bring a camera?"),
+    platform: "facebook",
+    message: "Can I bring a camera?",
+    confirmedFacts: ["Cameras are fine."]
+  });
+  assert.equal(cameraOnFile.needsJeff, false);
+  assert.match(cameraOnFile.body, /Cameras are fine/);
+  assert.doesNotMatch(cameraOnFile.body, /Needs Jeff/);
+
+  const fridayPhotos = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I take photos on Friday?"),
+    platform: "facebook",
+    message: "Can I take photos on Friday?",
+    confirmedFacts: ["Photos are allowed."]
+  });
+  assert.equal(fridayPhotos.needsJeff, true);
+  assert.match(fridayPhotos.body, /Needs Jeff: photos/);
+  assert.doesNotMatch(fridayPhotos.body, /On file: Photos/);
+
   const camera = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
