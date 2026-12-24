@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   AUTOMATION_APPROVER_LABEL,
+  mergeWorkflowNotifyPrefs,
+  type CommentAlerts,
   classifySocialInbox,
   isEditableSocialReply,
   socialReplyAutomationFlags,
@@ -28,6 +30,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
+import { matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -151,6 +154,42 @@ export class SocialInboxService {
       if (["daily_cap_reached", "quiet_hours", "automation_paused"].includes(result.reason)) break;
     }
     return { checked: results.length, executed: results.filter((row) => row.executed).length, results };
+  }
+
+  /** Home shows a private reminder derived from open drafts, never comment text. */
+  async commentAlerts(artistId: string, operatorId: string): Promise<CommentAlerts> {
+    return this.prisma.client.$transaction(async (tx) => {
+      const member = await requireReviewOwner(tx, artistId, operatorId);
+      if (!mergeWorkflowNotifyPrefs(member.workflowNotifyPrefs).approvals.inApp) {
+        return { artistId, reviews: [], truncated: false };
+      }
+      const rows = await tx.socialInboxItem.findMany({
+        where: {
+          artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question"] },
+          replies: { some: { status: "drafted", approvalRequestId: null } }
+        },
+        orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+        take: SOCIAL_INBOX_FETCH_CAP + 1,
+        include: { replies: { take: 2 } }
+      });
+      const reviews = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap((row) => {
+        const candidate = reviewableComment(row, operatorId);
+        return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
+      });
+      return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
+    });
+  }
+
+  async commentReview(artistId: string, operatorId: string, draftId: string) {
+    return this.prisma.client.$transaction(async (tx) => {
+      await requireReviewOwner(tx, artistId, operatorId);
+      const row = await tx.socialInboxItem.findFirst({
+        where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
+      });
+      const candidate = row && reviewableComment(row, operatorId);
+      if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
+      return candidate;
+    });
   }
 
   async listInbox(artistId: string, category?: unknown): Promise<SocialInboxList> {
@@ -359,7 +398,8 @@ export class SocialInboxService {
     artistId: string,
     raw: unknown,
     actor: { label: string; operatorId: string },
-    now = new Date()
+    now = new Date(),
+    ownerReview?: { reviewed: unknown }
   ): Promise<SocialInboxApprovalResult> {
     let parsed;
     try {
@@ -371,6 +411,7 @@ export class SocialInboxService {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         await lockAutomationArtist(tx, artistId);
+        if (ownerReview) await requireReviewOwner(tx, artistId, actor.operatorId);
         const rows = await tx.socialReplyDraft.findMany({
           where: { id: { in: parsed.draftIds } },
           include: { inboxItem: true }
@@ -379,6 +420,14 @@ export class SocialInboxService {
         const selected = parsed.draftIds.map((id) => found.get(id));
         if (selected.some((row) => !row || row.inboxItem.artistId !== artistId)) {
           throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
+        }
+        if (ownerReview) {
+          const [row] = rows;
+          const current = row && rows.length === 1 && parsed.draftIds.length === 1
+            ? reviewableComment({ ...row.inboxItem, replies: [row] }, actor.operatorId) : null;
+          if (!current || !matchesCommentReview(current, ownerReview.reviewed)) {
+            throw new ConflictException("This review changed. Reopen the original comment before deciding.");
+          }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
         const siblings = await tx.socialReplyDraft.findMany({
@@ -467,6 +516,7 @@ export class SocialInboxService {
           actorLabel: actor.label,
           actorOperatorId: actor.operatorId,
           metadata: {
+            ...(ownerReview ? { individualOwnerReview: true } : {}),
             draftCount: parsed.draftIds.length,
             createdCount,
             approvalCount: approvals.length,

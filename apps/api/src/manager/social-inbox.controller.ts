@@ -16,6 +16,42 @@ export class SocialInboxController {
     private readonly inbox: SocialInboxService
   ) {}
 
+  @Get("comment-alerts")
+  async alerts(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    return this.inbox.commentAlerts(artistId, operator.id);
+  }
+
+  @Get("comment-review/:draftId")
+  async review(
+    @Param("draftId") draftId: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    return this.inbox.commentReview(artistId, operator.id, draftId);
+  }
+
+  @Post("comment-review/:draftId/approve")
+  @HttpCode(200)
+  async approveComment(
+    @Param("draftId") draftId: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    const result = await this.inbox.approveSelected(artistId, { draftIds: [draftId] },
+      { label: operator.email, operatorId: operator.id }, new Date(), { reviewed: body });
+    return { artistId, draftId, createdCount: result.createdCount, sends: result.sends, externalWrites: result.externalWrites };
+  }
+
   /** Recorded comments and DMs for the open band. Viewers may read. Nothing is sent. */
   @Get()
   async list(

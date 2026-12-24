@@ -3,6 +3,7 @@ import type { HomeAutomationSummary, HomeScorecard } from "@storyboard/shared";
 import { AskStoryBoardPanel } from "../manager/ask-storyboard-panel";
 import { AutomationSummary } from "./home-automation-summary";
 import { HomeQuickActions } from "./home-quick-actions";
+import { CommentAlert } from "./comment-alert";
 import { Scorecard } from "./home-scorecard";
 
 type Props = {
@@ -23,6 +24,7 @@ export function HomeHub({ artistId, canManage, isOwner, scorecard, automation }:
           <AskStoryBoardPanel key={artistId} artistId={artistId} variant="home" />
         </SurfaceCard>
       )}
+      {isOwner && canManage ? <CommentAlert key={artistId} artistId={artistId} /> : null}
       <HomeQuickActions key={artistId} canManage={canManage} isOwner={isOwner} />
       {canManage ? <Scorecard data={scorecard?.artistId === artistId ? scorecard : null} /> : null}
       {canManage ? <AutomationSummary data={automation?.artistId === artistId ? automation : null} isOwner={isOwner} /> : null}

@@ -9,6 +9,7 @@ const load = (name, imports = {}) => loadWebModule("../src/app/(app)/dashboard/"
 });
 const { HomeHub } = load("home-hub", {
   "../manager/ask-storyboard-panel": { AskStoryBoardPanel: "ask" },
+  "./comment-alert": { CommentAlert: "comment-alert" },
   "./home-quick-actions": { HomeQuickActions: "actions" },
   "./home-scorecard": { Scorecard: "score" },
   "./home-automation-summary": { AutomationSummary: "automation" }
@@ -25,6 +26,9 @@ test("only managers can ask, band changes remount interactions and foreign resul
     const permissions = { isOwner: role === "owner", canManage: role !== "viewer" };
     const foreign = { artistId: "b" };
     const tree = elements(HomeHub({ ...permissions, artistId: "a", scorecard: foreign, automation: foreign }));
+    const alert = tree.find((node) => node.type === "comment-alert");
+    assert.equal(Boolean(alert), role === "owner");
+    if (alert) assert.equal(alert.key, "a");
     const ask = tree.find((node) => node.type === "ask");
     assert.equal(Boolean(ask), permissions.canManage);
     if (ask) {
