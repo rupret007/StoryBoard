@@ -658,3 +658,21 @@ export function presentSocialInboxList(input: {
 export function socialInboxApprovalNotice(): string {
   return APPROVAL_NOTICE;
 }
+
+/** A decision on recorded text only. No provider identity or execution authority. */
+export type CommentReview = {
+  artistId: string;
+  operatorId: string;
+  itemId: string;
+  draftId: string;
+  platform: string;
+  author: string;
+  comment: string;
+  reply: string;
+};
+
+export type CommentAlerts = {
+  artistId: string;
+  reviews: { draftId: string; platform: string }[];
+  truncated: boolean;
+};

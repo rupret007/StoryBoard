@@ -461,6 +461,11 @@ export function describeAutomationState(view: Pick<BandAutomationView, "settings
   };
 }
 
+// Map keyboard punctuation before NFKC can split an acute accent into two characters.
+function replyRiskText(value: string): string {
+  return value.replace(/[‘’ʼ´\x60′]/g, "'").normalize("NFKC").replace(/\s+/g, " ");
+}
+
 /** Social reply messages that only a person should answer. */
 export function socialReplyAutomationFlags(input: {
   triage: string;
@@ -468,8 +473,8 @@ export function socialReplyAutomationFlags(input: {
   willReply: boolean;
   needsJeff: boolean;
 }): AutomationDecisionFlags {
-  const text = input.body.normalize("NFKC").toLowerCase();
-  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|don'?t (?:message|contact|dm) me|remove me)\b/.test(text);
+  const text = replyRiskText(input.body).toLowerCase();
+  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don'?t|do not) (?:message|contact|email|dm) me|remove me)\b/.test(text);
   const negative = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|angry|rude|hate|ripped off|never again)\b/.test(text);
   return {
     isOptedOut: optOut,
@@ -488,7 +493,7 @@ export type AutomationCandidate = {
 
 export function scoreAutomationCandidate({ channel, text, metadata }: AutomationCandidate & { channel: AutomationChannel }) {
   const draft = text.normalize("NFKC").trim();
-  const context = [draft, metadata?.inboundText].join("\n").normalize("NFKC").replaceAll("’", "'");
+  const context = replyRiskText([text, metadata?.inboundText].join("\n"));
   const riskReasons: string[] = [];
   if (requiresHumanEscalation(context) || /[$€£¥]|\b(?:money|financial|payments?|pay|paid|fees?|rates?|contracts?|riders?|guarantees?|deposits?|legal|liability|agreements?|invoices?|usd|dollars?|compensation|budget|settlement|payout|cash)\b/i.test(context))
     riskReasons.push("financial_or_contractual");

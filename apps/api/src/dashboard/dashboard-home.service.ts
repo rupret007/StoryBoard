@@ -1,3 +1,4 @@
+import { readCommentAlerts } from "../manager/comment-review";
 import { receiptDeliveries, recipientSendEvidence } from "../booking/booking-send-evidence";
 import { AutomationService } from "../automation/automation.service";
 import { HomeScorecardService } from "./home-scorecard.service";
@@ -76,7 +77,7 @@ export class DashboardHomeService {
     const attention = this.intelligence.getApprovalAttention(artistId);
     const metrics = dashboardMetrics(db, artistId, now, attention);
     const week = section(() => readBandWeek(db, artistId, operatorId, now));
-    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow] =
+    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts] =
       await Promise.all([
         section(() => metrics.stats),
         section(() => db.task.findMany({
@@ -126,9 +127,10 @@ export class DashboardHomeService {
             await this.automationService.view(artistId, role === ArtistMembershipRole.owner, now);
           return { artistId: id, settings, canEdit, today, inQuietHours };
         }),
-        section(() => readBandmateShow(db, artistId, now))
+        section(() => readBandmateShow(db, artistId, now)),
+        role === ArtistMembershipRole.owner ? section(() => readCommentAlerts(db, artistId, operatorId)) : null
       ]);
-    return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow };
+    return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts };
   }
 }
 

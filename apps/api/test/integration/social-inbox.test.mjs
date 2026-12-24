@@ -338,6 +338,106 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     }
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), tap.statusCode === 200 ? 3 : 2);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+
+    // The Home alert contains just enough information to open one exact local decision.
+    const owner = await client.operator.create({ data: { email: `reply-owner-${suffix}@example.test` } });
+    const otherOwner = await client.operator.create({ data: { email: `reply-other-${suffix}@example.test` } });
+    operators.push(owner.id, otherOwner.id);
+    await client.artistMembership.createMany({ data: [
+      { artistId: stalemate.id, operatorId: owner.id, role: "owner" },
+      { artistId: radDad.id, operatorId: owner.id, role: "owner" },
+      { artistId: stalemate.id, operatorId: otherOwner.id, role: "owner" }
+    ] });
+    const fixture = async (externalId, overrides = {}) => client.socialInboxItem.create({
+      data: {
+        artistId: stalemate.id, platform: "instagram", kind: "comment", externalId,
+        authorLabel: "Same Guest", body: "Loved the show!", triage: "thanks", needsReply: true,
+        replies: { create: { body: "Thanks for joining us.", status: "drafted" } }, ...overrides
+      }, include: { replies: true }
+    });
+    const first = await fixture("first", {
+      authorLabel: "Same  Guest", body: "Loved the show!  Thanks!",
+      replies: { create: { body: "Thanks  for joining us.", status: "drafted" } }
+    });
+    const second = await fixture("second");
+    const id = first.replies[0].id;
+    const nextId = second.replies[0].id;
+    const excluded = await Promise.all([
+      fixture("private", { kind: "dm" }),
+      fixture("foreign", { artistId: radDad.id }),
+      fixture("sensitive", { body: "Please stop messaging me" }),
+      fixture("phone-opt-out", { body: "Thanks, but don’t contact me" }),
+      fixture("financial", { body: "Thanks, please send payment" }),
+      fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
+      fixture("hidden", { body: `Bearer ${token}` }),
+      fixture("skip", { triage: "spam" }),
+      fixture("unsure", { replies: { create: { status: "drafted", body: "Needs Jeff: venue" } } }),
+      fixture("failed", { replies: { create: { status: "failed", body: "Check this" } } })
+    ]);
+    const alertPath = "/manager/social-inbox/comment-alerts";
+    const reviewPath = "/manager/social-inbox/comment-review/";
+    const readReview = (path, who = owner.id, band = stalemate.id) => app.inject({
+      method: "GET", url: path, headers: headers(who, band)
+    });
+    const decide = (payload, who = owner.id, draftId = id) => app.inject({
+      method: "POST", url: reviewPath + draftId + "/approve", payload, headers: headers(who)
+    });
+    const alert = await readReview(alertPath);
+    assert.equal(alert.statusCode, 200, alert.body);
+    assert.doesNotMatch(alert.body, /Same Guest|Loved the show|Thanks for joining|Bearer/);
+    const ids = alert.json().reviews.map(row => row.draftId);
+    assert.ok(ids.includes(id) && ids.includes(nextId));
+    assert.equal(new Set(ids).size, ids.length);
+    for (const row of excluded) {
+      assert.ok(!ids.includes(row.replies[0].id));
+      assert.equal((await readReview(reviewPath + row.replies[0].id)).statusCode, 404);
+    }
+    const snapshot = (await readReview(reviewPath + id)).json();
+    assert.equal(snapshot.itemId, first.id);
+    assert.equal(snapshot.author, first.authorLabel);
+    assert.equal(snapshot.comment, first.body);
+    assert.equal((await decide({ ...snapshot, reply: snapshot.reply.replace("  ", " ") })).statusCode, 409);
+    assert.equal(snapshot.reply, first.replies[0].body);
+    assert.equal((await readReview(reviewPath + id, owner.id, radDad.id)).statusCode, 404);
+    const beforeCount = await client.approvalRequest.count({ where: { artistId: stalemate.id } });
+    for (const person of [member, viewer]) {
+      assert.equal((await readReview(alertPath, person.id)).statusCode, 403);
+      assert.equal((await readReview(reviewPath + id, person.id)).statusCode, 403);
+      assert.equal((await decide(snapshot, person.id)).statusCode, 403);
+    }
+    for (const forged of [{ draftId: id }, { ...snapshot, draftIds: [id, nextId] }, { ...snapshot, reply: "Different" },
+      { ...snapshot, author: "Another guest" }, { ...snapshot, platform: "YouTube" }, { ...snapshot, artistId: radDad.id }]) {
+      assert.equal((await decide(forged)).statusCode, 409);
+    }
+    assert.equal((await decide(snapshot, otherOwner.id)).statusCode, 409);
+    assert.equal((await decide(snapshot, owner.id, nextId)).statusCode, 409);
+    await client.socialInboxItem.update({ where: { id: first.id }, data: { body: "I changed my comment." } });
+    assert.equal((await decide(snapshot)).statusCode, 409);
+    await client.socialInboxItem.update({ where: { id: first.id }, data: { body: first.body } });
+    const where = { operatorId_artistId: { operatorId: owner.id, artistId: stalemate.id } };
+    await client.artistMembership.update({ where, data: { role: "member" } });
+    assert.equal((await decide(snapshot)).statusCode, 403);
+    // A demotion after controller authorization must still fail under the transaction lock.
+    const service = app.get(SocialInboxService);
+    await assert.rejects(service.approveSelected(stalemate.id, { draftIds: [id] },
+      { label: owner.email, operatorId: owner.id }, new Date(), { reviewed: snapshot }),
+      error => error.getStatus() === 403);
+    const { defaultWorkflowNotifyPrefs } = require("@storyboard/shared");
+    await client.artistMembership.update({ where, data: {
+      role: "owner", workflowNotifyPrefs: { ...defaultWorkflowNotifyPrefs, approvals: { inApp: false, email: true } }
+    } });
+    assert.deepEqual((await readReview(alertPath)).json().reviews, []);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount);
+    const race = await Promise.all([decide(snapshot), decide(snapshot)]);
+    assert.deepEqual(race.map(result => result.statusCode).sort(), [200, 409]);
+    const saved = race.find(result => result.statusCode === 200).json();
+    assert.deepEqual(saved, { artistId: stalemate.id, draftId: id, createdCount: 1, sends: false, externalWrites: false });
+    assert.equal((await readReview(reviewPath + id)).statusCode, 404);
+    const remainingAlerts = (await readReview(alertPath, otherOwner.id)).json().reviews.map(row => row.draftId);
+    assert.ok(!remainingAlerts.includes(id) && remainingAlerts.includes(nextId));
+    assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: nextId } })).status, "drafted");
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 1);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
   } finally {
     await app.close();
   }

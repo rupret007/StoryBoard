@@ -21,6 +21,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
   artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean;
 }) {
   const pathname = usePathname();
+  const reviewingComment = pathname?.startsWith("/social/review/");
   const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -29,13 +30,14 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
   const seeded = version === 0 && initialStatus ? initialStatus : undefined;
   const data = result?.artistId === artistId ? result.data : seeded;
   useEffect(() => {
+    if (reviewingComment) return;
     if (version === 0 && initialStatus) return;
     let cancelled = false;
     apiFetch<GmailStatus>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
       .then((value) => { if (!cancelled) setResult({ artistId, data: value }); })
       .catch(() => { if (!cancelled) setResult({ artistId, data: null }); });
     return () => { cancelled = true; };
-  }, [artistId, initialStatus, version]);
+  }, [artistId, initialStatus, version, reviewingComment]);
 
   async function change(method: "PATCH" | "DELETE", useForSending?: boolean) {
     setBusy(true);
@@ -59,6 +61,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
     } catch (e) { setError(e instanceof Error ? e.message : "Couldn’t move the connection."); }
     finally { setBusy(false); }
   }
+  if (reviewingComment) return null;
   if (data === undefined) return null;
   if (data === null) return <p role="alert" className="mb-4 text-sm">BandDuder couldn’t check Gmail. Refresh to try again.</p>;
 

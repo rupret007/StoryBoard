@@ -18,6 +18,21 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - Retrying a prior local approval could obscure a failed, sent or pending reply on the same comment. The legacy duplicate test now requires a conversation check before returning a successful retry.
 
+## Owner alert on Home
+- The reply reminder added a second initial read and the review screen showed unrelated email setup. Owner reply browser tests require the initial Home aggregate, a refresh on return and no Gmail banner on the review screen. Gmail banner tests keep the booking prompt and prevent unrelated client reads.
+
+- The transaction refused non-owners but the approval controller still entered the service. The isolation sweep checks all three comment review routes for member and viewer refusal before the service runs. Keep the transaction membership check for concurrent demotions.
+
+- Cross-band isolation lacked a real foreign reply target. The isolation integration test now opens a valid second-band review as its owner, compares foreign read and approval attempts with missing IDs and checks reply history stays unchanged.
+
+## Individual comment review
+- Bulk selections did not bind a decision to the wording an owner saw. The individual review path checks membership, band, comment and reply under the band lock. The social inbox integration test rejects altered fields, different operators, old links, second taps and batches.
+- A private Home reminder must never quote the comment or imply live delivery. Owner reply phone tests check two comments by the same person, a changed comment, one local approval and no automatic replacement.
+
+- Repeated spaces hid eligible replies and phone punctuation bypassed an opt-out check. Keep exact unredacted wording on the review screen and normalize whitespace and apostrophes only for risk checks. Automation policy and social inbox integration tests enforce both behaviors.
+
+- Keyboard apostrophe variants could bypass opt-outs. Automation policy tests cover seven forms in both the reply flags and the candidate scorer, including accents that split during Unicode normalization.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
