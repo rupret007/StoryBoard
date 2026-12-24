@@ -183,6 +183,10 @@ export class SocialInboxService {
       });
       const candidate = row && ownerDecision(row, operatorId);
       if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
+      // An unedited draft must still be the reply current rules would write.
+      if (!candidate.skipOnly && row && await this.staleUneditedCommentDraft(tx, artistId, row, draftId)) {
+        return { ...candidate, reply: "", skipOnly: true as const };
+      }
       return candidate;
     });
   }
@@ -197,7 +201,11 @@ export class SocialInboxService {
       const item = await tx.socialInboxItem.findFirst({
         where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
       });
-      const review = item && (change.action === "skip" ? ownerDecision : reviewableComment)(item, actor.operatorId);
+      let review = item && (change.action === "skip" ? ownerDecision : reviewableComment)(item, actor.operatorId);
+      if (item && review && change.action === "skip" && !review.skipOnly
+        && await this.staleUneditedCommentDraft(tx, artistId, item, draftId)) {
+        review = { ...review, reply: "", skipOnly: true };
+      }
       if (!item || !review || review.draftId !== draftId || !matchesCommentReview(review, change.review)) {
         throw new ConflictException("This reply has changed. Check Social inbox.");
       }
@@ -512,6 +520,10 @@ export class SocialInboxService {
           if (!current || current.skipOnly || !matchesCommentReview(current, ownerReview.reviewed)) {
             throw new ConflictException("This review changed. Reopen the original comment before deciding.");
           }
+          if (recorded && reviewableComment(recorded, actor.operatorId)
+            && await this.staleUneditedCommentDraft(tx, artistId, recorded, row.id)) {
+            throw new ConflictException("This reply is out of date. Draft it again in Social inbox. Nothing was sent.");
+          }
           if (/^Needs Jeff:/m.test(current.reply)) {
             throw new ConflictException("Add the missing facts or edit the reply before approving.");
           }
@@ -764,6 +776,54 @@ export class SocialInboxService {
       items,
       truncated: more
     });
+  }
+
+  /** Recompute the local draft current rules would write for this recorded item. */
+  private async currentLocalDraft(
+    db: InboxDb,
+    artistId: string,
+    item: { id: string; platform: string; body: string; authorLabel: string }
+  ) {
+    const ctx = await this.context(db, artistId);
+    const sameAuthor = await db.socialInboxItem.findMany({
+      where: { artistId, platform: item.platform },
+      select: { id: true, body: true, authorLabel: true }
+    });
+    const authorOptedOut = sameAuthor.some((row) =>
+      row.id !== item.id
+      && socialInboxSameAuthor(row.authorLabel, item.authorLabel)
+      && socialInboxOptedOut(row.body)
+    );
+    return draftSocialInboxReply({
+      voice: ctx.voiceKey,
+      triage: classifySocialInbox(item.body),
+      platform: item.platform as SocialPlatform,
+      message: item.body,
+      confirmedFacts: ctx.facts,
+      excludeNames: [ctx.name, "Jeff", "BandDuder"],
+      authorOptedOut
+    });
+  }
+
+  /** Owner-edited wording stays. An unedited draft that current rules would not write cannot be approved. */
+  private async staleUneditedCommentDraft(
+    db: InboxDb,
+    artistId: string,
+    row: {
+      ownerReviewOnly?: boolean;
+      id: string;
+      platform: string;
+      body: string;
+      authorLabel: string;
+      replies?: { id: string; body: string; status: string }[];
+    },
+    draftId: string
+  ) {
+    if (row.ownerReviewOnly) return false;
+    const draft = row.replies?.find((reply) => reply.id === draftId);
+    if (!draft) return false;
+    const expected = await this.currentLocalDraft(db, artistId, row);
+    return draft.body !== expected.body || draft.status !== expected.status;
   }
 
   private async context(db: InboxDb, artistId: string) {

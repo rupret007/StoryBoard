@@ -991,7 +991,8 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   const recorded = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Can I get a refund?"
   }, actor, now);
-  await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const original = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
   db.items[0].triage = "question";
   db.replies[0].body = "That is not on file.";
   assert.equal((await service.listInbox("band-a", "unknown")).items.some((row) => row.id === recorded.recordedId), true);
@@ -1002,6 +1003,13 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   assert.equal(replayed.recordedId, recorded.recordedId);
   assert.equal(replayed.items.find((row) => row.id === recorded.recordedId).triage, "unknown");
   assert.equal(db.replies[0].body, "That is not on file.");
+  const stale = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(stale.skipOnly, true);
+  assert.equal(stale.reply, "");
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now, { reviewed: original }),
+    (error) => error.getStatus() === 409
+  );
   const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
   const item = redrafted.items.find((row) => row.id === recorded.recordedId);
   assert.equal(item.triage, "unknown");

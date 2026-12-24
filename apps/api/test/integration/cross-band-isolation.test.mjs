@@ -17,6 +17,7 @@ import upload from "../../dist/social/social-media-upload-adapter.js";
 import { assertZeroProviderCalls } from "../../../../scripts/test/helpers/nock-zero-call.mjs";
 import pitch from "../../../../packages/shared/test/fixtures/outreach/pet-shop-fixed.json" with { type: "json" };
 import hash from "../../dist/approvals/approval-content-hash.js";
+import { classifySocialInbox, draftSocialInboxReply } from "@storyboard/shared";
 const { approvalContentHash } = hash;
 
 function guardedPitch(artistId, venueId) {
@@ -140,8 +141,12 @@ async function seedRecords(db, artistId, operatorId) {
     platform: "instagram", kind: "comment", externalId: "foreign-comment", authorLabel: name,
     body: "Great show!", triage: "thanks", needsReply: true
   });
+  const drafted = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox("Great show!"), platform: "instagram",
+    message: "Great show!", confirmedFacts: [], excludeNames: ["B", "Jeff", "BandDuder"]
+  });
   await add("draftId", "socialReplyDraft", {
-    inboxItemId: comment.id, body: "Thanks for joining us.", status: "drafted"
+    inboxItemId: comment.id, body: drafted.body, status: drafted.status
   }, false);
   await add("social/posts", "socialPost", { note: title, voiceKey: "unknown" });
   Object.assign(ids, {

@@ -22,6 +22,7 @@ const { RolePolicyService } = require("../../dist/auth/role-policy.service.js");
 const { SocialInboxService } = require("../../dist/manager/social-inbox.service.js");
 const { SocialInboxController } = require("../../dist/manager/social-inbox.controller.js");
 const { signSessionPayload } = require("../../dist/auth/session-cookie.js");
+const { classifySocialInbox, draftSocialInboxReply } = require("@storyboard/shared");
 
 const secret = "social-inbox-integration-secret";
 const token = "e".repeat(32);
@@ -341,22 +342,32 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       { artistId: radDad.id, operatorId: owner.id, role: "owner" },
       { artistId: stalemate.id, operatorId: otherOwner.id, role: "owner" }
     ] });
-    const fixture = async (externalId, overrides = {}) => client.socialInboxItem.create({
-      data: {
-        artistId: stalemate.id, platform: "instagram", kind: "comment", externalId,
-        authorLabel: "Same Guest", body: "Loved the show!", triage: "thanks", needsReply: true,
-        replies: { create: { body: "Thanks for joining us.", status: "drafted" } }, ...overrides
-      }, include: { replies: true }
+    const autoDraft = (body, platform = "instagram") => draftSocialInboxReply({
+      voice: "stalemate", triage: classifySocialInbox(body), platform, message: body,
+      confirmedFacts: ["Doors at nine."], excludeNames: ["Stalemate", "Jeff", "BandDuder"]
     });
+    const fixture = async (externalId, overrides = {}) => {
+      const body = typeof overrides.body === "string" ? overrides.body : "Loved the show!";
+      const drafted = autoDraft(body, overrides.platform ?? "instagram");
+      return client.socialInboxItem.create({
+        data: {
+          artistId: stalemate.id, platform: "instagram", kind: "comment", externalId,
+          authorLabel: "Same Guest", body: "Loved the show!", triage: "thanks", needsReply: true,
+          replies: { create: { body: drafted.body, status: drafted.status } }, ...overrides
+        }, include: { replies: true }
+      });
+    };
+    const firstBody = "Loved the show!  Thanks!";
+    const firstDraft = autoDraft(firstBody);
     const first = await fixture("first", {
-      authorLabel: "Same  Guest", body: "Loved the show!  Thanks!",
-      replies: { create: { body: "Thanks  for joining us.", status: "drafted" } }
+      authorLabel: "Same  Guest", body: firstBody,
+      replies: { create: { body: firstDraft.body, status: firstDraft.status } }
     });
     const second = await fixture("second");
     const financial = await fixture("financial", { body: "Thanks, please send payment" });
     const id = first.replies[0].id;
     const nextId = second.replies[0].id;
-    const unsure = await fixture("unsure", { replies: { create: { status: "drafted", body: "Needs Jeff: venue" } } });
+    const unsure = await fixture("unsure", { body: "Do you have merch?" });
     const excluded = await Promise.all([
       fixture("private", { kind: "dm" }),
       fixture("foreign", { artistId: radDad.id }),
@@ -377,7 +388,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     });
     const alert = await readReview(alertPath);
     assert.equal(alert.statusCode, 200, alert.body);
-    assert.doesNotMatch(alert.body, /Same Guest|Loved the show|Thanks for joining|Bearer/);
+    assert.doesNotMatch(alert.body, /Same Guest|Loved the show|Thanks for the note|Bearer/);
     const ids = alert.json().reviews.map(row => row.draftId);
     assert.ok(ids.includes(id) && ids.includes(nextId) && ids.includes(financial.replies[0].id) && ids.includes(unsure.replies[0].id));
     assert.equal((await readReview(reviewPath + financial.replies[0].id)).statusCode, 200);
@@ -397,7 +408,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(snapshot.itemId, first.id);
     assert.equal(snapshot.author, first.authorLabel);
     assert.equal(snapshot.comment, first.body);
-    assert.equal((await decide({ ...snapshot, reply: snapshot.reply.replace("  ", " ") })).statusCode, 409);
+    assert.equal((await decide({ ...snapshot, reply: `${snapshot.reply} ` })).statusCode, 409);
     assert.equal(snapshot.reply, first.replies[0].body);
     assert.equal((await readReview(reviewPath + id, owner.id, radDad.id)).statusCode, 404);
     const beforeCount = await client.approvalRequest.count({ where: { artistId: stalemate.id } });
@@ -446,7 +457,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     });
     assert.equal(bound.payload.commentBinding.version, "comment_review_binding_v1");
     assert.match(bound.payload.commentBinding.sha256, /^[a-f0-9]{64}$/);
-    assert.doesNotMatch(JSON.stringify(bound.payload), /Same\s+Guest|Loved the show|for joining us/);
+    assert.doesNotMatch(JSON.stringify(bound.payload), /Same\s+Guest|Loved the show|Thanks for the note/);
     const receipt = await client.auditEvent.findFirstOrThrow({
       where: { artistId: stalemate.id, action: "social_inbox.approved", aggregateId: first.id }
     });
@@ -465,9 +476,9 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(intactOwner.json().sends, false);
     for (const [set, original] of [[setComment, first.body], [setReply, first.replies[0].body]]) {
       // Even a collapsed space is different wording.
-      await set(original.replace("  ", " "));
+      await set(`${original} `);
       assert.equal((await replayOwner()).statusCode, 409);
-      assert.equal((await replayOwner({ ...snapshot, comment: first.body.replace("  ", " "), reply: first.replies[0].body.replace("  ", " ") })).statusCode, 409);
+      assert.equal((await replayOwner({ ...snapshot, comment: `${first.body} `, reply: `${first.replies[0].body} ` })).statusCode, 409);
       assert.equal((await replayBulk()).statusCode, 409);
       await set(original);
       const intact = await replayOwner();
