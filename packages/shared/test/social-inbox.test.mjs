@@ -21,6 +21,7 @@ const {
   socialInboxComplaint,
   socialInboxNegative,
   socialInboxLocalExternalId,
+  socialInboxNamedSong,
   socialInboxOptedOut,
   socialInboxPriority,
   unknownSocialInboxFacts
@@ -125,6 +126,21 @@ test("thanks drafts never assume attendance or viewing without the comment sayin
   });
   assert.equal(youtubePraise.body, "Thanks for the note.");
   assert.doesNotMatch(youtubePraise.body, /came|coming|watching|in the room/);
+});
+
+test("a named song stays on hold without claiming or denying the catalog", () => {
+  const message = "Copper Lantern Revival, your song Dust Road got me through a hard year. Thank you.";
+  assert.equal(classifySocialInbox(message), "thanks");
+  assert.equal(socialInboxNamedSong(message), true);
+  assert.equal(socialInboxNamedSong("Love this song!"), false);
+  const draft = draftSocialInboxReply({
+    voice: "unknown", triage: "thanks", platform: "facebook", message, confirmedFacts: []
+  });
+  assert.match(draft.body, /Thanks for the note/);
+  assert.match(draft.body, /Needs Jeff: song/);
+  assert.doesNotMatch(draft.body, /Dust Road|our song|isn.t one of our songs|Copper Lantern Revival/i);
+  assert.equal(draft.needsJeff, true);
+  assert.deepEqual(draft.unknownFacts, ["song"]);
 });
 
 test("a missing fact is flagged for Jeff and a banned phrase is not repeated", () => {

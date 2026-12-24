@@ -367,6 +367,12 @@ function relevantFacts(message: string, facts: readonly string[]): string[] {
 
 const ATTENDED = /\b(?:i|we) (?:was|were) at\b|\b(?:i|we) attended\b|\bcame to (?:the |your )?(?:show|gig|concert)\b|\bsaw you (?:live|play)\b/i;
 const WATCHED = /\b(?:watched|watching)\b|\b(?:the|your) (?:video|clip|stream)\b|\blive ?stream\b/i;
+const NAMED_SONG = /\b(?:your song|song (?:called|named|titled))\s+[A-Za-z0-9]/i;
+
+/** A comment that names a song needs a catalog check. Do not claim or deny the song. */
+export function socialInboxNamedSong(body: string): boolean {
+  return NAMED_SONG.test(body ?? "");
+}
 
 function thanksOpener(voice: SocialVoiceKey, message: string): string {
   const attended = ATTENDED.test(message);
@@ -423,6 +429,9 @@ export function draftSocialInboxReply(input: {
   const facts = usableFacts(input.confirmedFacts, voice);
   const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
   const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
+  if (socialInboxNamedSong(input.message) && !unknown.some((item) => item.toLowerCase() === "song")) {
+    unknown.push("song");
+  }
   const included = asks ? relevantFacts(input.message, facts) : [];
   const lines = [opener(voice, input.triage, included.length > 0, input.message)];
   if (included.length > 0) lines.push(`On file: ${included.join(" ")}`);
