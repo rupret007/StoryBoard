@@ -16,3 +16,8 @@ test("a Stalemate booking draft does not promise a look", () => {
   assert.match(inbox, /Date, room, and the offer\./);
   assert.doesNotMatch(inbox, /We'll look/);
 });
+
+test("a vinyl question holds a release fact instead of inventing one", () => {
+  assert.match(inbox, /label: "release"/);
+  assert.match(inbox, /vinyl\|album\|cassette/);
+});

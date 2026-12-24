@@ -232,6 +232,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   });
   assert.equal(fridayStatus.needsJeff, false);
   assert.match(fridayStatus.body, /Friday show is still on/);
+
+  const vinyl = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "youtube",
+    message: "Any chance of a vinyl release?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(vinyl.needsJeff, true);
+  assert.match(vinyl.body, /Needs Jeff: release/);
+  assert.doesNotMatch(vinyl.body, /vinyl is coming|release date|\$|Doors at seven/i);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
