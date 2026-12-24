@@ -406,7 +406,6 @@ function extractSpecifics(message: string): string[] {
 }
 
 function placeFact(fact: string): boolean {
-  if (/\b(?:venue|address|location)\b/i.test(fact)) return true;
   return namedPlaces(fact, AT_PLACE).length > 0 || namedPlaces(fact, ASK_PLACE).length > 0;
 }
 
