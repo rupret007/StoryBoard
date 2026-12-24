@@ -54,8 +54,12 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
   const complete = state === "saved" || state === "skipped" || state === "uncertain";
   return (
     <div className="mt-2 space-y-3">
-      {review.skipOnly ? (
-        <p className="text-sm">This comment changed and needs a personal response or more information. You can skip it or draft again from Social inbox.</p>
+      {review.skipOnly ? complete ? null : (
+        <p className="text-sm">This comment changed. Check the conversation in Social inbox before responding personally, or skip this comment.</p>
+      ) : state === "uncertain" && words !== review.reply ? (
+        <label className="block text-sm">Your edit • save unconfirmed
+          <textarea readOnly className="sb-input" rows={4} value={words} />
+        </label>
       ) : state === "edit" ? (
         <>
           <textarea aria-label="Edit your reply" className="sb-input resize-y" rows={4} maxLength={1000}
