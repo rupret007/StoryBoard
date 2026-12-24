@@ -316,6 +316,7 @@ export function SocialInboxView({
                         ) : null}
                         <Badge variant={triageVariant(item.triage)}>{item.triageLabel}</Badge>
                         <p className="text-sm text-[var(--text-secondary)]">{`${item.platformLabel} ${item.kindLabel}`}</p>
+                        <p className="text-sm text-[var(--text-secondary)]">Account unverified.</p>
                         {item.manualReminder ? <Badge variant="neutral">Manual reminder</Badge> : null}
                       </div>
                       <p className="mt-2 text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.authorLabel}</p>

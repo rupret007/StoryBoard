@@ -17,3 +17,7 @@ test("owner review says a local approval is not provider identity or delivery", 
   assert.match(review, /provider account and original post have not been verified/);
   assert.match(review, /does not identify the provider account or prove delivery/);
 });
+
+test("social inbox marks the provider account unverified", () => {
+  assert.match(card, /Account unverified\./);
+});
