@@ -96,15 +96,24 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
   async function record() {
     setSaving(true);
     setSaveError(null);
+    setDraftError(null);
     try {
       const authorLabel = paste.authorLabel.trim();
       const body = paste.body.trim();
       if (!authorLabel || !body) throw new Error("Add a name and the message. Nothing was saved.");
-      await scopedApiFetch(artistId)<SocialInboxRecordResult>("/manager/social-inbox", {
+      const saved = await scopedApiFetch(artistId)<SocialInboxRecordResult>("/manager/social-inbox", {
         method: "POST",
         json: { platform: paste.platform, kind: paste.kind, authorLabel, body }
       });
       setPaste((current) => ({ ...current, authorLabel: "", body: "" }));
+      const recorded = saved.items.find((item) => item.id === saved.recordedId);
+      if (saved.recordedId && !recorded?.draft) {
+        try {
+          await scopedApiFetch(artistId)<SocialInboxDraftResult>(`/manager/social-inbox/${encodeURIComponent(saved.recordedId)}/draft-reply`, { method: "POST", json: {} });
+        } catch (failure: unknown) {
+          setDraftError(failure instanceof Error ? failure.message : "The item was saved. The reply was not drafted. Nothing was sent.");
+        }
+      }
       await load(category);
     } catch (failure: unknown) {
       setSaveError(failure instanceof Error ? failure.message : "The inbox item was not saved. Nothing was sent.");
@@ -361,7 +370,7 @@ export function SocialInboxView({
               <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-social-inbox" disabled={saving}>
                 {saving ? "Recording item" : "Record inbox item"}
               </button>
-              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. This does not call Facebook, Instagram, or YouTube.</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. BandDuder drafts a local reply for review. This does not call Facebook, Instagram, or YouTube.</p>
             </div>
           </form>
         ) : null}

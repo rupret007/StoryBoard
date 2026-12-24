@@ -196,6 +196,16 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   assert.equal(recorded, 1);
   assert.doesNotMatch(text(form), /TikTok/);
   assert.match(text(form), /does not call Facebook/);
+  assert.match(text(form), /drafts a local reply for review/);
+});
+
+test("recording an inbox item drafts a local reply without sending", () => {
+  const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
+  const recordFn = card.slice(card.indexOf("async function record()"), card.indexOf("async function draft("));
+  assert.match(recordFn, /\/manager\/social-inbox"/);
+  assert.match(recordFn, /draft-reply/);
+  assert.match(recordFn, /!recorded\?\.draft/);
+  assert.match(recordFn, /Nothing was sent/);
 });
 
 test("Social hub renders the inbox and Manager keeps one status link", () => {
