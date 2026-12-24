@@ -70,6 +70,9 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("How cool is this song"), "unknown");
   assert.equal(classifySocialInbox("How cool is this song?"), "unknown");
   assert.equal(classifySocialInbox("Loved the set?"), "thanks");
+  assert.equal(classifySocialInbox("Loved the set. Encore?"), "question");
+  assert.equal(classifySocialInbox("Thanks! Encore?"), "question");
+  assert.equal(classifySocialInbox("Thanks for the show. Parking?"), "question");
   assert.equal(classifySocialInbox("How was the show?"), "question");
   assert.equal(classifySocialInbox("How are you getting to the venue?"), "question");
   assert.equal(classifySocialInbox("What's up with Friday's show?"), "question");
@@ -92,6 +95,13 @@ test("triage is deterministic and booking outranks a question in the same note",
   });
   assert.equal(howCompliment.willReply, true);
   assert.doesNotMatch(howCompliment.body, /That is not on file/);
+  const encore = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Loved the set. Encore?"), platform: "instagram",
+    message: "Loved the set. Encore?", confirmedFacts: []
+  });
+  assert.equal(encore.willReply, true);
+  assert.match(encore.body, /That is not on file/);
+  assert.doesNotMatch(encore.body, /^Thanks for the note\.$/);
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
   assert.ok(socialInboxPriority("booking", "dm", "date?") > socialInboxPriority("question", "dm", "what time?"));

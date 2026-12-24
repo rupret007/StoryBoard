@@ -1111,6 +1111,33 @@ test("a greeting or how-compliment stays off the missing-fact question path", as
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a thanks line with a later ask stays on the question path", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set. Encore?"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const item = drafted.items.find((row) => row.id === recorded.recordedId);
+  assert.equal(item.triage, "question");
+  assert.equal(item.draft.willReply, true);
+  assert.match(item.draft.body, /That is not on file/);
+  assert.doesNotMatch(item.draft.body, /^Thanks for the note\.$/);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(review.comment, "Loved the set. Encore?");
+  assert.match(review.reply, /That is not on file/);
+  const thanksOnly = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the set?"
+  }, actor, now);
+  const thanksDraft = await service.draftReply("band-a", thanksOnly.recordedId, actor, now);
+  assert.equal(thanksDraft.items.find((row) => row.id === thanksOnly.recordedId).triage, "thanks");
+  assert.doesNotMatch(thanksDraft.items.find((row) => row.id === thanksOnly.recordedId).draft.body, /That is not on file/);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a leftover reply stays skip-only when the comment now asks to stop", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

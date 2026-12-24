@@ -285,6 +285,13 @@ function howComplimentOnly(text: string): boolean {
   return !QUESTION_WORD.test(text.replace(HOW_COMPLIMENT, " "));
 }
 
+function thanksOnlyQuestionMark(text: string): boolean {
+  const trimmed = text.trim();
+  if (!THANKS.test(trimmed) || QUESTION_WORD.test(trimmed) || !/\?/.test(trimmed)) return false;
+  // Keep “Loved the set?” as thanks. A later sentence or leftover ask is a question.
+  return !/[.!?]/.test(trimmed.replace(/[?!.\s]+$/, ""));
+}
+
 export function classifySocialInbox(body: string): SocialInboxTriage {
   const text = body ?? "";
   if (SPAM.test(text)) return "spam";
@@ -294,8 +301,8 @@ export function classifySocialInbox(body: string): SocialInboxTriage {
   if (COMPLAINT.test(text) || NEGATIVE.test(text)) return "unknown";
   // A greeting or how-compliment is not a missing-fact question.
   if (greetingOnly(text) || howComplimentOnly(text)) return THANKS.test(text) ? "thanks" : "unknown";
-  // A question mark on a thanks line is not a fact ask.
-  if (QUESTION_WORD.test(text) || (/\?/.test(text) && !THANKS.test(text))) return "question";
+  // A question mark on a thanks-only line is not a fact ask. A later ask still is.
+  if (QUESTION_WORD.test(text) || (/\?/.test(text) && !thanksOnlyQuestionMark(text))) return "question";
   if (THANKS.test(text)) return "thanks";
   return "unknown";
 }
