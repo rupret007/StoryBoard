@@ -93,7 +93,7 @@ test("a draft uses confirmed shows and ready media, and keeps the two voices apa
   assert.doesNotMatch(text, /Private Room|Held Room|Cancelled Room|Rehearsal Room|still-uploading|other-band|storageKey|access_token|https:\/\//);
   assert.doesNotMatch(text, new RegExp(token));
   assert.match(stale.items.find((item) => item.kind === "filler").idea, /An idea for later, not a post/);
-  assert.match(rad.items.map((item) => item.idea).join("\n"), /sing along|singalong/);
+  assert.doesNotMatch(rad.items.filter((item) => item.kind === "promo_arc").map((item) => item.idea).join("\n"), /Come sing along|singalong is the point|everyone who|came out|attended/i);
   const radRemind = rad.items.find((item) => item.step === "remind");
   assert.ok(radRemind);
   assert.doesNotMatch(radRemind.idea, /know every chorus|everyone who|came out|attended/i);
