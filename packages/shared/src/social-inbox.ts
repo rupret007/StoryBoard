@@ -267,9 +267,9 @@ export function classifySocialInbox(body: string): SocialInboxTriage {
   if (SPAM.test(text)) return "spam";
   if (TROLL.test(text)) return "troll";
   if (BOOKING.test(text) || (PLAY_ASK.test(text) && PLAY_BOOKING_CUE.test(text))) return "booking";
-  if (QUESTION.test(text)) return "question";
-  // A thanks line must not hide a complaint or a negative review.
+  // A question or thanks line must not hide a complaint or a negative review.
   if (COMPLAINT.test(text) || NEGATIVE.test(text)) return "unknown";
+  if (QUESTION.test(text)) return "question";
   if (THANKS.test(text)) return "thanks";
   return "unknown";
 }

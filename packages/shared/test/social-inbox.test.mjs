@@ -54,6 +54,9 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("Loved the set, I want my money back"), "unknown");
   assert.equal(classifySocialInbox("Thanks, this was terrible"), "unknown");
   assert.equal(classifySocialInbox("Great show, never again"), "unknown");
+  assert.equal(classifySocialInbox("Can I get a refund?"), "unknown");
+  assert.equal(classifySocialInbox("What time are doors? I want a refund"), "unknown");
+  assert.equal(classifySocialInbox("Was the sound terrible?"), "unknown");
   assert.equal(classifySocialInbox("What video is this?"), "question");
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
@@ -596,6 +599,23 @@ test("a complaint draft holds without promising a refund or blame", () => {
   });
   assert.match(thanksRefundDraft.body, /Thanks for telling us/);
   assert.doesNotMatch(thanksRefundDraft.body, /^Thanks for the note\.$|refund|you will get/i);
+
+  const refundQuestion = "Can I get a refund?";
+  assert.equal(classifySocialInbox(refundQuestion), "unknown");
+  const refundQuestionDraft = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox(refundQuestion), platform: "facebook",
+    message: refundQuestion, confirmedFacts: ["Doors at seven."]
+  });
+  assert.match(refundQuestionDraft.body, /Thanks for telling us/);
+  assert.doesNotMatch(refundQuestionDraft.body, /^That is not on file\.$|Here is what is on file|refund|you will get/i);
+
+  const doorsAndRefund = "What time are doors? I want a refund";
+  const doorsAndRefundDraft = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox(doorsAndRefund), platform: "facebook",
+    message: doorsAndRefund, confirmedFacts: ["Doors at seven."]
+  });
+  assert.match(doorsAndRefundDraft.body, /Thanks for telling us/);
+  assert.doesNotMatch(doorsAndRefundDraft.body, /^Here is what is on file\./);
 });
 
 test("a negative comment draft holds without dismissing the fan", () => {

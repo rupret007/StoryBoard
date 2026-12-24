@@ -207,7 +207,7 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
   }, actor, now);
   assert.equal(again.recordedId, booking.recordedId);
   assert.equal(again.possibleEdit, false);
-  assert.equal(db.items.length, 2);
+  assert.equal(db.items.length, 3);
   const edited = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set. Encore?"
   }, actor, now);
@@ -807,4 +807,24 @@ test("an owner cannot save an ambiguous or payment-promise reply", async () => {
   }, actor);
   assert.equal((await pricedService.commentReview("band-a", actor.operatorId, pricedEdit.nextDraftId)).reply, "Tickets are $15.");
   assert.equal(priced.approvals.length, 0);
+});
+
+test("a refund question stays on the holding draft instead of a normal question reply", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Can I get a refund?"
+  }, actor, now);
+  assert.equal(recorded.items.find((item) => item.id === recorded.recordedId).triage, "unknown");
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const reply = drafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.match(reply.body, /Thanks for telling us/);
+  assert.doesNotMatch(reply.body, /^That is not on file\.$|you will get/i);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(review.skipOnly, undefined);
+  assert.match(review.reply, /Thanks for telling us/);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
 });
