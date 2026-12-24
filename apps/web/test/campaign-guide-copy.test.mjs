@@ -8,8 +8,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const guide = readFileSync(join(root, "src/app/(app)/social/campaign-guide.tsx"), "utf8");
 
 test("More energy does not claim a packed room or recorded attendance", () => {
-  assert.match(guide, /Come hear us live!/);
-  assert.doesNotMatch(guide, /pack the room|everyone who|came out|attended/i);
+  assert.match(guide, /Confirmed show\./);
+  assert.doesNotMatch(guide, /Come hear us live|pack the room|everyone who|came out|attended/i);
 });
 
 test("campaign preview asks for a public announcement check before sharing", () => {

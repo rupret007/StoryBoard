@@ -37,7 +37,7 @@ function message(error: unknown) {
 }
 
 const platformNames: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", youtube: "YouTube" };
-const energy = "Come hear us live!\n";
+const energy = "Confirmed show.\n";
 
 function MediaPreview({ artistId, id, kind, name }: { artistId: string; id: string; kind: string | null; name: string | null }) {
   const [open, setOpen] = useState(false);
