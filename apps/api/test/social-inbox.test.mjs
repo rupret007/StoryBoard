@@ -576,10 +576,11 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   // Bulk DM approvals carry no binding. They still replay and are never backfilled.
   const plain = await prepare("Second Guest", "Loved the set", "dm");
   assert.equal((await plain.bulk()).createdCount, 1);
-  assert.equal("commentBinding" in db.approvals[1].payload, false);
-  assert.equal("individualOwnerReview" in db.approvals[1].payload, false);
+  const plainApproval = db.approvals.find((row) => row.id === plain.reply.approvalRequestId);
+  assert.equal("commentBinding" in plainApproval.payload, false);
+  assert.equal("individualOwnerReview" in plainApproval.payload, false);
   assert.equal((await plain.bulk()).createdCount, 0);
-  assert.equal("commentBinding" in db.approvals[1].payload, false);
+  assert.equal("commentBinding" in plainApproval.payload, false);
   // An unlinked comment draft cannot reuse a saved owner approval.
   const unbound = await prepare("Third Guest");
   assert.equal((await unbound.individual()).createdCount, 1);
@@ -599,8 +600,16 @@ test("an individual owner approval stays bound to the exact comment and reply", 
     (error) => error.getStatus() === 409 && /already approved/.test(error.message)
   );
   assert.equal((await service.commentAlerts("band-a", actor.operatorId)).reviews.some((row) => row.draftId === unbound.reply.id), false);
+  const unboundListed = (await service.listInbox("band-a")).items.find((row) => row.id === unbound.item.id);
+  assert.equal(unboundListed.draft.approvalRequestId, unboundApproval.id);
+  assert.equal(unboundListed.draft.status, "approved");
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
+  Object.assign(plain.reply, { status: "drafted", approvalRequestId: null });
+  const plainListed = (await service.listInbox("band-a")).items.find((row) => row.id === plain.item.id);
+  assert.equal(plainListed.draft.approvalRequestId, plainApproval.id);
+  assert.equal(plainListed.draft.status, "approved");
+  await assert.rejects(plain.bulk(), (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message));
   const bound = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Bound Guest", body: "Loved the set", externalId: "night-bound"
   }, actor, now);

@@ -245,10 +245,11 @@ test("the phone offers no approval or redraft for a reviewed reply or uncertain 
   const item = list.items[1];
   for (const status of ["sent", "failed", "pending_approval", "approved", "drafted"]) {
     const draft = { ...item.draft, status, statusLabel: status, approvalRequestId: status === "failed" ? null : "reviewed" };
-    const tree = view({ list: { ...list, items: [{ ...item, draft }] }, selected: [draft.id] });
+    const tree = view({ isOwner: true, list: { ...list, items: [{ ...item, draft }] }, selected: [draft.id] });
     const ids = elements(tree).map(node => node.props?.["data-testid"]);
     assert.ok(!ids.includes(`select-social-reply-${draft.id}`), status);
     assert.ok(!ids.includes(`draft-social-reply-${item.id}`), status);
+    assert.equal(elements(tree).some(node => node.props?.href === "/social/review/" + draft.id), false, status);
     assert.equal(elements(tree).find(node => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
     if (status === "failed") assert.match(text(tree), /Check the original conversation/);
   }

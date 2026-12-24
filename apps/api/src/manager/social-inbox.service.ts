@@ -770,6 +770,22 @@ export class SocialInboxService {
     });
   }
 
+  /** A saved approval stays closed on Social inbox even if the draft link was cleared. */
+  private async closeSavedApproval(db: InboxDb, artistId: string, view: SocialInboxList["items"][number]) {
+    if (!view.draft || view.draft.approvalRequestId) return view;
+    const saved = await this.savedReplyApproval(db, artistId, view.draft.id);
+    if (!saved) return view;
+    return {
+      ...view,
+      draft: {
+        ...view.draft,
+        status: "approved" as const,
+        statusLabel: "Approved",
+        approvalRequestId: saved.id
+      }
+    };
+  }
+
   private category(value: unknown) {
     try {
       return parseSocialInboxCategory(value);
@@ -856,10 +872,12 @@ export class SocialInboxService {
       include: { replies: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] } }
     });
     const more = rows.length > SOCIAL_INBOX_FETCH_CAP;
-    const items = (more ? rows.slice(0, SOCIAL_INBOX_FETCH_CAP) : rows).flatMap((row) => {
+    const items = [];
+    for (const row of more ? rows.slice(0, SOCIAL_INBOX_FETCH_CAP) : rows) {
       const view = presentSocialInboxItem(row);
-      return view && view.artistId === artistId ? [view] : [];
-    });
+      if (!view || view.artistId !== artistId) continue;
+      items.push(await this.closeSavedApproval(db, artistId, view));
+    }
     return presentSocialInboxList({
       artistId,
       voiceKey: voice.voiceKey,
