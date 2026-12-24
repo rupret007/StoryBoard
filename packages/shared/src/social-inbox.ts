@@ -81,7 +81,10 @@ const TOPICS: TopicRule[] = [
   { label: "set length", ask: /\b(how long|set length|how many songs)\b/i, specific: "none" },
   { label: "guest list", ask: /\b(guest list|plus[- ]?ones?|\+1s?)\b/i, specific: "none" },
   { label: "requests", ask: /\b(take requests|song requests?|request a song)\b/i, specific: "none" },
-  { label: "photos", ask: /\b(take photos?|take pictures?|can i film|can we film|photography|photo policy|bring a camera|cameras?)\b/i, specific: "none" }
+  { label: "photos", ask: /\b(take photos?|take pictures?|can i film|can we film|photography|photo policy|bring a camera|cameras?)\b/i, specific: "none" },
+  { label: "meet and greet", ask: /\b(meet and greet|meet[- ]and[- ]greet|will you sign|autographs?)\b/i, specific: "none" },
+  { label: "weather", ask: /\b(rain or shine|outdoors?|outside show|weather)\b/i, specific: "none" },
+  { label: "payment", ask: /\b(cash only|credit cards?|debit cards?|cards? accepted)\b/i, specific: "none" }
 ];
 
 export class SocialInboxInputError extends Error {

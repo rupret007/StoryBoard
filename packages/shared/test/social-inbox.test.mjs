@@ -411,6 +411,19 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(kids.needsJeff, true);
   assert.match(kids.body, /Needs Jeff: age/);
   assert.doesNotMatch(kids.body, /Doors at seven|all ages welcome/i);
+
+  for (const [message, fact] of [
+    ["Is there a meet and greet?", "meet and greet"],
+    ["Is it rain or shine?", "weather"],
+    ["Is it cash only?", "payment"]
+  ]) {
+    const held = draftSocialInboxReply({
+      voice: "unknown", triage: "question", platform: "facebook", message, confirmedFacts: ["Doors at seven."]
+    });
+    assert.equal(held.needsJeff, true, message);
+    assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`));
+    assert.doesNotMatch(held.body, /Doors at seven/);
+  }
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
