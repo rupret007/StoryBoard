@@ -166,6 +166,9 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
   let approved = 0;
   assert.equal(elements(stale).some((node) => node.props?.["data-testid"] === "select-social-reply-draft-booking"), false);
   assert.equal(elements(stale).some((node) => node.props?.["data-testid"] === "draft-social-reply-item-booking"), true);
+  const heldSelected = view({ selected: ["draft-booking"] });
+  assert.equal(elements(heldSelected).find((node) => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
+  assert.doesNotMatch(text(heldSelected), /reply selected|replies selected/);
   const readyBooking = {
     ...list.items[0],
     draft: { ...list.items[0].draft, body: "Date, room, and the offer.", needsJeff: false, unknownFacts: [] }

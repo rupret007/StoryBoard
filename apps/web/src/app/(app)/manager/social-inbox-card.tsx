@@ -247,7 +247,7 @@ export function SocialInboxView({
   onApprove: () => void;
 }) {
   const voice = list?.voiceKey ?? "unknown";
-  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft)));
+  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff));
 
   return (
     <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
