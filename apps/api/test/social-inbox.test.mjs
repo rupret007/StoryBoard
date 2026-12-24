@@ -884,6 +884,36 @@ test("a local re-paste that only changes case keeps the recorded reply", async (
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a changed paste after approval keeps the approved wording", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Loved the set", externalId: "night-approved"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  const saved = await service.approveSelected(
+    "band-a", { draftIds: [drafted.draftId] }, actor, now, { reviewed: review }
+  );
+  assert.equal(saved.createdCount, 1);
+  const replayed = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Loved the set", externalId: "night-approved"
+  }, actor, now);
+  assert.equal(replayed.recordedId, recorded.recordedId);
+  await assert.rejects(
+    service.recordItem("band-a", {
+      platform: "instagram", kind: "comment", authorLabel: "Casey", body: "What time are doors?", externalId: "night-approved"
+    }, actor, now),
+    (error) => error.getStatus() === 409 && /new wording was not saved/.test(error.message)
+  );
+  assert.equal(db.items.find((row) => row.id === recorded.recordedId).body, "Loved the set");
+  assert.equal(db.replies.find((row) => row.id === drafted.draftId).status, "approved");
+  assert.equal(db.approvals.length, 1);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a comment that only says stop stays on owner review", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

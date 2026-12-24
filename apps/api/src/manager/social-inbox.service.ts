@@ -298,6 +298,9 @@ export class SocialInboxService {
             ? existing.body === parsed.body && existing.authorLabel === parsed.authorLabel
             : socialInboxSameLocalWording(existing, parsed);
           recordedId = existing.id;
+          if (locked && !sameText) {
+            throw new ConflictException("This comment already has a reviewed reply. The new wording was not saved. Nothing was sent.");
+          }
           if (locked || sameText) {
             if (!locked && sameText && (existing.triage !== triage || existing.needsReply !== needsReply)) {
               await tx.socialInboxItem.update({
