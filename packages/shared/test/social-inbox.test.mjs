@@ -945,6 +945,26 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   });
   assert.equal(parkingOnFile.needsJeff, false);
   assert.match(parkingOnFile.body, /Parking is behind the venue/);
+  const accessOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Is it accessible?"),
+    platform: "facebook",
+    message: "Is it accessible?",
+    confirmedFacts: ["The room has a ramp."]
+  });
+  assert.equal(accessOnFile.needsJeff, false);
+  assert.match(accessOnFile.body, /The room has a ramp/);
+  assert.doesNotMatch(accessOnFile.body, /Needs Jeff/);
+  const fridayAccess = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Is it accessible on Friday?"),
+    platform: "facebook",
+    message: "Is it accessible on Friday?",
+    confirmedFacts: ["The room has a ramp."]
+  });
+  assert.equal(fridayAccess.needsJeff, true);
+  assert.match(fridayAccess.body, /Needs Jeff: access/);
+  assert.doesNotMatch(fridayAccess.body, /On file: The room has a ramp/);
   const lineupOnFile = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("Who else is playing?"),
