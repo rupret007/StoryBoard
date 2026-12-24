@@ -580,12 +580,12 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   assert.equal("individualOwnerReview" in db.approvals[1].payload, false);
   assert.equal((await plain.bulk()).createdCount, 0);
   assert.equal("commentBinding" in db.approvals[1].payload, false);
-  // An unlinked comment draft with an unbound approval cannot become an individual owner review.
+  // An unlinked comment draft cannot reuse a saved owner approval.
   const unbound = await prepare("Third Guest");
   assert.equal((await unbound.individual()).createdCount, 1);
   const unboundApproval = db.approvals.find((row) => row.id === unbound.reply.approvalRequestId);
   Object.assign(unbound.reply, { status: "drafted", approvalRequestId: null });
-  await assert.rejects(unbound.individual(), changed);
+  await assert.rejects(unbound.individual(), (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message));
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
   assert.deepEqual(db.forbidden, []);

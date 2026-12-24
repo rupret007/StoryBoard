@@ -659,6 +659,10 @@ export class SocialInboxService {
           if (existing) {
             this.assertLocalReplyApproval(existing, artistId, draft.id, draft.inboxItem.id);
             this.assertCommentBinding(existing.payload, binding, Boolean(ownerReview));
+            // A saved approval can replay only while this draft is still linked to it.
+            if (draft.status !== "approved" || draft.approvalRequestId !== existing.id) {
+              throw new ConflictException("The approval record needs checking. Nothing was sent.");
+            }
           }
           // Only an individual owner review confirms the full wording. Bulk approvals stay unbound.
           const payload = ownerReview
