@@ -335,6 +335,7 @@ test("an owner can review a complaint comment and bulk approval stays off that p
   assert.equal(member.some(node => node.props?.href === "/social/review/draft-complaint"), false);
   const decide = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/reply-decision.tsx", import.meta.url), "utf8");
   assert.match(decide, /Edit the reply to remove missing-fact notes before approving/);
+  assert.match(decide, /Edit the reply so it does not claim attendance or watching unless the comment says so/);
 });
 
 test("an owner can review a negative comment and bulk approval stays off that path", () => {

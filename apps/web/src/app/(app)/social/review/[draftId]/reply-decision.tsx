@@ -1,6 +1,6 @@
 "use client";
 
-import type { CommentReview } from "@storyboard/shared";
+import { socialInboxReplyClaimsUnstatedAttendance, type CommentReview } from "@storyboard/shared";
 import { useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -84,9 +84,12 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
             {state === "open" && /^Needs Jeff:/m.test(review.reply) ? (
               <p className="text-sm">Edit the reply to remove missing-fact notes before approving.</p>
             ) : null}
+            {state === "open" && socialInboxReplyClaimsUnstatedAttendance(review.reply, review.comment) ? (
+              <p className="text-sm">Edit the reply so it does not claim attendance or watching unless the comment says so.</p>
+            ) : null}
             {review.skipOnly && state === "open" ? (
               <button type="button" className="sb-btn-secondary w-full" onClick={() => setState("skip")}>Skip reply</button>
-            ) : state === "open" && /^Needs Jeff:/m.test(review.reply) ? null : <button type="button" className="sb-btn-primary w-full"
+            ) : state === "open" && (/^Needs Jeff:/m.test(review.reply) || socialInboxReplyClaimsUnstatedAttendance(review.reply, review.comment)) ? null : <button type="button" className="sb-btn-primary w-full"
               disabled={busy || (state === "edit" && (!words.trim() || words.trim() === review.reply))}
               onClick={() => void decide()}>
               {busy ? "Saving…" : state === "open" ? "Approve this reply" : state === "edit" ? "Save and review" : "Confirm skip"}

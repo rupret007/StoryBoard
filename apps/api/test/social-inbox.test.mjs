@@ -999,6 +999,48 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.equal(db.forbidden.length, 0);
 });
 
+test("an owner edit cannot claim attendance the comment did not record", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const opened = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  await assert.rejects(
+    service.reviseComment("band-a", drafted.draftId, {
+      action: "edit", review: opened, reply: "Thanks, Casey! Glad you came out."
+    }, actor),
+    (error) => error.getStatus() === 400
+  );
+  assert.equal(db.replies.find((row) => row.id === drafted.draftId).body, opened.reply);
+  const saved = await service.reviseComment("band-a", drafted.draftId, {
+    action: "edit", review: opened, reply: "Thanks, Casey!"
+  }, actor);
+  const pending = await service.commentReview("band-a", actor.operatorId, saved.nextDraftId);
+  assert.equal(pending.reply, "Thanks, Casey!");
+  db.replies.find((row) => row.id === saved.nextDraftId).body = "Thanks for coming out tonight!";
+  const claimed = await service.commentReview("band-a", actor.operatorId, saved.nextDraftId);
+  assert.equal(claimed.reply, "Thanks for coming out tonight!");
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [saved.nextDraftId] }, actor, now, { reviewed: claimed }),
+    (error) => error.getStatus() === 409 && /attendance or watching/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  const attended = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the set. I was at the show Saturday."
+  }, actor, now);
+  const attendedDraft = await service.draftReply("band-a", attended.recordedId, actor, now);
+  const attendedReview = await service.commentReview("band-a", actor.operatorId, attendedDraft.draftId);
+  assert.match(attendedReview.reply, /Thanks for coming/);
+  assert.equal((await service.approveSelected(
+    "band-a", { draftIds: [attendedDraft.draftId] }, actor, now, { reviewed: attendedReview }
+  )).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a what-a compliment stays off the question path", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];

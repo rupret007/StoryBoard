@@ -59,6 +59,18 @@ export function socialInboxNegative(body: string): boolean {
   return NEGATIVE.test(body ?? "");
 }
 
+const ATTENDANCE_CLAIM = /\b(?:glad you came|glad you were in the room|thanks for coming(?: out)?|thank you for coming(?: out)?|came out|coming out|in the room|everyone who came|see you (?:at the show|there|tonight)|(?:you|they) attended)\b/i;
+const WATCHING_CLAIM = /\b(?:thanks for watching|thank you for watching|glad you watched)\b/i;
+
+/** An owner reply must not claim attendance or watching unless the recorded comment says so. */
+export function socialInboxReplyClaimsUnstatedAttendance(reply: string, comment: string): boolean {
+  const text = reply ?? "";
+  const source = comment ?? "";
+  if (!ATTENDED.test(source) && ATTENDANCE_CLAIM.test(text)) return true;
+  if (!WATCHED.test(source) && WATCHING_CLAIM.test(text)) return true;
+  return false;
+}
+
 type TopicRule = {
   label: string;
   ask: RegExp;

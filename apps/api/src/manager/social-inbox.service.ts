@@ -17,6 +17,7 @@ import {
   socialInboxApprovalNotice,
   socialInboxLocalExternalId,
   socialInboxOptedOut,
+  socialInboxReplyClaimsUnstatedAttendance,
   socialInboxSameAuthor,
   socialInboxSameLocalWording,
   socialInboxApprovalPayload,
@@ -232,6 +233,9 @@ export class SocialInboxService {
       const skip = change.action === "skip";
       const body = change.action === "edit" ? change.reply : "No reply. Skipped by the band owner.";
       if (!skip && body === review.reply) throw new BadRequestException("Change the reply before saving.");
+      if (!skip && socialInboxReplyClaimsUnstatedAttendance(body, item.body)) {
+        throw new BadRequestException("Check the wording for private or sensitive details before saving.");
+      }
       const removed = await tx.socialReplyDraft.deleteMany({
         where: { id: draftId, inboxItemId: item.id, approvalRequestId: null, status: { in: ["drafted", "pending_approval"] } }
       });
@@ -550,6 +554,9 @@ export class SocialInboxService {
           }
           if (/^Needs Jeff:/m.test(current.reply)) {
             throw new ConflictException("Add the missing facts or edit the reply before approving.");
+          }
+          if (recorded && socialInboxReplyClaimsUnstatedAttendance(current.reply, recorded.body)) {
+            throw new ConflictException("Edit the reply so it does not claim attendance or watching unless the comment says so.");
           }
         }
         for (const draft of selected) {

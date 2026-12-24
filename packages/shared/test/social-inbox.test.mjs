@@ -20,6 +20,7 @@ const {
   socialInboxApprovalPayload,
   socialInboxComplaint,
   socialInboxNegative,
+  socialInboxReplyClaimsUnstatedAttendance,
   socialInboxLocalExternalId,
   socialInboxSameAuthor,
   socialInboxSameLocalWording,
@@ -153,6 +154,16 @@ test("thanks drafts never assume attendance or viewing without the comment sayin
   });
   assert.equal(youtubePraise.body, "Thanks for the note.");
   assert.doesNotMatch(youtubePraise.body, /came|coming|watching|in the room/);
+});
+
+test("an owner reply cannot claim attendance or watching unless the comment says so", () => {
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks, Casey! Glad you came out.", "Loved the set"), true);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks for coming out tonight!", "Great show!"), true);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks for watching.", "Loved the set"), true);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks, Casey!", "Loved the set"), false);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks for coming.", "I was at the Riverside Hall show Saturday. Best night in ages!"), false);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks for watching.", "Just watched the Harbor Light live video three times in a row."), false);
+  assert.equal(socialInboxReplyClaimsUnstatedAttendance("Thanks for coming out.", "Just watched the Harbor Light live video three times in a row."), true);
 });
 
 test("a named song stays on hold without claiming or denying the catalog", () => {

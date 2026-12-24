@@ -565,7 +565,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       method: "POST", url: reviewPath + review.draftId + "/revise", headers: headers(who), payload: { review, ...patch }
     });
     const initialReview = (await readReview(reviewPath + nextId)).json();
-    const edit = { action: "edit", reply: "Thanks, Casey! Glad you came out." };
+    const edit = { action: "edit", reply: "Thanks, Casey!" };
     assert.equal((await revise(initialReview, edit, member.id)).statusCode, 403);
     assert.equal((await revise(initialReview, edit, otherOwner.id)).statusCode, 409);
     assert.equal((await revise({ ...initialReview, comment: "Something different" }, edit)).statusCode, 409);
@@ -573,7 +573,8 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       { ...edit, reply: "Not sure" }, { ...edit, reply: "Not  sure" }, { ...edit, reply: "Not\nsure" }, { ...edit, reply: "Possibly" }, { ...edit, reply: "ＴＢＤ" },
       { action: "skip", reply: "not allowed" }, { ...edit, approve: true },
       { action: "edit", reply: " " }, { action: "edit", reply: "x".repeat(1001) },
-      { action: "edit", reply: `Bearer ${token}` }, { action: "edit", reply: "Pay us $500." }
+      { action: "edit", reply: `Bearer ${token}` }, { action: "edit", reply: "Pay us $500." },
+      { action: "edit", reply: "Thanks, Casey! Glad you came out." }
     ]) {
       assert.equal((await revise(initialReview, invalid)).statusCode, 400);
     }

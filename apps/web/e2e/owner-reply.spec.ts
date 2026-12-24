@@ -119,10 +119,10 @@ test("a private Home alert opens one recorded comment and cannot approve a chang
   const dropped = await seed("night-three", "Great show!");
   await page.goto("/social/review/" + dropped);
   await page.getByRole("button", { name: "Edit reply" }).click();
-  await editor.fill("Thanks for coming out tonight!");
+  await editor.fill("Thanks, Casey!");
   await page.route("**/comment-review/*/revise", route => route.abort());
   await page.getByRole("button", { name: "Save and review" }).click();
-  await expect(page.getByLabel(/Your edit/)).toHaveValue("Thanks for coming out tonight!");
+  await expect(page.getByLabel(/Your edit/)).toHaveValue("Thanks, Casey!");
   await expect(decide).toHaveCount(0);
   await capture("unconfirmed");
   expect(approvals.filter(path => path.endsWith("/approve"))).toHaveLength(2);
