@@ -61,11 +61,14 @@ export function approvedOwnerReview(row: RecordedComment, operatorId: string): C
 export function ownerDecision(row: RecordedComment, operatorId: string): CommentReview | null {
   const ready = reviewableComment(row, operatorId);
   if (ready) return ready;
-  if (!row.ownerReviewOnly || row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
+  if (row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
   const [draft] = row.replies;
   const item = presentSocialInboxItem(row);
   if (!draft || draft.status !== "drafted" || draft.approvalRequestId !== null ||
       !item || item.manualReminder || item.redacted || [row.authorLabel, row.body].some(inboxTextRejected)) return null;
+  // After the owner has already decided, a later redraft is skip-only. The source changed.
+  // A leftover reply on a comment that now asks to stop is also skip-only.
+  if (!row.ownerReviewOnly && !(socialInboxOptedOut(item.body) && item.draft?.willReply)) return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: "", skipOnly: true

@@ -1111,6 +1111,42 @@ test("a greeting or how-compliment stays off the missing-fact question path", as
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a leftover reply stays skip-only when the comment now asks to stop", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const original = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(original.skipOnly, undefined);
+  db.items[0].body = "Please stop messaging me";
+  const held = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  assert.equal(held.comment, "Please stop messaging me");
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(alerts.reviews.some((row) => row.draftId === drafted.draftId), true);
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now, { reviewed: original }),
+    (error) => error.getStatus() === 409
+  );
+  const skipped = await service.reviseComment("band-a", drafted.draftId, { action: "skip", review: held }, actor);
+  assert.equal(skipped.nextDraftId, null);
+  const opted = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Please stop messaging me"
+  }, actor, now);
+  const skipDraft = await service.draftReply("band-a", opted.recordedId, actor, now);
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, skipDraft.draftId),
+    (error) => error.getStatus() === 404
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("owner review follows the current comment wording, not a stale spam label", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
