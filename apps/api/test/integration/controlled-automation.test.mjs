@@ -125,7 +125,7 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   const inbox = new SocialInboxService(prisma, audit, automation);
   const actor = { label: a.member.email, operatorId: a.member.id };
   const record = async (body, artistId = a.artistId, extra = {}) =>
-    (await inbox.recordItem(artistId, { platform: "instagram", kind: "comment", authorLabel: "Fan", body, ...extra }, actor)).recordedId;
+    (await inbox.recordItem(artistId, { platform: "instagram", kind: extra.kind ?? "dm", authorLabel: "Fan", body, ...extra }, actor)).recordedId;
 
   const uncertain = await band("uncertain-delivery");
   const owner = { label: uncertain.owner.email, operatorId: uncertain.owner.id };
@@ -194,6 +194,10 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId } }), 0);
 
   await automation.update(a.artistId, a.owner, { ...autoAll, socialRepliesDailyCap: 2 });
+  const commentHold = await record("Great show last night, thank you!", a.artistId, { kind: "comment" });
+  const heldComment = await inbox.autoReplyIfAllowed(a.artistId, commentHold, actor);
+  assert.deepEqual([heldComment.reason, heldComment.executed], ["owner_review", false]);
+  assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId } }), 0);
   const duplicate = await record("Thank you for a great show!");
   await client.socialReplyDraft.createMany({
     data: ["Thanks!", "Thank you!"].map((body) => ({ inboxItemId: duplicate, body, status: "drafted" }))

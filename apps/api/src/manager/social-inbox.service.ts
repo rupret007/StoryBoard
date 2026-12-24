@@ -60,10 +60,11 @@ export class SocialInboxService {
   ) {}
 
   /**
-   * Controlled Automation for one recorded comment or DM. Nothing happens unless
-   * social replies are on Auto within rules. Spam, trolls, opt-outs, money or
-   * booking asks, unknown facts, TikTok, Pause all, quiet hours, and the daily
-   * cap always hold for a person. The approval source key makes a retry a no-op.
+   * Controlled Automation for one recorded DM. Nothing happens unless
+   * social replies are on Auto within rules. Comments stay on owner review.
+   * Spam, trolls, opt-outs, money or booking asks, unknown facts, TikTok,
+   * Pause all, quiet hours, and the daily cap always hold for a person.
+   * The approval source key makes a retry a no-op.
    */
   async autoReplyIfAllowed(artistId: string, itemId: string, actor: { label: string; operatorId: string }, now = new Date()) {
     const none = (reason: string) => ({ itemId, decision: "require_approval" as const, reason, executed: false, changed: false });
@@ -79,6 +80,7 @@ export class SocialInboxService {
     if (!existing) throw new NotFoundException("Inbox item not found");
     const locked = (replies: { approvalRequestId: string | null; status: string }[]) =>
       replies.some((reply) => !isEditableSocialReply(reply));
+    if (existing.kind === "comment") return none("owner_review");
     if (existing.ownerReviewOnly || locked(existing.replies)) return none("already_reviewed");
     if (!existing.replies.some((reply) => reply.status === "drafted" || reply.status === "skipped")) {
       await this.draftReply(artistId, itemId, actor, now);
@@ -90,6 +92,7 @@ export class SocialInboxService {
         include: { replies: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] } }
       });
       if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
+      if (item.kind === "comment") return { decision: "require_approval" as const, reason: "owner_review", executed: false };
       if (item.ownerReviewOnly || locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
       const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
       const platform = item.platform as SocialPlatform;
@@ -146,7 +149,7 @@ export class SocialInboxService {
     const { settings } = await this.automation.settings(artistId);
     if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
     const open = await this.prisma.client.socialInboxItem.findMany({
-      where: { artistId, ownerReviewOnly: false, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
+      where: { artistId, kind: "dm", ownerReviewOnly: false, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
     });
     for (const { id } of open) {
