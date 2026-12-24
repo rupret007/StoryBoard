@@ -19,7 +19,7 @@ test("a Stalemate booking draft does not promise a look", () => {
 
 test("a vinyl question holds a release fact instead of inventing one", () => {
   assert.match(inbox, /label: "release"/);
-  assert.match(inbox, /vinyl\|cassette/);
+  assert.match(inbox, /any vinyl\|sell vinyl/);
 });
 
 test("merch, parking, and access questions hold a named missing fact", () => {

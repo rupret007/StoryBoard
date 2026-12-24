@@ -320,7 +320,14 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   for (const [message, fact] of [
     ["Do you sell shirts?", "merch"],
     ["Where is parking?", "parking"],
-    ["Is the venue wheelchair accessible?", "access"]
+    ["Is there parking?", "parking"],
+    ["Is the venue wheelchair accessible?", "access"],
+    ["Any vinyl?", "release"],
+    ["Do you sell vinyl?", "release"],
+    ["Parking?", "parking"],
+    ["Is it accessible?", "access"],
+    ["Is it 21+?", "age"],
+    ["21+?", "age"]
   ]) {
     const held = draftSocialInboxReply({
       voice: "unknown", triage: "question", platform: "facebook", message, confirmedFacts: ["Doors at seven."]
@@ -499,7 +506,12 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "When is your birthday?",
     "Are you free tonight to chat?",
     "Outdoor cats of Instagram",
-    "Children of the Night slaps"
+    "Children of the Night slaps",
+    "Great parking lot hang",
+    "The parking lot was packed",
+    "That vinyl crackle is perfect",
+    "This mix is accessible to everyone",
+    "21+ crowd energy"
   ]) {
     const draft = draftSocialInboxReply({
       voice: "unknown",
@@ -527,6 +539,14 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     ["What songs are you playing?", "setlist"],
     ["Who else is playing?", "lineup"],
     ["When is the show?", "date"],
+    ["Where is parking?", "parking"],
+    ["Parking?", "parking"],
+    ["Is the venue wheelchair accessible?", "access"],
+    ["Is it accessible?", "access"],
+    ["Any vinyl?", "release"],
+    ["Do you sell vinyl?", "release"],
+    ["Is it 21+?", "age"],
+    ["21+?", "age"],
     ["Do you have merch?", "merch"]
   ]) {
     const held = draftSocialInboxReply({
@@ -535,6 +555,12 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     assert.equal(held.needsJeff, true, message);
     assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`), message);
   }
+  const parkingOnFile = draftSocialInboxReply({
+    voice: "unknown", triage: "question", platform: "facebook",
+    message: "Where is parking?", confirmedFacts: ["Parking is behind the venue."]
+  });
+  assert.equal(parkingOnFile.needsJeff, false);
+  assert.match(parkingOnFile.body, /Parking is behind the venue/);
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {

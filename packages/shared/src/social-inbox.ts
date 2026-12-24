@@ -72,11 +72,11 @@ const TOPICS: TopicRule[] = [
   { label: "lineup", ask: /\b(?:line-?up|opener|support act|who else (?:is|are) (?:playing|opening|on))\b/i, specific: "place" },
   { label: "date", ask: /\b(?:what date|which date|when is (?:the |your )?(?:show|gig|concert|it)|when are you (?:playing|on)|availability|open dates?|what day|are you free to play|you free to play|are you free (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i, specific: "date" },
   { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled|still on|still happening|going ahead)|(?:cancelled|canceled|postponed|rescheduled|still on|still happening|going ahead)\b.{0,40}\b(?:show|gig|concert)s?|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow).{0,24}\bstill on|still on\b.{0,24}(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow))\b/i, specific: "date" },
-  { label: "release", ask: /\b(vinyl|cassette|cd release|new release|any chance of a .{0,40}release|when is the album)\b/i, specific: "none" },
+  { label: "release", ask: /(?:\bvinyl\?|\b(?:any vinyl|sell vinyl|have vinyl|got vinyl|on vinyl|is there vinyl|any chance of vinyl|vinyl (?:release|available|for sale|coming)|cassette|cd release|new release|any chance of a .{0,40}release|when is the album)\b)/i, specific: "none" },
   { label: "merch", ask: /\b(?:merch|hoodies?|t-?shirts?|(?:sell|buy|have|got|any) (?:any )?(?:shirts?|hoodies?))\b/i, specific: "none" },
-  { label: "parking", ask: /\b(parking|where (?:do|can) (?:we|i) park)\b/i, specific: "none" },
-  { label: "access", ask: /\b(wheelchair|accessible|accessibility|ada (?:accessible|access|compliant|seating))\b/i, specific: "none" },
-  { label: "age", ask: /\b(?:all ages|age limit|under 18|how old (?:do|must|should)|(?:bring|bringing) (?:the |your )?(?:kids|children|minors?)|(?:kids|children|minors?) (?:allowed|welcome)|are (?:kids|children|minors?) allowed)\b|\b(?:18|21)\+/i, specific: "none" },
+  { label: "parking", ask: /(?:\bparking\?|\b(?:is parking|any parking|parking (?:available|options?|info|pass|free)|where(?:'s| is| are)? parking|where (?:do|can|should) (?:we|i) park)\b)/i, specific: "none" },
+  { label: "access", ask: /(?:\b(?:accessible|accessibility)\?|\b(?:wheelchair|ada (?:accessible|access|compliant|seating)|is (?:it|this|that|the (?:venue|show|room|entrance)) accessible|(?:venue|show|room|entrance|doors?) .{0,24}(?:accessible|accessibility)|(?:accessible|accessibility) .{0,24}(?:venue|show|room|entrance))\b)/i, specific: "none" },
+  { label: "age", ask: /(?:\b(?:all ages|age limit|under 18|how old (?:do|must|should)|(?:bring|bringing) (?:the |your )?(?:kids|children|minors?)|(?:kids|children|minors?) (?:allowed|welcome)|are (?:kids|children|minors?) allowed)\b|(?:is (?:it|this|the show)|are you) (?:18|21)\+|(?:18|21)\+\?|\b(?:18|21)\+ (?:only|show|night|event|or))/i, specific: "none" },
   { label: "setlist", ask: /\b(?:setlist|set list|(?:what|which) songs (?:are|will|do|did) you)\b/i, specific: "none" },
   { label: "set length", ask: /\b(set length|how many songs|how long (?:is|was|'s) (?:the |your )?(?:set|show|gig|concert))\b/i, specific: "none" },
   { label: "guest list", ask: /\b(?:guest list|(?:bring|bringing|get|got) (?:a |my )?(?:plus[- ]?ones?|\+1s?)|plus[- ]?ones? (?:on|for) (?:the )?(?:guest )?list)\b/i, specific: "none" },
@@ -338,6 +338,10 @@ function extractSpecifics(message: string): string[] {
 
 function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.ask.test(fact)) return true;
+  if (topic.label === "parking" && /\b(?:parking|park)\b/i.test(fact)) return true;
+  if (topic.label === "release" && /\b(?:vinyl|cassette|release|album)\b/i.test(fact)) return true;
+  if (topic.label === "access" && /\b(?:wheelchair|accessible|accessibility)\b/i.test(fact)) return true;
+  if (topic.label === "age" && (/\b(?:all ages|under 18)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;
   if (topic.specific === "time" && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(fact)) return true;
   if (topic.specific === "money" && /\$\d/.test(fact)) return true;
   if (topic.specific === "date" && (new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}\\b`, "i").test(fact) || /\b\d{4}-\d{2}-\d{2}\b/.test(fact))) return true;
