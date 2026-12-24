@@ -866,6 +866,13 @@ test("a local re-paste that only changes case keeps the recorded reply", async (
   }, actor, now);
   assert.equal(later.possibleEdit, true);
   assert.notEqual(later.recordedId, first.recordedId);
+  db.items.find((item) => item.id === first.recordedId).needsReply = false;
+  db.items.find((item) => item.id === first.recordedId).triage = "spam";
+  const staleFlag = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set. One more?"
+  }, actor, now);
+  assert.equal(staleFlag.possibleEdit, true);
+  assert.notEqual(staleFlag.recordedId, first.recordedId);
   await service.recordItem("band-a", {
     platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Please stop replying to my comments. Not interested."
   }, actor, now);

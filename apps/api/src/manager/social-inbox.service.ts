@@ -381,14 +381,16 @@ export class SocialInboxService {
         const list = await this.listOn(tx, artistId, null, ctx);
         const siblings = existing ? [] : await tx.socialInboxItem.findMany({
           where: {
-            artistId, platform: parsed.platform, kind: parsed.kind, needsReply: true
+            artistId, platform: parsed.platform, kind: parsed.kind
           }
         });
-        const possibleEdit = siblings.some((row) =>
-          row.id !== recordedId
-          && socialInboxSameAuthor(row.authorLabel, parsed.authorLabel)
-          && row.body !== parsed.body
-        );
+        const possibleEdit = siblings.some((row) => {
+          const triage = classifySocialInbox(row.body);
+          return row.id !== recordedId
+            && triage !== "spam" && triage !== "troll"
+            && socialInboxSameAuthor(row.authorLabel, parsed.authorLabel)
+            && row.body !== parsed.body;
+        });
         return { ...list, recordedId, possibleEdit };
       });
     } catch (error) {
