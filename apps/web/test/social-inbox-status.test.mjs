@@ -57,4 +57,5 @@ test("a song play request is not treated as a booking", () => {
   assert.match(inbox, /PLAY_ASK/);
   assert.match(inbox, /socialInboxPlayRequest/);
   assert.doesNotMatch(inbox, /your rate\|can you play\|available to play/);
+  assert.doesNotMatch(inbox, /gig\|show\|festival/);
 });
