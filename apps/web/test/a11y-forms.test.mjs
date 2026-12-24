@@ -18,7 +18,7 @@ test("booking, campaign and task creation and pitch editing use programmatic lab
   assert.match(source(prospects), /<FormInput[^>]*label="City"/);
   assertWrappedLabels(prospects, [["{label}", "input"], ["Lead type", "select"], ["Research notes", "textarea"]]);
   const campaigns = "booking-campaigns/booking-campaigns-client.tsx";
-  assertWrappedLabels(campaigns, [["Campaign name", "input"], ["Start from template", "select"], ["Subject template", "input"], ["Email template", "textarea"]]);
+  assertWrappedLabels(campaigns, [["Campaign name", "input"], ["Start from template", "select"], ["Subject template", "input"], ["Email template", "textarea"], ["Home city", "input"], ["Genres (comma separated)", "input"], ["Venue capacity minimum", "input"], ["Venue capacity maximum", "input"], ["Short booking pitch", "textarea"]]);
   assert.match(source(campaigns), /<label[^>]*htmlFor="campaign-delivery">Delivery after approval<\/label>\s*<select id="campaign-delivery" aria-describedby="campaign-delivery-help"/);
   assert.match(source(campaigns), /<p id="campaign-delivery-help"/);
   assert.match(source(campaigns), /<textarea required aria-describedby="campaign-template-help"/);

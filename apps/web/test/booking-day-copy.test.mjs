@@ -89,6 +89,7 @@ function campaignClient(respond, overrides = {}) {
   mounted = mountComponent(BookingCampaignsClient);
   const props = {
     artistId: "example-band", accessState: "manage", campaignsLoaded: true, loadError: null,
+    bookingProfile: { profile: { genres: ["rock"] }, ready: true, missing: [] },
     initialCampaigns: [], qualifiedProspects: [], contacts: [], sprints: [], ...overrides
   };
   return () => mounted.render(props);
@@ -112,13 +113,57 @@ function campaignStatus(card) {
   return [status?.props.children].flat().filter((child) => typeof child === "string").join("");
 }
 
-test("a campaign with an incomplete booking profile points the operator to Band", async () => {
+function factsForm(tree) {
+  const root = elements(tree).find(({ type }) => typeof type === "function" && type.name === "BookingPitchFactsForm");
+  return root ? elements(root.type(root.props)) : [];
+}
+
+test("an incomplete booking profile asks for the missing facts on Pitch campaigns", () => {
+  const render = campaignClient(undefined, {
+    bookingProfile: { profile: null, ready: false, missing: ["home market", "at least one genre", "target capacity range", "booking pitch"] }
+  });
+  const tree = elements(render());
+  const form = factsForm(render());
+  const copy = form.flatMap(({ props }) => [props?.children].flat()).filter((child) => typeof child === "string").join(" ");
+  assertRecovery(copy, /Save the booking facts for this pitch/);
+  assert.match(copy, /your home city/);
+  assert.match(copy, /Save booking facts/);
+  assert.ok(tree.some(({ type, props }) => type === "h2" && props.children === "New campaign draft"));
+});
+
+test("a failed booking-profile load does not show a blank facts form", () => {
+  const render = campaignClient(undefined, { bookingProfile: null, profileLoadError: true });
+  assertRecovery(alertCopy(render()), /Could not load the booking facts for this band/);
+  assert.equal(factsForm(render()).length, 0);
+});
+
+test("an incomplete profile hides Request draft review until the facts are saved", () => {
+  const render = campaignClient(undefined, {
+    bookingProfile: { profile: null, ready: false, missing: ["home market", "at least one genre", "target capacity range", "booking pitch"] },
+    initialCampaigns: [{
+      id: "example-campaign", name: "Example run", status: "draft", deliveryMode: "draft_only",
+      recipients: [{ id: "example-recipient", status: "ready", prospect: { id: "example-hall", name: "Example Hall" } }]
+    }]
+  });
+  const card = campaignCard(render());
+  assert.equal(card.find(({ props }) => props?.["aria-label"] === "Request draft review for Example run"), undefined);
+  assertRecovery(campaignStatus(card), /Save the booking facts above, then request draft review/);
+});
+
+test("prepare still asks for the booking facts on this page", async () => {
   const render = campaignClient(async () => {
     throw { status: 400, message: "Complete the booking profile before continuing: home market." };
+  }, {
+    bookingProfile: { profile: { genres: ["rock"] }, ready: true, missing: [] },
+    initialCampaigns: [{
+      id: "example-campaign", name: "Example run", status: "draft", deliveryMode: "draft_only",
+      recipients: [{ id: "example-recipient", status: "ready", prospect: { id: "example-hall", name: "Example Hall" } }]
+    }]
   });
-  elements(render()).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  const card = campaignCard(render());
+  card.find(({ props }) => props?.["aria-label"] === "Request draft review for Example run").props.onClick();
   await new Promise(setImmediate);
-  assertRecovery(alertCopy(render()), /Open Band and complete your booking profile/);
+  assertRecovery(alertCopy(render()), /Save your home city, genre, venue size, and booking pitch on this page/);
 });
 
 test("a rejected send points to a fresh approval for only the rejected emails", () => {
