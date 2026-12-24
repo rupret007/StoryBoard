@@ -440,7 +440,10 @@ test("delivery history cannot be overwritten by a local approval or redraft", as
     await assert.rejects(service.approveSelected("band-a", { draftIds: [previous.id] }, actor, now),
       error => error.getStatus() === 409, status);
     await assert.rejects(service.draftReply("band-a", item.recordedId, actor, now),
-      error => error.getStatus() === 409, status);
+      error => {
+        if (status === "sent" || status === "pending_approval") assert.doesNotMatch(error.message, /Nothing was sent/);
+        return error.getStatus() === 409;
+      }, status);
     assert.equal(db.replies.length, 1);
     assert.equal(previous.status, status);
     assert.equal(db.approvals.length, 0);

@@ -573,7 +573,10 @@ export function presentSocialInboxItem(row: {
   const replies = [...(row.replies ?? [])].sort((a, b) =>
     b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
   // An abandoned draft must not hide a prior decision or evidence of delivery.
-  const latest = replies.find((reply) => !isEditableSocialReply(reply)) ?? replies[0] ?? null;
+  const latest = replies.find((reply) => reply.status === "failed")
+    ?? replies.find((reply) => reply.status === "sent")
+    ?? replies.find((reply) => !isEditableSocialReply(reply))
+    ?? replies[0] ?? null;
   let draft: SocialInboxDraftView | null = null;
   if (latest && SOCIAL_INBOX_REPLY_STATUSES.includes(latest.status as SocialInboxReplyStatus)) {
     const status = latest.status as SocialInboxReplyStatus;

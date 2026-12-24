@@ -211,6 +211,11 @@ test("a newer abandoned draft never hides the reviewed reply or an uncertain del
     authorLabel: "Guest", body: "Great show!", triage: "thanks", needsReply: true, receivedAt: new Date(0)
   };
   const leftover = { id: "abandoned", status: "drafted", body: "Old wording", createdAt: new Date(20), approvalRequestId: null };
+  const approved = { ...leftover, status: "approved", approvalRequestId: "approval" };
+  for (const status of ["failed", "sent"]) {
+    const earlier = { ...leftover, status, id: "earlier", createdAt: new Date(10) };
+    assert.equal(presentSocialInboxItem({ ...base, replies: [approved, earlier] }).draft.status, status);
+  }
   for (const status of ["sent", "approved", "pending_approval", "failed"]) {
     const previous = { id: "reviewed", status, body: "Thanks!", createdAt: new Date(10), approvalRequestId: status === "failed" ? null : "approval" };
     for (const replies of [[leftover, previous], [previous, leftover]]) {

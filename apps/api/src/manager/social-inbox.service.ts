@@ -295,6 +295,9 @@ export class SocialInboxService {
         if (item.replies.some((reply) => reply.status === "failed")) {
           throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
         }
+        if (item.replies.some((reply) => reply.status === "sent" || reply.status === "pending_approval")) {
+          throw new ConflictException("A reply has already been sent or submitted for review. Check the conversation.");
+        }
         const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
         const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
@@ -393,7 +396,7 @@ export class SocialInboxService {
           }
           if (replies.length === 1) continue;
           if (replies.some((reply) => !isEditableSocialReply(reply))) {
-            throw new ConflictException("This comment already has a reviewed reply. Nothing was sent.");
+            throw new ConflictException("This comment already has a reviewed reply. Check the conversation.");
           }
           throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
         }
