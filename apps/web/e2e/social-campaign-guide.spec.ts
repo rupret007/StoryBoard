@@ -189,7 +189,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await guide.getByRole("button", { name: "Save draft" }).click();
   await expect(guide).toContainText("Revision 2");
   await guide.getByText("Revision history (2)").press("Enter");
-  await expect(guide.getByText(/Revision 1 · Let’s pack the room/)).toBeVisible();
+  await expect(guide.getByText(/Revision 1 · Come hear us live/)).toBeVisible();
   await capture("success", saveButton);
   await first.press("ArrowRight");
   await expect(guide.getByRole("textbox")).toHaveValue("Instagram only");
