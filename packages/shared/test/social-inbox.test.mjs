@@ -367,6 +367,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(requests.needsJeff, true);
   assert.match(requests.body, /Needs Jeff: requests/);
   assert.doesNotMatch(requests.body, /Doors at seven|we take requests|we don't take requests/i);
+
+  const photos = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Can I take photos?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(photos.needsJeff, true);
+  assert.match(photos.body, /Needs Jeff: photos/);
+  assert.doesNotMatch(photos.body, /Doors at seven|photos are fine|you can film/i);
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {

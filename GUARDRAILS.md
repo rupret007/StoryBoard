@@ -87,6 +87,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “Can I get on the guest list?” drafted a generic holding line with no guest-list hold. Keep that question on hold unless a guest-list fact is on file. The shared social-inbox test covers the guest-list question against an unrelated door-time fact.
 - “Are you coming to Chicago?” did not hold a named city. Keep a coming-to city question on hold unless a fact names that city. The shared social-inbox test covers that question against an unrelated door-time fact.
 - “Do you take requests?” drafted a generic holding line with no request hold. Keep that question on hold unless a request fact is on file. The shared social-inbox test covers the request question against an unrelated door-time fact.
+- “Can I take photos?” drafted a generic holding line with no photo-policy hold. Keep that question on hold unless a photo fact is on file. The shared social-inbox test covers the photo question against an unrelated door-time fact.
 - A public booking comment that named a fee and a same-day yes must stay noncommittal. Keep the booking opener on date, room, and offer, and keep acceptance, availability, and deadline promises out of the draft. The shared social-inbox test covers the spring-festival $1,500 comment.
 
 ## Hey Duder

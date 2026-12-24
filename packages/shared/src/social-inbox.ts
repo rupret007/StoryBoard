@@ -80,7 +80,8 @@ const TOPICS: TopicRule[] = [
   { label: "setlist", ask: /\b(setlist|set list|what songs|which songs)\b/i, specific: "none" },
   { label: "set length", ask: /\b(how long|set length|how many songs)\b/i, specific: "none" },
   { label: "guest list", ask: /\b(guest list|plus[- ]?ones?|\+1s?)\b/i, specific: "none" },
-  { label: "requests", ask: /\b(take requests|song requests?|request a song)\b/i, specific: "none" }
+  { label: "requests", ask: /\b(take requests|song requests?|request a song)\b/i, specific: "none" },
+  { label: "photos", ask: /\b(take photos?|take pictures?|can i film|can we film|photography|photo policy)\b/i, specific: "none" }
 ];
 
 export class SocialInboxInputError extends Error {

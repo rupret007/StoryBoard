@@ -68,6 +68,11 @@ test("a song-request question holds a named missing fact", () => {
   assert.match(inbox, /take requests\|song requests/);
 });
 
+test("a photo question holds a named missing fact", () => {
+  assert.match(inbox, /label: "photos"/);
+  assert.match(inbox, /take photos\?\|take pictures\?/);
+});
+
 test("a song play request is not treated as a booking", () => {
   assert.match(inbox, /PLAY_ASK/);
   assert.match(inbox, /socialInboxPlayRequest/);
