@@ -252,6 +252,12 @@ test("only an owner can reopen a hand-edited comment and bulk selection stays di
   }
 });
 
+test("social inbox groups comment replies separately from DMs", () => {
+  const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
+  assert.match(card, /\["Comment replies", list\.items\.filter\(\(item\) => item\.kind === "comment"\)\]/);
+  assert.match(card, /\["DMs", list\.items\.filter\(\(item\) => item\.kind === "dm"\)\]/);
+});
+
 test("a drafted comment can still be redrafted without offering bulk Select", () => {
   const item = { ...list.items[1], kind: "comment", kindLabel: "Comment" };
   const draft = { ...item.draft, status: "drafted", approvalRequestId: null };

@@ -282,8 +282,15 @@ export function SocialInboxView({
             {list.truncated ? <p className="text-sm text-[var(--text-secondary)]">Older items are not in this digest.</p> : null}
             {list.emptyDetail ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{list.emptyDetail}</p> : null}
             {list.items.length > 0 ? (
-              <ul className="space-y-3" data-testid="social-inbox-items">
-                {list.items.map((item) => {
+              <div className="space-y-4" data-testid="social-inbox-items">
+                {([
+                  ["Comment replies", list.items.filter((item) => item.kind === "comment")],
+                  ["DMs", list.items.filter((item) => item.kind === "dm")]
+                ] as Array<[string, typeof list.items]>).map(([heading, rows]) => rows.length === 0 ? null : (
+                  <section key={heading} className="space-y-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">{heading}</h3>
+                    <ul className="space-y-3">
+                {rows.map((item) => {
                   const draft = item.draft;
                   const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft));
                   const canRedraft = Boolean(canManage && (
@@ -350,7 +357,10 @@ export function SocialInboxView({
                     </li>
                   );
                 })}
-              </ul>
+                    </ul>
+                  </section>
+                ))}
+              </div>
             ) : null}
             {canManage && selectable.length > 0 ? (
               <p className="text-sm text-[var(--text-secondary)]">{`${selectable.length} ${selectable.length === 1 ? "reply" : "replies"} selected. Approve stays in BandDuder.`}</p>
