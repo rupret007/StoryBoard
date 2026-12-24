@@ -8,7 +8,7 @@ const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../..
 
 test("age and photo questions hold 18+, kids, and camera asks", () => {
   assert.match(source, /label: "age"/);
-  assert.match(source, /under 18\|minors\?\|kids\|children/);
+  assert.ok(source.includes("under 18|how old (?:do|must|should)|(?:bring|bringing)"));
   assert.match(source, /\(\?:18\|21\)\\\+/);
   assert.match(source, /bring a camera\|use \(\?:a \|my \|our \)\?camera/);
 });
@@ -17,6 +17,6 @@ test("meet-and-greet, weather, and payment questions hold a named missing fact",
   assert.match(source, /label: "meet and greet"/);
   assert.match(source, /label: "weather"/);
   assert.match(source, /label: "payment"/);
-  assert.match(source, /rain or shine\|outdoors\?/);
+  assert.match(source, /rain or shine\|outdoor show/);
   assert.match(source, /cash only\|credit cards\?/);
 });

@@ -35,12 +35,12 @@ test("a named-night merch question does not reuse a generic merch fact", () => {
 
 test("a setlist question holds a named missing fact", () => {
   assert.match(inbox, /label: "setlist"/);
-  assert.match(inbox, /setlist\|set list\|what songs\|which songs/);
+  assert.match(inbox, /setlist\|set list\|\(\?:what\|which\) songs/);
 });
 
 test("an age question holds a named missing fact", () => {
   assert.match(inbox, /label: "age"/);
-  assert.match(inbox, /all ages\|age limit\|how old\|under 18\|minors\?\|kids\|children/);
+  assert.ok(inbox.includes("all ages|age limit|under 18|how old (?:do|must|should)"));
 });
 
 test("a set-length question holds a named missing fact", () => {
@@ -55,7 +55,8 @@ test("a booking draft stays noncommittal", () => {
 
 test("a guest-list question holds a named missing fact", () => {
   assert.match(inbox, /label: "guest list"/);
-  assert.match(inbox, /guest list\|plus/);
+  assert.match(inbox, /guest list/);
+  assert.match(inbox, /plus\[- \]\?ones/);
 });
 
 test("a coming-to city question holds a named place", () => {

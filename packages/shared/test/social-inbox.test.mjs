@@ -436,7 +436,20 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "Great cameras",
     "This song is still on repeat",
     "The weather was perfect last night",
-    "We are going ahead with dinner"
+    "We are going ahead with dinner",
+    "Where did you get that riff?",
+    "Where are you from?",
+    "How old is this song?",
+    "How old is the band?",
+    "Plus one for the encore",
+    "The kids went wild",
+    "Who else is in the band?",
+    "What songs got you started?",
+    "Which songs inspired you?",
+    "When is your birthday?",
+    "Are you free tonight to chat?",
+    "Outdoor cats of Instagram",
+    "Children of the Night slaps"
   ]) {
     const draft = draftSocialInboxReply({
       voice: "unknown",
@@ -457,6 +470,21 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   });
   assert.equal(stillOn.needsJeff, true);
   assert.match(stillOn.body, /Needs Jeff: show status/);
+  for (const [message, fact] of [
+    ["Where is the show?", "place"],
+    ["How old do I have to be?", "age"],
+    ["Can I bring a plus one?", "guest list"],
+    ["What songs are you playing?", "setlist"],
+    ["Who else is playing?", "lineup"],
+    ["When is the show?", "date"],
+    ["Do you have merch?", "merch"]
+  ]) {
+    const held = draftSocialInboxReply({
+      voice: "unknown", triage: "question", platform: "facebook", message, confirmedFacts: ["Doors at seven."]
+    });
+    assert.equal(held.needsJeff, true, message);
+    assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`), message);
+  }
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
