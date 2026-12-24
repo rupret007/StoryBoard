@@ -60,6 +60,16 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("What time are doors? I want a refund"), "unknown");
   assert.equal(classifySocialInbox("Was the sound terrible?"), "unknown");
   assert.equal(classifySocialInbox("What video is this?"), "question");
+  assert.equal(classifySocialInbox("What a show!"), "unknown");
+  assert.equal(classifySocialInbox("What a night!"), "unknown");
+  assert.equal(classifySocialInbox("What a great show"), "thanks");
+  assert.equal(classifySocialInbox("What time are doors?"), "question");
+  const compliment = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("What a show!"), platform: "instagram",
+    message: "What a show!", confirmedFacts: []
+  });
+  assert.equal(compliment.willReply, true);
+  assert.doesNotMatch(compliment.body, /That is not on file/);
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
   assert.ok(socialInboxPriority("booking", "dm", "date?") > socialInboxPriority("question", "dm", "what time?"));

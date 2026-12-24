@@ -999,6 +999,26 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a what-a compliment stays off the question path", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "What a show!"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const item = drafted.items.find((row) => row.id === recorded.recordedId);
+  assert.equal(item.triage, "unknown");
+  assert.equal(item.draft.willReply, true);
+  assert.doesNotMatch(item.draft.body, /That is not on file/);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(review.comment, "What a show!");
+  assert.doesNotMatch(review.reply, /That is not on file/);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("owner review follows the current comment wording, not a stale spam label", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
