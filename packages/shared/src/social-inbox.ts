@@ -424,6 +424,8 @@ function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.specific === "time" && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(fact)) return true;
   if (topic.specific === "money" && /\$\d/.test(fact)) return true;
   if (topic.specific === "date" && (new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}\\b`, "i").test(fact) || /\b\d{4}-\d{2}-\d{2}\b/.test(fact))) return true;
+  // A weekday answers a date ask only when the fact also names the show.
+  if (topic.label === "date" && WEEKDAY.test(fact) && /\b(?:show|gig|concert|play(?:ing)?|date|night)\b/i.test(fact)) return true;
   return false;
 }
 
