@@ -707,7 +707,8 @@ test("the digest sorts booking first, filters a category, and approvals do not s
   const items = [
     ["thanks", "comment", "Fan", "Thanks"],
     ["booking", "dm", "Room", "Can you play our venue?"],
-    ["question", "dm", "Fan", "What time?"]
+    ["question", "dm", "Fan", "What time?"],
+    ["unknown", "comment", "Riley", "Can I get a refund?"]
   ].map(([triage, kind, author, body], index) => presentSocialInboxItem({
     id: `item-${index}`,
     artistId: "band-a",
@@ -727,7 +728,7 @@ test("the digest sorts booking first, filters a category, and approvals do not s
     items,
     truncated: false
   });
-  assert.deepEqual(list.items.map((item) => item.triage), ["booking", "question", "thanks"]);
+  assert.deepEqual(list.items.map((item) => item.triage), ["booking", "question", "thanks", "unknown"]);
   assert.equal(list.autoRulesEnabled, false);
   assert.equal(list.sends, false);
   assert.equal(list.publishes, false);
@@ -735,7 +736,10 @@ test("the digest sorts booking first, filters a category, and approvals do not s
   assert.deepEqual(booking.items.map((item) => item.id), ["item-1"]);
   assert.match(booking.emptyDetail ?? "", /^$/);
   assert.match(presentSocialInboxList({ artistId: "band-a", voiceKey: "rad_dad", category: "spam", items, truncated: false }).emptyDetail, /No spam items/);
+  const unclear = presentSocialInboxList({ artistId: "band-a", voiceKey: "stalemate", category: "unknown", items, truncated: false });
+  assert.deepEqual(unclear.items.map((item) => item.body), ["Can I get a refund?"]);
   assert.equal(parseSocialInboxCategory("booking"), "booking");
+  assert.equal(parseSocialInboxCategory("unknown"), "unknown");
   assert.throws(() => parseSocialInboxCategory("posted"), /Nothing was sent/);
   assert.equal(socialInboxLocalExternalId({ platform: "tiktok", kind: "comment", authorLabel: "Fan", body: "Hello" }), socialInboxLocalExternalId({ platform: "tiktok", kind: "comment", authorLabel: " fan ", body: "hello" }));
 

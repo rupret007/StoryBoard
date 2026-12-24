@@ -250,6 +250,8 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
   assert.equal((await service.listInbox("band-a")).items.some((item) => item.authorLabel === "Private Room"), false);
   await assert.rejects(() => service.draftReply("band-a", other.recordedId, actor, now), (error) => error.getStatus() === 404);
   assert.equal((await service.listInbox("band-a", "booking")).items.every((item) => item.triage === "booking"), true);
+  assert.equal((await service.listInbox("band-a", "unknown")).items.every((item) => item.triage === "unknown"), true);
+  assert.equal((await service.listInbox("band-a", "unknown")).items.some((item) => item.body === "Loved the set, I want my money back."), true);
   await assert.rejects(() => service.listInbox("band-a", "posted"), (error) => error.getStatus() === 400);
   db.items[0].body = `secret ${token}`;
   const hidden = await service.listInbox("band-a");

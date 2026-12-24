@@ -9,6 +9,7 @@ const CATEGORIES: [SocialInboxCategory, string][] = [
   ["booking", "Booking"],
   ["question", "Question"],
   ["thanks", "Thanks"],
+  ["unknown", "Unclear"],
   ["troll", "Troll"],
   ["spam", "Spam"]
 ];

@@ -202,7 +202,9 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   assert.match(text(form), /drafts a local reply for review/);
   const card = readFileSync(new URL("../src/app/(app)/manager/social-inbox-card.tsx", import.meta.url), "utf8");
   assert.match(card, /kind: "comment"/);
+  assert.match(card, /\["unknown", "Unclear"\]/);
   assert.match(text(form), /Choose Comment for a public comment/);
+  assert.match(text(form), /Unclear/);
 });
 
 test("recording a changed comment from the same author warns that the earlier comment was kept", () => {

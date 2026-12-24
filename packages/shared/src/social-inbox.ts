@@ -17,7 +17,7 @@ export const SOCIAL_INBOX_APPROVAL_CAP = 20;
 
 export const SOCIAL_INBOX_TRIAGE = ["thanks", "question", "booking", "troll", "spam", "unknown"] as const;
 export type SocialInboxTriage = (typeof SOCIAL_INBOX_TRIAGE)[number];
-export const SOCIAL_INBOX_CATEGORIES = ["thanks", "question", "booking", "troll", "spam"] as const;
+export const SOCIAL_INBOX_CATEGORIES = ["thanks", "question", "booking", "troll", "spam", "unknown"] as const;
 export type SocialInboxCategory = (typeof SOCIAL_INBOX_CATEGORIES)[number];
 export const SOCIAL_INBOX_KINDS = ["comment", "dm"] as const;
 export type SocialInboxKind = (typeof SOCIAL_INBOX_KINDS)[number];
