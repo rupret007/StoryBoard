@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const promotion = readFileSync(join(root, "packages/shared/src/show-promotion.ts"), "utf8");
+const weekly = readFileSync(join(root, "packages/shared/src/social-weekly-plan.ts"), "utf8");
+
+test("thank-you steps thank the venue and do not title the step as thanking fans", () => {
+  assert.match(promotion, /title: "Thank the venue"/);
+  assert.match(weekly, /title: "Thank the venue"/);
+  assert.doesNotMatch(promotion, /Thank fans/);
+  assert.doesNotMatch(weekly, /Thank fans/);
+});

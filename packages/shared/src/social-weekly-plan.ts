@@ -40,7 +40,7 @@ const ARC: { key: ShowPromotionStepKey; title: string }[] = [
   { key: "announce", title: "Announce the show" },
   { key: "remind", title: "Share a week-of reminder" },
   { key: "day-of", title: "Share a day-of reminder" },
-  { key: "thank", title: "Thank fans and the venue" }
+  { key: "thank", title: "Thank the venue" }
 ];
 
 const METRIC_KEYS = [

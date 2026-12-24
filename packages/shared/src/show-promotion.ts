@@ -11,7 +11,7 @@ const steps = [
   { key: "announce", days: -25, title: "Announce the show", note: "Review the announcement and get the show listed." },
   { key: "remind", days: -5, title: "Share a week-of reminder", note: "Confirm the time and ticket link before sharing." },
   { key: "day-of", days: 0, title: "Share a day-of reminder", note: "Check doors and set time with the venue." },
-  { key: "thank", days: 1, title: "Thank fans and the venue", note: "Check that the show happened before using the thank-you draft. Do not claim attendance unless it is recorded." }
+  { key: "thank", days: 1, title: "Thank the venue", note: "Check that the show happened before using the thank-you draft. Do not claim attendance unless it is recorded." }
 ] as const;
 
 export type ShowPromotionStepKey = (typeof steps)[number]["key"];

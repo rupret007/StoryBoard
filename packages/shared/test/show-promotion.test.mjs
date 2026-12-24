@@ -76,6 +76,7 @@ test("the first useful step follows the venue calendar and a thank-you requires 
 test("a thank-you draft thanks the venue without inventing attendance", () => {
   const kit = buildShowPromotion(gig);
   const thank = kit.steps.find((step) => step.key === "thank");
+  assert.equal(thank.title, "Thank the venue");
   assert.equal(thank.note.includes("Do not claim attendance unless it is recorded."), true);
   for (const text of Object.values(thank.drafts)) {
     assert.match(text, /Example Hall/);
