@@ -110,7 +110,8 @@ export class SocialInboxService {
       const willReply = Boolean(draft && draft.status === "drafted" && !draft.body.startsWith("No reply."));
       const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
       // A later opt-out from the same recorded author must hold an earlier open draft.
-      if (await this.recordedAuthorOptedOut(tx, artistId, item)) flags.isOptedOut = true;
+      const authorOptedOut = await this.recordedAuthorOptedOut(tx, artistId, item);
+      if (authorOptedOut) flags.isOptedOut = true;
       // TikTok replies are manual reminders only.
       if (platform === "tiktok" || !PLATFORMS.includes(platform) || !KINDS.includes(item.kind as typeof KINDS[number])) flags.isUnclearIntent = true;
       const decision = await automation.decide(artistId, "social_replies", flags, now, [
@@ -121,6 +122,14 @@ export class SocialInboxService {
           inboxItemId: item.id, triage, reason: "multiple_replies", summary: "Held competing reply drafts for review."
         });
         return { decision: "require_approval" as const, reason: "multiple_replies", executed: false };
+      }
+      // Keep Auto from sending a draft that current facts or rules would not write.
+      if (decision.decision === "auto_execute" && draft && !authorOptedOut
+        && await this.staleUneditedCommentDraft(tx, artistId, item, draft.id)) {
+        await automation.recordHeld(tx, artistId, "social_replies", decision, {
+          inboxItemId: item.id, triage, reason: "stale_draft", summary: "Held an out-of-date reply for review."
+        });
+        return { decision: "require_approval" as const, reason: "stale_draft", executed: false };
       }
       if (decision.decision !== "auto_execute" || !draft) {
         await automation.recordHeld(tx, artistId, "social_replies", decision, {
@@ -551,6 +560,11 @@ export class SocialInboxService {
           if (draft.body.startsWith("No reply.")) continue;
           if (await this.recordedAuthorOptedOut(tx, artistId, draft.inboxItem)) {
             throw new ConflictException("This person asked for no more replies. Draft that reply again. Nothing was sent.");
+          }
+          if (draft.inboxItem.kind === "dm" && await this.staleUneditedCommentDraft(
+            tx, artistId, { ...draft.inboxItem, replies: [draft] }, draft.id
+          )) {
+            throw new ConflictException("This reply is out of date. Draft that reply again. Nothing was sent.");
           }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.

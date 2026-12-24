@@ -422,6 +422,10 @@ test("a second device cannot approve a revised reply by its old selection", asyn
   db.client.socialVoiceProfile.findUnique = async () => ({
     voiceKey: "stalemate", confirmedFacts: ["Doors at nine."]
   });
+  await assert.rejects(service.approveSelected("band-a", { draftIds: [a.draftId] }, actor, now),
+    error => error.getStatus() === 409 && /out of date/.test(error.message));
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies[0].status, "drafted");
   const b = await service.draftReply("band-a", item.recordedId, actor, new Date(+now + 1000));
   const after = db.replies[0].body;
   assert.notEqual(before, after);
@@ -1105,6 +1109,29 @@ test("a later opt-out keeps an earlier DM reply from that author from being appr
   }, actor, now);
   const otherBandDraft = await service.draftReply("band-b", otherBand.recordedId, actor, now);
   assert.equal((await service.approveSelected("band-b", { draftIds: [otherBandDraft.draftId] }, actor, now)).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
+});
+
+test("a DM draft that current rules would not write stays unapproved", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Riley", body: "Can I get a refund?"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  db.replies[0].body = "That is not on file.";
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /out of date/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies[0].status, "drafted");
+  const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const reply = redrafted.items.find((item) => item.id === recorded.recordedId).draft;
+  assert.match(reply.body, /Thanks for telling us/);
+  assert.doesNotMatch(reply.body, /^That is not on file\.$/);
+  assert.equal((await service.approveSelected("band-a", { draftIds: [redrafted.draftId] }, actor, now)).createdCount, 1);
   assert.equal(db.forbidden.length, 0);
 });
 

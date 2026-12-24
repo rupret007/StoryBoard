@@ -310,6 +310,25 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
     assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: laterDraft.json().draftId } })).status, "drafted");
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+    const staleGuest = await app.inject({
+      method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
+      payload: { platform: "facebook", kind: "dm", authorLabel: "Stale Guest", body: "Can I get a refund?" }
+    });
+    assert.equal(staleGuest.statusCode, 200, staleGuest.body);
+    const staleDraft = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${staleGuest.json().recordedId}/draft-reply`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(staleDraft.statusCode, 200, staleDraft.body);
+    await client.socialReplyDraft.update({
+      where: { id: staleDraft.json().draftId }, data: { body: "That is not on file." }
+    });
+    const heldStale = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [staleDraft.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(heldStale.statusCode, 409, heldStale.body);
+    assert.match(heldStale.body, /out of date/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
     const hiddenApprove = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [otherDraft.id] }, headers: headers(member.id)

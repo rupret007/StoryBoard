@@ -248,6 +248,17 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   assert.equal((await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: earlierThanks } })).status, "drafted");
   assert.equal(await autoRuns(a.artistId, "automation.social_reply.auto_sent"), 1);
 
+  const staleThanks = await record("Loved the bridge, thank you!", a.artistId, { authorLabel: "Stale Fan" });
+  await inbox.draftReply(a.artistId, staleThanks, actor);
+  await client.socialReplyDraft.updateMany({
+    where: { inboxItemId: staleThanks }, data: { body: "That is not on file." }
+  });
+  const heldStale = await inbox.autoReplyIfAllowed(a.artistId, staleThanks, actor);
+  assert.equal(heldStale.executed, false);
+  assert.equal(heldStale.reason, "stale_draft");
+  assert.equal((await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: staleThanks } })).status, "drafted");
+  assert.equal(await autoRuns(a.artistId, "automation.social_reply.auto_sent"), 1);
+
   // Daily cap of two: the second routine reply runs, the third holds.
   const second = await inbox.autoReplyIfAllowed(a.artistId, await record("Loved the set, thanks so much!"), actor);
   assert.equal(second.executed, true);
