@@ -227,3 +227,17 @@ test("only an owner can reopen a hand-edited comment and bulk selection stays di
     assert.equal(nodes.some(node => node.props?.["data-testid"] === "select-social-reply-" + draft.id), false);
   }
 });
+
+test("an owner can open one recorded comment from Social inbox without using bulk approval", () => {
+  const item = { ...list.items[1], kind: "comment", kindLabel: "Comment" };
+  const draft = { ...item.draft, status: "drafted", approvalRequestId: null };
+  const owner = elements(view({ isOwner: true, list: { ...list, items: [{ ...item, draft }] } }));
+  const member = elements(view({ isOwner: false, list: { ...list, items: [{ ...item, draft }] } }));
+  assert.equal(owner.some(node => node.props?.href === "/social/review/" + draft.id), true);
+  assert.equal(member.some(node => node.props?.href === "/social/review/" + draft.id), false);
+  const booking = elements(view({ isOwner: true }));
+  assert.equal(booking.some(node => node.props?.href === "/social/review/draft-thanks"), true);
+  assert.equal(booking.some(node => String(node.props?.href ?? "").includes("/social/review/draft-booking")), false);
+  const reviewPage = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/page.tsx", import.meta.url), "utf8");
+  assert.match(reviewPage, /provider account and original post have not been verified/);
+});

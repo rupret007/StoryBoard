@@ -301,8 +301,10 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
-                          {isOwner && draft.ownerReviewOnly && (draft.status === "pending_approval" || draft.status === "drafted") ? (
-                            <a className="sb-btn-secondary" href={`/social/review/${encodeURIComponent(draft.id)}`}>Owner review</a>
+                          {isOwner && draft && !draft.approvalRequestId && !item.manualReminder && !item.redacted
+                            && (draft.status === "drafted" || draft.status === "pending_approval")
+                            && (draft.ownerReviewOnly || (item.kind === "comment" && (item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)) ? (
+                            <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}
                           {draft.status === "failed" ? (
                             <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>
