@@ -660,6 +660,28 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(requests.body, /Needs Jeff: requests/);
   assert.doesNotMatch(requests.body, /Doors at seven|we take requests|we don't take requests/i);
 
+  const requestsOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Do you take requests?"),
+    platform: "facebook",
+    message: "Do you take requests?",
+    confirmedFacts: ["Requests are welcome."]
+  });
+  assert.equal(requestsOnFile.needsJeff, false);
+  assert.match(requestsOnFile.body, /Requests are welcome/);
+  assert.doesNotMatch(requestsOnFile.body, /Needs Jeff/);
+
+  const fridayRequests = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Do you take requests on Friday?"),
+    platform: "facebook",
+    message: "Do you take requests on Friday?",
+    confirmedFacts: ["Requests are welcome."]
+  });
+  assert.equal(fridayRequests.needsJeff, true);
+  assert.match(fridayRequests.body, /Needs Jeff: requests/);
+  assert.doesNotMatch(fridayRequests.body, /On file: Requests/);
+
   const photos = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
