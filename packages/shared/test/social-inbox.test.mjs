@@ -19,6 +19,7 @@ const {
   redactInboxText,
   socialInboxApprovalPayload,
   socialInboxLocalExternalId,
+  socialInboxOptedOut,
   socialInboxPriority,
   unknownSocialInboxFacts
 } = shared;
@@ -142,6 +143,22 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(stripped.body, /doors at seven/i);
   assert.doesNotMatch(stripped.body, /can't wait/i);
   assert.equal(unknownSocialInboxFacts("What time are doors?", ["Doors at seven."]).length, 0);
+});
+
+test("an opt-out comment gets no reply draft", () => {
+  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me"]) {
+    assert.equal(socialInboxOptedOut(message), true, message);
+    const draft = draftSocialInboxReply({
+      voice: "stalemate", triage: classifySocialInbox(message) === "thanks" ? "thanks" : "unknown",
+      platform: "instagram", message, confirmedFacts: []
+    });
+    assert.equal(draft.status, "skipped");
+    assert.equal(draft.willReply, false);
+    assert.match(draft.body, /asked for no more replies/);
+    assert.doesNotMatch(draft.body, /Thanks for the note|Glad you/);
+  }
+  assert.equal(socialInboxOptedOut("Don't stop believing"), false);
+  assert.equal(socialInboxOptedOut("Loved the set"), false);
 });
 
 test("spam and TikTok stay unsent reminders, and secrets stay out of the digest", () => {

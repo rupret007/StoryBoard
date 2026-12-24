@@ -38,6 +38,12 @@ const TROLL = /\b(you suck|worst band|this is trash|garbage band|you're trash|yo
 const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|can you play|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
 const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|can i)\b/i;
 const THANKS = /\b(thank you|thanks|thank|loved|love this|great show|great set|amazing set|killed it)\b/i;
+const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|remove me|please stop|stop (?:replying|messaging|contacting|emailing)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply)(?: me)?)\b/i;
+
+/** A fan asked this band to stop replying. Skipping one comment is a separate decision. */
+export function socialInboxOptedOut(body: string): boolean {
+  return OPT_OUT.test(body ?? "");
+}
 
 type TopicRule = {
   label: string;
@@ -392,9 +398,9 @@ export function draftSocialInboxReply(input: {
   const voice = input.voice === "stalemate" || input.voice === "rad_dad" || input.voice === "unknown" ? input.voice : "unknown";
   const manual = input.platform === "tiktok";
   const reminder = "Manual reminder. BandDuder does not reply on TikTok.";
-  if (input.triage === "spam" || input.triage === "troll") {
+  if (input.triage === "spam" || input.triage === "troll" || socialInboxOptedOut(input.message)) {
     return {
-      body: [input.triage === "spam" ? "No reply. Marked as spam." : "No reply. Marked as troll.", manual ? reminder : null].filter((line) => line != null).join("\n"),
+      body: [input.triage === "spam" ? "No reply. Marked as spam." : input.triage === "troll" ? "No reply. Marked as troll." : "No reply. This person asked for no more replies.", manual ? reminder : null].filter((line) => line != null).join("\n"),
       needsJeff: false,
       unknownFacts: [],
       status: "skipped",
