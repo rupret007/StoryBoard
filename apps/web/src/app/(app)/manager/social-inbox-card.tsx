@@ -357,6 +357,7 @@ export function SocialInboxView({
                             </p>
                           ) : null}
                           {isOwner && draft && !draft.approvalRequestId && !item.manualReminder && !item.redacted
+                            && !draft.body.includes("[hidden]")
                             && (draft.status === "drafted" || draft.status === "pending_approval")
                             && (draft.ownerReviewOnly || (item.kind === "comment" && draft.willReply))) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>

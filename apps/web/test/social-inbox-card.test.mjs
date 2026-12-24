@@ -367,6 +367,21 @@ test("an owner can open one recorded comment from Social inbox without using bul
   assert.match(reviewPage, /does not identify the provider account or prove delivery/);
 });
 
+test("a hidden reply draft stays off owner review", () => {
+  const item = {
+    ...list.items[1],
+    id: "item-hidden-reply",
+    draft: {
+      ...list.items[1].draft,
+      id: "draft-hidden-reply",
+      body: "[hidden]"
+    }
+  };
+  const owner = elements(view({ isOwner: true, list: { ...list, items: [item] } }));
+  assert.equal(owner.some(node => node.props?.href === "/social/review/draft-hidden-reply"), false);
+  assert.equal(owner.some(node => node.props?.["data-testid"] === "draft-social-reply-" + item.id), true);
+});
+
 test("an owner can review a complaint comment and bulk approval stays off that path", () => {
   const item = {
     ...list.items[1],
