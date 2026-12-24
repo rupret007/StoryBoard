@@ -72,7 +72,7 @@ const list = {
       sends: false,
       draft: {
         id: "draft-thanks",
-        body: "Glad you came.",
+        body: "Thanks for the note.",
         status: "drafted",
         statusLabel: "Draft",
         needsJeff: false,
@@ -101,7 +101,7 @@ const radList = {
     draft: {
       ...list.items[1].draft,
       id: "draft-rad",
-      body: "Glad you were in the room."
+      body: "Thanks for the note."
     }
   }]
 };
@@ -152,8 +152,8 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
   assert.match(text(stale), /Needs Jeff/);
   assert.match(text(stale), /June 12/);
   assert.match(text(rad), /Crowd-first and energetic/);
-  assert.match(text(rad), /Glad you were in the room/);
-  assert.doesNotMatch(text(stale), /singalong|Rad Dad|Glad you were in the room/);
+  assert.match(text(rad), /Thanks for the note/);
+  assert.doesNotMatch(text(stale), /singalong|Rad Dad|Crowd-first/);
   assert.doesNotMatch(text(rad), /We'll look|Stalemate|Example Hall/);
   assert.match(text(stale), /Nothing is sent/);
   assert.match(text(stale), /Standing auto-rules are off/);
