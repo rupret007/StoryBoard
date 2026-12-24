@@ -764,4 +764,23 @@ test("an owner cannot save an ambiguous or payment-promise reply", async () => {
   assert.doesNotMatch(paid.review.reply, /\$|we(?:'|’)ll pay|payment sent/i);
   assert.equal(paid.db.approvals.length, 0);
   assert.equal(paid.db.forbidden.length, 0);
+
+  const priced = memory();
+  priced.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  priced.client.socialVoiceProfile.findUnique = async () => ({
+    voiceKey: "stalemate", confirmedFacts: ["Tickets are $15."]
+  });
+  const pricedService = serviceFor(priced);
+  const asked = await pricedService.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "How much are tickets?"
+  }, actor, now);
+  const pricedDraft = await pricedService.draftReply("band-a", asked.recordedId, actor, now);
+  const pricedReview = await pricedService.commentReview("band-a", actor.operatorId, pricedDraft.draftId);
+  assert.equal(pricedReview.skipOnly, undefined);
+  assert.match(pricedReview.reply, /\$15/);
+  const pricedEdit = await pricedService.reviseComment("band-a", pricedDraft.draftId, {
+    action: "edit", review: pricedReview, reply: "Tickets are $15."
+  }, actor);
+  assert.equal((await pricedService.commentReview("band-a", actor.operatorId, pricedEdit.nextDraftId)).reply, "Tickets are $15.");
+  assert.equal(priced.approvals.length, 0);
 });
