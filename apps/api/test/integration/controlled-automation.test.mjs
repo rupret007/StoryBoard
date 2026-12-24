@@ -171,6 +171,22 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   assert.equal((await inbox.autoReplyIfAllowed(manual.artistId, edit.itemId, author)).executed, false);
   assert.equal(await client.approvalRequest.count({ where: { artistId: manual.artistId } }), 0);
 
+  for (const body of ["What time are doors?", "Can you play our venue on June 12?", "Terrible sound", "Hello"]) {
+    await inbox.recordItem(manual.artistId, {
+      platform: "instagram", kind: "comment", authorLabel: "Guest", body, externalId: "edited"
+    }, author);
+    await inbox.draftReply(manual.artistId, edit.itemId, author);
+    const fresh = await inbox.draftReply(manual.artistId, edit.itemId, author);
+    const held = await inbox.commentReview(manual.artistId, author.operatorId, fresh.draftId);
+    assert.equal(held.skipOnly, true, body);
+    assert.equal(held.reply, "");
+    await assert.rejects(inbox.reviseComment(manual.artistId, fresh.draftId,
+      { action: "edit", review: held, reply: "Thanks!" }, author), error => error.getStatus() === 409);
+    await inbox.reviseComment(manual.artistId, fresh.draftId, { action: "skip", review: held }, author);
+    assert.equal((await inbox.autoReplyIfAllowed(manual.artistId, edit.itemId, author)).executed, false);
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId: manual.artistId } }), 0);
+
   const thanksId = await record("Great show last night, thank you!");
   const idle = await inbox.autoReplyIfAllowed(a.artistId, thanksId, actor);
   assert.deepEqual([idle.decision, idle.executed], ["require_approval", false], "the default never auto-replies");

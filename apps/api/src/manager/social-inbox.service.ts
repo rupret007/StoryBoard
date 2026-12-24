@@ -29,7 +29,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
-import { parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
+import { ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -166,7 +166,7 @@ export class SocialInboxService {
       const row = await tx.socialInboxItem.findFirst({
         where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
       });
-      const candidate = row && reviewableComment(row, operatorId);
+      const candidate = row && ownerDecision(row, operatorId);
       if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
       return candidate;
     });
@@ -182,7 +182,7 @@ export class SocialInboxService {
       const item = await tx.socialInboxItem.findFirst({
         where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
       });
-      const review = item && reviewableComment(item, actor.operatorId);
+      const review = item && (change.action === "skip" ? ownerDecision : reviewableComment)(item, actor.operatorId);
       if (!item || !review || review.draftId !== draftId || !matchesCommentReview(review, change.review)) {
         throw new ConflictException("This reply has changed. Check Social inbox.");
       }
@@ -352,7 +352,7 @@ export class SocialInboxService {
         if (!PLATFORMS.includes(item.platform as typeof PLATFORMS[number]) || !KINDS.includes(item.kind as typeof KINDS[number])) {
           throw new BadRequestException("This inbox item could not be read. Nothing was sent.");
         }
-        if (item.ownerReviewOnly && item.replies.length) {
+        if (item.ownerReviewOnly && item.replies.some(reply => reply.status !== "drafted" || reply.approvalRequestId !== null)) {
           throw new ConflictException("The owner already edited or skipped this comment.");
         }
         if (item.replies.some((reply) => reply.status === "failed")) {

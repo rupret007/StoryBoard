@@ -311,7 +311,7 @@ export function SocialInboxView({
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
                       {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
-                      {canManage && (!draft || canCheck) ? (
+                      {canManage && (!draft || canCheck || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)) ? (
                         <button
                           type="button"
                           className="sb-btn-secondary mt-3 min-h-11"

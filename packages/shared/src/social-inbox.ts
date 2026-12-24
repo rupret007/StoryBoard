@@ -664,6 +664,7 @@ export function socialInboxApprovalNotice(): string {
 
 /** A decision on recorded text only. No provider identity or execution authority. */
 export type CommentReview = {
+  skipOnly?: true;
   artistId: string;
   operatorId: string;
   itemId: string;

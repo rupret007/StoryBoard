@@ -42,6 +42,21 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   };
 }
 
+/** A changed source can require human follow-up. Never turn its internal note into reply copy. */
+export function ownerDecision(row: RecordedComment, operatorId: string): CommentReview | null {
+  const ready = reviewableComment(row, operatorId);
+  if (ready) return ready;
+  if (!row.ownerReviewOnly || row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
+  const [draft] = row.replies;
+  const item = presentSocialInboxItem(row);
+  if (!draft || draft.status !== "drafted" || draft.approvalRequestId !== null ||
+      !item || item.manualReminder || item.redacted || [row.authorLabel, row.body].some(inboxTextRejected)) return null;
+  return {
+    artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
+    platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: "", skipOnly: true
+  };
+}
+
 export function matchesCommentReview(current: CommentReview, raw: unknown) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   const input = raw as Record<string, unknown>;

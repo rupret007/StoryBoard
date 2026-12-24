@@ -17,6 +17,7 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
   const request = scopedApiFetch(review.artistId);
 
   async function decide() {
+    if (review.skipOnly && state !== "skip") return;
     if (busy || (state !== "open" && state !== "edit" && state !== "skip")) return;
     setBusy(true);
     setError("");
@@ -53,7 +54,9 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
   const complete = state === "saved" || state === "skipped" || state === "uncertain";
   return (
     <div className="mt-2 space-y-3">
-      {state === "edit" ? (
+      {review.skipOnly ? (
+        <p className="text-sm">This comment changed and needs a personal response or more information. You can skip it or draft again from Social inbox.</p>
+      ) : state === "edit" ? (
         <>
           <textarea aria-label="Edit your reply" className="sb-input resize-y" rows={4} maxLength={1000}
             value={words} disabled={busy} onChange={(event) => { setWords(event.target.value); setError(""); }} />
@@ -69,17 +72,19 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
           <p role="alert" className="text-sm">Couldn’t confirm this decision. Check the current reply in Social inbox before deciding again.</p>
         ) : (
           <>
-            {state === "open" ? (
+            {state === "open" && !review.skipOnly ? (
               <p className="text-sm text-[var(--text-secondary)]">Saves your decision in BandDuder only. The original post and account haven’t been verified.</p>
             ) : state === "skip" ? (
               <p className="text-sm">Close this comment without replying? This also stops automatic replies for this comment.</p>
             ) : null}
-            <button type="button" className="sb-btn-primary w-full"
+            {review.skipOnly && state === "open" ? (
+              <button type="button" className="sb-btn-secondary w-full" onClick={() => setState("skip")}>Skip reply</button>
+            ) : <button type="button" className="sb-btn-primary w-full"
               disabled={busy || (state === "edit" && (!words.trim() || words.trim() === review.reply))}
               onClick={() => void decide()}>
               {busy ? "Saving…" : state === "open" ? "Approve this reply" : state === "edit" ? "Save and review" : "Confirm skip"}
-            </button>
-            {state === "open" ? (
+            </button>}
+            {state === "open" ? review.skipOnly ? null : (
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setState("edit")}>Edit reply</button>
                 <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setState("skip")}>Skip reply</button>
