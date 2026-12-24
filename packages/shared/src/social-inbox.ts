@@ -660,7 +660,8 @@ export function draftSocialInboxReply(input: {
 }
 
 export function socialInboxDraftFlags(body: string): { needsJeff: boolean; unknownFacts: string[] } {
-  const note = /^\s*Needs\s+Jeff\s*:(.*)$/im.exec(body);
+  // A merged owner edit can keep the internal note after other words on the same line.
+  const note = /Needs\s+Jeff\s*:(.*)$/im.exec(body);
   if (!note) return { needsJeff: false, unknownFacts: [] };
   const unknownFacts = note[1]!.split(" · ").map((row) => row.trim()).filter(Boolean);
   return { needsJeff: true, unknownFacts };

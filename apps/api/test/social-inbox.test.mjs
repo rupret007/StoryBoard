@@ -1767,6 +1767,21 @@ test("indented internal notes block an owner approval until removed", async () =
   assert.deepEqual(db.forbidden, []);
 });
 
+test("a same-line internal note blocks an owner approval until removed", async () => {
+  const { db, service, review, read, revise, approve } = await ownerFixture("What time are doors?");
+  const edit = await revise(review, { action: "edit", reply: "That is not on file. Needs Jeff: doors" });
+  const held = await read(edit.nextDraftId);
+  const listed = (await service.listInbox("band-a")).items[0].draft;
+  assert.equal(held.reply, "That is not on file. Needs Jeff: doors");
+  assert.equal(held.skipOnly, undefined);
+  assert.equal(listed.needsJeff, true);
+  await assert.rejects(approve(held), error => error.getStatus() === 409 && /missing facts/.test(error.message));
+  assert.equal(db.approvals.length, 0);
+  const clean = await revise(held, { action: "edit", reply: "Doors at seven." });
+  assert.equal((await approve(await read(clean.nextDraftId))).createdCount, 1);
+  assert.deepEqual(db.forbidden, []);
+});
+
 test("a source key alone cannot replace delivery evidence or certify changed wording", async () => {
   const { db, service, review, approve } = await ownerFixture();
   const [raw] = db.replies;

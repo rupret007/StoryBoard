@@ -499,3 +499,11 @@ test("the phone offers edit and skip but no approval for indented internal notes
   assert.match(text(tree), /Skip reply/);
   assert.doesNotMatch(text(tree), /Approve this reply/);
 });
+
+test("the phone offers edit and skip but no approval for a same-line internal note", () => {
+  const tree = decisionView("That is not on file. Needs Jeff: doors")();
+  assert.match(text(tree), /Edit the reply to remove missing-fact notes/);
+  assert.match(text(tree), /Edit reply/);
+  assert.match(text(tree), /Skip reply/);
+  assert.doesNotMatch(text(tree), /Approve this reply/);
+});

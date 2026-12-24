@@ -1510,4 +1510,5 @@ test("the digest recognizes indented and empty internal notes but not ordinary p
   }
   assert.equal(shared.socialInboxDraftFlags("Check back.\n Needs Jeff:").needsJeff, true);
   assert.equal(shared.socialInboxDraftFlags("The club needs Jeff to check.").needsJeff, false);
+  assert.deepEqual(shared.socialInboxDraftFlags("That is not on file. Needs Jeff: doors"), { needsJeff: true, unknownFacts: ["doors"] });
 });
