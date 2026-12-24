@@ -349,7 +349,7 @@ export function buildSocialWeeklyPlan(input: {
   const showIds = new Set<string>();
 
   for (const show of input.shows) {
-    if (show.artistId !== input.artistId || show.type !== "gig" || show.status !== "confirmed") continue;
+    if (show.artistId !== input.artistId || show.type !== "gig" || !["confirmed", "completed"].includes(show.status)) continue;
     if (!SAFE_ID.test(show.id)) continue;
     const day = showDay(show, week.timeZone);
     const title = plain(show.title, 80);
@@ -357,6 +357,7 @@ export function buildSocialWeeklyPlan(input: {
     const place = plain(show.locationName ?? "", 80) || "the room";
     const when = bandDayLabel(day);
     for (const step of ARC) {
+      if (step.key === "thank" ? show.status !== "completed" : show.status !== "confirmed") continue;
       const dueOn = showPromotionDeadline(day, step.key);
       if (dueOn < week.weekStart || dueOn > week.weekEnd) continue;
       showIds.add(show.id);
@@ -365,7 +366,7 @@ export function buildSocialWeeklyPlan(input: {
         kind: "promo_arc",
         step: step.key,
         title: `${step.title} - ${title}`,
-        detail: `${bandDayLabel(dueOn)} at ${place}. Confirmed show. Draft only.`,
+        detail: `${bandDayLabel(dueOn)} at ${place}. ${show.status === "completed" ? "Completed show" : "Confirmed show"}. Draft only.`,
         idea: safeIdea(voiceKey, promoIdea(voiceKey, step.key, place, when)),
         eventId: show.id,
         assetId: null,

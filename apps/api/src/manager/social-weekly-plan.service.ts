@@ -602,7 +602,7 @@ export class SocialWeeklyPlanService {
     const to = new Date(`${bandAddDays(week.weekEnd, 40)}T00:00:00.000Z`);
     const [shows, assets] = await Promise.all([
       db.bandEvent.findMany({
-        where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: from, lt: to } },
+        where: { artistId, type: "gig", status: { in: ["confirmed", "completed"] }, startsAt: { gte: from, lt: to } },
         orderBy: [{ startsAt: "asc" }, { id: "asc" }],
         select: SHOW_SELECT
       }),
