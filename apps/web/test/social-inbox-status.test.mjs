@@ -27,3 +27,8 @@ test("merch, parking, and access questions hold a named missing fact", () => {
   assert.match(inbox, /label: "parking"/);
   assert.match(inbox, /label: "access"/);
 });
+
+test("a named-night merch question does not reuse a generic merch fact", () => {
+  assert.match(inbox, /if \(!factCovers\(topic, fact\)\) return false;\n  return factCoversWhen\(fact, message, excludeNames\);/);
+  assert.doesNotMatch(inbox, /topic\.specific === "none" \|\| factCoversWhen/);
+});

@@ -256,6 +256,27 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
     assert.match(held.body, new RegExp(`Needs Jeff: ${fact}`));
     assert.doesNotMatch(held.body, /Doors at seven/);
   }
+
+  const fridayMerch = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Do you sell shirts on Friday?",
+    confirmedFacts: ["We sell shirts."]
+  });
+  assert.equal(fridayMerch.needsJeff, true);
+  assert.match(fridayMerch.body, /Needs Jeff: merch/);
+  assert.doesNotMatch(fridayMerch.body, /On file: We sell shirts/);
+
+  const fridayMerchOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Do you sell shirts on Friday?",
+    confirmedFacts: ["Friday merch: shirts."]
+  });
+  assert.equal(fridayMerchOnFile.needsJeff, false);
+  assert.match(fridayMerchOnFile.body, /Friday merch: shirts/);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {

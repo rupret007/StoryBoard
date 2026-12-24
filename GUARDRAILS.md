@@ -77,6 +77,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “Is Friday’s show cancelled?” drafted a generic holding line with no show-status hold. Keep a named-night cancellation question on hold unless a fact names that night. The shared social-inbox test covers a generic confirmed-show fact and a matching Friday status fact.
 - “Any chance of a vinyl release?” drafted a generic holding line with no release hold. Keep that question on hold unless a release fact is on file. The shared social-inbox test covers the vinyl question against an unrelated door-time fact.
 - Merch, parking, and accessibility questions drafted a generic holding line with no named missing fact. Keep those questions on hold unless a matching fact is on file. The shared social-inbox test covers shirts, parking, and wheelchair access against an unrelated door-time fact.
+- A generic merch fact answered “Do you sell shirts on Friday?” Keep a named night or room on hold for merch, parking, access, age, and release questions unless the fact names that night or room. The shared social-inbox test covers a Friday shirt question against a generic merch fact and a matching Friday merch fact.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.
