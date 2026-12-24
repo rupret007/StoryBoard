@@ -914,3 +914,32 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
+
+test("a redraft uses the current comment wording, not a stale triage label", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Can I get a refund?"
+  }, actor, now);
+  await service.draftReply("band-a", recorded.recordedId, actor, now);
+  db.items[0].triage = "question";
+  db.replies[0].body = "That is not on file.";
+  const replayed = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Can I get a refund?"
+  }, actor, now);
+  assert.equal(replayed.recordedId, recorded.recordedId);
+  assert.equal(replayed.items.find((row) => row.id === recorded.recordedId).triage, "unknown");
+  assert.equal(db.replies[0].body, "That is not on file.");
+  const redrafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const item = redrafted.items.find((row) => row.id === recorded.recordedId);
+  assert.equal(item.triage, "unknown");
+  assert.match(item.draft.body, /Thanks for telling us/);
+  assert.doesNotMatch(item.draft.body, /^That is not on file\.$/);
+  assert.equal((await service.listInbox("band-a", "unknown")).items.some((row) => row.id === recorded.recordedId), true);
+  const review = await service.commentReview("band-a", actor.operatorId, redrafted.draftId);
+  assert.match(review.reply, /Thanks for telling us/);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});

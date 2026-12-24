@@ -98,7 +98,15 @@ export class SocialInboxService {
       if (item.ownerReviewOnly || locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
       const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
       const platform = item.platform as SocialPlatform;
-      const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
+      // Auto holds must follow the current message, not a stored label that can lag a later classify rule.
+      const triage = classifySocialInbox(item.body);
+      const needsReply = triage !== "spam" && triage !== "troll";
+      if (item.triage !== triage || item.needsReply !== needsReply) {
+        await tx.socialInboxItem.update({
+          where: { id: item.id },
+          data: { triage, needsReply }
+        });
+      }
       const willReply = Boolean(draft && draft.status === "drafted" && !draft.body.startsWith("No reply."));
       const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
       // TikTok replies are manual reminders only.
@@ -291,6 +299,14 @@ export class SocialInboxService {
             : socialInboxSameLocalWording(existing, parsed);
           recordedId = existing.id;
           if (locked || sameText) {
+            if (!locked && sameText && (existing.triage !== triage || existing.needsReply !== needsReply)) {
+              await tx.socialInboxItem.update({
+                where: { id: existing.id },
+                data: { triage, needsReply }
+              });
+              existing.triage = triage;
+              existing.needsReply = needsReply;
+            }
             await this.audit.log({
               artistId,
               aggregateType: "SocialInboxItem",
@@ -382,7 +398,15 @@ export class SocialInboxService {
         }
         const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
-        const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
+        // Draft from the current comment text. A stored label can lag a later classify rule.
+        const triage = classifySocialInbox(item.body);
+        const needsReply = triage !== "spam" && triage !== "troll";
+        if (item.triage !== triage || item.needsReply !== needsReply) {
+          await tx.socialInboxItem.update({
+            where: { id: item.id },
+            data: { triage, needsReply }
+          });
+        }
         const sameAuthor = await tx.socialInboxItem.findMany({
           where: { artistId, platform: item.platform },
           select: { id: true, body: true, authorLabel: true }
