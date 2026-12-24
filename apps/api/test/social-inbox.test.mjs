@@ -998,6 +998,18 @@ test("a comment that only says stop stays on owner review", async () => {
   const spoilersSendReply = spoilersSendDraft.items.find((item) => item.id === spoilersSend.recordedId).draft;
   assert.equal(spoilersSendReply.willReply, true);
   assert.doesNotMatch(spoilersSendReply.body, /asked for no more replies/);
+  const stopResponding = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Blair", body: "Don't respond to me"
+  }, actor, now);
+  const stopRespondingDraft = await service.draftReply("band-a", stopResponding.recordedId, actor, now);
+  assert.equal(stopRespondingDraft.items.find((item) => item.id === stopResponding.recordedId).draft.status, "skipped");
+  const spoilersRespond = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Remy", body: "Don't respond with spoilers"
+  }, actor, now);
+  const spoilersRespondDraft = await service.draftReply("band-a", spoilersRespond.recordedId, actor, now);
+  const spoilersRespondReply = spoilersRespondDraft.items.find((item) => item.id === spoilersRespond.recordedId).draft;
+  assert.equal(spoilersRespondReply.willReply, true);
+  assert.doesNotMatch(spoilersRespondReply.body, /asked for no more replies/);
   const opted = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Please stop replying to my comments. Not interested."
   }, actor, now);

@@ -673,7 +673,7 @@ test("a negative comment draft holds without dismissing the fan", () => {
 });
 
 test("an opt-out comment gets no reply draft", () => {
-  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment", "Please stop DMing me", "Never contact me again", "No more replies", "Stop sending me messages", "Please stop texting me", "Don't send me messages", "Don't text me", "No more texts"]) {
+  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment", "Please stop DMing me", "Never contact me again", "No more replies", "Stop sending me messages", "Please stop texting me", "Don't send me messages", "Don't text me", "No more texts", "Don't respond to me", "Please stop responding", "No more DMs", "Leave us alone"]) {
     assert.equal(socialInboxOptedOut(message), true, message);
     const draft = draftSocialInboxReply({
       voice: "stalemate", triage: classifySocialInbox(message) === "thanks" ? "thanks" : "unknown",
@@ -708,6 +708,11 @@ test("an opt-out comment gets no reply draft", () => {
   assert.equal(socialInboxOptedOut("Please stop sending the set times"), false);
   assert.equal(socialInboxOptedOut("Don't send me"), false);
   assert.equal(socialInboxOptedOut("No more texts needed"), false);
+  assert.equal(socialInboxOptedOut("Don't respond with spoilers"), false);
+  assert.equal(socialInboxOptedOut("Stop responding to comments on the mix"), false);
+  assert.equal(socialInboxOptedOut("Don't stop responding"), false);
+  assert.equal(socialInboxOptedOut("Please don't message the venue yet"), false);
+  assert.equal(socialInboxOptedOut("No more DMs needed"), false);
   const stopBy = draftSocialInboxReply({
     voice: "stalemate", triage: classifySocialInbox("Please stop by the merch table"),
     platform: "instagram", message: "Please stop by the merch table", confirmedFacts: []
