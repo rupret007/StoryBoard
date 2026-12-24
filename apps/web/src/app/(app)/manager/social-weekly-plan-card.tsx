@@ -1,6 +1,6 @@
 "use client";
 
-import { socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
+import { showPromotionHref, socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { CampaignGuide } from "../social/campaign-guide";
@@ -388,7 +388,11 @@ export function SocialWeeklyPlanView({
                       <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.title}</p>
                       <p className="mt-1 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.idea}</p>
                       <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{item.detail}</p>
-                      <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline" href={item.href}>
+                      {locked && item.step === "day-of" && item.eventId ? (
+                        <p className="mt-1 text-sm text-[var(--text-secondary)]">After you mark the show completed, review the thank-you in the promotion kit. This week stays as saved.</p>
+                      ) : null}
+                      <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline"
+                        href={locked && item.step === "day-of" && item.eventId ? showPromotionHref(item.eventId) : item.href}>
                         {item.kind === "filler" ? "Open social" : "Open promotion kit"}
                       </a>
                     </li>

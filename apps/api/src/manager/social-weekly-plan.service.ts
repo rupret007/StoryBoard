@@ -42,6 +42,7 @@ import {
   type PrelaunchAnalyticsReport,
   type SocialAnalyticsSnapshotList,
   type SocialAnalyticsSnapshotView,
+  type ShowPromotion,
   type SocialVoiceKey,
   type SocialWeeklyPlanApprovalResult,
   type SocialWeeklyPlanList,
@@ -80,7 +81,7 @@ function campaignDate(date: Date, zone: string | null) {
 
 type PlanDb = PrismaService["client"] | Prisma.TransactionClient;
 
-const SHOW_SELECT = {
+const showSelect = (artistId: string) => ({
   id: true,
   artistId: true,
   type: true,
@@ -88,8 +89,9 @@ const SHOW_SELECT = {
   title: true,
   startsAt: true,
   timezone: true,
-  locationName: true
-} as const;
+  locationName: true,
+  venue: { where: { artistId }, select: { name: true } }
+} as const);
 
 const venueSelect = (artistId: string) => ({ venueId: true, locationName: true, address: true,
   venue: { where: { artistId }, select: { name: true, addressLine: true } } } as const);
@@ -124,12 +126,40 @@ function validCampaignCaption(text: string, limit: number, on: string, today: st
     (!/\btomorrow\b/i.test(words) || on === bandAddDays(today, 1));
 }
 
+// Reconstruct only the previous template for an exact digest and snapshot check.
+// Never export these words or apply the old approval to newly generated copy.
+function priorTicketKit(kit: ShowPromotion, voice: SocialVoiceKey) {
+  const steps = kit.steps.map(step => {
+    const drafts = { ...step.drafts };
+    if (voice === "rad_dad") {
+      drafts.instagram = drafts.instagram.replace("\n\n#raddad #poppunk", "\n\n#raddad #poppunk #singalong");
+    }
+    if (step.key === "day-of") {
+      const prior = "See you at the show today.";
+      drafts.instagram = drafts.instagram.replace(/^The show is today\./, prior);
+      drafts.facebook = drafts.facebook.replace(/^The show is today\./, prior);
+      drafts.email = drafts.email.replace("\n\nThe show is today.", "\n\n" + prior);
+    }
+    if (step.key !== "thank") return { ...step, drafts };
+    const prior = "Thanks to everyone who came out and to $1 for having us.";
+    const thanks = /^Thank you, (.+), for having us\./;
+    drafts.instagram = drafts.instagram.replace(thanks, prior);
+    drafts.facebook = drafts.facebook.replace(thanks, prior);
+    drafts.x = drafts.x.replace(thanks, prior);
+    drafts.email = drafts.email.replace(/^Subject: Thank you - /, "Subject: Thanks for coming out - ")
+      .replace(/\n\nThank you, (.+), for having us\./, "\n\n" + prior);
+    return { ...step, title: "Thank fans and the venue",
+      note: "Check that the show happened before using the thank-you draft.", drafts };
+  });
+  return { ...kit, steps };
+}
+
 // Match the promotion workspace's facts and kit revisions before trusting its CTA.
 async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id: string) {
   const event = await db.bandEvent.findFirst({
     where: { id, artistId, type: "gig", status: "confirmed" },
     select: {
-      ...SHOW_SELECT, endsAt: true, doorsAt: true, address: true,
+      ...showSelect(artistId), endsAt: true, doorsAt: true, address: true,
       venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
       artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
       approvals: {
@@ -153,9 +183,12 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     // Legacy bindings may lack a snapshot. The guide never backfills approval evidence.
     const frozen = frozenSource(approval);
     if (!frozen || !matchesBinding(approval) || !isDeepStrictEqual(frozen.payload, approval.payload)) return null;
+    const base = buildShowPromotion(facts);
     const kit = buildShowPromotion(facts, details);
-    if (digest(buildShowPromotion(facts)) !== factsRevision ||
-        digest(kit) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(kit)))) return null;
+    const prior = digest(base) !== factsRevision;
+    if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
+    const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
+    if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
     return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
   } catch {
     // Promotion requires a complete venue and valid recorded timezone.
@@ -199,7 +232,7 @@ export class SocialWeeklyPlanService {
         const shows = (await tx.bandEvent.findMany({
           where: { artistId, type: "gig", status: "confirmed", startsAt: { gt: now },
             ...(input.action === "options" ? {} : { id: input.eventId }) },
-          select: { ...SHOW_SELECT, ...venueSelect(artistId), doorsAt: true, updatedAt: true },
+          select: { ...showSelect(artistId), ...venueSelect(artistId), doorsAt: true, updatedAt: true },
           orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: 60
         })).filter(s => s.artistId === artistId && s.type === "gig" && s.status === "confirmed" && s.startsAt && s.startsAt > now);
         const assets = (await tx.socialMediaAsset.findMany({
@@ -243,7 +276,7 @@ export class SocialWeeklyPlanService {
         const week = socialWeekForInstant(show.startsAt, bandTimeZone(show.timezone));
         const ticket = await campaignTicket(tx, artistId, show.id);
         const cta = input.goal === "tickets" ? (ticket?.type ?? "Ticket link unverified")
-          : input.goal === "share" ? "Send this to a friend!" : "Save the date and join us!";
+          : input.goal === "share" ? "Share the show details." : "Save the date.";
         const closing = input.goal === "tickets" ? (ticket ? `\n${cta} · ${ticket.url}` : "") : "\n" + cta;
         const today = socialWeekForInstant(now, show.timezone).bandDay;
         const items = accounts.map(account => {
@@ -264,8 +297,9 @@ export class SocialWeeklyPlanService {
           const duplicate = posts.some(p => p.id !== id && p.targets.some(t => t.platform === platform) &&
             (p.eventId === show.id || !distinctVenues(show, p.event)));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
-          const lead = platform === "instagram" ? "On stage" : platform === "youtube" ? "Catch us live" : "Join us live";
-          const proposed = `${lead} · ${show.locationName || show.title}\n${date}${closing}`;
+          const lead = platform === "instagram" ? "On stage" : "Live show";
+          const place = show.locationName || show.venue?.name;
+          const proposed = place ? `${lead} · ${place}\n${date}${closing}` : `${lead} · ${date}${closing}`;
           const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
           const generated = valid(proposed) ? proposed : `${lead} · ${date}`;
           const latest = previous.at(-1);
@@ -602,9 +636,9 @@ export class SocialWeeklyPlanService {
     const to = new Date(`${bandAddDays(week.weekEnd, 40)}T00:00:00.000Z`);
     const [shows, assets] = await Promise.all([
       db.bandEvent.findMany({
-        where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: from, lt: to } },
+        where: { artistId, type: "gig", status: { in: ["confirmed", "completed"] }, startsAt: { gte: from, lt: to } },
         orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-        select: SHOW_SELECT
+        select: showSelect(artistId)
       }),
       db.socialMediaAsset.findMany({
         where: { artistId, uploadStatus: "ready" },
@@ -619,7 +653,7 @@ export class SocialWeeklyPlanService {
       voiceKey: ctx.voiceKey,
       timeZone: ctx.timeZone,
       weekStart: week.weekStart,
-      shows,
+      shows: shows.map((show) => ({ ...show, venueName: show.venue?.name ?? null })),
       assets,
       undatedConfirmedShows: ctx.undatedConfirmedShows
     });

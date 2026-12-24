@@ -57,6 +57,7 @@ test("a draft uses confirmed shows and ready media, and keeps the two voices apa
   const shows = [
     show(),
     show({ id: "show-later", startsAt: laterStart, title: "Later Room", locationName: "Later Room" }),
+    show({ id: "show-done", status: "completed", title: "Done Hall", locationName: "Done Hall" }),
     show({ id: "show-hold", status: "hold", title: "Held Room" }),
     show({ id: "show-cancelled", status: "cancelled", title: "Cancelled Room" }),
     show({ id: "show-rehearsal", type: "rehearsal", title: "Rehearsal Room" }),
@@ -79,18 +80,44 @@ test("a draft uses confirmed shows and ready media, and keeps the two voices apa
   assert.equal(stale.publishes, false);
   assert.equal(stale.externalWrites, false);
   assert.equal(stale.weekStart, week.weekStart);
-  assert.equal(stale.source.confirmedShowCount, 2);
+  assert.equal(stale.source.confirmedShowCount, 3);
   assert.equal(stale.source.assetCount, 1);
   assert.equal(stale.source.undatedConfirmedShows, 1);
   const due = new Set(stale.items.filter((item) => item.eventId === "show-a").map((item) => item.dueOn));
   assert.ok(due.has(showPromotionDeadline(showDay, "day-of")));
-  assert.ok(due.has(showPromotionDeadline(showDay, "thank")));
+  assert.equal(stale.items.some((item) => item.eventId === "show-a" && item.step === "thank"), false);
+  assert.equal(stale.items.some((item) => item.eventId === "show-done" && item.step === "thank"), true);
+  assert.equal(stale.items.some((item) => item.eventId === "show-done" && item.step === "day-of"), false);
   assert.equal(stale.items.some((item) => item.eventId === "show-later" && item.step === "announce"), true);
   const text = JSON.stringify(stale);
   assert.doesNotMatch(text, /Private Room|Held Room|Cancelled Room|Rehearsal Room|still-uploading|other-band|storageKey|access_token|https:\/\//);
   assert.doesNotMatch(text, new RegExp(token));
   assert.match(stale.items.find((item) => item.kind === "filler").idea, /An idea for later, not a post/);
-  assert.match(rad.items.map((item) => item.idea).join("\n"), /sing along|singalong/);
+  assert.match(rad.items.find((item) => item.kind === "filler").idea, /Still just an idea/);
+  assert.doesNotMatch(rad.items.find((item) => item.kind === "filler").idea, /singalong|sing along/i);
+  assert.doesNotMatch(rad.items.filter((item) => item.kind === "promo_arc").map((item) => item.idea).join("\n"), /Come sing along|singalong is the point|everyone who|came out|attended/i);
+  const radRemind = rad.items.find((item) => item.step === "remind");
+  assert.ok(radRemind);
+  assert.doesNotMatch(radRemind.idea, /know every chorus|everyone who|came out|attended/i);
+  const radThank = rad.items.find((item) => item.eventId === "show-done" && item.step === "thank");
+  assert.equal(radThank.title, "Thank the venue - Done Hall");
+  assert.equal(radThank.idea, "Thanks to Done Hall.");
+  assert.doesNotMatch(radThank.idea, /singing|came|attended|everyone who/i);
+  assert.doesNotMatch(JSON.stringify(rad), /Thank fans/);
+  const unnamed = buildSocialWeeklyPlan({
+    artistId: "band-a", now, voiceKey: "stalemate", timeZone: zone,
+    shows: [show({ id: "show-unnamed", locationName: null, venueName: null })],
+    assets: []
+  });
+  assert.equal(unnamed.items.some((item) => item.eventId === "show-unnamed"), false);
+  assert.doesNotMatch(JSON.stringify(unnamed), /the room/);
+  const venueNamed = buildSocialWeeklyPlan({
+    artistId: "band-a", now, voiceKey: "stalemate", timeZone: zone,
+    shows: [show({ id: "show-venue", locationName: null, venueName: "Saved Hall" })],
+    assets: []
+  });
+  assert.match(venueNamed.items.find((item) => item.eventId === "show-venue").idea, /Saved Hall/);
+  assert.doesNotMatch(JSON.stringify(venueNamed), /the room/);
   assert.notEqual(stale.items.find((item) => item.kind === "promo_arc").idea, rad.items.find((item) => item.kind === "promo_arc").idea);
   assert.equal(socialVoiceNote("stalemate"), "Dry and direct. No hype.");
   assert.equal(socialVoiceNote("rad_dad"), "Crowd-first and energetic.");

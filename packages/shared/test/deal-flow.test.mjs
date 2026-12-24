@@ -97,6 +97,8 @@ test("starter counter and acceptance are short, neutral and pass the copy lint",
   assert.doesNotMatch(plain.body, /rather than/);
   const accept = dealAcceptDraft(context, offer);
   assert.match(accept.body, /Stalemate is glad to confirm the show for Saturday, March 13, 2027 at \$400\.00\./);
+  assert.match(accept.body, /Please send load-in, set times and the rest of the advance when you can\./);
+  assert.doesNotMatch(accept.body, /We'll follow up about load-in/);
   assert.equal(dealAcceptDraft({ ...context, subject: "Booking" }, offer).subject, "Re: Booking");
   for (const text of [counter.subject, counter.body, plain.body, accept.subject, accept.body]) {
     assert.deepEqual(bookingCopyLintViolations(text), []);

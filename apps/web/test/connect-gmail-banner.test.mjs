@@ -176,3 +176,15 @@ test("Hey Duder keeps optional setup compact and shows sender problems right awa
     if (compact) assert.ok(!tree.props.open);
   }
 });
+
+test("a comment review leaves Gmail setup and its extra read off the phone", async () => {
+  let reads = 0;
+  const status = { googleConnection: { status: "absent", hasEncryptedSecrets: false } };
+  const review = fixture(() => { reads += 1; return status; }, "/social/review/one");
+  assert.equal(review.render(props), null);
+  review.effect();
+  await settle();
+  assert.equal(reads, 0);
+  assert.equal(review.render({ ...props, initialStatus: status }), null);
+  assert.ok(fixture(status, "/booking").render({ ...props, initialStatus: status }));
+});

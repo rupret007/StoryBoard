@@ -141,7 +141,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, variant = 
             {busy === "ask" ? "Checking…" : "Ask"}
           </button>
         </div>
-        {!home && !result && <p className="text-sm text-[var(--text-secondary)]">Ask about shows, check replies or draft a pitch. No AI key needed.</p>}
+        {!result && <p className="text-sm text-[var(--text-secondary)]">{home ? "No AI key needed." : "Ask about shows, check replies or draft a pitch. No AI key needed."}</p>}
         {!question.trim() && (home || !result) && <div className="flex flex-wrap gap-2">
           {(home ? ["Book a show"] : ["Book a show", "Who hasn’t answered?", "What’s our next show?"]).map(prompt =>
             <button key={prompt} className="sb-btn-secondary min-h-11 max-w-full whitespace-normal" type="button" disabled={Boolean(busy)}

@@ -40,7 +40,7 @@ const ARC: { key: ShowPromotionStepKey; title: string }[] = [
   { key: "announce", title: "Announce the show" },
   { key: "remind", title: "Share a week-of reminder" },
   { key: "day-of", title: "Share a day-of reminder" },
-  { key: "thank", title: "Thank fans and the venue" }
+  { key: "thank", title: "Thank the venue" }
 ];
 
 const METRIC_KEYS = [
@@ -103,6 +103,7 @@ export type SocialWeeklyPlanShow = {
   startsAt: Date | string | null;
   timezone: string | null;
   locationName: string | null;
+  venueName?: string | null;
 };
 
 export type SocialWeeklyPlanAsset = {
@@ -306,10 +307,10 @@ function promoIdea(voice: SocialVoiceKey, step: ShowPromotionStepKey, place: str
   }
   if (voice === "rad_dad") {
     const lines: Record<ShowPromotionStepKey, string> = {
-      announce: `${place} on ${when}. Come sing along.`,
-      remind: `This week at ${place}. Bring the people who know every chorus.`,
-      "day-of": `Tonight at ${place}. The singalong is the point.`,
-      thank: `Thanks for singing at ${place}.`
+      announce: `${place} on ${when}.`,
+      remind: `This week at ${place}.`,
+      "day-of": `Tonight at ${place}.`,
+      thank: `Thanks to ${place}.`
     };
     return lines[step];
   }
@@ -324,7 +325,7 @@ function promoIdea(voice: SocialVoiceKey, step: ShowPromotionStepKey, place: str
 
 function fillerIdea(voice: SocialVoiceKey, kind: string, filename: string): string {
   if (voice === "stalemate") return `Saved ${kind} "${filename}". An idea for later, not a post.`;
-  if (voice === "rad_dad") return `Saved ${kind} "${filename}" could open a singalong. Still just an idea.`;
+  if (voice === "rad_dad") return `Saved ${kind} "${filename}". Still just an idea.`;
   return `Saved ${kind} "${filename}" can be used in a later draft.`;
 }
 
@@ -349,14 +350,16 @@ export function buildSocialWeeklyPlan(input: {
   const showIds = new Set<string>();
 
   for (const show of input.shows) {
-    if (show.artistId !== input.artistId || show.type !== "gig" || show.status !== "confirmed") continue;
+    if (show.artistId !== input.artistId || show.type !== "gig" || !["confirmed", "completed"].includes(show.status)) continue;
     if (!SAFE_ID.test(show.id)) continue;
     const day = showDay(show, week.timeZone);
     const title = plain(show.title, 80);
     if (!day || !title) continue;
-    const place = plain(show.locationName ?? "", 80) || "the room";
+    const place = plain(show.locationName ?? "", 80) || plain(show.venueName ?? "", 80);
+    if (!place) continue;
     const when = bandDayLabel(day);
     for (const step of ARC) {
+      if (step.key === "thank" ? show.status !== "completed" : show.status !== "confirmed") continue;
       const dueOn = showPromotionDeadline(day, step.key);
       if (dueOn < week.weekStart || dueOn > week.weekEnd) continue;
       showIds.add(show.id);
@@ -365,7 +368,7 @@ export function buildSocialWeeklyPlan(input: {
         kind: "promo_arc",
         step: step.key,
         title: `${step.title} - ${title}`,
-        detail: `${bandDayLabel(dueOn)} at ${place}. Confirmed show. Draft only.`,
+        detail: `${bandDayLabel(dueOn)} at ${place}. ${show.status === "completed" ? "Completed show" : "Confirmed show"}. Draft only.`,
         idea: safeIdea(voiceKey, promoIdea(voiceKey, step.key, place, when)),
         eventId: show.id,
         assetId: null,

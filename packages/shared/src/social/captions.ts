@@ -68,7 +68,7 @@ function hashtagsFor(input: DraftCaptionsInput, platform: SocialPlatform, extras
       ? ["stalemate"]
       : input.voice === "rad_dad"
         ? platform === "instagram"
-          ? ["raddad", "poppunk", "singalong"]
+          ? ["raddad", "poppunk"]
           : platform === "tiktok"
             ? ["raddadband"]
             : platform === "youtube"

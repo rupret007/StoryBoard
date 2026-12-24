@@ -151,6 +151,10 @@ test("Stalemate and Rad Dad drafts stay distinct and nothing offers to post", ()
   const locked = view({ plans: { ...plans, plans: [{ ...plans.plans[0], status: "approved", statusLabel: "Approved" }] } });
   assert.equal(elements(locked).find((node) => node.props?.["data-testid"] === "approve-social-week"), undefined);
   assert.match(text(locked), /approved in BandDuder/);
+  assert.match(text(locked), /After you mark the show completed, review the thank-you/);
+  const kitLink = tree => elements(tree).find(node => node.type === "a" && text(node) === "Open promotion kit");
+  assert.equal(kitLink(locked).props.href, "/operations/events/show-a/promotion");
+  assert.equal(kitLink(stale).props.href, plans.plans[0].items[0].href);
 });
 
 test("a viewer can read and cannot save, and empty and error states stay explicit", () => {

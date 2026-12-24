@@ -135,6 +135,15 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
         {facts.paidAsAgreed + facts.notPaidAsAgreed > 0 ? ` · Paid as agreed ${facts.paidAsAgreed} of ${facts.paidAsAgreed + facts.notPaidAsAgreed}` : ""}
         {facts.latestRebook ? ` · ${REBOOK_LABELS[facts.latestRebook]}` : ""}
       </p>
+      {facts.notPaidAsAgreed > 0 ? (
+        <p className="text-xs text-[var(--text-secondary)]">Check the settlement before asking for another date. Nothing is sent.</p>
+      ) : null}
+      {facts.latestRebook === "yes" || facts.latestRebook === "maybe" ? (
+        <p className="text-xs text-[var(--text-secondary)]">Prepare a private pitch if you want to ask for another date. Nothing is sent.</p>
+      ) : null}
+      {facts.latestRebook === "no" ? (
+        <p className="text-xs text-[var(--text-secondary)]">Do not prepare another pitch unless you decide to. Nothing is sent.</p>
+      ) : null}
 
       {canManage ? (
         <div className="grid gap-2 sm:grid-cols-2">

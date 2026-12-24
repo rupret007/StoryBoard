@@ -461,6 +461,11 @@ export function describeAutomationState(view: Pick<BandAutomationView, "settings
   };
 }
 
+// Map keyboard punctuation before NFKC can split an acute accent into two characters.
+export function replyRiskText(value: string): string {
+  return value.replace(/[‘’ʼ´\x60′]/g, "'").normalize("NFKC").replace(/\s+/g, " ");
+}
+
 /** Social reply messages that only a person should answer. */
 export function socialReplyAutomationFlags(input: {
   triage: string;
@@ -468,8 +473,8 @@ export function socialReplyAutomationFlags(input: {
   willReply: boolean;
   needsJeff: boolean;
 }): AutomationDecisionFlags {
-  const text = input.body.normalize("NFKC").toLowerCase();
-  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|don'?t (?:message|contact|dm) me|remove me)\b/.test(text);
+  const text = replyRiskText(input.body).toLowerCase();
+  const optOut = /\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don'?t|do not) (?:message|contact|email|dm) me|remove me)\b/.test(text);
   const negative = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|angry|rude|hate|ripped off|never again)\b/.test(text);
   return {
     isOptedOut: optOut,
@@ -486,9 +491,14 @@ export type AutomationCandidate = {
   metadata?: { inboundText?: string; hasVenue?: boolean; hasDate?: boolean };
 };
 
+export function isAmbiguousReply(text: string) {
+  const draft = text.normalize("NFKC").trim();
+  return !/\p{L}/u.test(draft) || /\b(?:maybe|not\s+sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft);
+}
+
 export function scoreAutomationCandidate({ channel, text, metadata }: AutomationCandidate & { channel: AutomationChannel }) {
   const draft = text.normalize("NFKC").trim();
-  const context = [draft, metadata?.inboundText].join("\n").normalize("NFKC").replaceAll("’", "'");
+  const context = replyRiskText([text, metadata?.inboundText].join("\n"));
   const riskReasons: string[] = [];
   if (requiresHumanEscalation(context) || /[$€£¥]|\b(?:money|financial|payments?|pay|paid|fees?|rates?|contracts?|riders?|guarantees?|deposits?|legal|liability|agreements?|invoices?|usd|dollars?|compensation|budget|settlement|payout|cash)\b/i.test(context))
     riskReasons.push("financial_or_contractual");
@@ -498,7 +508,7 @@ export function scoreAutomationCandidate({ channel, text, metadata }: Automation
     riskReasons.push("spam_or_phishing");
   if (/\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don't|do not) (?:message|contact|email|dm) me|remove me)\b/i.test(context))
     riskReasons.push("opt_out");
-  if (draft.length < 10 || !/\p{L}/u.test(draft) || /\b(?:maybe|not sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft))
+  if (draft.length < 10 || isAmbiguousReply(draft))
     riskReasons.push("short_or_ambiguous");
   const high = riskReasons.length > 0;
   if (!high && draft.length < 20) riskReasons.push("limited_context");

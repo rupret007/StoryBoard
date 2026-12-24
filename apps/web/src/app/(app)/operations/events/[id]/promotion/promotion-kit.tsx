@@ -138,11 +138,14 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {needsRefresh && !awaitingShow ? (
           <p className="text-sm text-amber-100">
             {workspace.previousStartLabel ? <>Show time changed. Last draft used {workspace.previousStartLabel}.</> :
-              "Show details changed. Check the new draft before review."}{" "}
+              "Show details or draft wording changed. Check the new draft before review."}{" "}
             Requesting approval replaces any pending review for this promotion.
           </p>
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
+        {!awaitingShow ? (
+          <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+        ) : null}
         {!awaitingShow ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
@@ -15,6 +15,61 @@ export class SocialInboxController {
     private readonly roles: RolePolicyService,
     private readonly inbox: SocialInboxService
   ) {}
+
+  @Get("comment-alerts")
+  @Header("Cache-Control", "private, no-store")
+  async alerts(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.inbox.commentAlerts(artistId, operator.id);
+  }
+
+  @Get("comment-review/:draftId")
+  @Header("Cache-Control", "private, no-store")
+  async review(
+    @Param("draftId") draftId: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.inbox.commentReview(artistId, operator.id, draftId);
+  }
+
+  @Post("comment-review/:draftId/revise")
+  @HttpCode(200)
+  async reviseComment(
+    @Param("draftId") draftId: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.inbox.reviseComment(artistId, draftId, body, { label: operator.email, operatorId: operator.id });
+  }
+
+  @Post("comment-review/:draftId/approve")
+  @HttpCode(200)
+  async approveComment(
+    @Param("draftId") draftId: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    const result = await this.inbox.approveSelected(artistId, { draftIds: [draftId] },
+      { label: operator.email, operatorId: operator.id }, new Date(), { reviewed: body });
+    return { artistId, draftId, createdCount: result.createdCount, sends: result.sends, externalWrites: result.externalWrites };
+  }
 
   /** Recorded comments and DMs for the open band. Viewers may read. Nothing is sent. */
   @Get()
@@ -45,7 +100,7 @@ export class SocialInboxController {
     // Only Auto within rules acts here. Approve first and Draft only leave the item as recorded.
     const automation = await this.inbox.autoReplyIfAllowed(artistId, recorded.recordedId, actor);
     return automation.changed
-      ? { ...await this.inbox.listInbox(artistId), recordedId: recorded.recordedId, automation }
+      ? { ...await this.inbox.listInbox(artistId), recordedId: recorded.recordedId, possibleEdit: recorded.possibleEdit, automation }
       : { ...recorded, automation };
   }
 

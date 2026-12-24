@@ -61,8 +61,15 @@ function memory(clock = now) {
   const shows = [
     { id: "show-a", artistId: "band-a", type: "gig", status: "confirmed", title: "Example Hall", startsAt: evening(showDay), timezone: "America/Chicago", locationName: "Example Hall" },
     { id: "show-b", artistId: "band-b", type: "gig", status: "confirmed", title: "Private Room", startsAt: evening(showDay), timezone: "America/Chicago", locationName: "Private Room" },
-    { id: "show-open", artistId: "band-a", type: "gig", status: "confirmed", title: "Undated Room", startsAt: null, timezone: "America/Chicago", locationName: "Undated Room" }
+    { id: "show-open", artistId: "band-a", type: "gig", status: "confirmed", title: "Undated Room", startsAt: null, timezone: "America/Chicago", locationName: "Undated Room" },
+    { id: "show-foreign-venue", artistId: "band-a", type: "gig", status: "confirmed", title: "Borrowed Name", startsAt: evening(showDay), timezone: "America/Chicago", locationName: null, venue: { artistId: "band-b", name: "Private Room" } }
   ];
+  const scopedShows = (rows, select) => rows.map((row) => {
+    if (!select?.venue) return row;
+    const venue = row.venue && (!select.venue.where?.artistId || row.venue.artistId === select.venue.where.artistId)
+      ? { name: row.venue.name } : null;
+    return { ...row, venue };
+  });
   const assets = [
     { id: "asset-a", artistId: "band-a", filename: "stage-check", kind: "photo", uploadStatus: "ready", publicUrl: `https://cdn.example/public/${token}`, storageKey: "data/social-media/secret-file", createdAt: new Date("2026-12-01T00:00:00.000Z") },
     { id: "asset-b", artistId: "band-b", filename: "other-band", kind: "photo", uploadStatus: "ready", publicUrl: "https://cdn.example/b.jpg", storageKey: "data/social-media/other", createdAt: new Date("2026-12-02T00:00:00.000Z") }
@@ -112,7 +119,7 @@ function memory(clock = now) {
     artist: { findUnique: async ({ where }) => artists[where.id] ?? null },
     socialVoiceProfile: { findUnique: async ({ where }) => voices[where.artistId] ?? null },
     bandEvent: {
-      findMany: async ({ where }) => shows.filter((row) => matches(row, where)),
+      findMany: async ({ where, select }) => scopedShows(shows.filter((row) => matches(row, where)), select),
       findFirst: async ({ where }) => shows.filter((row) => matches(row, where)).sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))[0] ?? null,
       count: async ({ where }) => shows.filter((row) => matches(row, where)).length
     },
@@ -185,7 +192,7 @@ function memory(clock = now) {
     auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
     $transaction: async (fn) => fn(client)
   };
-  return { client, plans, snapshots, approvals, audits, forbidden, prisma: { client } };
+  return { client, shows, plans, snapshots, approvals, audits, forbidden, prisma: { client } };
 }
 
 function serviceFor(db) {
@@ -522,4 +529,29 @@ test("the session guard blocks anonymous, cross-band, and viewer drafts", async 
   } finally {
     await app.close();
   }
+});
+
+test("completing a Friday gig leaves Monday's approved plan frozen and its promotion kit available", async () => {
+  const monday = new Date("2026-12-14T16:00:00Z");
+  const saturday = new Date("2026-12-19T16:00:00Z");
+  const db = memory(monday);
+  const show = db.shows.find(row => row.id === "show-a");
+  show.startsAt = evening("2026-12-18");
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const [plan] = (await service.draftPlan("band-a", {}, actor, monday)).plans;
+  assert.equal(plan.items.some(item => item.step === "thank"), false);
+  assert.ok(plan.items.some(item => item.step === "day-of" && item.eventId === show.id));
+  await service.approvePlan("band-a", plan.id, actor, monday);
+  const original = structuredClone(db.plans);
+  show.status = "completed";
+  await assert.rejects(service.draftPlan("band-a", {}, actor, saturday), { status: 409 });
+  assert.deepEqual(db.plans, original);
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  db.client.bandEvent.findFirst = async () => ({ ...show, artist: { name: "Stalemate" }, approvals: [], tasks: [] });
+  const kit = await new ShowPromotionService(db.prisma, {}, {}).get("band-a", show.id, saturday);
+  assert.deepEqual(kit.timing.remaining, ["thank"]);
+  assert.equal(kit.approval, null);
+  assert.equal(db.approvals.length, plan.items.length);
+  assert.deepEqual(db.forbidden, []);
 });

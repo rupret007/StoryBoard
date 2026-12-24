@@ -15,7 +15,14 @@ function fixture() {
     $transaction: fn => fn(db),
     artistMembership: { findUnique: async () => ({ role: "member" }) },
     artistPlan: { findUnique: async () => ({ plan: "pro" }) },
-    bandEvent: { findFirst: async () => null, findMany: async () => [show] },
+    bandEvent: {
+      findFirst: async () => null,
+      findMany: async ({ select } = {}) => {
+        const venue = show.venue && (!select?.venue?.where?.artistId || show.venue.artistId === select.venue.where.artistId)
+          ? { name: show.venue.name } : (select?.venue ? null : show.venue);
+        return [{ ...show, venue }];
+      }
+    },
     artist: { findUnique: async () => ({ id: "band", socialMetadata: null }) },
     socialAccount: { findMany: async () => [account] },
     socialMediaAsset: { findMany: async () => [] },
@@ -152,7 +159,11 @@ async function preparePromotion(db, show, details) {
   const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
   show.locationName = "Example Club";
   const approvals = [];
-  db.bandEvent.findFirst = async () => ({ ...show, artist: { name: "Example Band" }, approvals, tasks: [] });
+  db.bandEvent.findFirst = async ({ select } = {}) => {
+    const venue = show.venue && (!select?.venue?.where?.artistId || show.venue.artistId === select.venue.where.artistId)
+      ? show.venue : (select?.venue ? null : show.venue);
+    return { ...show, venue, artist: { name: "Example Band" }, approvals, tasks: [] };
+  };
   db.approvalRequest = { updateManyAndReturn: async () => [] };
   db.task = { create: async () => {} };
   const promotions = new ShowPromotionService({ client: db }, {
@@ -167,6 +178,46 @@ async function preparePromotion(db, show, details) {
   return Object.assign(row, { status: "approved", approvedAt: new Date(), approvedBy: "Member",
     contentHash: approvalContentHash(row), approvedSnapshot: freezeApproval(row) });
 }
+
+test("a generated caption uses a recorded place and does not treat the show title as the venue", async () => {
+  const titled = fixture();
+  titled.show.title = "Friday Night";
+  const { previews: [plain] } = await titled.call(titled.preview);
+  assert.doesNotMatch(plain.caption, /Friday Night/);
+  const located = fixture();
+  located.show.title = "Friday Night";
+  located.show.locationName = "Example Hall";
+  const { previews: [named] } = await located.call(located.preview);
+  assert.match(named.caption, /Example Hall/);
+  const venued = fixture();
+  venued.show.title = "Friday Night";
+  venued.show.venue = { artistId: "band", name: "Saved Hall" };
+  const { previews: [venue] } = await venued.call(venued.preview);
+  assert.match(venue.caption, /Saved Hall/);
+  assert.doesNotMatch(venue.caption, /Friday Night/);
+  const foreign = fixture();
+  foreign.show.title = "Friday Night";
+  foreign.show.venue = { artistId: "other", name: "Private Room" };
+  const { previews: [borrowed] } = await foreign.call(foreign.preview);
+  assert.doesNotMatch(borrowed.caption, /Private Room|Friday Night/);
+});
+
+test("a ticket preview keeps a foreign venue name out of the campaign", async () => {
+  const { db, call, show, preview } = fixture();
+  show.venue = { artistId: "other", name: "Private Room" };
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  await preparePromotion(db, show, details);
+  let ticketSelect;
+  const findFirst = db.bandEvent.findFirst;
+  db.bandEvent.findFirst = async (query) => {
+    ticketSelect = query?.select;
+    return findFirst(query);
+  };
+  const body = await call({ ...preview, goal: "tickets" });
+  assert.deepEqual(ticketSelect?.venue?.where, { artistId: "band" });
+  assert.equal(body.previews[0].ticketUrl, details.ticketUrl);
+  assert.doesNotMatch(JSON.stringify(body), /Private Room/);
+});
 
 test("verified long links stay whole in evidence and each generated caption saves", async () => {
   for (const platform of ["instagram", "facebook"]) {
@@ -246,4 +297,50 @@ test("a show starting during the save transaction invalidates the preview", asyn
   } finally {
     Date.now = original;
   }
+});
+
+test("an exact previous promotion can verify its ticket, never the new wording or a changed show", async () => {
+  const { createHash } = require("node:crypto");
+  const { buildShowPromotion } = require("@storyboard/shared");
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
+  const { db, call, show, preview } = fixture();
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  const row = await preparePromotion(db, show, details);
+  const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  function previousKit(options) {
+    const kit = buildShowPromotion({ ...show, bandName: "Example Band", voice: "unknown" }, options);
+    const day = kit.steps.find(step => step.key === "day-of");
+    for (const channel of ["instagram", "facebook", "email"]) {
+      day.drafts[channel] = day.drafts[channel].replace("The show is today.", "See you at the show today.");
+    }
+    const thank = kit.steps.find(step => step.key === "thank");
+    const text = "Thanks to everyone who came out and to Example Club for having us.";
+    thank.title = "Thank fans and the venue";
+    thank.note = "Check that the show happened before using the thank-you draft.";
+    thank.drafts = { instagram: text, facebook: text, x: text,
+      email: `Subject: Thanks for coming out - Example Band\n\n${text}\n\nExample Band` };
+    return kit;
+  }
+  const kit = previousKit(details);
+  row.payload = { ...row.payload, kit, factsRevision: digest(previousKit()), kitRevision: digest(kit) };
+  const freeze = () => Object.assign(row, { contentHash: approvalContentHash(row), approvedSnapshot: structuredClone(freezeApproval(row)) });
+  freeze();
+  const original = structuredClone(row);
+  const ticket = async () => (await call({ ...preview, goal: "tickets" })).previews[0].ticketUrl;
+  assert.equal(await ticket(), details.ticketUrl);
+  const workspace = await new ShowPromotionService({ client: db }, {}, {}).get("band", show.id);
+  assert.equal(workspace.approval, null);
+  assert.equal(workspace.needsRefresh, true);
+  assert.doesNotMatch(JSON.stringify(workspace.kit), /everyone who came out/);
+  assert.deepEqual(row, original);
+  show.locationName = "Moved show";
+  assert.equal(await ticket(), null);
+  show.locationName = "Example Club";
+  row.approvedSnapshot = null;
+  assert.equal(await ticket(), null);
+  kit.steps[0].drafts.facebook = "Unrelated copy";
+  row.payload.kitRevision = digest(kit);
+  freeze();
+  assert.equal(await ticket(), null);
 });

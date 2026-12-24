@@ -137,7 +137,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   const first = guide.getByRole("tab").first();
   await expect(guide).toContainText(`Metricool brand ${blogId}`);
   await expect(guide).toContainText("club-poster.png · Rights unverified");
-  await expect(guide).toContainText("Send this to a friend!");
+  await expect(guide).toContainText("Share the show details.");
   await expect(guide).toContainText("America/Chicago");
   await expect(guide.getByRole("tab")).toHaveCount(3);
   for (const name of ["Facebook", "Instagram", "YouTube"]) await expect(guide.getByRole("tab", { name })).toBeVisible();
@@ -189,7 +189,7 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   await guide.getByRole("button", { name: "Save draft" }).click();
   await expect(guide).toContainText("Revision 2");
   await guide.getByText("Revision history (2)").press("Enter");
-  await expect(guide.getByText(/Revision 1 · Let’s pack the room/)).toBeVisible();
+  await expect(guide.getByText(/Revision 1 · Confirmed show/)).toBeVisible();
   await capture("success", saveButton);
   await first.press("ArrowRight");
   await expect(guide.getByRole("textbox")).toHaveValue("Instagram only");

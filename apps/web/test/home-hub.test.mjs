@@ -9,6 +9,7 @@ const load = (name, imports = {}) => loadWebModule("../src/app/(app)/dashboard/"
 });
 const { HomeHub } = load("home-hub", {
   "../manager/ask-storyboard-panel": { AskStoryBoardPanel: "ask" },
+  "./comment-alert": { CommentAlert: "comment-alert" },
   "./home-quick-actions": { HomeQuickActions: "actions" },
   "./home-scorecard": { Scorecard: "score" },
   "./home-automation-summary": { AutomationSummary: "automation" }
@@ -24,7 +25,14 @@ test("only managers can ask, band changes remount interactions and foreign resul
   for (const role of ["owner", "member", "viewer"]) {
     const permissions = { isOwner: role === "owner", canManage: role !== "viewer" };
     const foreign = { artistId: "b" };
-    const tree = elements(HomeHub({ ...permissions, artistId: "a", scorecard: foreign, automation: foreign }));
+    const tree = elements(HomeHub({ ...permissions, artistId: "a", commentAlerts: foreign, scorecard: foreign, automation: foreign }));
+    const alert = tree.find((node) => node.type === "comment-alert");
+    assert.equal(Boolean(alert), role === "owner");
+    if (alert) {
+      assert.equal(alert.key, "a");
+      assert.equal(alert.props.initial, null);
+      assert.equal(Object.hasOwn(alert.props, "artistName"), false);
+    }
     const ask = tree.find((node) => node.type === "ask");
     assert.equal(Boolean(ask), permissions.canManage);
     if (ask) {
@@ -43,6 +51,16 @@ test("only managers can ask, band changes remount interactions and foreign resul
       "/booking?tab=replies", "/social?tab=inbox"
     ]);
   }
+});
+
+test("Home passes the current band name and its own comment alerts together", () => {
+  const commentAlerts = { artistId: "a", reviews: [{ draftId: "d1", platform: "Instagram" }], truncated: false };
+  const tree = elements(HomeHub({
+    artistId: "a", artistName: "Band A", isOwner: true, canManage: true, commentAlerts, scorecard: null, automation: null
+  }));
+  const alert = tree.find((node) => node.type === "comment-alert");
+  assert.equal(alert.props.artistName, "Band A");
+  assert.equal(alert.props.initial, commentAlerts);
 });
 
 test("real zero, unsupported, disconnected, missing and sample results remain distinct", () => {

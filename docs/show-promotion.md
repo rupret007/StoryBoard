@@ -19,7 +19,8 @@ know it.
 The four suggested dates are 25 days before the show, five days before, on show
 day and the day after. Dates follow the venue's calendar. A late start skips
 past steps and brings an overdue reminder to today. Once the show starts,
-confirm completion before using the thank-you. When a show moves, compare
+confirm completion before using the thank-you. The thank-you thanks the
+recorded venue and does not claim that fans attended. When a show moves, compare
 the time in the last draft with the current show time. A new draft replaces a pending review
 when the public details change. Promotion approvals cannot execute.
 

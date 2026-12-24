@@ -1,6 +1,6 @@
 "use client";
 
-import { socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
+import { isEditableSocialReply, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -9,6 +9,7 @@ const CATEGORIES: [SocialInboxCategory, string][] = [
   ["booking", "Booking"],
   ["question", "Question"],
   ["thanks", "Thanks"],
+  ["unknown", "Unclear"],
   ["troll", "Troll"],
   ["spam", "Spam"]
 ];
@@ -28,7 +29,7 @@ export type SocialInboxPaste = {
 
 const EMPTY_PASTE: SocialInboxPaste = {
   platform: "instagram",
-  kind: "dm",
+  kind: "comment",
   authorLabel: "",
   body: ""
 };
@@ -40,7 +41,7 @@ function triageVariant(triage: string): "warning" | "neutral" | "success" | "dan
   return "neutral";
 }
 
-export function SocialInboxCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
+export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: string; canManage: boolean; isOwner: boolean }) {
   const [list, setList] = useState<SocialInboxList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<SocialInboxCategory | "">("");
@@ -50,6 +51,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
   const [saveError, setSaveError] = useState<string | null>(null);
   const [draftingId, setDraftingId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [possibleEdit, setPossibleEdit] = useState(false);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
 
@@ -63,6 +65,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
     setPaste(EMPTY_PASTE);
     setSaveError(null);
     setDraftError(null);
+    setPossibleEdit(false);
     setApproveError(null);
     scopedApiFetch(artistId)<SocialInboxList>("/manager/social-inbox", { signal: controller.signal })
       .then((value) => { if (active) setList(value); })
@@ -81,7 +84,8 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
     const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
     setList(value);
     setCategory(nextCategory);
-    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && item.draft.status !== "approved")));
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.kind === "dm" && item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]"))));
+    return value;
   }
 
   async function changeCategory(next: SocialInboxCategory | "") {
@@ -96,16 +100,34 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
   async function record() {
     setSaving(true);
     setSaveError(null);
+    setDraftError(null);
+    setPossibleEdit(false);
     try {
       const authorLabel = paste.authorLabel.trim();
       const body = paste.body.trim();
       if (!authorLabel || !body) throw new Error("Add a name and the message. Nothing was saved.");
-      await scopedApiFetch(artistId)<SocialInboxRecordResult>("/manager/social-inbox", {
+      const saved = await scopedApiFetch(artistId)<SocialInboxRecordResult>("/manager/social-inbox", {
         method: "POST",
         json: { platform: paste.platform, kind: paste.kind, authorLabel, body }
       });
       setPaste((current) => ({ ...current, authorLabel: "", body: "" }));
-      await load(category);
+      setPossibleEdit(saved.possibleEdit === true);
+      const recorded = saved.items.find((item) => item.id === saved.recordedId);
+      if (saved.recordedId && !recorded?.draft) {
+        try {
+          await scopedApiFetch(artistId)<SocialInboxDraftResult>(`/manager/social-inbox/${encodeURIComponent(saved.recordedId)}/draft-reply`, { method: "POST", json: {} });
+        } catch (failure: unknown) {
+          setDraftError(failure instanceof Error ? failure.message : "The item was saved. The reply was not drafted. Nothing was sent.");
+        }
+      }
+      try {
+        const value = await load(category);
+        if (saved.recordedId && category && !value.items.some((item) => item.id === saved.recordedId)) {
+          await load("");
+        }
+      } catch {
+        setSaveError("The item was saved. Reload to see the inbox. Nothing was sent.");
+      }
     } catch (failure: unknown) {
       setSaveError(failure instanceof Error ? failure.message : "The inbox item was not saved. Nothing was sent.");
     } finally {
@@ -118,7 +140,14 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
     setDraftError(null);
     try {
       await scopedApiFetch(artistId)<SocialInboxDraftResult>(`/manager/social-inbox/${encodeURIComponent(itemId)}/draft-reply`, { method: "POST", json: {} });
-      await load(category);
+      try {
+        const value = await load(category);
+        if (category && !value.items.some((item) => item.id === itemId)) {
+          await load("");
+        }
+      } catch {
+        setDraftError("The reply was drafted. Reload to see the inbox. Nothing was sent.");
+      }
     } catch (failure: unknown) {
       setDraftError(failure instanceof Error ? failure.message : "The reply was not drafted. Nothing was sent.");
     } finally {
@@ -136,7 +165,11 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
         json: { draftIds: selected }
       });
       setSelected([]);
-      await load(category);
+      try {
+        await load(category);
+      } catch {
+        setApproveError("Those replies were approved. Reload to see the inbox. Nothing was sent.");
+      }
     } catch (failure: unknown) {
       setApproveError(failure instanceof Error ? failure.message : "Those replies were not approved. Nothing was sent.");
     } finally {
@@ -149,6 +182,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
       list={list}
       error={error}
       canManage={canManage}
+      isOwner={isOwner}
       category={category}
       onCategory={(next) => { void changeCategory(next); }}
       selected={selected}
@@ -160,6 +194,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
       onRecord={() => { void record(); }}
       draftingId={draftingId}
       draftError={draftError}
+      possibleEdit={possibleEdit}
       onDraft={(id) => { void draft(id); }}
       approving={approving}
       approveError={approveError}
@@ -172,6 +207,7 @@ export function SocialInboxView({
   list,
   error,
   canManage,
+  isOwner,
   category,
   onCategory,
   selected,
@@ -183,6 +219,7 @@ export function SocialInboxView({
   onRecord,
   draftingId,
   draftError,
+  possibleEdit,
   onDraft,
   approving,
   approveError,
@@ -191,6 +228,7 @@ export function SocialInboxView({
   list: SocialInboxList | null;
   error: string | null;
   canManage: boolean;
+  isOwner: boolean;
   category: SocialInboxCategory | "";
   onCategory: (category: SocialInboxCategory | "") => void;
   selected: string[];
@@ -202,13 +240,20 @@ export function SocialInboxView({
   onRecord: () => void;
   draftingId: string | null;
   draftError: string | null;
+  possibleEdit: boolean;
   onDraft: (itemId: string) => void;
   approving: boolean;
   approveError: string | null;
   onApprove: () => void;
 }) {
   const voice = list?.voiceKey ?? "unknown";
-  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && item.draft.status !== "approved"));
+  // The API sorts by priority. Put the group with the leading item first.
+  const groups: [string, SocialInboxList["items"]][] = list ? [
+    ["Comment replies", list.items.filter((item) => item.kind === "comment")],
+    ["DMs", list.items.filter((item) => item.kind === "dm")]
+  ] : [];
+  if (list?.items[0]?.kind === "dm") groups.reverse();
+  const selectable = selected.filter((id) => list?.items.some((item) => item.kind === "dm" && item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]")));
 
   return (
     <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
@@ -231,13 +276,15 @@ export function SocialInboxView({
               {approving ? "Approving selected" : "Approve selected"}
             </button>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items, drafts replies, and approves them.</p>
+            <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items and drafts replies. Comment replies need the owner.</p>
           )}
         </div>
         <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in BandDuder. Nothing is sent. Standing auto-rules are off."}</p>
+        {canManage ? <p className="text-sm text-[var(--text-secondary)]">Approve selected is for DMs only. Comment replies need the owner.</p> : null}
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {draftError ? <p className="text-sm text-[var(--danger)]" role="alert">{draftError}</p> : null}
+        {possibleEdit ? <p className="text-sm" role="status">This author already has an open comment with different wording. Check whether this is an edit. The earlier comment was kept. Nothing was sent.</p> : null}
         {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!list && !error ? <p className="text-sm text-[var(--text-secondary)]">Checking the social inbox.</p> : null}
         {list ? (
@@ -262,10 +309,23 @@ export function SocialInboxView({
             {list.truncated ? <p className="text-sm text-[var(--text-secondary)]">Older items are not in this digest.</p> : null}
             {list.emptyDetail ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{list.emptyDetail}</p> : null}
             {list.items.length > 0 ? (
-              <ul className="space-y-3" data-testid="social-inbox-items">
-                {list.items.map((item) => {
+              <div className="space-y-4" data-testid="social-inbox-items">
+                {groups.map(([heading, rows]) => rows.length === 0 ? null : (
+                  <section key={heading} className="space-y-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">{heading}</h3>
+                    <ul className="space-y-3">
+                {rows.map((item) => {
                   const draft = item.draft;
-                  const canCheck = Boolean(canManage && draft && draft.status !== "approved");
+                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft) && !draft.needsJeff && !item.redacted && !item.manualReminder && !draft.body.includes("[hidden]"));
+                  const canRedraft = Boolean(canManage && (
+                    !draft
+                    || (item.kind === "dm" && draft && isEditableSocialReply(draft))
+                    || (item.kind === "comment" && !draft.approvalRequestId && (
+                      draft.status === "drafted"
+                      || (draft.status === "skipped" && !draft.ownerReviewOnly)
+                    ))
+                    || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)
+                  ));
                   return (
                     <li key={item.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-inbox-item" data-triage={item.triage} data-platform={item.platform}>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -283,6 +343,7 @@ export function SocialInboxView({
                         ) : null}
                         <Badge variant={triageVariant(item.triage)}>{item.triageLabel}</Badge>
                         <p className="text-sm text-[var(--text-secondary)]">{`${item.platformLabel} ${item.kindLabel}`}</p>
+                        <p className="text-sm text-[var(--text-secondary)]">Account unverified.</p>
                         {item.manualReminder ? <Badge variant="neutral">Manual reminder</Badge> : null}
                       </div>
                       <p className="mt-2 text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.authorLabel}</p>
@@ -298,11 +359,23 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
+                          {isOwner && item.kind === "comment" && !draft.approvalRequestId && !item.manualReminder && !item.redacted
+                            && !draft.body.includes("[hidden]")
+                            && ((draft.status === "drafted" && (draft.ownerReviewOnly || draft.willReply))
+                              || (draft.status === "pending_approval" && draft.ownerReviewOnly)) ? (
+                            <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
+                          ) : null}
+                          {draft.status === "failed" ? (
+                            <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>
+                          ) : null}
+                          {draft.status === "needs_check" ? (
+                            <p className="text-sm text-[var(--text-primary)]">The approval record needs checking. Check the original conversation before replying.</p>
+                          ) : null}
                           {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in BandDuder. Nothing was sent.</p> : null}
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
                       {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
-                      {canManage && draft?.status !== "approved" ? (
+                      {canRedraft ? (
                         <button
                           type="button"
                           className="sb-btn-secondary mt-3 min-h-11"
@@ -316,7 +389,10 @@ export function SocialInboxView({
                     </li>
                   );
                 })}
-              </ul>
+                    </ul>
+                  </section>
+                ))}
+              </div>
             ) : null}
             {canManage && selectable.length > 0 ? (
               <p className="text-sm text-[var(--text-secondary)]">{`${selectable.length} ${selectable.length === 1 ? "reply" : "replies"} selected. Approve stays in BandDuder.`}</p>
@@ -334,8 +410,8 @@ export function SocialInboxView({
             <label className="block min-w-0">
               <span className="sb-label">Kind</span>
               <select className="sb-select mt-1" value={paste.kind} onChange={(event) => onPaste({ ...paste, kind: event.target.value as SocialInboxKind })}>
-                <option value="dm">DM</option>
                 <option value="comment">Comment</option>
+                <option value="dm">DM</option>
               </select>
             </label>
             <label className="block min-w-0 sm:col-span-2">
@@ -350,7 +426,7 @@ export function SocialInboxView({
               <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-social-inbox" disabled={saving}>
                 {saving ? "Recording item" : "Record inbox item"}
               </button>
-              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. This does not call Facebook, Instagram, or YouTube.</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. Choose Comment for a public comment. BandDuder drafts a local reply for review. This does not call Facebook, Instagram, or YouTube.</p>
             </div>
           </form>
         ) : null}

@@ -37,7 +37,7 @@ function message(error: unknown) {
 }
 
 const platformNames: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", youtube: "YouTube" };
-const energy = "Let’s pack the room! 🔥\n";
+const energy = "Confirmed show.\n";
 
 function MediaPreview({ artistId, id, kind, name }: { artistId: string; id: string; kind: string | null; name: string | null }) {
   const [open, setOpen] = useState(false);
@@ -171,7 +171,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
             </label>
             <label className="block">Goal
               <select className="sb-input min-h-11 w-full" value={goal} onChange={e => { reset(); setGoal(e.target.value); }}>
-                <option value="attendance">Bring people to the show</option>
+                <option value="attendance">Share the show date</option>
                 <option value="tickets">Share ticket details</option>
                 <option value="share">Get more shares</option>
               </select>
@@ -203,6 +203,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
                 <p className="font-semibold">{active.account} · {active.mode}</p>
+                <p>Confirm the venue allows a public announcement before sharing.</p>
                 <p>Week of {active.weekStart}</p>
                 <p>{active.title} · {active.date}</p>
                 <p>Doors · {active.doors ?? "Unverified"}</p>

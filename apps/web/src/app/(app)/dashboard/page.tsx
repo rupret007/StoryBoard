@@ -3,7 +3,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
 import { HomeHub } from "./home-hub";
-import type { HomeAutomationSummary, HomeScorecard, NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
+import type { CommentAlerts, HomeAutomationSummary, HomeScorecard, NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
 import type {
   DashboardBandWeek,
   DashboardInsights,
@@ -31,6 +31,7 @@ import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
 import { WhoWePitched, type PitchedCampaign } from "./who-we-pitched";
 
 type DashboardHome = {
+  commentAlerts?: CommentAlerts | null;
   scorecard?: HomeScorecard | null;
   automation?: HomeAutomationSummary | null;
   artistId: string;
@@ -119,6 +120,7 @@ export default async function DashboardPage() {
   const hub = access ? (
     <HomeHub key={access.artistId} artistId={access.artistId} artistName={access.artistName}
       operatorId={access.operatorId} canManage={access.canManage} isOwner={access.isOwner}
+      commentAlerts={access.isOwner ? home?.commentAlerts ?? null : null}
       scorecard={home?.scorecard ?? null} automation={home?.automation ?? null} />
   ) : <PageHeader title="Home" description="Your band could not be verified. Refresh to try again." />;
   const gig = bandmateSnapshot(home, activeBandId);

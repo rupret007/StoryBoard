@@ -57,6 +57,7 @@ export const personalWrites = new Map(Object.entries({
 }));
 
 export const ownerGets = new Set([
+  "GET /manager/social-inbox/comment-alerts", "GET /manager/social-inbox/comment-review/:draftId",
   "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export", "GET /booking-agent/sending-health",
   "GET /artists/export.zip", "GET /artists/deletion"
 ]);

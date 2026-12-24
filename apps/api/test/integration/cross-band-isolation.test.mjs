@@ -17,6 +17,7 @@ import upload from "../../dist/social/social-media-upload-adapter.js";
 import { assertZeroProviderCalls } from "../../../../scripts/test/helpers/nock-zero-call.mjs";
 import pitch from "../../../../packages/shared/test/fixtures/outreach/pet-shop-fixed.json" with { type: "json" };
 import hash from "../../dist/approvals/approval-content-hash.js";
+import { classifySocialInbox, draftSocialInboxReply } from "@storyboard/shared";
 const { approvalContentHash } = hash;
 
 function guardedPitch(artistId, venueId) {
@@ -49,6 +50,9 @@ function captureState(app, db, artists) {
         where: { [model === "artist" ? "id" : "artistId"]: { in: artists } }, orderBy: { id: "asc" }
       });
     }
+    rows.socialReplyDraft = await db.socialReplyDraft.findMany({
+      where: { inboxItem: { artistId: { in: artists } } }, orderBy: { id: "asc" }
+    });
     return { rows, jobs: structuredClone(jobs) };
   };
 }
@@ -133,6 +137,17 @@ async function seedRecords(db, artistId, operatorId) {
   await add("assets", "bandAsset", { ...file, kind: "photo", title, byteSize: 1, sha256: "0".repeat(64), storageKey: randomUUID() });
   await add("social/media", "socialMediaAsset", { ...file, kind: "photo", publicUrl: "https://example.test/fixture.jpg" });
   await add("selectionId", "socialPageSelection", { operatorId, encryptedPayload: "fixture", expiresAt: now });
+  const comment = await add("commentId", "socialInboxItem", {
+    platform: "instagram", kind: "comment", externalId: "foreign-comment", authorLabel: name,
+    body: "Great show!", triage: "thanks", needsReply: true
+  });
+  const drafted = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox("Great show!"), platform: "instagram",
+    message: "Great show!", confirmedFacts: [], excludeNames: ["B", "Jeff", "BandDuder"]
+  });
+  await add("draftId", "socialReplyDraft", {
+    inboxItemId: comment.id, body: drafted.body, status: drafted.status
+  }, false);
   await add("social/posts", "socialPost", { note: title, voiceKey: "unknown" });
   Object.assign(ids, {
     "booking/opportunities": opportunity.id, "exports/events": event.id, eventId: event.id, bandMemberId, venueId: ids.venues
@@ -208,6 +223,37 @@ test("an A-only owner cannot select band B or access B records inside band A", a
   assert.deepEqual(control.json(), []);
   const snapshot = captureState(app, db, artists);
   const before = await snapshot();
+  // First prove this is a real, actionable draft on B. A blocked fixture could hide a broken scope check.
+  const ownerB = session.signSessionPayload({
+    v: 1, operatorId: operators[1], currentArtistId: b, iat: Date.now(), exp: Date.now() + 600000
+  }, secret);
+  const review = "/manager/social-inbox/comment-review/";
+  const authorized = await http.inject({
+    method: "GET", url: review + ids.draftId,
+    headers: { ...headers, cookie: session.SESSION_COOKIE_NAME + "=" + ownerB, "x-artist-id": b }
+  });
+  assert.equal(authorized.statusCode, 200, authorized.body);
+  assert.equal(authorized.json().itemId, ids.commentId);
+  const payloadA = { ...authorized.json(), artistId: a, operatorId: operators[0] };
+  const attempt = draftId => http.inject({
+    method: "POST", url: review + draftId + "/approve", headers: { ...headers, "x-artist-id": a },
+    payload: { ...payloadA, draftId }
+  });
+  for (const change of [{ action: "skip" }, { action: "edit", reply: "Thanks for listening!" }]) {
+    const revise = draftId => http.inject({
+      method: "POST", url: review + draftId + "/revise", headers: { ...headers, "x-artist-id": a },
+      payload: { ...change, review: { ...payloadA, draftId } }
+    });
+    const denied = await revise(ids.draftId);
+    const missing = await revise(randomUUID());
+    assert.equal(denied.statusCode, 409);
+    assert.deepEqual(denied.body, missing.body);
+    assert.equal(missing.statusCode, denied.statusCode);
+  }
+  const foreign = await attempt(ids.draftId);
+  const absent = await attempt(randomUUID());
+  assert.equal(foreign.statusCode, 404);
+  assert.deepEqual([foreign.statusCode, foreign.body], [absent.statusCode, absent.body]);
   const failures = [];
   let probes = 0;
   for (const { verb: method, path, key, exempt } of routes) {
