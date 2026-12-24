@@ -344,6 +344,18 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(guest.needsJeff, true);
   assert.match(guest.body, /Needs Jeff: guest list/);
   assert.doesNotMatch(guest.body, /Doors at seven|you're on the list|you are on the list/i);
+
+  const city = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Are you coming to Chicago?",
+    confirmedFacts: ["Doors at seven."],
+    excludeNames: ["The Copper Lanterns"]
+  });
+  assert.equal(city.needsJeff, true);
+  assert.match(city.body, /Needs Jeff:/);
+  assert.doesNotMatch(city.body, /Doors at seven|On file: Doors/);
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {

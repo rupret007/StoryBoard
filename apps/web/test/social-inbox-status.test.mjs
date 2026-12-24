@@ -58,6 +58,11 @@ test("a guest-list question holds a named missing fact", () => {
   assert.match(inbox, /guest list\|plus/);
 });
 
+test("a coming-to city question holds a named place", () => {
+  assert.match(inbox, /coming to\|play in/);
+  assert.match(inbox, /at\|play\|coming to\|play in/);
+});
+
 test("a song play request is not treated as a booking", () => {
   assert.match(inbox, /PLAY_ASK/);
   assert.match(inbox, /socialInboxPlayRequest/);

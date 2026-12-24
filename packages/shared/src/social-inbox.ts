@@ -68,7 +68,7 @@ type TopicRule = {
 const TOPICS: TopicRule[] = [
   { label: "doors", ask: /\b(doors?|what time|start time|set time|showtime|downbeat)\b/i, specific: "time" },
   { label: "price", ask: /\b(price|fee|cost|tickets?|how much|guarantee|cover charge)\b|\$\d/i, specific: "money" },
-  { label: "place", ask: /\b(where|address|location|what room|which room)\b/i, specific: "place" },
+  { label: "place", ask: /\b(where|address|location|what room|which room|coming to|play in)\b/i, specific: "place" },
   { label: "lineup", ask: /\b(line-?up|who else|opener|support act)\b/i, specific: "place" },
   { label: "date", ask: /\b(what date|which date|when is|when are|availability|open dates?|what day|are you free|you free)\b/i, specific: "date" },
   { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled)|(?:cancelled|canceled|postponed|rescheduled)\b.{0,40}\b(?:show|gig|concert)s?|still on|still happening|going ahead)\b/i, specific: "date" },
@@ -316,7 +316,7 @@ function extractSpecifics(message: string): string[] {
     ...collect(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, message),
     ...collect(new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), message),
     ...collect(/\b\d{4}-\d{2}-\d{2}\b/g, message),
-    ...collect(/\b(?:at|play)\s+(?:the\s+|our\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
+    ...collect(/\b(?:at|play|coming to|play in)\s+(?:the\s+|our\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
       .map((name) => name.replace(/^The\s+/i, ""))
   ];
   const unique: string[] = [];
