@@ -524,6 +524,10 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   await assert.rejects(opted.individual(), stale);
   assert.equal(db.approvals.length, 1);
 
+  const paid = await prepare("Paid Guest", "Thanks, please send payment");
+  await assert.rejects(paid.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
+  assert.equal((await paid.individual()).createdCount, 1);
+
   // Bulk and older approvals carry no binding. They still replay and are never backfilled.
   const plain = await prepare("Second Guest");
   assert.equal((await plain.bulk()).createdCount, 1);

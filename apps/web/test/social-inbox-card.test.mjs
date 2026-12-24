@@ -282,3 +282,22 @@ test("an owner can review a complaint comment and bulk approval stays off that p
   const decide = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/reply-decision.tsx", import.meta.url), "utf8");
   assert.match(decide, /Edit the reply to remove missing-fact notes before approving/);
 });
+
+test("an owner can review a financial comment and bulk approval stays off that path", () => {
+  const item = {
+    ...list.items[1],
+    id: "item-financial",
+    body: "Thanks, please send payment",
+    draft: {
+      ...list.items[1].draft,
+      id: "draft-financial",
+      body: "Thanks for the note.\nNeeds Jeff: payment\nThis reply does not name them.",
+      needsJeff: true,
+      unknownFacts: ["payment"]
+    }
+  };
+  const owner = elements(view({ isOwner: true, list: { ...list, items: [item] } }));
+  const member = elements(view({ isOwner: false, list: { ...list, items: [item] } }));
+  assert.equal(owner.some(node => node.props?.href === "/social/review/draft-financial"), true);
+  assert.equal(member.some(node => node.props?.href === "/social/review/draft-financial"), false);
+});

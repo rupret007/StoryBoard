@@ -360,6 +360,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       replies: { create: { body: "Thanks  for joining us.", status: "drafted" } }
     });
     const second = await fixture("second");
+    const financial = await fixture("financial", { body: "Thanks, please send payment" });
     const id = first.replies[0].id;
     const nextId = second.replies[0].id;
     const excluded = await Promise.all([
@@ -367,7 +368,6 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       fixture("foreign", { artistId: radDad.id }),
       fixture("sensitive", { body: "Please stop messaging me" }),
       fixture("phone-opt-out", { body: "Thanks, but don’t contact me" }),
-      fixture("financial", { body: "Thanks, please send payment" }),
       fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
       fixture("hidden", { body: `Bearer ${token}` }),
       fixture("skip", { triage: "spam" }),
@@ -386,7 +386,12 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(alert.statusCode, 200, alert.body);
     assert.doesNotMatch(alert.body, /Same Guest|Loved the show|Thanks for joining|Bearer/);
     const ids = alert.json().reviews.map(row => row.draftId);
-    assert.ok(ids.includes(id) && ids.includes(nextId));
+    assert.ok(ids.includes(id) && ids.includes(nextId) && ids.includes(financial.replies[0].id));
+    assert.equal((await readReview(reviewPath + financial.replies[0].id)).statusCode, 200);
+    assert.equal((await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [financial.replies[0].id] }, headers: headers(member.id)
+    })).statusCode, 409);
     assert.equal(new Set(ids).size, ids.length);
     for (const row of excluded) {
       assert.ok(!ids.includes(row.replies[0].id));

@@ -54,6 +54,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A refund complaint drafted “Noted.” That neither holds the request nor refuses a promise. Use a holding line with no refund, blame, or investigation claim. The shared social-inbox tests cover the vocal-and-refund comment.
 - A complaint stayed off owner review and could still enter bulk approval. Keep complaint comments on the individual owner path, refuse bulk approval, and do not approve a draft that still contains Needs Jeff notes. The social inbox card test covers the owner link and the missing-fact hold.
 - A booking comment with a fee could be bulk approved by a member. Keep booking comments on the same owner path as complaints. Booking DMs stay on the inbox bulk path. The social inbox card test covers the booking-comment Review reply link and still hides it for a booking DM.
+- A thanks comment that asked for payment stayed off owner review and could still be bulk approved. Keep financial or contract comments on the individual owner path. The social inbox card and owner-review tests cover “Thanks, please send payment”.
 - The record form defaulted to DM, so a pasted comment missed owner review and the Home alert. Default Kind to Comment and keep DM available. The social inbox card test checks the default and the Comment hint.
 
 ## Hey Duder
