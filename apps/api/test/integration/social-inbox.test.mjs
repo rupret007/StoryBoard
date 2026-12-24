@@ -323,21 +323,13 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const remaining = await client.socialReplyDraft.findMany({ where: { inboxItemId: comment.id } });
     assert.equal(remaining.length, 1);
     const [reply] = remaining;
-    if (tap.statusCode === 200) {
-      assert.equal(revision.statusCode, 409, revision.body);
-      assert.equal(reply.id, original.id);
-      assert.equal(reply.body, original.body);
-      assert.equal(reply.status, "approved");
-      assert.ok(reply.approvalRequestId);
-    } else {
-      assert.equal(tap.statusCode, 409, tap.body);
-      assert.equal(revision.statusCode, 200, revision.body);
-      assert.notEqual(reply.id, original.id);
-      assert.match(reply.body, /Doors at nine/);
-      assert.equal(reply.status, "drafted");
-      assert.equal(reply.approvalRequestId, null);
-    }
-    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), tap.statusCode === 200 ? 3 : 2);
+    assert.equal(tap.statusCode, 409, tap.body);
+    assert.equal(revision.statusCode, 200, revision.body);
+    assert.notEqual(reply.id, original.id);
+    assert.match(reply.body, /Doors at nine/);
+    assert.equal(reply.status, "drafted");
+    assert.equal(reply.approvalRequestId, null);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 2);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
 
     // The Home alert contains just enough information to open one exact local decision.
