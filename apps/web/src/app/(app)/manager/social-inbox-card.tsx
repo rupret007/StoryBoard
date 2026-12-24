@@ -40,7 +40,7 @@ function triageVariant(triage: string): "warning" | "neutral" | "success" | "dan
   return "neutral";
 }
 
-export function SocialInboxCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
+export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: string; canManage: boolean; isOwner: boolean }) {
   const [list, setList] = useState<SocialInboxList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<SocialInboxCategory | "">("");
@@ -149,6 +149,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
       list={list}
       error={error}
       canManage={canManage}
+      isOwner={isOwner}
       category={category}
       onCategory={(next) => { void changeCategory(next); }}
       selected={selected}
@@ -172,6 +173,7 @@ export function SocialInboxView({
   list,
   error,
   canManage,
+  isOwner,
   category,
   onCategory,
   selected,
@@ -191,6 +193,7 @@ export function SocialInboxView({
   list: SocialInboxList | null;
   error: string | null;
   canManage: boolean;
+  isOwner: boolean;
   category: SocialInboxCategory | "";
   onCategory: (category: SocialInboxCategory | "") => void;
   selected: string[];
@@ -298,6 +301,9 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
+                          {isOwner && draft.ownerReviewOnly && (draft.status === "pending_approval" || draft.status === "drafted") ? (
+                            <a className="sb-btn-secondary" href={`/social/review/${encodeURIComponent(draft.id)}`}>Owner review</a>
+                          ) : null}
                           {draft.status === "failed" ? (
                             <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>
                           ) : null}
@@ -305,7 +311,7 @@ export function SocialInboxView({
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
                       {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
-                      {canManage && (!draft || canCheck) ? (
+                      {canManage && (!draft || canCheck || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)) ? (
                         <button
                           type="button"
                           className="sb-btn-secondary mt-3 min-h-11"

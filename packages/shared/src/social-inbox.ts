@@ -70,6 +70,7 @@ export type SocialInboxDraftText = {
 };
 
 export type SocialInboxDraftView = {
+  ownerReviewOnly?: boolean;
   id: string;
   body: string;
   status: SocialInboxReplyStatus;
@@ -540,11 +541,12 @@ function replyWillReply(body: string): boolean {
 }
 
 /** Only unlinked local drafts are editable. A failed delivery needs reconciliation. */
-export function isEditableSocialReply(reply: { status: string; approvalRequestId: string | null }): boolean {
-  return reply.approvalRequestId === null && (reply.status === "drafted" || reply.status === "skipped");
+export function isEditableSocialReply(reply: { ownerReviewOnly?: boolean; status: string; approvalRequestId: string | null }): boolean {
+  return !reply.ownerReviewOnly && reply.approvalRequestId === null && (reply.status === "drafted" || reply.status === "skipped");
 }
 
 export function presentSocialInboxItem(row: {
+  ownerReviewOnly?: boolean;
   id: string;
   artistId: string;
   platform: string;
@@ -583,6 +585,7 @@ export function presentSocialInboxItem(row: {
     const shown = redactInboxText(latest.body);
     const flags = socialInboxDraftFlags(shown.text);
     draft = {
+      ...(row.ownerReviewOnly ? { ownerReviewOnly: true } : {}),
       id: latest.id,
       body: shown.text,
       status,
@@ -661,6 +664,7 @@ export function socialInboxApprovalNotice(): string {
 
 /** A decision on recorded text only. No provider identity or execution authority. */
 export type CommentReview = {
+  skipOnly?: true;
   artistId: string;
   operatorId: string;
   itemId: string;

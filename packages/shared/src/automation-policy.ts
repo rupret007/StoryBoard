@@ -491,6 +491,11 @@ export type AutomationCandidate = {
   metadata?: { inboundText?: string; hasVenue?: boolean; hasDate?: boolean };
 };
 
+export function isAmbiguousReply(text: string) {
+  const draft = text.normalize("NFKC").trim();
+  return !/\p{L}/u.test(draft) || /\b(?:maybe|not\s+sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft);
+}
+
 export function scoreAutomationCandidate({ channel, text, metadata }: AutomationCandidate & { channel: AutomationChannel }) {
   const draft = text.normalize("NFKC").trim();
   const context = replyRiskText([text, metadata?.inboundText].join("\n"));
@@ -503,7 +508,7 @@ export function scoreAutomationCandidate({ channel, text, metadata }: Automation
     riskReasons.push("spam_or_phishing");
   if (/\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don't|do not) (?:message|contact|email|dm) me|remove me)\b/i.test(context))
     riskReasons.push("opt_out");
-  if (draft.length < 10 || !/\p{L}/u.test(draft) || /\b(?:maybe|not sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft))
+  if (draft.length < 10 || isAmbiguousReply(draft))
     riskReasons.push("short_or_ambiguous");
   const high = riskReasons.length > 0;
   if (!high && draft.length < 20) riskReasons.push("limited_context");

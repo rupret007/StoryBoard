@@ -41,6 +41,20 @@ export class SocialInboxController {
     return this.inbox.commentReview(artistId, operator.id, draftId);
   }
 
+  @Post("comment-review/:draftId/revise")
+  @HttpCode(200)
+  async reviseComment(
+    @Param("draftId") draftId: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.inbox.reviseComment(artistId, draftId, body, { label: operator.email, operatorId: operator.id });
+  }
+
   @Post("comment-review/:draftId/approve")
   @HttpCode(200)
   async approveComment(

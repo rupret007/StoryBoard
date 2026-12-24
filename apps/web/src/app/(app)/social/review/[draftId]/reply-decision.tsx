@@ -2,42 +2,106 @@
 
 import type { CommentReview } from "@storyboard/shared";
 import { useState } from "react";
-import { scopedApiFetch } from "@/lib/api";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
 type Receipt = { artistId: string; draftId: string; createdCount: number; sends: boolean; externalWrites: boolean };
+type Revision = { artistId: string; previousDraftId: string; action: string; nextDraftId: string | null; sends: boolean };
+type View = "open" | "edit" | "skip" | "skipped" | "saved" | "uncertain";
 
 export function ReplyDecision({ review }: { review: CommentReview }) {
-  const [state, setState] = useState<"open" | "saving" | "saved" | "uncertain">("open");
-  async function approve() {
-    if (state !== "open") return;
-    setState("saving");
+  const [state, setState] = useState<View>("open");
+  const [busy, setBusy] = useState(false);
+  const [words, setWords] = useState(review.reply);
+  const [error, setError] = useState("");
+  const path = `/manager/social-inbox/comment-review/${encodeURIComponent(review.draftId)}`;
+  const request = scopedApiFetch(review.artistId);
+
+  async function decide() {
+    if (review.skipOnly && state !== "skip") return;
+    if (busy || (state !== "open" && state !== "edit" && state !== "skip")) return;
+    setBusy(true);
+    setError("");
     try {
-      const receipt = await scopedApiFetch(review.artistId)<Receipt>(
-        `/manager/social-inbox/comment-review/${encodeURIComponent(review.draftId)}/approve`,
-        { method: "POST", json: review }
-      );
-      const confirmed = receipt.artistId === review.artistId && receipt.draftId === review.draftId &&
-        receipt.createdCount === 1 && receipt.sends === false && receipt.externalWrites === false;
-      setState(confirmed ? "saved" : "uncertain");
-    } catch {
-      setState("uncertain");
+      if (state === "open") {
+        const receipt = await request<Receipt>(path + "/approve", { method: "POST", json: review });
+        const confirmed = receipt.artistId === review.artistId && receipt.draftId === review.draftId &&
+          receipt.createdCount === 1 && receipt.sends === false && receipt.externalWrites === false;
+        setState(confirmed ? "saved" : "uncertain");
+        setBusy(false);
+        return;
+      }
+      const result = await request<Revision>(path + "/revise", {
+        method: "POST", json: state === "skip" ? { action: "skip", review } : { action: "edit", review, reply: words.trim() }
+      });
+      if (result.artistId !== review.artistId || result.previousDraftId !== review.draftId || result.action !== state || result.sends !== false) {
+        setState("uncertain");
+      } else if (state === "edit" && result.nextDraftId && result.nextDraftId !== review.draftId) {
+        window.location.replace("/social/review/" + encodeURIComponent(result.nextDraftId));
+        return;
+      } else {
+        setState(state === "skip" && result.nextDraftId === null ? "skipped" : "uncertain");
+      }
+    } catch (failure) {
+      if (state === "edit" && failure instanceof ApiHttpError && failure.status === 400) {
+        setError("Couldn’t save this wording. Check for private details, unclear claims or sensitive topics.");
+      } else {
+        setState("uncertain");
+      }
     }
+    setBusy(false);
   }
+
+  const complete = state === "saved" || state === "skipped" || state === "uncertain";
   return (
-    <div className="mt-5 space-y-3">
-      {state === "saved" ? (
-        <p role="status" className="text-sm font-semibold">Approved in BandDuder. Nothing was posted.</p>
-      ) : state === "uncertain" ? (
-        <p role="alert" className="text-sm">Couldn’t confirm this approval. Check the current reply in Social inbox before deciding again.</p>
-      ) : (
+    <div className="mt-2 space-y-3">
+      {review.skipOnly ? complete ? null : (
+        <p className="text-sm">This comment changed. Check the conversation in Social inbox before responding personally, or skip this comment.</p>
+      ) : state === "uncertain" && words !== review.reply ? (
+        <label className="block text-sm">Your edit • save unconfirmed
+          <textarea readOnly className="sb-input" rows={4} value={words} />
+        </label>
+      ) : state === "edit" ? (
         <>
-          <p className="text-sm text-[var(--text-secondary)]">Saves your decision in BandDuder only. The original post and account haven’t been verified.</p>
-          <button type="button" className="sb-btn-primary w-full" disabled={state === "saving"} onClick={() => void approve()}>
-            {state === "saving" ? "Saving…" : "Approve this reply"}
-          </button>
+          <textarea aria-label="Edit your reply" className="sb-input resize-y" rows={4} maxLength={1000}
+            value={words} disabled={busy} onChange={(event) => { setWords(event.target.value); setError(""); }} />
+          <p className="text-sm text-[var(--text-secondary)]">You’ll review your changes before approving. Auto stays off for this comment.</p>
+          {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
         </>
+      ) : (
+        <p className="whitespace-pre-wrap" data-testid="review-words">{review.reply}</p>
       )}
-      <a className="sb-btn-secondary w-full" href="/dashboard">{state === "open" ? "Decide later" : "Back to Home"}</a>
+      {state === "saved" ? <p role="status" className="text-sm font-semibold">Approved in BandDuder. Nothing was posted.</p>
+        : state === "skipped" ? <p role="status" className="text-sm font-semibold">Skipped. Nothing was approved or posted.</p>
+        : state === "uncertain" ? (
+          <p role="alert" className="text-sm">Couldn’t confirm this decision. Check the current reply in Social inbox before deciding again.</p>
+        ) : (
+          <>
+            {state === "open" && !review.skipOnly ? (
+              <p className="text-sm text-[var(--text-secondary)]">Saves your decision in BandDuder only. The original post and account haven’t been verified.</p>
+            ) : state === "skip" ? (
+              <p className="text-sm">Close this comment without replying? This also stops automatic replies for this comment.</p>
+            ) : null}
+            {review.skipOnly && state === "open" ? (
+              <button type="button" className="sb-btn-secondary w-full" onClick={() => setState("skip")}>Skip reply</button>
+            ) : <button type="button" className="sb-btn-primary w-full"
+              disabled={busy || (state === "edit" && (!words.trim() || words.trim() === review.reply))}
+              onClick={() => void decide()}>
+              {busy ? "Saving…" : state === "open" ? "Approve this reply" : state === "edit" ? "Save and review" : "Confirm skip"}
+            </button>}
+            {state === "open" ? review.skipOnly ? null : (
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setState("edit")}>Edit reply</button>
+                <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setState("skip")}>Skip reply</button>
+              </div>
+            ) : (
+              <button type="button" className="sb-btn-secondary w-full" disabled={busy}
+                onClick={() => { setState("open"); setWords(review.reply); setError(""); }}>Cancel</button>
+            )}
+          </>
+        )}
+      {!busy && (complete || state === "open") ? (
+        <a className="sb-btn-ghost w-full" href="/dashboard">{complete ? "Back to Home" : "Decide later"}</a>
+      ) : null}
     </div>
   );
 }

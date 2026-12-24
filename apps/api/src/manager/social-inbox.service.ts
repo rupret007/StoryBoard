@@ -29,7 +29,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
-import { readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
+import { ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -77,7 +77,7 @@ export class SocialInboxService {
     if (!existing) throw new NotFoundException("Inbox item not found");
     const locked = (replies: { approvalRequestId: string | null; status: string }[]) =>
       replies.some((reply) => !isEditableSocialReply(reply));
-    if (locked(existing.replies)) return none("already_reviewed");
+    if (existing.ownerReviewOnly || locked(existing.replies)) return none("already_reviewed");
     if (!existing.replies.some((reply) => reply.status === "drafted" || reply.status === "skipped")) {
       await this.draftReply(artistId, itemId, actor, now);
     }
@@ -88,7 +88,7 @@ export class SocialInboxService {
         include: { replies: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] } }
       });
       if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
-      if (locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
+      if (item.ownerReviewOnly || locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
       const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
       const platform = item.platform as SocialPlatform;
       const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
@@ -144,7 +144,7 @@ export class SocialInboxService {
     const { settings } = await this.automation.settings(artistId);
     if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
     const open = await this.prisma.client.socialInboxItem.findMany({
-      where: { artistId, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
+      where: { artistId, ownerReviewOnly: false, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
     });
     for (const { id } of open) {
@@ -166,9 +166,48 @@ export class SocialInboxService {
       const row = await tx.socialInboxItem.findFirst({
         where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
       });
-      const candidate = row && reviewableComment(row, operatorId);
+      const candidate = row && ownerDecision(row, operatorId);
       if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
       return candidate;
+    });
+  }
+
+  async reviseComment(
+    artistId: string, draftId: string, input: unknown, actor: { label: string; operatorId: string }
+  ) {
+    const change = parseCommentChange(input);
+    return this.prisma.client.$transaction(async (tx) => {
+      await lockAutomationArtist(tx, artistId);
+      await requireReviewOwner(tx, artistId, actor.operatorId);
+      const item = await tx.socialInboxItem.findFirst({
+        where: { artistId, replies: { some: { id: draftId } } }, include: { replies: { take: 2 } }
+      });
+      const review = item && (change.action === "skip" ? ownerDecision : reviewableComment)(item, actor.operatorId);
+      if (!item || !review || review.draftId !== draftId || !matchesCommentReview(review, change.review)) {
+        throw new ConflictException("This reply has changed. Check Social inbox.");
+      }
+      const skip = change.action === "skip";
+      const body = change.action === "edit" ? change.reply : "No reply. Skipped by the band owner.";
+      if (!skip && body === review.reply) throw new BadRequestException("Change the reply before saving.");
+      const removed = await tx.socialReplyDraft.deleteMany({
+        where: { id: draftId, inboxItemId: item.id, approvalRequestId: null, status: { in: ["drafted", "pending_approval"] } }
+      });
+      if (removed.count !== 1) throw new ConflictException("This reply has changed. Check Social inbox.");
+      await tx.socialInboxItem.update({
+        where: { id: item.id }, data: { ownerReviewOnly: true, needsReply: !skip }
+      });
+      const saved = await tx.socialReplyDraft.create({
+        data: { inboxItemId: item.id, body, status: skip ? "skipped" : "pending_approval" }
+      });
+      const next = skip ? null : reviewableComment({ ...item, ownerReviewOnly: true, replies: [saved] }, actor.operatorId);
+      if (!skip && !next) throw new BadRequestException("Check the wording for private or sensitive details before saving.");
+      await this.audit.log({
+        artistId, aggregateType: "SocialReplyDraft", aggregateId: saved.id,
+        actorLabel: actor.label, actorOperatorId: actor.operatorId,
+        action: skip ? "social_inbox.owner_skipped" : "social_inbox.owner_edited",
+        metadata: { itemId: item.id, previousDraftId: draftId, sends: false, publishes: false, externalWrites: false }
+      }, tx);
+      return { artistId, previousDraftId: draftId, action: change.action, nextDraftId: next?.draftId ?? null, sends: false };
     });
   }
 
@@ -238,7 +277,8 @@ export class SocialInboxService {
             metadata: this.auditMetadata(parsed.platform, parsed.kind, triage)
           }, tx);
         } else {
-          const locked = existing.replies.some((reply) => !isEditableSocialReply(reply));
+          const locked = existing.replies.some((reply) => !isEditableSocialReply(reply)
+            && !(existing.ownerReviewOnly && reply.status === "pending_approval" && reply.approvalRequestId === null));
           const sameText = existing.body === parsed.body && existing.authorLabel === parsed.authorLabel;
           recordedId = existing.id;
           if (locked || sameText) {
@@ -263,7 +303,8 @@ export class SocialInboxService {
               }
             });
             await tx.socialReplyDraft.deleteMany({
-              where: { inboxItemId: existing.id, approvalRequestId: null, status: { in: ["drafted", "skipped"] } }
+              where: { inboxItemId: existing.id, approvalRequestId: null,
+                status: { in: existing.ownerReviewOnly ? ["drafted", "skipped", "pending_approval"] : ["drafted", "skipped"] } }
             });
             await this.audit.log({
               artistId,
@@ -310,6 +351,9 @@ export class SocialInboxService {
         if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
         if (!PLATFORMS.includes(item.platform as typeof PLATFORMS[number]) || !KINDS.includes(item.kind as typeof KINDS[number])) {
           throw new BadRequestException("This inbox item could not be read. Nothing was sent.");
+        }
+        if (item.ownerReviewOnly && item.replies.some(reply => reply.status !== "drafted" || reply.approvalRequestId !== null)) {
+          throw new ConflictException("The owner already edited or skipped this comment.");
         }
         if (item.replies.some((reply) => reply.status === "failed")) {
           throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
@@ -416,6 +460,13 @@ export class SocialInboxService {
         });
         for (const row of rows) {
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
+          if (row.inboxItem.ownerReviewOnly) {
+            if (!ownerReview || replies.length !== 1) {
+              throw new ConflictException("This comment needs its own owner review.");
+            }
+            // The full source and draft were rechecked above under the band lock.
+            continue;
+          }
           if (replies.some((reply) => reply.status === "failed")) {
             throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
           }

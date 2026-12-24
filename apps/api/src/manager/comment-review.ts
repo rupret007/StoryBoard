@@ -1,7 +1,7 @@
-import { ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
-  inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
+  isAmbiguousReply, inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
   redactInboxText, scoreAutomationCandidate, socialReplyAutomationFlags, type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
@@ -21,7 +21,9 @@ export async function requireReviewOwner(tx: Prisma.TransactionClient, artistId:
 export function reviewableComment(row: RecordedComment, operatorId: string): CommentReview | null {
   if (row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
   const [draft] = row.replies;
-  if (!draft || !isEditableSocialReply(draft) || draft.status !== "drafted") return null;
+  if (!draft || draft.approvalRequestId !== null) return null;
+  const edited = row.ownerReviewOnly && draft.status === "pending_approval";
+  if (!edited && (!isEditableSocialReply(draft) || draft.status !== "drafted")) return null;
   const item = presentSocialInboxItem(row);
   if (!item?.draft || item.manualReminder || item.redacted || redactInboxText(draft.body).redacted
     || !draft.body.trim() || [draft.body, row.authorLabel, row.body].some(inboxTextRejected)) return null;
@@ -31,10 +33,27 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   const score = scoreAutomationCandidate({
     channel: "social_replies", text: draft.body, metadata: { inboundText: item.body }
   });
-  if (Object.values(flags).some(Boolean) || score.riskLevel === "high") return null;
+  const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
+    && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
+  if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: draft.body
+  };
+}
+
+/** A changed source can require human follow-up. Never turn its internal note into reply copy. */
+export function ownerDecision(row: RecordedComment, operatorId: string): CommentReview | null {
+  const ready = reviewableComment(row, operatorId);
+  if (ready) return ready;
+  if (!row.ownerReviewOnly || row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
+  const [draft] = row.replies;
+  const item = presentSocialInboxItem(row);
+  if (!draft || draft.status !== "drafted" || draft.approvalRequestId !== null ||
+      !item || item.manualReminder || item.redacted || [row.authorLabel, row.body].some(inboxTextRejected)) return null;
+  return {
+    artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
+    platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: "", skipOnly: true
   };
 }
 
@@ -54,7 +73,10 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     const rows = await tx.socialInboxItem.findMany({
       where: {
         artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question"] },
-        replies: { some: { status: "drafted", approvalRequestId: null } }
+        OR: [
+          { replies: { some: { status: "drafted", approvalRequestId: null } } },
+          { ownerReviewOnly: true, replies: { some: { status: "pending_approval", approvalRequestId: null } } }
+        ]
       },
       orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
       take: SOCIAL_INBOX_FETCH_CAP + 1,
@@ -66,4 +88,20 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     });
     return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
   });
+}
+
+export function parseCommentChange(input: unknown) {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const { action, review, reply } = input as Record<string, unknown>;
+    const keys = Object.keys(input);
+    if (action === "skip" && keys.length === 2 && keys.includes("review")) {
+      return { action, review } as const;
+    }
+    if (action === "edit" && keys.length === 3 && keys.includes("review") && typeof reply === "string"
+      && reply.length <= 1000 && reply.trim() === reply && reply.length > 0
+      && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(reply.replaceAll("\n", ""))) {
+      return { action, review, reply } as const;
+    }
+  }
+  throw new BadRequestException("Choose Skip or enter a reply of up to 1,000 characters.");
 }

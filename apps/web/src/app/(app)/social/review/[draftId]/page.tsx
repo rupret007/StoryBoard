@@ -32,8 +32,7 @@ export default async function CommentReviewPage({ params }: { params: Promise<{ 
         <p className="text-sm text-[var(--text-secondary)]">Recorded comment from <strong className="whitespace-pre-wrap">{review.author}</strong></p>
         <p className="mt-2 whitespace-pre-wrap">{review.comment}</p>
         <div className="my-4 border-t border-[var(--border)]" />
-        <h2 className="text-sm font-semibold text-[var(--accent)]">Your reply</h2>
-        <p className="mt-2 whitespace-pre-wrap" data-testid="review-words">{review.reply}</p>
+        <h2 className="text-sm font-semibold text-[var(--accent)]">{review.skipOnly ? "Needs your attention" : "Your reply"}</h2>
         <ReplyDecision key={review.draftId} review={review} />
       </SurfaceCard>
       <a href="/social?tab=inbox" className="sb-btn-ghost">Open Social inbox</a>

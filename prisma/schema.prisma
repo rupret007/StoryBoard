@@ -2636,6 +2636,7 @@ model SocialInboxItem {
   body         String
   triage       SocialInboxTriage @default(unknown)
   needsReply   Boolean           @default(true)
+  ownerReviewOnly Boolean         @default(false)
   receivedAt   DateTime          @default(now())
   createdAt    DateTime          @default(now())
   artist       Artist            @relation(fields: [artistId], references: [id], onDelete: Cascade)

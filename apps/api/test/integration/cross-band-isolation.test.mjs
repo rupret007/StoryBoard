@@ -234,6 +234,17 @@ test("an A-only owner cannot select band B or access B records inside band A", a
     method: "POST", url: review + draftId + "/approve", headers: { ...headers, "x-artist-id": a },
     payload: { ...payloadA, draftId }
   });
+  for (const change of [{ action: "skip" }, { action: "edit", reply: "Thanks for listening!" }]) {
+    const revise = draftId => http.inject({
+      method: "POST", url: review + draftId + "/revise", headers: { ...headers, "x-artist-id": a },
+      payload: { ...change, review: { ...payloadA, draftId } }
+    });
+    const denied = await revise(ids.draftId);
+    const missing = await revise(randomUUID());
+    assert.equal(denied.statusCode, 409);
+    assert.deepEqual(denied.body, missing.body);
+    assert.equal(missing.statusCode, denied.statusCode);
+  }
   const foreign = await attempt(ids.draftId);
   const absent = await attempt(randomUUID());
   assert.equal(foreign.statusCode, 404);
