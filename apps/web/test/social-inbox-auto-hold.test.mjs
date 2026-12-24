@@ -10,4 +10,6 @@ test("comment replies stay off Auto even when a band opts into social replies", 
   assert.match(source, /if \(existing\.kind === "comment"\) return none\("owner_review"\);/);
   assert.match(source, /if \(item\.kind === "comment"\) return \{ decision: "require_approval" as const, reason: "owner_review", executed: false \};/);
   assert.match(source, /kind: "dm", ownerReviewOnly: false/);
+  assert.match(source, /classifySocialInbox\(row\.body\)/);
+  assert.doesNotMatch(source, /kind: "dm", ownerReviewOnly: false, needsReply: true/);
 });

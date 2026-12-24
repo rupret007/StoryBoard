@@ -277,6 +277,15 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   await automation.update(a.artistId, a.owner, { quietHoursStart: hour, quietHoursEnd: (hour + 1) % 24 });
   const quiet = await inbox.autoReplyIfAllowed(a.artistId, await record("Thank you, see you next time!"), actor);
   assert.deepEqual([quiet.reason, quiet.executed], ["quiet_hours", false]);
+  await automation.update(a.artistId, a.owner, { ...noQuiet, socialRepliesDailyCap: 50 });
+  const staleFlag = await record("Loved the lights, thank you!", a.artistId, { authorLabel: "Flag Fan" });
+  await inbox.draftReply(a.artistId, staleFlag, actor);
+  await client.socialInboxItem.update({
+    where: { id: staleFlag }, data: { triage: "spam", needsReply: false }
+  });
+  const swept = await inbox.processAutoReplies(a.artistId, actor);
+  assert.equal(swept.results.some((row) => row.itemId === staleFlag && row.executed), true);
+  assert.equal((await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: staleFlag } })).status, "approved");
 
   // Band B stays on its own defaults.
   const otherId = await record("Great show, thank you!", b.artistId);

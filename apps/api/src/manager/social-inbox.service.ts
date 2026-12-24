@@ -171,10 +171,15 @@ export class SocialInboxService {
     const { settings } = await this.automation.settings(artistId);
     if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
     const open = await this.prisma.client.socialInboxItem.findMany({
-      where: { artistId, kind: "dm", ownerReviewOnly: false, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
-      orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
+      where: { artistId, kind: "dm", ownerReviewOnly: false, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
+      orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: SOCIAL_INBOX_FETCH_CAP, select: { id: true, body: true }
     });
-    for (const { id } of open) {
+    // Follow the current DM wording. A stored reply flag can lag a later classify rule.
+    const due = open.filter((row) => {
+      const triage = classifySocialInbox(row.body);
+      return triage !== "spam" && triage !== "troll";
+    }).slice(0, 50);
+    for (const { id } of due) {
       const result = await this.autoReplyIfAllowed(artistId, id, actor, now);
       results.push(result);
       if (["daily_cap_reached", "quiet_hours", "automation_paused"].includes(result.reason)) break;
