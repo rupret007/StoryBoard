@@ -91,6 +91,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “Do you take requests?” drafted a generic holding line with no request hold. Keep that question on hold unless a request fact is on file. The shared social-inbox test covers the request question against an unrelated door-time fact.
 - “Can I take photos?” drafted a generic holding line with no photo-policy hold. Keep that question on hold unless a photo fact is on file. The shared social-inbox test covers the photo question against an unrelated door-time fact.
 - A public booking comment that named a fee and a same-day yes must stay noncommittal. Keep the booking opener on date, room, and offer, and keep acceptance, availability, and deadline promises out of the draft. The shared social-inbox test covers the spring-festival $1,500 comment.
+- Booking inbox draft starters promised a follow-up, availability, or a send. Keep those starters on a check with the band, and keep “I'll get back to you,” “we'd love to play,” and “send it over soon” out of the starter. The inbox-reader draft copy test checks those lines.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

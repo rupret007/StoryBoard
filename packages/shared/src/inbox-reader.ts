@@ -203,12 +203,12 @@ export function inboxReplyDraft(input: { category: InboxCategory; senderName?: s
   const greeting = FIRST_NAME.test(first) ? `Hi ${first},` : "Hi,";
   const original = cleanInboxText(input.subject, 140).replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";
   const lines: Record<InboxCategory, string> = {
-    offer: "Thanks for the offer. Let me check it with the band and I'll get back to you soon.",
-    hold_request: "Thanks for thinking of us. Let me check that date with the band and I'll get back to you about the hold.",
-    inquiry: "Thanks for reaching out, we'd love to play. Let me check our open dates and I'll send a few options.",
-    confirmation: "Great, thanks for confirming. We're looking forward to it.",
-    advance: "Thanks for the details. I'll pull our advance info together and send it over soon.",
-    other: "Thanks for the note. I'll get back to you soon."
+    offer: "Thanks for the offer. I need to check it with the band before I answer.",
+    hold_request: "Thanks for thinking of us. I need to check that date with the band before I answer.",
+    inquiry: "Thanks for reaching out. I need to check our dates before I answer.",
+    confirmation: "Thanks for confirming.",
+    advance: "Thanks for the details. I need to review our advance info before I send anything.",
+    other: "Thanks for the note. I need to check this before I answer."
   };
   const signer = cleanInboxText(input.signerName, 60) || "The band";
   return { subject: `Re: ${original}`, body: `${greeting}\n\n${lines[input.category]}\n\nThanks,\n${signer}` };
