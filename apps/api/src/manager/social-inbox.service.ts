@@ -20,6 +20,7 @@ import {
   socialInboxReplyClaimsUnstatedAttendance,
   socialInboxSameAuthor,
   socialInboxSameLocalWording,
+  socialInboxReplySourceKey,
   socialInboxApprovalPayload,
   SOCIAL_INBOX_APPROVAL_ACTION,
   SOCIAL_INBOX_APPROVAL_VERSION,
@@ -200,6 +201,9 @@ export class SocialInboxService {
       });
       const candidate = row && ownerDecision(row, operatorId);
       if (!candidate || candidate.draftId !== draftId) throw new NotFoundException("This review is no longer available.");
+      if (await this.savedReplyApproval(tx, artistId, draftId)) {
+        throw new NotFoundException("This review is no longer available.");
+      }
       // An unedited draft must still be the reply current rules would write.
       // A later opt-out from the same recorded author also keeps the review skip-only.
       if (!candidate.skipOnly && row && (
@@ -234,6 +238,9 @@ export class SocialInboxService {
       }
       if (!item || !review || review.draftId !== draftId || !matchesCommentReview(review, change.review)) {
         throw new ConflictException("This reply has changed. Check Social inbox.");
+      }
+      if (await this.savedReplyApproval(tx, artistId, draftId)) {
+        throw new ConflictException("The approval record needs checking. Nothing was sent.");
       }
       const skip = change.action === "skip";
       const body = change.action === "edit" ? change.reply : "No reply. Skipped by the band owner.";
@@ -441,6 +448,11 @@ export class SocialInboxService {
         }
         const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
+        for (const reply of item.replies) {
+          if (await this.savedReplyApproval(tx, artistId, reply.id)) {
+            throw new ConflictException("This reply is already approved. Nothing was sent.");
+          }
+        }
         // Draft from the current comment text. A stored label can lag a later classify rule.
         const triage = classifySocialInbox(item.body);
         const needsReply = triage !== "spam" && triage !== "troll";
@@ -742,6 +754,12 @@ export class SocialInboxService {
       }
       throw error;
     }
+  }
+
+  private savedReplyApproval(db: InboxDb, artistId: string, draftId: string) {
+    return db.approvalRequest.findUnique({
+      where: { artistId_sourceKey: { artistId, sourceKey: socialInboxReplySourceKey(draftId) } }
+    });
   }
 
   private category(value: unknown) {

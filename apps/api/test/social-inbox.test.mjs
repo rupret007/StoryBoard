@@ -586,6 +586,19 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   const unboundApproval = db.approvals.find((row) => row.id === unbound.reply.approvalRequestId);
   Object.assign(unbound.reply, { status: "drafted", approvalRequestId: null });
   await assert.rejects(unbound.individual(), (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message));
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, unbound.reply.id),
+    (error) => error.getStatus() === 404
+  );
+  await assert.rejects(
+    service.reviseComment("band-a", unbound.reply.id, { action: "skip", review: unbound.reviewed }, actor),
+    (error) => error.getStatus() === 409
+  );
+  await assert.rejects(
+    service.draftReply("band-a", unbound.item.id, actor, now),
+    (error) => error.getStatus() === 409 && /already approved/.test(error.message)
+  );
+  assert.equal((await service.commentAlerts("band-a", actor.operatorId)).reviews.some((row) => row.draftId === unbound.reply.id), false);
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
   assert.deepEqual(db.forbidden, []);

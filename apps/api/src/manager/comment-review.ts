@@ -3,7 +3,7 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
   inboxTextRejected, isAmbiguousReply, isEditableSocialReply, presentSocialInboxItem,
-  redactInboxText, socialInboxOptedOut, type CommentReview
+  redactInboxText, socialInboxOptedOut, socialInboxReplySourceKey, type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -116,11 +116,18 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
       take: SOCIAL_INBOX_FETCH_CAP + 1,
       include: { replies: { take: 2 } }
     });
-    const reviews = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap((row) => {
+    const reviews = [];
+    for (const row of rows.slice(0, SOCIAL_INBOX_FETCH_CAP)) {
       // Include skip-only changed comments. The owner still has to decide.
       const candidate = ownerDecision(row, operatorId);
-      return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
-    });
+      if (!candidate) continue;
+      // A saved approval stays closed even if the draft link was cleared.
+      const saved = await tx.approvalRequest.findUnique({
+        where: { artistId_sourceKey: { artistId, sourceKey: socialInboxReplySourceKey(candidate.draftId) } }
+      });
+      if (saved) continue;
+      reviews.push({ draftId: candidate.draftId, platform: candidate.platform });
+    }
     return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
   });
 }
