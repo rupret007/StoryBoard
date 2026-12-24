@@ -584,6 +584,28 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(fridayLength.body, /Needs Jeff: set length/);
   assert.doesNotMatch(fridayLength.body, /On file: The set is 45 minutes/);
 
+  const plusOneOnFile = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I bring a plus one?"),
+    platform: "facebook",
+    message: "Can I bring a plus one?",
+    confirmedFacts: ["Plus ones are welcome."]
+  });
+  assert.equal(plusOneOnFile.needsJeff, false);
+  assert.match(plusOneOnFile.body, /Plus ones are welcome/);
+  assert.doesNotMatch(plusOneOnFile.body, /Needs Jeff/);
+
+  const fridayPlusOne = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Can I bring a plus one on Friday?"),
+    platform: "facebook",
+    message: "Can I bring a plus one on Friday?",
+    confirmedFacts: ["Plus ones are welcome."]
+  });
+  assert.equal(fridayPlusOne.needsJeff, true);
+  assert.match(fridayPlusOne.body, /Needs Jeff: guest list/);
+  assert.doesNotMatch(fridayPlusOne.body, /On file: Plus ones/);
+
   const guest = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
