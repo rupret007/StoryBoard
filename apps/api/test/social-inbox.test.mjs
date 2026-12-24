@@ -435,6 +435,110 @@ test("duplicate legacy replies require one fresh review before approval", async 
   }
   assert.equal(db.forbidden.length, 0);
 });
+
+test("an individual owner approval stays bound to the exact comment and reply", async () => {
+  const db = memory();
+  // The owner check reads the membership row through a locking raw query.
+  const asOwner = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  db.client.$queryRaw = asOwner;
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const changed = (error) => error.getStatus() === 409 && /no longer matches/.test(error.message);
+  const stale = (error) => error.getStatus() === 409 && /review changed|no longer matches/.test(error.message);
+  const prepare = async (authorLabel, body = "Loved the set") => {
+    const { recordedId } = await service.recordItem("band-a", {
+      platform: "facebook", kind: "comment", authorLabel, body
+    }, actor, now);
+    const { draftId } = await service.draftReply("band-a", recordedId, actor, now);
+    const item = db.items.find((row) => row.id === recordedId);
+    const reply = db.replies.find((row) => row.id === draftId);
+    const reviewed = {
+      artistId: "band-a", operatorId: "owner", itemId: recordedId, draftId,
+      platform: "Facebook", author: item.authorLabel, comment: item.body, reply: reply.body
+    };
+    return {
+      item, reply, reviewed,
+      bulk: () => service.approveSelected("band-a", { draftIds: [draftId] }, actor, now),
+      individual: (snapshot = reviewed) => service.approveSelected("band-a", { draftIds: [draftId] }, actor, now, { reviewed: snapshot })
+    };
+  };
+
+  const owned = await prepare("First Guest");
+  assert.equal((await owned.individual()).createdCount, 1);
+  const [approval] = db.approvals;
+  const binding = approval.payload.commentBinding;
+  assert.equal(approval.payload.individualOwnerReview, true);
+  assert.match(binding.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(approval.payload).includes(owned.reply.body), false);
+  assert.doesNotMatch(JSON.stringify(approval.payload), /First Guest|Loved the set/);
+  assert.equal((await owned.individual()).createdCount, 0);
+  assert.equal(db.approvals.length, 1);
+  const receipt = db.audits.find((row) => row.action === "social_inbox.approved");
+  assert.equal(receipt.actorOperatorId, "owner");
+  assert.deepEqual(receipt.metadata.approvals, [{ id: approval.id, draftId: owned.reply.id }]);
+  assert.equal(receipt.metadata.sends, false);
+
+  for (const [row, key] of [[owned.item, "body"], [owned.item, "authorLabel"], [owned.reply, "body"]]) {
+    const original = row[key];
+    row[key] = `${original} `;
+    await assert.rejects(owned.individual(), stale, key);
+    await assert.rejects(owned.individual({
+      ...owned.reviewed, author: owned.item.authorLabel, comment: owned.item.body, reply: owned.reply.body
+    }), changed, key);
+    await assert.rejects(owned.bulk(), changed, key);
+    row[key] = original;
+    assert.equal((await owned.individual()).createdCount, 0);
+  }
+  for (const malformed of [null, "", {}, { ...binding, sha256: "0".repeat(64) }, { ...binding, version: "other" }]) {
+    approval.payload.commentBinding = malformed;
+    await assert.rejects(owned.individual(), changed);
+    await assert.rejects(owned.bulk(), changed);
+  }
+  delete approval.payload.commentBinding;
+  await assert.rejects(owned.individual(), changed);
+  await assert.rejects(owned.bulk(), changed);
+  approval.payload.commentBinding = binding;
+
+  db.client.$queryRaw = async () => [{ role: "member", workflowNotifyPrefs: null }];
+  await assert.rejects(owned.individual(), (error) => error.getStatus() === 403);
+  db.client.$queryRaw = asOwner;
+  await assert.rejects(
+    () => service.approveSelected("band-b", { draftIds: [owned.reply.id] }, actor, now, { reviewed: owned.reviewed }),
+    (error) => error.getStatus() === 404
+  );
+
+  const savedApprovalId = owned.reply.approvalRequestId;
+  db.approvals.length = 0;
+  await assert.rejects(owned.individual(), (error) => error.getStatus() === 409 && /approval record needs checking/.test(error.message));
+  db.approvals.push(approval);
+  owned.reply.approvalRequestId = savedApprovalId;
+  const failed = await db.client.socialReplyDraft.create({
+    data: { inboxItemId: owned.item.id, body: "Prior reply", status: "failed" }
+  });
+  await assert.rejects(owned.individual(), (error) => error.getStatus() === 409 && /conversation/.test(error.message));
+  failed.status = "sent";
+  await assert.rejects(owned.bulk(), (error) => error.getStatus() === 409 && /conversation/.test(error.message));
+  db.replies.splice(db.replies.indexOf(failed), 1);
+
+  const opted = await prepare("Quiet Guest", "Thanks, please stop messaging me");
+  await assert.rejects(opted.individual(), stale);
+  assert.equal(db.approvals.length, 1);
+
+  // Bulk and older approvals carry no binding. They still replay and are never backfilled.
+  const plain = await prepare("Second Guest");
+  assert.equal((await plain.bulk()).createdCount, 1);
+  assert.equal("commentBinding" in db.approvals[1].payload, false);
+  assert.equal("individualOwnerReview" in db.approvals[1].payload, false);
+  assert.equal((await plain.bulk()).createdCount, 0);
+  assert.equal("commentBinding" in db.approvals[1].payload, false);
+  // An unlinked draft with an unbound approval cannot become an individual owner review.
+  Object.assign(plain.reply, { status: "drafted", approvalRequestId: null });
+  await assert.rejects(plain.individual(), changed);
+  assert.equal(plain.reply.status, "drafted");
+  assert.equal(db.approvals.length, 2);
+  assert.deepEqual(db.forbidden, []);
+});
+
 test("delivery history cannot be overwritten by a local approval or redraft", async () => {
   for (const status of ["sent", "pending_approval", "failed", "approved"]) {
     const db = memory();

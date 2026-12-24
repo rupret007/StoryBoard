@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
@@ -42,6 +43,20 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   };
 }
 
+/** Replay one saved owner decision against the current recorded wording. */
+export function approvedOwnerReview(row: RecordedComment, operatorId: string): CommentReview | null {
+  if (row.kind !== "comment" || row.replies?.length !== 1) return null;
+  const [draft] = row.replies;
+  if (!draft || draft.status !== "approved" || !draft.approvalRequestId) return null;
+  const item = presentSocialInboxItem(row);
+  if (!item?.draft || item.manualReminder || item.redacted || redactInboxText(draft.body).redacted
+    || !draft.body.trim() || [draft.body, row.authorLabel, row.body].some(inboxTextRejected)) return null;
+  return {
+    artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
+    platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: draft.body
+  };
+}
+
 /** A changed source can require human follow-up. Never turn its internal note into reply copy. */
 export function ownerDecision(row: RecordedComment, operatorId: string): CommentReview | null {
   const ready = reviewableComment(row, operatorId);
@@ -62,6 +77,22 @@ export function matchesCommentReview(current: CommentReview, raw: unknown) {
   const input = raw as Record<string, unknown>;
   const fields = Object.entries(current);
   return Object.keys(input).length === fields.length && fields.every(([key, value]) => input[key] === value);
+}
+
+/**
+ * Durable evidence of the exact local wording an owner approved. Hash only, because
+ * approval payloads are readable by viewers. The recorded externalId can be a local
+ * placeholder, so it is left out. This proves no provider identity or delivery.
+ */
+export function commentApprovalBinding(
+  item: { id: string; artistId: string; platform: string; kind: string; authorLabel: string; body: string },
+  draft: { id: string; body: string }
+) {
+  const version = "comment_review_binding_v1";
+  const content = JSON.stringify([
+    version, item.artistId, item.id, draft.id, item.platform, item.kind, item.authorLabel, item.body, draft.body
+  ]);
+  return { version, sha256: createHash("sha256").update(content).digest("hex") };
 }
 
 export function readCommentAlerts(db: PrismaService["client"], artistId: string, operatorId: string): Promise<CommentAlerts> {

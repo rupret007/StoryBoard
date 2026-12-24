@@ -439,6 +439,53 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 1);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
 
+    // The saved approval stays tied to the exact wording, even if a row is changed outside the inbox.
+    const bound = await client.approvalRequest.findFirstOrThrow({
+      where: { artistId: stalemate.id, sourceKey: `social_reply:${id}` }
+    });
+    assert.equal(bound.payload.commentBinding.version, "comment_review_binding_v1");
+    assert.match(bound.payload.commentBinding.sha256, /^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(bound.payload), /Same\s+Guest|Loved the show|for joining us/);
+    const receipt = await client.auditEvent.findFirstOrThrow({
+      where: { artistId: stalemate.id, action: "social_inbox.approved", aggregateId: first.id }
+    });
+    assert.equal(receipt.actorOperatorId, owner.id);
+    assert.deepEqual(receipt.metadata.approvals, [{ id: bound.id, draftId: id }]);
+    const replayOwner = (payload = snapshot) => decide(payload);
+    const replayBulk = () => app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [id] }, headers: headers(member.id)
+    });
+    const setComment = (body) => client.socialInboxItem.update({ where: { id: first.id }, data: { body } });
+    const setReply = (body) => client.socialReplyDraft.update({ where: { id }, data: { body } });
+    const intactOwner = await replayOwner();
+    assert.equal(intactOwner.statusCode, 200, intactOwner.body);
+    assert.equal(intactOwner.json().createdCount, 0);
+    assert.equal(intactOwner.json().sends, false);
+    for (const [set, original] of [[setComment, first.body], [setReply, first.replies[0].body]]) {
+      // Even a collapsed space is different wording.
+      await set(original.replace("  ", " "));
+      assert.equal((await replayOwner()).statusCode, 409);
+      assert.equal((await replayOwner({ ...snapshot, comment: first.body.replace("  ", " "), reply: first.replies[0].body.replace("  ", " ") })).statusCode, 409);
+      assert.equal((await replayBulk()).statusCode, 409);
+      await set(original);
+      const intact = await replayOwner();
+      assert.equal(intact.statusCode, 200, intact.body);
+      assert.equal(intact.json().createdCount, 0);
+    }
+    const { commentBinding, ...unboundPayload } = bound.payload;
+    assert.equal(commentBinding.version, "comment_review_binding_v1");
+    await client.approvalRequest.update({
+      where: { id: bound.id }, data: { payload: unboundPayload }
+    });
+    assert.equal((await replayOwner()).statusCode, 409);
+    assert.equal((await replayBulk()).statusCode, 409);
+    await client.approvalRequest.update({ where: { id: bound.id }, data: { payload: bound.payload } });
+    await client.artistMembership.update({ where, data: { role: "member" } });
+    assert.equal((await replayOwner()).statusCode, 403);
+    await client.artistMembership.update({ where, data: { role: "owner" } });
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), beforeCount + 1);
+
     // A hand edit is a new, private decision. Neither the old button nor bulk approval can authorize it.
     const revise = (review, patch, who = owner.id) => app.inject({
       method: "POST", url: reviewPath + review.draftId + "/revise", headers: headers(who), payload: { review, ...patch }

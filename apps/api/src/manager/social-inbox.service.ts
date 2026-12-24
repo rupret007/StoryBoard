@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   AUTOMATION_APPROVER_LABEL,
@@ -29,7 +30,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
-import { ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
+import { approvedOwnerReview, commentApprovalBinding, ownerDecision, parseCommentChange, readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -447,9 +448,12 @@ export class SocialInboxService {
         }
         if (ownerReview) {
           const [row] = rows;
-          const current = row && rows.length === 1 && parsed.draftIds.length === 1
-            ? reviewableComment({ ...row.inboxItem, replies: [row] }, actor.operatorId) : null;
-          if (!current || !matchesCommentReview(current, ownerReview.reviewed)) {
+          const recorded = row && rows.length === 1 && parsed.draftIds.length === 1
+            ? { ...row.inboxItem, replies: [row] } : null;
+          const current = recorded
+            ? reviewableComment(recorded, actor.operatorId) ?? approvedOwnerReview(recorded, actor.operatorId)
+            : null;
+          if (!current || current.skipOnly || !matchesCommentReview(current, ownerReview.reviewed)) {
             throw new ConflictException("This review changed. Reopen the original comment before deciding.");
           }
         }
@@ -505,19 +509,27 @@ export class SocialInboxService {
           if (draft.status === "approved" && (!existing || draft.approvalRequestId !== existing.id)) {
             throw new ConflictException("The approval record needs checking. Nothing was sent.");
           }
-          if (existing) this.assertLocalReplyApproval(existing, artistId, draft.id, draft.inboxItem.id);
-          planned.push({ draft, spec, existing });
+          const binding = commentApprovalBinding(draft.inboxItem, draft);
+          if (existing) {
+            this.assertLocalReplyApproval(existing, artistId, draft.id, draft.inboxItem.id);
+            this.assertCommentBinding(existing.payload, binding, Boolean(ownerReview));
+          }
+          // Only an individual owner review confirms the full wording. Bulk approvals stay unbound.
+          const payload = ownerReview
+            ? { ...spec.payload, individualOwnerReview: true, commentBinding: binding }
+            : spec.payload;
+          planned.push({ draft, spec, payload, existing });
         }
         const approvals: { id: string; draftId: string }[] = [];
         let createdCount = 0;
-        for (const { draft, spec, existing } of planned) {
+        for (const { draft, spec, payload, existing } of planned) {
           const approval = existing ?? await tx.approvalRequest.create({
             data: {
               artistId,
               title: spec.title,
               status: "approved",
               actionType: spec.actionType,
-              payload: spec.payload as Prisma.InputJsonObject,
+              payload: payload as Prisma.InputJsonObject,
               sourceKey: spec.sourceKey,
               proposedBy: actor.label,
               approvedBy: actor.label,
@@ -547,7 +559,8 @@ export class SocialInboxService {
           actorLabel: actor.label,
           actorOperatorId: actor.operatorId,
           metadata: {
-            ...(ownerReview ? { individualOwnerReview: true } : {}),
+            // IDs only. They tie this owner's operator ID to the bound approval.
+            ...(ownerReview ? { individualOwnerReview: true, approvals } : {}),
             draftCount: parsed.draftIds.length,
             createdCount,
             approvalCount: approvals.length,
@@ -622,6 +635,22 @@ export class SocialInboxService {
       !same
     ) {
       throw new ConflictException("This reply is already tied to different work. Nothing was sent.");
+    }
+  }
+
+  /** Older and bulk approvals have no binding. Keep their replay, but never upgrade one to an owner review. */
+  private assertCommentBinding(
+    payload: unknown,
+    expected: ReturnType<typeof commentApprovalBinding>,
+    required: boolean
+  ) {
+    const saved = payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : {};
+    const ownerBound = required || saved.individualOwnerReview === true || "commentBinding" in saved;
+    if (!ownerBound) return;
+    if (!("commentBinding" in saved) || !isDeepStrictEqual(saved.commentBinding, expected)) {
+      throw new ConflictException("The comment or reply no longer matches what the owner approved. Check Social inbox.");
     }
   }
 
