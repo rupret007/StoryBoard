@@ -309,7 +309,7 @@ function promoIdea(voice: SocialVoiceKey, step: ShowPromotionStepKey, place: str
       announce: `${place} on ${when}. Come sing along.`,
       remind: `This week at ${place}. Bring the people who know every chorus.`,
       "day-of": `Tonight at ${place}. The singalong is the point.`,
-      thank: `Thanks for singing at ${place}.`
+      thank: `Thanks to ${place}.`
     };
     return lines[step];
   }

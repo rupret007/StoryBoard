@@ -91,6 +91,9 @@ test("a draft uses confirmed shows and ready media, and keeps the two voices apa
   assert.doesNotMatch(text, new RegExp(token));
   assert.match(stale.items.find((item) => item.kind === "filler").idea, /An idea for later, not a post/);
   assert.match(rad.items.map((item) => item.idea).join("\n"), /sing along|singalong/);
+  const radThank = rad.items.find((item) => item.eventId === "show-a" && item.step === "thank");
+  assert.equal(radThank.idea, "Thanks to Example Hall.");
+  assert.doesNotMatch(radThank.idea, /singing|came|attended|everyone who/i);
   assert.notEqual(stale.items.find((item) => item.kind === "promo_arc").idea, rad.items.find((item) => item.kind === "promo_arc").idea);
   assert.equal(socialVoiceNote("stalemate"), "Dry and direct. No hype.");
   assert.equal(socialVoiceNote("rad_dad"), "Crowd-first and energetic.");
