@@ -1233,6 +1233,16 @@ test("a thanks line with a later ask stays on the question path", async () => {
   const venueReview = await service.commentReview("band-a", actor.operatorId, venueThanksDraft.draftId);
   assert.equal(venueReview.comment, "Great show at Harbor Light!");
   assert.equal(venueReview.reply, "Thanks for the note.");
+  const playDate = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "When do you play?"
+  }, actor, now);
+  const playDateDraft = await service.draftReply("band-a", playDate.recordedId, actor, now);
+  const playDateItem = playDateDraft.items.find((row) => row.id === playDate.recordedId);
+  assert.equal(playDateItem.triage, "question");
+  assert.match(playDateItem.draft.body, /Needs Jeff: date/);
+  const playDateReview = await service.commentReview("band-a", actor.operatorId, playDateDraft.draftId);
+  assert.equal(playDateReview.comment, "When do you play?");
+  assert.match(playDateReview.reply, /Needs Jeff: date/);
   db.client.socialVoiceProfile.findUnique = async () => ({
     voiceKey: "stalemate", confirmedFacts: ["Chicago, Friday."]
   });

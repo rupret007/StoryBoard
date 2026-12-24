@@ -849,6 +849,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(nextShowFriday.body, /The show is Friday/);
   assert.doesNotMatch(nextShowFriday.body, /Needs Jeff/);
 
+  const whenPlayFriday = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("When do you play?"),
+    platform: "facebook",
+    message: "When do you play?",
+    confirmedFacts: ["The show is Friday."]
+  });
+  assert.equal(whenPlayFriday.needsJeff, false);
+  assert.match(whenPlayFriday.body, /The show is Friday/);
+  assert.doesNotMatch(whenPlayFriday.body, /Needs Jeff/);
+
   const playSong = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("Play Free Bird"),
@@ -1069,6 +1080,7 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "Which songs inspired you?",
     "When is your birthday?",
     "When is the next meeting?",
+    "When do you play that riff?",
     "Where is the next album?",
     "Are you free tonight to chat?",
     "Outdoor cats of Instagram",
@@ -1111,6 +1123,9 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     ["Who else is playing?", "lineup"],
     ["When is the show?", "date"],
     ["When is the next show?", "date"],
+    ["When do you play?", "date"],
+    ["When do you play next?", "date"],
+    ["When do you guys play?", "date"],
     ["Where is parking?", "parking"],
     ["Is there parking?", "parking"],
     ["Is there parking", "parking"],
