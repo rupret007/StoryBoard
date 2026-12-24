@@ -426,6 +426,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   }
 });
 
+test("ordinary comments do not hold unrelated missing facts", () => {
+  for (const message of [
+    "How long have you been a band?",
+    "What time should we leave?",
+    "How much do you practice?",
+    "Nice shirt!",
+    "Ada said hi",
+    "Great cameras",
+    "This song is still on repeat",
+    "The weather was perfect last night",
+    "We are going ahead with dinner"
+  ]) {
+    const draft = draftSocialInboxReply({
+      voice: "unknown",
+      triage: classifySocialInbox(message),
+      platform: "facebook",
+      message,
+      confirmedFacts: ["Doors at seven."]
+    });
+    assert.equal(draft.needsJeff, false, message);
+    assert.doesNotMatch(draft.body, /Needs Jeff:/, message);
+  }
+  const stillOn = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Is Friday still on?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(stillOn.needsJeff, true);
+  assert.match(stillOn.body, /Needs Jeff: show status/);
+});
+
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
   const message = "We want you for our spring festival. Would you do it for $1,500? Need a yes today.";
   assert.equal(classifySocialInbox(message), "booking");

@@ -66,24 +66,24 @@ type TopicRule = {
 };
 
 const TOPICS: TopicRule[] = [
-  { label: "doors", ask: /\b(doors?|what time|start time|set time|showtime|downbeat)\b/i, specific: "time" },
-  { label: "price", ask: /\b(price|fee|cost|tickets?|how much|guarantee|cover charge)\b|\$\d/i, specific: "money" },
+  { label: "doors", ask: /\b(doors?|start time|set time|showtime|downbeat|what time (?:are|is|do) (?:the )?(?:doors?|show|set|you))\b/i, specific: "time" },
+  { label: "price", ask: /\b(price|tickets?|cover charge|how much (?:are|is|for) (?:the )?(?:tickets?|entry|cover)|(?:ticket|door) fee)\b|\$\d/i, specific: "money" },
   { label: "place", ask: /\b(where|address|location|what room|which room|coming to|play in)\b/i, specific: "place" },
   { label: "lineup", ask: /\b(line-?up|who else|opener|support act)\b/i, specific: "place" },
   { label: "date", ask: /\b(what date|which date|when is|when are|availability|open dates?|what day|are you free|you free)\b/i, specific: "date" },
-  { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled)|(?:cancelled|canceled|postponed|rescheduled)\b.{0,40}\b(?:show|gig|concert)s?|still on|still happening|going ahead)\b/i, specific: "date" },
-  { label: "release", ask: /\b(vinyl|album|cassette|cd release|new release|any chance of a .{0,40}release)\b/i, specific: "none" },
-  { label: "merch", ask: /\b(merch|shirts?|hoodie|t-?shirts?)\b/i, specific: "none" },
+  { label: "show status", ask: /\b(?:(?:show|gig|concert)s?\b.{0,40}\b(?:cancelled|canceled|postponed|rescheduled|still on|still happening|going ahead)|(?:cancelled|canceled|postponed|rescheduled|still on|still happening|going ahead)\b.{0,40}\b(?:show|gig|concert)s?|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow).{0,24}\bstill on|still on\b.{0,24}(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow))\b/i, specific: "date" },
+  { label: "release", ask: /\b(vinyl|cassette|cd release|new release|any chance of a .{0,40}release|when is the album)\b/i, specific: "none" },
+  { label: "merch", ask: /\b(merch|hoodies?|t-?shirts?|(?:sell|buy|have|any) shirts?)\b/i, specific: "none" },
   { label: "parking", ask: /\b(parking|where (?:do|can) (?:we|i) park)\b/i, specific: "none" },
-  { label: "access", ask: /\b(wheelchair|accessible|accessibility|\bada\b)\b/i, specific: "none" },
+  { label: "access", ask: /\b(wheelchair|accessible|accessibility|ada (?:accessible|access|compliant|seating))\b/i, specific: "none" },
   { label: "age", ask: /\b(?:all ages|age limit|how old|under 18|minors?|kids|children)\b|\b(?:18|21)\+/i, specific: "none" },
   { label: "setlist", ask: /\b(setlist|set list|what songs|which songs)\b/i, specific: "none" },
-  { label: "set length", ask: /\b(how long|set length|how many songs)\b/i, specific: "none" },
+  { label: "set length", ask: /\b(set length|how many songs|how long (?:is|was|'s) (?:the |your )?(?:set|show|gig|concert))\b/i, specific: "none" },
   { label: "guest list", ask: /\b(guest list|plus[- ]?ones?|\+1s?)\b/i, specific: "none" },
   { label: "requests", ask: /\b(take requests|song requests?|request a song)\b/i, specific: "none" },
-  { label: "photos", ask: /\b(take photos?|take pictures?|can i film|can we film|photography|photo policy|bring a camera|cameras?)\b/i, specific: "none" },
+  { label: "photos", ask: /\b(take photos?|take pictures?|can i film|can we film|photography|photo policy|bring a camera|use (?:a |my |our )?camera)\b/i, specific: "none" },
   { label: "meet and greet", ask: /\b(meet and greet|meet[- ]and[- ]greet|will you sign|autographs?)\b/i, specific: "none" },
-  { label: "weather", ask: /\b(rain or shine|outdoors?|outside show|weather)\b/i, specific: "none" },
+  { label: "weather", ask: /\b(rain or shine|outdoors?|outside show|what(?:'s| is) the weather|weather (?:look|like|forecast))\b/i, specific: "none" },
   { label: "payment", ask: /\b(cash only|credit cards?|debit cards?|cards? accepted)\b/i, specific: "none" }
 ];
 

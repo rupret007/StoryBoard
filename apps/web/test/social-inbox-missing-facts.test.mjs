@@ -10,7 +10,7 @@ test("age and photo questions hold 18+, kids, and camera asks", () => {
   assert.match(source, /label: "age"/);
   assert.match(source, /under 18\|minors\?\|kids\|children/);
   assert.match(source, /\(\?:18\|21\)\\\+/);
-  assert.match(source, /bring a camera\|cameras\?/);
+  assert.match(source, /bring a camera\|use \(\?:a \|my \|our \)\?camera/);
 });
 
 test("meet-and-greet, weather, and payment questions hold a named missing fact", () => {

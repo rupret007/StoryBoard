@@ -19,7 +19,7 @@ test("a Stalemate booking draft does not promise a look", () => {
 
 test("a vinyl question holds a release fact instead of inventing one", () => {
   assert.match(inbox, /label: "release"/);
-  assert.match(inbox, /vinyl\|album\|cassette/);
+  assert.match(inbox, /vinyl\|cassette/);
 });
 
 test("merch, parking, and access questions hold a named missing fact", () => {
@@ -40,12 +40,12 @@ test("a setlist question holds a named missing fact", () => {
 
 test("an age question holds a named missing fact", () => {
   assert.match(inbox, /label: "age"/);
-  assert.match(inbox, /all ages\|21\\\+\|age limit\|how old/);
+  assert.match(inbox, /all ages\|age limit\|how old\|under 18\|minors\?\|kids\|children/);
 });
 
 test("a set-length question holds a named missing fact", () => {
   assert.match(inbox, /label: "set length"/);
-  assert.match(inbox, /how long\|set length\|how many songs/);
+  assert.match(inbox, /set length\|how many songs\|how long/);
 });
 
 test("a booking draft stays noncommittal", () => {
