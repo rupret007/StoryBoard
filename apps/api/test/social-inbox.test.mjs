@@ -33,6 +33,20 @@ function matches(row, where = {}) {
   });
 }
 
+function itemMatches(row, where, replies) {
+  if (!where) return true;
+  const { replies: replyWhere, OR, ...rest } = where;
+  if (OR) {
+    if (!matches(row, rest)) return false;
+    return OR.some((clause) => itemMatches(row, clause, replies));
+  }
+  if (!matches(row, rest)) return false;
+  if (replyWhere?.some) {
+    return replies.some((reply) => reply.inboxItemId === row.id && matches(reply, replyWhere.some));
+  }
+  return true;
+}
+
 function memory() {
   const items = [];
   const replies = [];
@@ -78,12 +92,12 @@ function memory() {
     socialVoiceProfile: { findUnique: async ({ where }) => voices[where.artistId] ?? null },
     socialInboxItem: {
       findMany: async ({ where, include, take }) => {
-        const rows = items.filter((row) => matches(row, where)).sort((a, b) => new Date(b.receivedAt) - new Date(a.receivedAt) || String(a.id).localeCompare(String(b.id)));
+        const rows = items.filter((row) => itemMatches(row, where, replies)).sort((a, b) => new Date(b.receivedAt) - new Date(a.receivedAt) || String(a.id).localeCompare(String(b.id)));
         const page = take ? rows.slice(0, take) : rows;
         return include?.replies ? page.map(withReplies) : page;
       },
       findFirst: async ({ where, include }) => {
-        const row = items.find((item) => matches(item, where));
+        const row = items.find((item) => itemMatches(item, where, replies));
         if (!row) return null;
         return include?.replies ? withReplies(row) : row;
       },
@@ -558,6 +572,59 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   assert.equal(unbound.reply.status, "drafted");
   assert.equal(db.approvals.includes(unboundApproval), true);
   assert.deepEqual(db.forbidden, []);
+});
+
+test("an owner can approve a reply after editing it", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const { recordedId } = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  const { draftId } = await service.draftReply("band-a", recordedId, actor, now);
+  const opened = await service.commentReview("band-a", actor.operatorId, draftId);
+  const edited = await service.reviseComment("band-a", draftId, {
+    action: "edit", review: opened, reply: "Thanks, Casey!"
+  }, actor);
+  assert.ok(edited.nextDraftId && edited.nextDraftId !== draftId);
+  assert.equal(edited.sends, false);
+  const pending = db.replies.find((row) => row.id === edited.nextDraftId);
+  assert.equal(pending.status, "pending_approval");
+  assert.equal(db.items.find((row) => row.id === recordedId).ownerReviewOnly, true);
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [edited.nextDraftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /owner review/.test(error.message)
+  );
+  const reviewed = await service.commentReview("band-a", actor.operatorId, edited.nextDraftId);
+  assert.equal(reviewed.reply, "Thanks, Casey!");
+  const saved = await service.approveSelected(
+    "band-a", { draftIds: [edited.nextDraftId] }, actor, now, { reviewed }
+  );
+  assert.equal(saved.createdCount, 1);
+  assert.equal(saved.sends, false);
+  assert.equal(pending.status, "approved");
+  assert.equal(db.approvals.length, 1);
+  assert.equal(db.approvals[0].payload.individualOwnerReview, true);
+  assert.match(db.approvals[0].payload.commentBinding.sha256, /^[a-f0-9]{64}$/);
+  const replay = await service.approveSelected(
+    "band-a", { draftIds: [edited.nextDraftId] }, actor, now, { reviewed }
+  );
+  assert.equal(replay.createdCount, 0);
+  const stray = await db.client.socialReplyDraft.create({
+    data: { inboxItemId: recordedId, body: "Prior reply", status: "failed" }
+  });
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [edited.nextDraftId] }, actor, now, { reviewed }),
+    (error) => error.getStatus() === 409 && /conversation/.test(error.message)
+  );
+  stray.status = "sent";
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [edited.nextDraftId] }, actor, now, { reviewed }),
+    (error) => error.getStatus() === 409 && /conversation/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 1);
+  assert.equal(db.forbidden.length, 0);
 });
 
 test("delivery history cannot be overwritten by a local approval or redraft", async () => {

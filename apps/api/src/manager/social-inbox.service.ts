@@ -484,13 +484,26 @@ export class SocialInboxService {
         });
         for (const row of rows) {
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
+          // An owner edit is stored as pending_approval until that same owner approves it.
+          if (row.inboxItem.ownerReviewOnly) {
+            if (replies.some((reply) => reply.status === "failed")) {
+              throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
+            }
+            if (replies.some((reply) => reply.status === "sent")) {
+              throw new ConflictException("A reply has already been sent or submitted for review. Check the conversation.");
+            }
+            if (!ownerReview || replies.length !== 1) {
+              throw new ConflictException("This comment needs its own owner review.");
+            }
+            continue;
+          }
           if (replies.some((reply) => reply.status === "failed")) {
             throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
           }
           if (replies.some((reply) => reply.status === "sent" || reply.status === "pending_approval")) {
             throw new ConflictException("A reply has already been sent or submitted for review. Check the conversation.");
           }
-          if (row.inboxItem.ownerReviewOnly || row.inboxItem.kind === "comment") {
+          if (row.inboxItem.kind === "comment") {
             const alreadyApproved = row.status === "approved" && Boolean(row.approvalRequestId);
             if ((!ownerReview && !alreadyApproved) || replies.length !== 1) {
               throw new ConflictException("This comment needs its own owner review.");
