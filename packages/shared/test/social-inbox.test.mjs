@@ -665,6 +665,18 @@ test("an opt-out comment gets no reply draft", () => {
   }
   assert.equal(socialInboxOptedOut("Don't stop believing"), false);
   assert.equal(socialInboxOptedOut("Loved the set"), false);
+  assert.equal(socialInboxOptedOut("Please stop by the merch table"), false);
+  assert.equal(socialInboxOptedOut("Please stop by after the show"), false);
+  assert.equal(socialInboxOptedOut("Please remove me from the guest list"), false);
+  assert.equal(socialInboxOptedOut("Can you remove me from the photo?"), false);
+  assert.equal(socialInboxOptedOut("Please remove me from your list"), true);
+  assert.equal(socialInboxOptedOut("Please stop"), true);
+  const stopBy = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("Please stop by the merch table"),
+    platform: "instagram", message: "Please stop by the merch table", confirmedFacts: []
+  });
+  assert.equal(stopBy.willReply, true);
+  assert.doesNotMatch(stopBy.body, /asked for no more replies/);
   const later = draftSocialInboxReply({
     voice: "stalemate", triage: "thanks", platform: "instagram",
     message: "Loved the set", confirmedFacts: [], authorOptedOut: true

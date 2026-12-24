@@ -932,6 +932,15 @@ test("a comment that only says stop stays on owner review", async () => {
   const alerts = await service.commentAlerts("band-a", actor.operatorId);
   assert.equal(alerts.reviews.some((row) => row.draftId === drafted.draftId), true);
   assert.equal(JSON.stringify(alerts).includes("Don't stop believing"), false);
+  const stopBy = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Morgan", body: "Please stop by the merch table"
+  }, actor, now);
+  const stopByDraft = await service.draftReply("band-a", stopBy.recordedId, actor, now);
+  const stopByReply = stopByDraft.items.find((item) => item.id === stopBy.recordedId).draft;
+  assert.equal(stopByReply.willReply, true);
+  assert.doesNotMatch(stopByReply.body, /asked for no more replies/);
+  const stopByReview = await service.commentReview("band-a", actor.operatorId, stopByDraft.draftId);
+  assert.equal(stopByReview.comment, "Please stop by the merch table");
   const opted = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Please stop replying to my comments. Not interested."
   }, actor, now);
