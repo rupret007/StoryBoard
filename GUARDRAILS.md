@@ -61,6 +61,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - The record form defaulted to DM, so a pasted comment missed owner review and the Home alert. Default Kind to Comment and keep DM available. The social inbox card test checks the default and the Comment hint.
 - A Rad Dad weekly-plan thank-you said “Thanks for singing” with no attendance record. Thank the recorded venue only. The weekly-plan test covers that line.
 - A weekly plan proposed a thank-you for a confirmed show that was not marked completed. Keep thank-you items on completed shows only. The weekly-plan test covers a confirmed show without a thank-you and a completed show with one.
+- After comments left bulk Select, a drafted comment also lost Draft reply again. Keep redraft available for an unapproved comment, and keep Select on DMs only. The social inbox card test covers that split.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

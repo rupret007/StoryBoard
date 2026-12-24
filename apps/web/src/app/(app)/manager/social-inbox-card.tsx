@@ -286,6 +286,12 @@ export function SocialInboxView({
                 {list.items.map((item) => {
                   const draft = item.draft;
                   const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft));
+                  const canRedraft = Boolean(canManage && (
+                    !draft
+                    || canCheck
+                    || (item.kind === "comment" && !draft.approvalRequestId && (draft.status === "drafted" || draft.status === "skipped"))
+                    || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)
+                  ));
                   return (
                     <li key={item.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-inbox-item" data-triage={item.triage} data-platform={item.platform}>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -330,7 +336,7 @@ export function SocialInboxView({
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
                       {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
-                      {canManage && (!draft || canCheck || (draft.ownerReviewOnly && draft.status === "drafted" && !draft.approvalRequestId)) ? (
+                      {canRedraft ? (
                         <button
                           type="button"
                           className="sb-btn-secondary mt-3 min-h-11"

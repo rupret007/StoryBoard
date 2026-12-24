@@ -252,6 +252,14 @@ test("only an owner can reopen a hand-edited comment and bulk selection stays di
   }
 });
 
+test("a drafted comment can still be redrafted without offering bulk Select", () => {
+  const item = { ...list.items[1], kind: "comment", kindLabel: "Comment" };
+  const draft = { ...item.draft, status: "drafted", approvalRequestId: null };
+  const nodes = elements(view({ list: { ...list, items: [{ ...item, draft }] } }));
+  assert.equal(nodes.some(node => node.props?.["data-testid"] === "draft-social-reply-" + item.id), true);
+  assert.equal(nodes.some(node => node.props?.["data-testid"] === "select-social-reply-" + draft.id), false);
+});
+
 test("an owner can open one recorded comment from Social inbox without using bulk approval", () => {
   const item = { ...list.items[1], kind: "comment", kindLabel: "Comment" };
   const draft = { ...item.draft, status: "drafted", approvalRequestId: null };
