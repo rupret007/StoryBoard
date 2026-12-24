@@ -141,6 +141,9 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
       {facts.latestRebook === "yes" || facts.latestRebook === "maybe" ? (
         <p className="text-xs text-[var(--text-secondary)]">Prepare a private pitch if you want to ask for another date. Nothing is sent.</p>
       ) : null}
+      {facts.latestRebook === "no" ? (
+        <p className="text-xs text-[var(--text-secondary)]">Do not prepare another pitch unless you decide to. Nothing is sent.</p>
+      ) : null}
 
       {canManage ? (
         <div className="grid gap-2 sm:grid-cols-2">

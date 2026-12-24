@@ -17,3 +17,8 @@ test("an unpaid show asks for a settlement check before another date", () => {
   assert.match(card, /Check the settlement before asking for another date\. Nothing is sent\./);
   assert.match(card, /facts\.notPaidAsAgreed > 0/);
 });
+
+test("a rebook no does not offer another pitch by default", () => {
+  assert.match(card, /Do not prepare another pitch unless you decide to\. Nothing is sent\./);
+  assert.match(card, /latestRebook === "no"/);
+});

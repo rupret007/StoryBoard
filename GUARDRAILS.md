@@ -141,6 +141,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Venue rebooking
 - After a show outcome said the band would play again, the venue card stopped at that label. Keep a private-pitch next step and send nothing. The venue rebook copy test checks that line.
 - A venue with a show not paid as agreed still offered another date with no settlement check. Keep “Check the settlement before asking for another date. Nothing is sent.” when an unpaid show is on file. The venue rebook copy test checks that line.
+- A venue marked would not play again still left the card with no next step. Keep “Do not prepare another pitch unless you decide to. Nothing is sent.” on that outcome. The venue rebook copy test checks that line.
 
 ## Booking follow-up recipients
 - The weekly list could say the band was caught up while a campaign still needed dates. Keep the two creation links without that claim. The phone booking workspace test checks the next actions beside an expired reminder.
