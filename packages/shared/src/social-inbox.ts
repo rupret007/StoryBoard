@@ -414,10 +414,18 @@ function relevantFacts(message: string, facts: readonly string[], excludeNames: 
 const ATTENDED = /\b(?:i|we) (?:was|were) at\b|\b(?:i|we) attended\b|\bcame to (?:the |your )?(?:show|gig|concert)\b|\bsaw you (?:live|play)\b/i;
 const WATCHED = /\b(?:watched|watching)\b|\b(?:the|your) (?:video|clip|stream)\b|\blive ?stream\b/i;
 const NAMED_SONG = /\b(?:your song|song (?:called|named|titled))\s+[A-Za-z0-9]/i;
+const PAYMENT_ASK = /\b(?:payments?|pay (?:me|us)|send (?:me |us )?(?:the )?(?:payment|money)|please pay)\b/i;
+const PAYMENT_METHOD = /\b(cash only|credit cards?|debit cards?|cards? accepted)\b/i;
 
 /** A comment that names a song needs a catalog check. Do not claim or deny the song. */
 export function socialInboxNamedSong(body: string): boolean {
   return NAMED_SONG.test(body ?? "");
+}
+
+/** A payment ask needs a person. A thanks line must not hide that request. */
+export function socialInboxPaymentAsk(body: string): boolean {
+  const text = body ?? "";
+  return PAYMENT_ASK.test(text) || PAYMENT_METHOD.test(text);
 }
 
 /** A play request with no venue or date is a song ask, not a booking. */
@@ -484,6 +492,13 @@ export function draftSocialInboxReply(input: {
   const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
   if ((socialInboxNamedSong(input.message) || socialInboxPlayRequest(input.message)) && !unknown.some((item) => item.toLowerCase() === "song")) {
     unknown.push("song");
+  }
+  // Thanks triage skips topic holds. Keep a payment ask on hold even then.
+  if (socialInboxPaymentAsk(input.message) && !unknown.some((item) => item.toLowerCase() === "payment")) {
+    const paymentTopic = TOPICS.find((topic) => topic.label === "payment");
+    const methodOnly = Boolean(paymentTopic?.ask.test(input.message) && !PAYMENT_ASK.test(input.message));
+    const covered = methodOnly && facts.some((fact) => paymentTopic && factAnswers(paymentTopic, fact, input.message, input.excludeNames ?? []));
+    if (!covered) unknown.push("payment");
   }
   const included = asks ? relevantFacts(input.message, facts, input.excludeNames ?? []) : [];
   const lines = [opener(voice, input.triage, included.length > 0, input.message)];

@@ -22,6 +22,7 @@ const {
   socialInboxNegative,
   socialInboxLocalExternalId,
   socialInboxNamedSong,
+  socialInboxPaymentAsk,
   socialInboxPlayRequest,
   socialInboxOptedOut,
   socialInboxPriority,
@@ -165,6 +166,51 @@ test("a named song stays on hold without claiming or denying the catalog", () =>
   assert.equal(playAtShow.needsJeff, true);
   assert.match(playAtShow.body, /Needs Jeff: song/);
   assert.doesNotMatch(playAtShow.body, /Send the date, the room, and the offer|we will play/i);
+});
+
+test("a payment ask stays on hold even when the comment also says thanks", () => {
+  const thanksPay = "Thanks, please send payment";
+  assert.equal(classifySocialInbox(thanksPay), "thanks");
+  assert.equal(socialInboxPaymentAsk(thanksPay), true);
+  assert.equal(socialInboxPaymentAsk("Thanks, that was priceless"), false);
+  assert.equal(socialInboxPaymentAsk("Loved the set"), false);
+  const held = draftSocialInboxReply({
+    voice: "unknown", triage: "thanks", platform: "facebook", message: thanksPay, confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(held.needsJeff, true);
+  assert.deepEqual(held.unknownFacts, ["payment"]);
+  assert.match(held.body, /Thanks for the note/);
+  assert.match(held.body, /Needs Jeff: payment/);
+  assert.doesNotMatch(held.body, /Doors at seven|we(?:'|’)ll pay|payment sent/i);
+
+  const bare = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("please send payment"),
+    platform: "instagram", message: "please send payment", confirmedFacts: []
+  });
+  assert.equal(bare.needsJeff, true);
+  assert.match(bare.body, /Needs Jeff: payment/);
+  assert.doesNotMatch(bare.body, /we(?:'|’)ll pay|payment sent/i);
+
+  const cashThanks = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox("Thanks, is it cash only"),
+    platform: "facebook", message: "Thanks, is it cash only", confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(cashThanks.needsJeff, true);
+  assert.match(cashThanks.body, /Needs Jeff: payment/);
+
+  const cashCovered = draftSocialInboxReply({
+    voice: "unknown", triage: "question", platform: "facebook",
+    message: "Is it cash only?", confirmedFacts: ["Cash only at the door."]
+  });
+  assert.equal(cashCovered.needsJeff, false);
+  assert.match(cashCovered.body, /Cash only at the door/);
+
+  const ordinary = draftSocialInboxReply({
+    voice: "unknown", triage: "thanks", platform: "youtube",
+    message: "Thanks, that was priceless", confirmedFacts: []
+  });
+  assert.equal(ordinary.needsJeff, false);
+  assert.equal(ordinary.body, "Thanks for the note.");
 });
 
 test("a missing fact is flagged for Jeff and a banned phrase is not repeated", () => {

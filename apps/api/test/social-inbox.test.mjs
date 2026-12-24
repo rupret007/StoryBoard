@@ -549,8 +549,10 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   assert.equal(db.approvals.length, 1);
 
   const paid = await prepare("Paid Guest", "Thanks, please send payment");
+  assert.match(paid.reply.body, /Needs Jeff: payment/);
   await assert.rejects(paid.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
-  assert.equal((await paid.individual()).createdCount, 1);
+  await assert.rejects(paid.individual(), (error) => error.getStatus() === 409 && /missing facts|edit the reply/.test(error.message));
+  assert.equal(db.approvals.length, 1);
 
   const upset = await prepare("Upset Guest", "This was terrible.");
   await assert.rejects(upset.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
@@ -761,7 +763,16 @@ test("an owner cannot save an ambiguous or payment-promise reply", async () => {
 
   const paid = await open("Thanks, please send payment");
   assert.equal(paid.review.skipOnly, undefined);
+  assert.match(paid.review.reply, /Needs Jeff: payment/);
   assert.doesNotMatch(paid.review.reply, /\$|we(?:'|’)ll pay|payment sent/i);
+  await assert.rejects(
+    paid.service.approveSelected("band-a", { draftIds: [paid.drafted.draftId] }, actor, now, { reviewed: paid.review }),
+    (error) => error.getStatus() === 409 && /missing facts|edit the reply/.test(error.message)
+  );
+  const paidEdit = await paid.service.reviseComment("band-a", paid.drafted.draftId, {
+    action: "edit", review: paid.review, reply: "A person needs to check that request."
+  }, actor);
+  assert.equal((await paid.service.commentReview("band-a", actor.operatorId, paidEdit.nextDraftId)).reply, "A person needs to check that request.");
   assert.equal(paid.db.approvals.length, 0);
   assert.equal(paid.db.forbidden.length, 0);
 
