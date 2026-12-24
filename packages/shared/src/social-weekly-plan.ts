@@ -308,7 +308,7 @@ function promoIdea(voice: SocialVoiceKey, step: ShowPromotionStepKey, place: str
   if (voice === "rad_dad") {
     const lines: Record<ShowPromotionStepKey, string> = {
       announce: `${place} on ${when}. Come sing along.`,
-      remind: `This week at ${place}. Bring the people who know every chorus.`,
+      remind: `This week at ${place}.`,
       "day-of": `Tonight at ${place}. The singalong is the point.`,
       thank: `Thanks to ${place}.`
     };

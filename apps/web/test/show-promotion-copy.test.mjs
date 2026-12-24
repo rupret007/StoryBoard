@@ -14,3 +14,8 @@ test("thank-you steps thank the venue and do not title the step as thanking fans
   assert.doesNotMatch(promotion, /Thank fans/);
   assert.doesNotMatch(weekly, /Thank fans/);
 });
+
+test("a Rad Dad weekly reminder does not claim the audience knows the choruses", () => {
+  assert.match(weekly, /This week at \$\{place\}\./);
+  assert.doesNotMatch(weekly, /know every chorus/);
+});
