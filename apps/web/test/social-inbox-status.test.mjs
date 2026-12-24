@@ -45,7 +45,7 @@ test("an age question holds a named missing fact", () => {
 
 test("a set-length question holds a named missing fact", () => {
   assert.match(inbox, /label: "set length"/);
-  assert.match(inbox, /set length\|how many songs\|how long/);
+  assert.match(inbox, /set length\|how many songs/);
 });
 
 test("a booking draft stays noncommittal", () => {
@@ -60,7 +60,7 @@ test("a guest-list question holds a named missing fact", () => {
 });
 
 test("a coming-to city question holds a named place", () => {
-  assert.ok(inbox.includes("coming to (?:the |your )?(?:show|gig|concert)|play in"));
+  assert.ok(inbox.includes("coming to (?:the |your )?(?:show|gig|concert|town)|play in"));
   assert.match(inbox, /ASK_PLACE/);
   assert.match(inbox, /AT_PLACE/);
   assert.match(inbox, /\[Pp\]lay in\|\[Pp\]lay\|\[Cc\]oming to/);

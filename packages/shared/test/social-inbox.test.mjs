@@ -717,6 +717,61 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(comingShow.body, /Needs Jeff: place/);
   assert.doesNotMatch(comingShow.body, /Doors at seven/);
 
+  const comingTown = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Coming to town?"),
+    platform: "facebook",
+    message: "Coming to town?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(comingTown.needsJeff, true);
+  assert.match(comingTown.body, /Needs Jeff: place/);
+  assert.doesNotMatch(comingTown.body, /Doors at seven/);
+
+  const songCount = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("How many songs did you write?"),
+    platform: "facebook",
+    message: "How many songs did you write?",
+    confirmedFacts: ["The set is 45 minutes."]
+  });
+  assert.equal(songCount.needsJeff, false);
+  assert.equal(songCount.body, "That is not on file.");
+  assert.doesNotMatch(songCount.body, /45 minutes|Needs Jeff/);
+
+  const hoodieCompliment = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Great hoodie"),
+    platform: "facebook",
+    message: "Great hoodie",
+    confirmedFacts: ["Shirts are at the table."]
+  });
+  assert.equal(hoodieCompliment.needsJeff, false);
+  assert.equal(hoodieCompliment.body, "Noted.");
+  assert.doesNotMatch(hoodieCompliment.body, /Shirts are at the table|Needs Jeff/);
+
+  const fridayTalk = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Are you free Friday to talk?"),
+    platform: "facebook",
+    message: "Are you free Friday to talk?",
+    confirmedFacts: ["The show is Friday."]
+  });
+  assert.equal(fridayTalk.needsJeff, false);
+  assert.equal(fridayTalk.body, "That is not on file.");
+  assert.doesNotMatch(fridayTalk.body, /The show is Friday|Needs Jeff/);
+
+  const fridayFree = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Are you free Friday?"),
+    platform: "facebook",
+    message: "Are you free Friday?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(fridayFree.needsJeff, true);
+  assert.match(fridayFree.body, /Needs Jeff: date/);
+  assert.doesNotMatch(fridayFree.body, /Doors at seven/);
+
   const whenShowFriday = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("When is the show?"),
@@ -935,6 +990,11 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "What time do you rehearse?",
     "How much do you practice?",
     "Nice shirt!",
+    "Nice t-shirt!",
+    "Great hoodie",
+    "Please stop by the merch table",
+    "How many songs did you write?",
+    "Are you free Friday to talk?",
     "Ada said hi",
     "Great cameras",
     "This song is still on repeat",
