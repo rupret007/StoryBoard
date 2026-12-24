@@ -164,7 +164,14 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
   assert.equal(approve.props.disabled, true);
   let toggled = null;
   let approved = 0;
+  assert.equal(elements(stale).some((node) => node.props?.["data-testid"] === "select-social-reply-draft-booking"), false);
+  assert.equal(elements(stale).some((node) => node.props?.["data-testid"] === "draft-social-reply-item-booking"), true);
+  const readyBooking = {
+    ...list.items[0],
+    draft: { ...list.items[0].draft, body: "Date, room, and the offer.", needsJeff: false, unknownFacts: [] }
+  };
   const armed = view({
+    list: { ...list, items: [readyBooking, list.items[1]] },
     selected: ["draft-booking"],
     onToggle(id) { toggled = id; },
     onApprove() { approved += 1; }

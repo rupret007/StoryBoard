@@ -282,6 +282,16 @@ test("approving selected drafts writes one local approval each and a foreign id 
   await assert.rejects(() => service.approveSelected("band-a", { draftIds: ids }, actor, now), (error) => error.getStatus() === 404);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.replies.every((reply) => reply.status !== "approved"), true);
+  const heldBooking = await service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "June Hall", body: "Can you play our venue on June 12?"
+  }, actor, now);
+  const heldDraft = await service.draftReply("band-a", heldBooking.recordedId, actor, now);
+  assert.match(heldDraft.items.find((item) => item.id === heldBooking.recordedId).draft.body, /Needs Jeff:/);
+  await assert.rejects(
+    () => service.approveSelected("band-a", { draftIds: [heldDraft.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /missing facts/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
   const approved = await service.approveSelected("band-a", { draftIds: [draftA.draftId, draftB.draftId] }, actor, now);
   assert.equal(approved.sends, false);
   assert.equal(approved.publishes, false);

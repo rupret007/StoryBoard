@@ -84,7 +84,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
     setList(value);
     setCategory(nextCategory);
-    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft))));
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff)));
     return value;
   }
 
@@ -313,10 +313,10 @@ export function SocialInboxView({
                     <ul className="space-y-3">
                 {rows.map((item) => {
                   const draft = item.draft;
-                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft));
+                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft) && !draft.needsJeff);
                   const canRedraft = Boolean(canManage && (
                     !draft
-                    || canCheck
+                    || (item.kind === "dm" && draft && isEditableSocialReply(draft))
                     || (item.kind === "comment" && !draft.approvalRequestId && (
                       draft.status === "drafted"
                       || (draft.status === "skipped" && !draft.ownerReviewOnly)

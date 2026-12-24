@@ -201,7 +201,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     });
     assert.equal(foreignDraft.statusCode, 403);
 
-    const bookingDraftId = bookingDraft.json().draftId;
+    let bookingDraftId = bookingDraft.json().draftId;
     // Another device revises the confirmed facts while the first review is still open.
     await client.socialVoiceProfile.update({
       where: { artistId: stalemate.id }, data: { confirmedFacts: ["Doors at nine."] }
@@ -250,6 +250,22 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(await client.approvalRequest.count({ where: { artistId: { in: artists } } }), 0);
     assert.equal((await client.socialReplyDraft.findUnique({ where: { id: bookingDraftId } })).status, "drafted");
 
+    const heldBooking = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [bookingDraftId] }, headers: headers(member.id)
+    });
+    assert.equal(heldBooking.statusCode, 409, heldBooking.body);
+    assert.match(heldBooking.body, /missing facts/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 0);
+    await client.socialVoiceProfile.update({
+      where: { artistId: stalemate.id }, data: { confirmedFacts: ["Doors at nine.", "June 12."] }
+    });
+    const bookingReady = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${bookingId}/draft-reply`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(bookingReady.statusCode, 200, bookingReady.body);
+    assert.doesNotMatch(bookingReady.json().items.find((item) => item.id === bookingId).draft.body, /Needs Jeff:/);
+    bookingDraftId = bookingReady.json().draftId;
     const approved = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [bookingDraftId, doorsDraftId] }, headers: headers(member.id)
