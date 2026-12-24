@@ -120,9 +120,13 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
           setDraftError(failure instanceof Error ? failure.message : "The item was saved. The reply was not drafted. Nothing was sent.");
         }
       }
-      const value = await load(category);
-      if (saved.recordedId && category && !value.items.some((item) => item.id === saved.recordedId)) {
-        await load("");
+      try {
+        const value = await load(category);
+        if (saved.recordedId && category && !value.items.some((item) => item.id === saved.recordedId)) {
+          await load("");
+        }
+      } catch {
+        setSaveError("The item was saved. Reload to see the inbox. Nothing was sent.");
       }
     } catch (failure: unknown) {
       setSaveError(failure instanceof Error ? failure.message : "The inbox item was not saved. Nothing was sent.");
@@ -136,9 +140,13 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     setDraftError(null);
     try {
       await scopedApiFetch(artistId)<SocialInboxDraftResult>(`/manager/social-inbox/${encodeURIComponent(itemId)}/draft-reply`, { method: "POST", json: {} });
-      const value = await load(category);
-      if (category && !value.items.some((item) => item.id === itemId)) {
-        await load("");
+      try {
+        const value = await load(category);
+        if (category && !value.items.some((item) => item.id === itemId)) {
+          await load("");
+        }
+      } catch {
+        setDraftError("The reply was drafted. Reload to see the inbox. Nothing was sent.");
       }
     } catch (failure: unknown) {
       setDraftError(failure instanceof Error ? failure.message : "The reply was not drafted. Nothing was sent.");
