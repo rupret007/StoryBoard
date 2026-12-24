@@ -80,7 +80,7 @@ function campaignDate(date: Date, zone: string | null) {
 
 type PlanDb = PrismaService["client"] | Prisma.TransactionClient;
 
-const SHOW_SELECT = {
+const showSelect = (artistId: string) => ({
   id: true,
   artistId: true,
   type: true,
@@ -89,8 +89,8 @@ const SHOW_SELECT = {
   startsAt: true,
   timezone: true,
   locationName: true,
-  venue: { select: { name: true } }
-} as const;
+  venue: { where: { artistId }, select: { name: true } }
+} as const);
 
 const venueSelect = (artistId: string) => ({ venueId: true, locationName: true, address: true,
   venue: { where: { artistId }, select: { name: true, addressLine: true } } } as const);
@@ -130,7 +130,7 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
   const event = await db.bandEvent.findFirst({
     where: { id, artistId, type: "gig", status: "confirmed" },
     select: {
-      ...SHOW_SELECT, endsAt: true, doorsAt: true, address: true,
+      ...showSelect(artistId), endsAt: true, doorsAt: true, address: true,
       venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
       artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
       approvals: {
@@ -200,7 +200,7 @@ export class SocialWeeklyPlanService {
         const shows = (await tx.bandEvent.findMany({
           where: { artistId, type: "gig", status: "confirmed", startsAt: { gt: now },
             ...(input.action === "options" ? {} : { id: input.eventId }) },
-          select: { ...SHOW_SELECT, ...venueSelect(artistId), doorsAt: true, updatedAt: true },
+          select: { ...showSelect(artistId), ...venueSelect(artistId), doorsAt: true, updatedAt: true },
           orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: 60
         })).filter(s => s.artistId === artistId && s.type === "gig" && s.status === "confirmed" && s.startsAt && s.startsAt > now);
         const assets = (await tx.socialMediaAsset.findMany({
@@ -606,7 +606,7 @@ export class SocialWeeklyPlanService {
       db.bandEvent.findMany({
         where: { artistId, type: "gig", status: { in: ["confirmed", "completed"] }, startsAt: { gte: from, lt: to } },
         orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-        select: SHOW_SELECT
+        select: showSelect(artistId)
       }),
       db.socialMediaAsset.findMany({
         where: { artistId, uploadStatus: "ready" },
