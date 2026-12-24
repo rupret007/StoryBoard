@@ -163,15 +163,15 @@ const LINES: Record<string, { casual: string[]; plain: string[]; dated?: { casua
     }
   },
   offer: {
-    casual: ["Thanks for sending that over. Let me run it by the band real quick and I'll get back to you today or tomorrow.", "Appreciate the offer. I'm checking with everyone and will circle back soon."],
-    plain: ["Thanks for the offer. I'm going over it with the band and will get back to you shortly.", "Got it, thanks. Let me check with everyone and I'll follow up soon."]
+    casual: ["Thanks for sending that over. I need to check it with the band before I answer.", "Appreciate the offer. I need to check it with everyone before I answer."],
+    plain: ["Thanks for the offer. I need to check it with the band before I answer.", "Got it, thanks. I need to check with everyone before I answer."]
   },
   date: {
-    casual: ["Thanks for the date. Let me check with the band and I'll get right back to you.", "Appreciate it. Checking everyone's calendar now, I'll let you know quick."],
-    plain: ["Thanks for suggesting a date. I'm checking with the band and will get back to you soon.", "Got it. Let me confirm with everyone and I'll follow up shortly."],
+    casual: ["Thanks for the date. I need to check it with the band before I answer.", "Appreciate it. I need to check everyone's calendar before I answer."],
+    plain: ["Thanks for suggesting a date. I need to check it with the band before I answer.", "Got it. I need to confirm with everyone before I answer."],
     dated: {
-      casual: ["{date} could work. Let me check with the band and I'll get right back to you.", "Thanks for {date}. Checking everyone's calendar now, I'll let you know quick."],
-      plain: ["Thanks for {date}. I'm checking with the band and will confirm soon.", "Got it, {date}. Let me make sure everyone's free and I'll follow up shortly."]
+      casual: ["Thanks for {date}. I need to check it with the band before I answer.", "Thanks for {date}. I need to check everyone's calendar before I answer."],
+      plain: ["Thanks for {date}. I need to check it with the band before I answer.", "Got it, {date}. I need to make sure everyone's free before I answer."]
     }
   },
   interested: {

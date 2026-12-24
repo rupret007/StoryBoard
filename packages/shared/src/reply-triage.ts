@@ -146,8 +146,8 @@ export function buildReplyTriage(items: readonly ReplyTriageItem[], limit = REPL
 
 const STARTER_LINES: Partial<Record<ReplyTriageCategory, string>> = {
   yes: "Great to hear. Before we lock it in, could you confirm the date, set times, load-in and the terms you have in mind?",
-  offer: "Thanks for the offer. We're looking it over and will come back to you shortly with any questions.",
-  date: "Thanks for suggesting a date. Let me check with everyone and get right back to you.",
+  offer: "Thanks for the offer. I need to check it with the band before I answer.",
+  date: "Thanks for suggesting a date. I need to check it with everyone before I answer.",
   interested: "Glad it's a fit. Here are a few dates that work for us: [add dates]. Happy to send anything else you need.",
   needs_info: "Happy to help. [Answer their question here.]",
   unknown: "Thanks for the note. [Write your answer here.]",
