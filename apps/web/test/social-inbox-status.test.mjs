@@ -53,6 +53,11 @@ test("a booking draft stays noncommittal", () => {
   assert.doesNotMatch(inbox, /we accept|yes today|usual fee/i);
 });
 
+test("a guest-list question holds a named missing fact", () => {
+  assert.match(inbox, /label: "guest list"/);
+  assert.match(inbox, /guest list\|plus/);
+});
+
 test("a song play request is not treated as a booking", () => {
   assert.match(inbox, /PLAY_ASK/);
   assert.match(inbox, /socialInboxPlayRequest/);

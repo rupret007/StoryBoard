@@ -84,6 +84,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - “What songs are you playing?” drafted a generic holding line with no setlist hold. Keep that question on hold unless a setlist fact is on file. The shared social-inbox test covers the setlist question against an unrelated door-time fact.
 - “Is it all ages?” already had an age topic, but the missing-fact suite did not cover it. Keep that question on hold unless an age fact is on file. The shared social-inbox test covers the all-ages question against an unrelated door-time fact.
 - “How long is the set?” drafted a generic holding line with no set-length hold. Keep that question on hold unless a set-length fact is on file. The shared social-inbox test covers the set-length question against an unrelated door-time fact.
+- “Can I get on the guest list?” drafted a generic holding line with no guest-list hold. Keep that question on hold unless a guest-list fact is on file. The shared social-inbox test covers the guest-list question against an unrelated door-time fact.
 - A public booking comment that named a fee and a same-day yes must stay noncommittal. Keep the booking opener on date, room, and offer, and keep acceptance, availability, and deadline promises out of the draft. The shared social-inbox test covers the spring-festival $1,500 comment.
 
 ## Hey Duder

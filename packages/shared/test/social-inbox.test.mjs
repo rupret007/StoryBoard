@@ -333,6 +333,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(length.needsJeff, true);
   assert.match(length.body, /Needs Jeff: set length/);
   assert.doesNotMatch(length.body, /Doors at seven|45 minutes|an hour/i);
+
+  const guest = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Can I get on the guest list?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(guest.needsJeff, true);
+  assert.match(guest.body, /Needs Jeff: guest list/);
+  assert.doesNotMatch(guest.body, /Doors at seven|you're on the list|you are on the list/i);
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
