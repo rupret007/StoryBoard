@@ -32,3 +32,13 @@ test("a named-night merch question does not reuse a generic merch fact", () => {
   assert.match(inbox, /if \(!factCovers\(topic, fact\)\) return false;\n  return factCoversWhen\(fact, message, excludeNames\);/);
   assert.doesNotMatch(inbox, /topic\.specific === "none" \|\| factCoversWhen/);
 });
+
+test("a setlist question holds a named missing fact", () => {
+  assert.match(inbox, /label: "setlist"/);
+  assert.match(inbox, /setlist\|set list\|what songs\|which songs/);
+});
+
+test("an age question holds a named missing fact", () => {
+  assert.match(inbox, /label: "age"/);
+  assert.match(inbox, /all ages\|21\\\+\|age limit\|how old/);
+});

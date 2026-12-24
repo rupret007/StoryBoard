@@ -277,6 +277,28 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   });
   assert.equal(fridayMerchOnFile.needsJeff, false);
   assert.match(fridayMerchOnFile.body, /Friday merch: shirts/);
+
+  const setlist = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "What songs are you playing?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(setlist.needsJeff, true);
+  assert.match(setlist.body, /Needs Jeff: setlist/);
+  assert.doesNotMatch(setlist.body, /Doors at seven|Harbor Light|we will play/i);
+
+  const age = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Is it all ages?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(age.needsJeff, true);
+  assert.match(age.body, /Needs Jeff: age/);
+  assert.doesNotMatch(age.body, /Doors at seven|all ages welcome/i);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
