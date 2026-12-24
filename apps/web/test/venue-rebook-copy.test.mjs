@@ -12,3 +12,8 @@ test("a rebook yes or maybe offers a private pitch and sends nothing", () => {
   assert.match(card, /latestRebook === "yes" \|\| facts\.latestRebook === "maybe"/);
   assert.doesNotMatch(card, /auto-send|Approve and send/);
 });
+
+test("an unpaid show asks for a settlement check before another date", () => {
+  assert.match(card, /Check the settlement before asking for another date\. Nothing is sent\./);
+  assert.match(card, /facts\.notPaidAsAgreed > 0/);
+});
