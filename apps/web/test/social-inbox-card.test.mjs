@@ -223,6 +223,8 @@ test("recording an inbox item drafts a local reply without sending", () => {
   assert.match(recordFn, /draft-reply/);
   assert.match(recordFn, /!recorded\?\.draft/);
   assert.match(recordFn, /Nothing was sent/);
+  assert.match(recordFn, /!value\.items\.some\(\(item\) => item\.id === saved\.recordedId\)/);
+  assert.match(recordFn, /await load\(""\)/);
 });
 
 test("Social hub renders the inbox and Manager keeps one status link", () => {
