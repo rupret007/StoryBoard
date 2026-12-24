@@ -119,6 +119,9 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A campaign recipient showed a saved email with no check. Keep “Check this saved email before using it.” next to a saved address. The campaign follow-up test checks that line.
 - A prospect row showed a saved buyer email with no check. Keep “Check this saved email before using it.” next to a saved buyer address. The prospects contact copy test checks that line.
 
+## Settlement show picker
+- The settlement show list named only the title, so two nights at the same room were hard to tell apart. Include the recorded date when one is on file. The settlement show copy test checks that label.
+
 ## Booking follow-up recipients
 - The weekly list could say the band was caught up while a campaign still needed dates. Keep the two creation links without that claim. The phone booking workspace test checks the next actions beside an expired reminder.
 - A test opened Approvals without the route parameters used by reminder links. The approval reply checks now exercise both routes, a matching band and mismatched or repeated band parameters. Read neither the queue nor reply settings on a mismatch or missing access.

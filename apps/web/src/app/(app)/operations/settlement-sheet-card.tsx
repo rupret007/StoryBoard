@@ -9,6 +9,7 @@ import {
   parseCurrencyToMinor,
   settlementDealMemoSchema,
   settlementDealGross,
+  formatRecordedShowTime,
   type SettlementDeal,
   type SettlementDealMemoInput,
   type SettlementDealType
@@ -19,7 +20,7 @@ import { scopedApiFetch } from "@/lib/api";
 import { formatSettlementSummary } from "@/lib/settlement-summary";
 import type { Settlement } from "@/lib/types";
 
-type Show = { id: string; title: string; type: string };
+type Show = { id: string; title: string; type: string; startsAt?: string | null; timezone?: string | null };
 
 export type SettlementSheet = {
   event: { id: string; title: string; startsAt?: string | null; timezone?: string | null };
@@ -303,7 +304,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
             setEventId(event.target.value);
           }}>
             <option value="">Choose a show</option>
-            {gigs.map((show) => <option key={show.id} value={show.id}>{show.title}</option>)}
+            {gigs.map((show) => <option key={show.id} value={show.id}>{show.startsAt ? `${show.title} · ${formatRecordedShowTime(show.startsAt, show.timezone)}` : show.title}</option>)}
           </select>
         </label> : null}
         {!gigs.length ? <p className="mt-2 text-xs text-[var(--text-muted)]">No shows to settle yet.</p> : null}
