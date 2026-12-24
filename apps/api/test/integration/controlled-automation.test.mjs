@@ -127,6 +127,20 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   const record = async (body, artistId = a.artistId, extra = {}) =>
     (await inbox.recordItem(artistId, { platform: "instagram", kind: "comment", authorLabel: "Fan", body, ...extra }, actor)).recordedId;
 
+  const uncertain = await band("uncertain-delivery");
+  const owner = { label: uncertain.owner.email, operatorId: uncertain.owner.id };
+  await automation.update(uncertain.artistId, uncertain.owner, autoAll);
+  const pending = await inbox.recordItem(uncertain.artistId, {
+    platform: "instagram", kind: "comment", authorLabel: "Guest", body: "Thank you for the show!"
+  }, owner);
+  await client.socialReplyDraft.create({
+    data: { inboxItemId: pending.recordedId, body: "Thank you!", status: "failed" }
+  });
+  assert.equal((await inbox.autoReplyIfAllowed(uncertain.artistId, pending.recordedId, owner)).executed, false);
+  assert.equal((await inbox.processAutoReplies(uncertain.artistId, owner)).checked, 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId: uncertain.artistId } }), 0);
+  assert.equal(await client.socialReplyDraft.count({ where: { inboxItemId: pending.recordedId } }), 1);
+
   const thanksId = await record("Great show last night, thank you!");
   const idle = await inbox.autoReplyIfAllowed(a.artistId, thanksId, actor);
   assert.deepEqual([idle.decision, idle.executed], ["require_approval", false], "the default never auto-replies");

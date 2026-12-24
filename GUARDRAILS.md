@@ -12,6 +12,12 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - A competing draft must never override an approved reply or hide a hold. Social inbox and controlled automation integration tests verify safe approval retries, an explicit reviewed warning and a recorded automation hold.
 
+- A newer abandoned draft hid reviewed replies. The shared presenter test puts delivery history first. Phone and API social inbox tests keep sent, failed, pending and linked replies out of local approval and redrafting. Check the original conversation after a failed delivery.
+
+- A later local approval could hide a failed or sent delivery. Shared tests prioritize those states, API tests reject misleading redraft messages and controlled automation tests ensure neither a direct retry nor the sweep attempts an uncertain reply.
+
+- Retrying a prior local approval could obscure a failed, sent or pending reply on the same comment. The legacy duplicate test now requires a conversation check before returning a successful retry.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 

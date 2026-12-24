@@ -1,6 +1,6 @@
 "use client";
 
-import { socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
+import { isEditableSocialReply, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -81,7 +81,7 @@ export function SocialInboxCard({ artistId, canManage }: { artistId: string; can
     const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
     setList(value);
     setCategory(nextCategory);
-    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && item.draft.status !== "approved")));
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft))));
   }
 
   async function changeCategory(next: SocialInboxCategory | "") {
@@ -208,7 +208,7 @@ export function SocialInboxView({
   onApprove: () => void;
 }) {
   const voice = list?.voiceKey ?? "unknown";
-  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && item.draft.status !== "approved"));
+  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft)));
 
   return (
     <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
@@ -265,7 +265,7 @@ export function SocialInboxView({
               <ul className="space-y-3" data-testid="social-inbox-items">
                 {list.items.map((item) => {
                   const draft = item.draft;
-                  const canCheck = Boolean(canManage && draft && draft.status !== "approved");
+                  const canCheck = Boolean(canManage && draft && isEditableSocialReply(draft));
                   return (
                     <li key={item.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-inbox-item" data-triage={item.triage} data-platform={item.platform}>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -298,11 +298,14 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
+                          {draft.status === "failed" ? (
+                            <p className="text-sm text-[var(--text-primary)]">Check the original conversation before replying. Delivery is uncertain.</p>
+                          ) : null}
                           {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in BandDuder. Nothing was sent.</p> : null}
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
                       {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
-                      {canManage && draft?.status !== "approved" ? (
+                      {canManage && (!draft || canCheck) ? (
                         <button
                           type="button"
                           className="sb-btn-secondary mt-3 min-h-11"
