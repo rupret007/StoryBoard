@@ -1170,6 +1170,23 @@ test("a thanks line with a later ask stays on the question path", async () => {
   const venueReview = await service.commentReview("band-a", actor.operatorId, venueThanksDraft.draftId);
   assert.equal(venueReview.comment, "Great show at Harbor Light!");
   assert.equal(venueReview.reply, "Thanks for the note.");
+  db.client.socialVoiceProfile.findUnique = async () => ({
+    voiceKey: "stalemate", confirmedFacts: ["Chicago, Friday."]
+  });
+  const comingOnFile = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Coming to Chicago?"
+  }, actor, now);
+  const comingOnFileDraft = await service.draftReply("band-a", comingOnFile.recordedId, actor, now);
+  const comingOnFileItem = comingOnFileDraft.items.find((row) => row.id === comingOnFile.recordedId);
+  assert.equal(comingOnFileItem.draft.needsJeff, false);
+  assert.match(comingOnFileItem.draft.body, /Chicago, Friday/);
+  assert.doesNotMatch(comingOnFileItem.draft.body, /Needs Jeff/);
+  const comingReview = await service.commentReview("band-a", actor.operatorId, comingOnFileDraft.draftId);
+  assert.equal(comingReview.comment, "Coming to Chicago?");
+  assert.match(comingReview.reply, /Chicago, Friday/);
+  db.client.socialVoiceProfile.findUnique = async ({ where }) => (
+    where.artistId === "band-a" ? { voiceKey: "stalemate", confirmedFacts: ["Doors at seven.", `access_token=${token}`] } : null
+  );
   const hiddenAsk = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Jamie", body: "Thanks, can you send the setlist"
   }, actor, now);

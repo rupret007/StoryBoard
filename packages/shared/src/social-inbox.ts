@@ -405,12 +405,23 @@ function extractSpecifics(message: string): string[] {
   return unique;
 }
 
+function placeFact(fact: string): boolean {
+  if (/\b(?:venue|address|location)\b/i.test(fact)) return true;
+  return namedPlaces(fact, AT_PLACE).length > 0 || namedPlaces(fact, ASK_PLACE).length > 0;
+}
+
+function namedPlaceSpecifics(message: string, excludeNames: readonly string[] = []): string[] {
+  const excluded = new Set(excludeNames.map((name) => name.trim().toLowerCase()).filter(Boolean));
+  return extractSpecifics(message).filter((value) => specificKind(value) === "place" && !excluded.has(value.toLowerCase()));
+}
+
 function factCovers(topic: TopicRule, fact: string): boolean {
   if (topic.ask.test(fact)) return true;
   if (topic.label === "parking" && /\b(?:parking|park)\b/i.test(fact)) return true;
   if (topic.label === "release" && /\b(?:vinyl|cassette|release|album)\b/i.test(fact)) return true;
   if (topic.label === "access" && /\b(?:wheelchair|accessible|accessibility)\b/i.test(fact)) return true;
   if (topic.label === "age" && (/\b(?:all ages|under 18)\b/i.test(fact) || /\b(?:18|21)\+/i.test(fact))) return true;
+  if (topic.label === "place" && placeFact(fact)) return true;
   if (topic.specific === "time" && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(fact)) return true;
   if (topic.specific === "money" && /\$\d/.test(fact)) return true;
   if (topic.specific === "date" && (new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}\\b`, "i").test(fact) || /\b\d{4}-\d{2}-\d{2}\b/.test(fact))) return true;
@@ -444,6 +455,12 @@ function factCoversWhen(fact: string, message: string, excludeNames: readonly st
 }
 
 function factAnswers(topic: TopicRule, fact: string, message: string, excludeNames: readonly string[] = []): boolean {
+  if (topic.label === "place") {
+    const named = namedPlaceSpecifics(message, excludeNames);
+    if (named.length > 0 && named.every((name) => fact.toLowerCase().includes(name.toLowerCase()))) {
+      return factCoversWhen(fact, message, excludeNames);
+    }
+  }
   if (!factCovers(topic, fact)) return false;
   return factCoversWhen(fact, message, excludeNames);
 }
