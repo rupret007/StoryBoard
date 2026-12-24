@@ -47,6 +47,7 @@ export function CommentAlert({ artistId, artistName, initial }: { artistId: stri
         <p aria-live="polite" className="text-sm font-semibold text-[var(--text-primary)]">
           {alerts.reviews.length === 1 && !alerts.truncated ? `${artistName ? `${artistName} · ` : ""}${first.platform} reply to review` : `${artistName ? `${artistName} · ` : ""}${first.platform} · ${index + 1} of ${alerts.reviews.length}${alerts.truncated ? "+" : ""}`}
         </p>
+        <p className="text-xs text-[var(--text-secondary)]">Account unverified.</p>
       </div>
       <div className="flex flex-wrap gap-1">
         {alerts.reviews.length > 1 ? (

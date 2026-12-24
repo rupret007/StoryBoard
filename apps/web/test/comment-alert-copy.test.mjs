@@ -14,3 +14,7 @@ test("the Home comment alert names the band and keeps comment text off the remin
   assert.match(alert, /reply to review/);
   assert.doesNotMatch(alert, /comment text|authorLabel|review\.comment/);
 });
+
+test("the Home comment alert marks the provider account unverified", () => {
+  assert.match(alert, /Account unverified\./);
+});
