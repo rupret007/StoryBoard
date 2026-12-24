@@ -16,6 +16,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - A later local approval could hide a failed or sent delivery. Shared tests prioritize those states, API tests reject misleading redraft messages and controlled automation tests ensure neither a direct retry nor the sweep attempts an uncertain reply.
 
+- Retrying a prior local approval could obscure an uncertain delivery on the same comment. The legacy duplicate test now requires a conversation check before returning a successful retry.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 

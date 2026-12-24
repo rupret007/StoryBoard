@@ -424,6 +424,12 @@ test("duplicate legacy replies require one fresh review before approval", async 
   assert.equal(db.replies.length, 1);
   assert.ok(![first.draftId, extra.id].includes(fresh.draftId));
   assert.equal((await service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now)).createdCount, 1);
+  await db.client.socialReplyDraft.create({
+    data: { inboxItemId: item.recordedId, body: "Uncertain delivery", status: "failed" }
+  });
+  await assert.rejects(service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now),
+    error => error.getStatus() === 409 && /Check the original conversation/.test(error.message));
+  assert.equal(db.approvals.length, 1);
   assert.equal(db.forbidden.length, 0);
 });
 test("delivery history cannot be overwritten by a local approval or redraft", async () => {

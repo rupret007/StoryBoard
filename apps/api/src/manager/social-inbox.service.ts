@@ -386,11 +386,11 @@ export class SocialInboxService {
           select: { inboxItemId: true, status: true, approvalRequestId: true }
         });
         for (const row of rows) {
-          if (row.status === "approved" && row.approvalRequestId) continue;
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
           if (replies.some((reply) => reply.status === "failed")) {
             throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
           }
+          if (row.status === "approved" && row.approvalRequestId) continue;
           if (!isEditableSocialReply(row)) {
             throw new ConflictException("This reply is no longer available for approval.");
           }
