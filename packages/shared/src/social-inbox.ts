@@ -355,7 +355,7 @@ function factCoversWhen(fact: string, message: string, excludeNames: readonly st
 
 function factAnswers(topic: TopicRule, fact: string, message: string, excludeNames: readonly string[] = []): boolean {
   if (!factCovers(topic, fact)) return false;
-  return topic.specific !== "time" || factCoversWhen(fact, message, excludeNames);
+  return topic.specific === "none" || factCoversWhen(fact, message, excludeNames);
 }
 
 function usableFacts(facts: readonly string[], voice: SocialVoiceKey): string[] {

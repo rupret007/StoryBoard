@@ -199,6 +199,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(venue.body, /Needs Jeff:/);
   assert.doesNotMatch(venue.body, /On file: Doors at seven/);
   assert.doesNotMatch(venue.body, /seven/);
+
+  const fridayPrice = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "How much are tickets on Friday?",
+    confirmedFacts: ["Tickets are $15."]
+  });
+  assert.equal(fridayPrice.needsJeff, true);
+  assert.match(fridayPrice.body, /Needs Jeff:/);
+  assert.doesNotMatch(fridayPrice.body, /\$15|On file: Tickets/);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
