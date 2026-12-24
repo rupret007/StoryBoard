@@ -50,6 +50,10 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("Just watched the Harbor Light live video three times in a row. That guitar solo!"), "thanks");
   assert.equal(classifySocialInbox("You guys were unreal"), "thanks");
   assert.equal(classifySocialInbox("Loved the set"), "thanks");
+  assert.equal(classifySocialInbox("Thanks, I want a refund"), "unknown");
+  assert.equal(classifySocialInbox("Loved the set, I want my money back"), "unknown");
+  assert.equal(classifySocialInbox("Thanks, this was terrible"), "unknown");
+  assert.equal(classifySocialInbox("Great show, never again"), "unknown");
   assert.equal(classifySocialInbox("What video is this?"), "question");
   assert.equal(socialInboxPriority("booking", "dm", "our venue"), 105);
   assert.equal(socialInboxPriority("booking", "comment", "our venue wants a hold"), 90);
@@ -557,6 +561,15 @@ test("a complaint draft holds without promising a refund or blame", () => {
   assert.doesNotMatch(draft.body, /^Noted\./);
   assert.equal(socialInboxComplaint(message), true);
   assert.equal(socialInboxComplaint("Loved the set"), false);
+
+  const thanksRefund = "Loved the set, I want my money back.";
+  assert.equal(classifySocialInbox(thanksRefund), "unknown");
+  const thanksRefundDraft = draftSocialInboxReply({
+    voice: "unknown", triage: classifySocialInbox(thanksRefund), platform: "facebook",
+    message: thanksRefund, confirmedFacts: []
+  });
+  assert.match(thanksRefundDraft.body, /Thanks for telling us/);
+  assert.doesNotMatch(thanksRefundDraft.body, /^Thanks for the note\.$|refund|you will get/i);
 });
 
 test("a negative comment draft holds without dismissing the fan", () => {
@@ -570,6 +583,15 @@ test("a negative comment draft holds without dismissing the fan", () => {
   assert.doesNotMatch(draft.body, /^Noted\./);
   assert.equal(socialInboxNegative(message), true);
   assert.equal(socialInboxNegative("Loved the set"), false);
+
+  const thanksNegative = "Thanks, this was terrible";
+  assert.equal(classifySocialInbox(thanksNegative), "unknown");
+  const thanksNegativeDraft = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox(thanksNegative), platform: "facebook",
+    message: thanksNegative, confirmedFacts: []
+  });
+  assert.match(thanksNegativeDraft.body, /Thanks for telling us/);
+  assert.doesNotMatch(thanksNegativeDraft.body, /^Thanks for the note\.$/);
 });
 
 test("an opt-out comment gets no reply draft", () => {

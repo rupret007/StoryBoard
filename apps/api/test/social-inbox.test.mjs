@@ -194,6 +194,14 @@ test("a recorded inbox stays in one band, drafts only confirmed facts, and does 
     platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set"
   }, actor, now);
   assert.deepEqual(thanks.items.map((item) => item.triage), ["booking", "thanks"]);
+  const mixedRefund = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set, I want my money back."
+  }, actor, now);
+  assert.equal(mixedRefund.items.find((item) => item.id === mixedRefund.recordedId).triage, "unknown");
+  const mixedDraft = await service.draftReply("band-a", mixedRefund.recordedId, actor, now);
+  const mixedReply = mixedDraft.items.find((item) => item.id === mixedRefund.recordedId).draft;
+  assert.match(mixedReply.body, /Thanks for telling us/);
+  assert.doesNotMatch(mixedReply.body, /^Thanks for the note\.$|you will get/i);
   const again = await service.recordItem("band-a", {
     platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue on June 12?"
   }, actor, now);
