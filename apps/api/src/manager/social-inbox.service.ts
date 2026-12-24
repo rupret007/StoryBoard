@@ -390,6 +390,9 @@ export class SocialInboxService {
           if (replies.some((reply) => reply.status === "failed")) {
             throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
           }
+          if (replies.some((reply) => reply.status === "sent" || reply.status === "pending_approval")) {
+            throw new ConflictException("A reply has already been sent or submitted for review. Check the conversation.");
+          }
           if (row.status === "approved" && row.approvalRequestId) continue;
           if (!isEditableSocialReply(row)) {
             throw new ConflictException("This reply is no longer available for approval.");
