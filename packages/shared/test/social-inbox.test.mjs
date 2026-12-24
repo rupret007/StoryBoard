@@ -673,6 +673,50 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(whereShowParking.body, /Needs Jeff: place/);
   assert.doesNotMatch(whereShowParking.body, /Parking is behind the venue/);
 
+  const roomSong = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("What room did you write that in?"),
+    platform: "facebook",
+    message: "What room did you write that in?",
+    confirmedFacts: ["The show is at Harbor Light."]
+  });
+  assert.equal(roomSong.needsJeff, false);
+  assert.equal(roomSong.body, "That is not on file.");
+  assert.doesNotMatch(roomSong.body, /Harbor Light|Needs Jeff/);
+
+  const comingComments = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Coming to the comments?"),
+    platform: "facebook",
+    message: "Coming to the comments?",
+    confirmedFacts: ["The show is at Harbor Light."]
+  });
+  assert.equal(comingComments.needsJeff, false);
+  assert.equal(comingComments.body, "That is not on file.");
+  assert.doesNotMatch(comingComments.body, /Harbor Light|Needs Jeff/);
+
+  const roomShow = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("What room is the show in?"),
+    platform: "facebook",
+    message: "What room is the show in?",
+    confirmedFacts: ["The show is at Harbor Light."]
+  });
+  assert.equal(roomShow.needsJeff, false);
+  assert.match(roomShow.body, /Harbor Light/);
+  assert.doesNotMatch(roomShow.body, /Needs Jeff/);
+
+  const comingShow = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Coming to the show?"),
+    platform: "facebook",
+    message: "Coming to the show?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(comingShow.needsJeff, true);
+  assert.match(comingShow.body, /Needs Jeff: place/);
+  assert.doesNotMatch(comingShow.body, /Doors at seven/);
+
   const whenShowFriday = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("When is the show?"),
@@ -897,6 +941,8 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "The weather was perfect last night",
     "We are going ahead with dinner",
     "Where did you get that riff?",
+    "What room did you write that in?",
+    "Coming to the comments?",
     "Where are you from?",
     "How old is this song?",
     "How old is the band?",

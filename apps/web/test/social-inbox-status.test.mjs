@@ -60,7 +60,7 @@ test("a guest-list question holds a named missing fact", () => {
 });
 
 test("a coming-to city question holds a named place", () => {
-  assert.match(inbox, /coming to\|play in/);
+  assert.ok(inbox.includes("coming to (?:the |your )?(?:show|gig|concert)|play in"));
   assert.match(inbox, /ASK_PLACE/);
   assert.match(inbox, /AT_PLACE/);
   assert.match(inbox, /\[Pp\]lay in\|\[Pp\]lay\|\[Cc\]oming to/);
