@@ -40,7 +40,7 @@ const PLAY_ASK = /\b(?:can|could|will) you play\b/i;
 const PLAY_BOOKING_CUE = /\b(?:our|venue|bar|club|festival|wedding|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2}-\d{2})\b/i;
 const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|can i)\b/i;
 const THANKS = /\b(thank you|thanks|thank|loved|love this|love the|great show|great set|amazing set|killed it|watched|watching|unreal)\b/i;
-const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|please stop(?:\s+(?:replying|messaging|contacting|emailing|commenting)|[.!]?\s*$)|(?<!don['’]?t )(?<!do not )stop (?:replying|messaging|contacting|emailing|commenting)|remove me(?:\s+from (?:your |the )?(?:e-?mails?|mailing list|list|comments?|replies|contact(?:s| list)?))?(?!\s+from\b)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply|comment)(?: me)?)(?!\w)/i;
+const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|never contact(?: me)?|no more (?:replies|comments|messages)|please stop(?:\s+(?:replying|messaging|contacting|emailing|commenting|dming)|[.!]?\s*$)|(?<!don['’]?t )(?<!do not )stop (?:replying|messaging|contacting|emailing|commenting|dming)|remove me(?:\s+from (?:your |the )?(?:e-?mails?|mailing list|list|comments?|replies|contact(?:s| list)?))?(?!\s+from\b)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply|comment)(?: me)?)(?!\w)/i;
 const COMPLAINT = /\b(?:refund|money back|complain\w*|rude|couldn't hear|could not hear|can't hear|cannot hear)\b/i;
 const NEGATIVE = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|angry|rude|hate|ripped off|never again)\b/i;
 

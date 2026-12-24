@@ -652,7 +652,7 @@ test("a negative comment draft holds without dismissing the fan", () => {
 });
 
 test("an opt-out comment gets no reply draft", () => {
-  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment"]) {
+  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment", "Please stop DMing me", "Never contact me again", "No more replies"]) {
     assert.equal(socialInboxOptedOut(message), true, message);
     const draft = draftSocialInboxReply({
       voice: "stalemate", triage: classifySocialInbox(message) === "thanks" ? "thanks" : "unknown",

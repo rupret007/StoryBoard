@@ -963,6 +963,11 @@ test("a comment that only says stop stays on owner review", async () => {
     service.commentReview("band-a", actor.operatorId, stopCommentingDraft.draftId),
     (error) => error.getStatus() === 404
   );
+  const stopDming = await service.recordItem("band-a", {
+    platform: "facebook", kind: "dm", authorLabel: "Drew", body: "Please stop DMing me"
+  }, actor, now);
+  const stopDmingDraft = await service.draftReply("band-a", stopDming.recordedId, actor, now);
+  assert.equal(stopDmingDraft.items.find((item) => item.id === stopDming.recordedId).draft.status, "skipped");
   const opted = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Please stop replying to my comments. Not interested."
   }, actor, now);
