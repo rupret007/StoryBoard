@@ -707,6 +707,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(whereShowParking.body, /Needs Jeff: place/);
   assert.doesNotMatch(whereShowParking.body, /Parking is behind the venue/);
 
+  const nextShowPlace = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Where is the next show?"),
+    platform: "facebook",
+    message: "Where is the next show?",
+    confirmedFacts: ["The show is at Harbor Light."]
+  });
+  assert.equal(nextShowPlace.needsJeff, false);
+  assert.match(nextShowPlace.body, /Harbor Light/);
+  assert.doesNotMatch(nextShowPlace.body, /Needs Jeff/);
+
   const roomSong = draftSocialInboxReply({
     voice: "unknown",
     triage: classifySocialInbox("What room did you write that in?"),
@@ -826,6 +837,17 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   });
   assert.equal(whenShowDoors.needsJeff, true);
   assert.match(whenShowDoors.body, /Needs Jeff: date/);
+
+  const nextShowFriday = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("When is the next show?"),
+    platform: "facebook",
+    message: "When is the next show?",
+    confirmedFacts: ["The show is Friday."]
+  });
+  assert.equal(nextShowFriday.needsJeff, false);
+  assert.match(nextShowFriday.body, /The show is Friday/);
+  assert.doesNotMatch(nextShowFriday.body, /Needs Jeff/);
 
   const playSong = draftSocialInboxReply({
     voice: "unknown",
@@ -1046,6 +1068,8 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "What songs got you started?",
     "Which songs inspired you?",
     "When is your birthday?",
+    "When is the next meeting?",
+    "Where is the next album?",
     "Are you free tonight to chat?",
     "Outdoor cats of Instagram",
     "Children of the Night slaps",
@@ -1080,11 +1104,13 @@ test("ordinary comments do not hold unrelated missing facts", () => {
   assert.match(stillOn.body, /Needs Jeff: show status/);
   for (const [message, fact] of [
     ["Where is the show?", "place"],
+    ["Where is the next show?", "place"],
     ["How old do I have to be?", "age"],
     ["Can I bring a plus one?", "guest list"],
     ["What songs are you playing?", "setlist"],
     ["Who else is playing?", "lineup"],
     ["When is the show?", "date"],
+    ["When is the next show?", "date"],
     ["Where is parking?", "parking"],
     ["Is there parking?", "parking"],
     ["Is there parking", "parking"],
