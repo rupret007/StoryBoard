@@ -35,7 +35,9 @@ const NAME_STOP = new Set([
 
 const SPAM = /\b(followers|crypto|bitcoin|\bnft\b|onlyfans|forex|click here|act now|make money|check my bio|promo package|buy likes|free likes)\b/i;
 const TROLL = /\b(you suck|worst band|this is trash|garbage band|you're trash|you are trash|cringe|sellout|sell out|overrated|nobody cares|go away|shut up|so mid|that's mid)\b/i;
-const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|can you play|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
+const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
+const PLAY_ASK = /\b(?:can|could|will) you play\b/i;
+const PLAY_BOOKING_CUE = /\b(?:our|venue|bar|club|gig|show|festival|wedding|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2}-\d{2})\b/i;
 const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|can i)\b/i;
 const THANKS = /\b(thank you|thanks|thank|loved|love this|love the|great show|great set|amazing set|killed it|watched|watching|unreal)\b/i;
 const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|remove me|please stop|stop (?:replying|messaging|contacting|emailing)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply)(?: me)?)\b/i;
@@ -258,7 +260,7 @@ export function classifySocialInbox(body: string): SocialInboxTriage {
   const text = body ?? "";
   if (SPAM.test(text)) return "spam";
   if (TROLL.test(text)) return "troll";
-  if (BOOKING.test(text)) return "booking";
+  if (BOOKING.test(text) || (PLAY_ASK.test(text) && PLAY_BOOKING_CUE.test(text))) return "booking";
   if (QUESTION.test(text)) return "question";
   if (THANKS.test(text)) return "thanks";
   return "unknown";
@@ -412,6 +414,12 @@ export function socialInboxNamedSong(body: string): boolean {
   return NAMED_SONG.test(body ?? "");
 }
 
+/** A play request with no venue or date is a song ask, not a booking. */
+export function socialInboxPlayRequest(body: string): boolean {
+  const text = body ?? "";
+  return PLAY_ASK.test(text) && !PLAY_BOOKING_CUE.test(text) && !BOOKING.test(text);
+}
+
 function thanksOpener(voice: SocialVoiceKey, message: string): string {
   const attended = ATTENDED.test(message);
   const watched = WATCHED.test(message);
@@ -468,7 +476,7 @@ export function draftSocialInboxReply(input: {
   const facts = usableFacts(input.confirmedFacts, voice);
   const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
   const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
-  if (socialInboxNamedSong(input.message) && !unknown.some((item) => item.toLowerCase() === "song")) {
+  if ((socialInboxNamedSong(input.message) || socialInboxPlayRequest(input.message)) && !unknown.some((item) => item.toLowerCase() === "song")) {
     unknown.push("song");
   }
   const included = asks ? relevantFacts(input.message, facts, input.excludeNames ?? []) : [];

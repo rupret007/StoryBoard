@@ -22,6 +22,7 @@ const {
   socialInboxNegative,
   socialInboxLocalExternalId,
   socialInboxNamedSong,
+  socialInboxPlayRequest,
   socialInboxOptedOut,
   socialInboxPriority,
   unknownSocialInboxFacts
@@ -33,6 +34,9 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("Thanks for the show"), "thanks");
   assert.equal(classifySocialInbox("What time are doors?"), "question");
   assert.equal(classifySocialInbox("Can you play our venue on June 12?"), "booking");
+  assert.equal(classifySocialInbox("Can you play Harbor Light?"), "question");
+  assert.equal(socialInboxPlayRequest("Can you play Harbor Light?"), true);
+  assert.equal(socialInboxPlayRequest("Can you play our venue on June 12?"), false);
   assert.equal(classifySocialInbox("You suck"), "troll");
   assert.equal(classifySocialInbox("Buy followers now"), "spam");
   assert.equal(classifySocialInbox("Hello"), "unknown");
@@ -142,6 +146,15 @@ test("a named song stays on hold without claiming or denying the catalog", () =>
   assert.doesNotMatch(draft.body, /Dust Road|our song|isn.t one of our songs|Copper Lantern Revival/i);
   assert.equal(draft.needsJeff, true);
   assert.deepEqual(draft.unknownFacts, ["song"]);
+
+  const playAsk = "Can you play Harbor Light?";
+  assert.equal(classifySocialInbox(playAsk), "question");
+  const playDraft = draftSocialInboxReply({
+    voice: "unknown", triage: "question", platform: "facebook", message: playAsk, confirmedFacts: []
+  });
+  assert.equal(playDraft.needsJeff, true);
+  assert.match(playDraft.body, /Needs Jeff: song/);
+  assert.doesNotMatch(playDraft.body, /Send the date, the room, and the offer|we will play|Harbor Light/i);
 });
 
 test("a missing fact is flagged for Jeff and a banned phrase is not repeated", () => {

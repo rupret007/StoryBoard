@@ -52,3 +52,9 @@ test("a booking draft stays noncommittal", () => {
   assert.match(inbox, /Send the date, the room, and the offer\./);
   assert.doesNotMatch(inbox, /we accept|yes today|usual fee/i);
 });
+
+test("a song play request is not treated as a booking", () => {
+  assert.match(inbox, /PLAY_ASK/);
+  assert.match(inbox, /socialInboxPlayRequest/);
+  assert.doesNotMatch(inbox, /your rate\|can you play\|available to play/);
+});
