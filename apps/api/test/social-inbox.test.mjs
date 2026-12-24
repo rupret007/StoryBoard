@@ -954,6 +954,24 @@ test("a comment that only says stop stays on owner review", async () => {
   assert.doesNotMatch(keepGoingReply.body, /asked for no more replies/);
   const keepGoingReview = await service.commentReview("band-a", actor.operatorId, keepGoingDraft.draftId);
   assert.equal(keepGoingReview.comment, "Don't stop replying");
+  const spoilers = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Pat", body: "Don't reply with spoilers"
+  }, actor, now);
+  const spoilersDraft = await service.draftReply("band-a", spoilers.recordedId, actor, now);
+  const spoilersReply = spoilersDraft.items.find((item) => item.id === spoilers.recordedId).draft;
+  assert.equal(spoilersReply.willReply, true);
+  assert.doesNotMatch(spoilersReply.body, /asked for no more replies/);
+  const spoilersReview = await service.commentReview("band-a", actor.operatorId, spoilersDraft.draftId);
+  assert.equal(spoilersReview.comment, "Don't reply with spoilers");
+  const mix = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Sam", body: "Don't comment on the mix, it sounds great"
+  }, actor, now);
+  const mixDraft = await service.draftReply("band-a", mix.recordedId, actor, now);
+  const mixReply = mixDraft.items.find((item) => item.id === mix.recordedId).draft;
+  assert.equal(mixReply.willReply, true);
+  assert.doesNotMatch(mixReply.body, /asked for no more replies/);
+  const mixReview = await service.commentReview("band-a", actor.operatorId, mixDraft.draftId);
+  assert.equal(mixReview.comment, "Don't comment on the mix, it sounds great");
   const stopCommenting = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Quinn", body: "Stop commenting"
   }, actor, now);
