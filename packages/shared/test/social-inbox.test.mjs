@@ -542,6 +542,27 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.match(playSong.body, /Needs Jeff: Free Bird/);
   assert.doesNotMatch(playSong.body, /we will play|Free Bird is/);
 
+  const venueThanks = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Great show at Harbor Light!"),
+    platform: "facebook",
+    message: "Great show at Harbor Light!",
+    confirmedFacts: []
+  });
+  assert.equal(venueThanks.needsJeff, false);
+  assert.equal(venueThanks.body, "Thanks for the note.");
+  assert.doesNotMatch(venueThanks.body, /Harbor Light|Needs Jeff/);
+
+  const comingVenue = draftSocialInboxReply({
+    voice: "unknown",
+    triage: classifySocialInbox("Coming to Harbor Light?"),
+    platform: "facebook",
+    message: "Coming to Harbor Light?",
+    confirmedFacts: []
+  });
+  assert.equal(comingVenue.needsJeff, true);
+  assert.match(comingVenue.body, /Needs Jeff: Harbor Light/);
+
   const requests = draftSocialInboxReply({
     voice: "unknown",
     triage: "question",
@@ -641,7 +662,11 @@ test("ordinary comments do not hold unrelated missing facts", () => {
     "The parking lot was packed",
     "That vinyl crackle is perfect",
     "This mix is accessible to everyone",
-    "21+ crowd energy"
+    "21+ crowd energy",
+    "Great show at Harbor Light!",
+    "Loved your set at The Metro!",
+    "Thanks, see you at Tulsa",
+    "I was at the Riverside Hall show Saturday. Best night in ages!"
   ]) {
     const draft = draftSocialInboxReply({
       voice: "unknown",

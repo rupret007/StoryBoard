@@ -378,14 +378,22 @@ function specificKind(value: string): "time" | "money" | "date" | "place" {
   return "place";
 }
 
+const NAMED_PLACE = "([A-Z][a-zA-Z'&]+(?:\\s+[A-Z][a-zA-Z'&]+)*)";
+const AT_PLACE = new RegExp(`\\b[Aa]t\\s+(?:[Tt]he\\s+|[Oo]ur\\s+)?${NAMED_PLACE}`, "g");
+const ASK_PLACE = new RegExp(`\\b(?:[Pp]lay in|[Pp]lay|[Cc]oming to)\\s+(?:[Tt]he\\s+|[Oo]ur\\s+)?${NAMED_PLACE}`, "g");
+
+function namedPlaces(message: string, pattern: RegExp): string[] {
+  return collect(pattern, message).map((name) => name.replace(/^The\s+/i, ""));
+}
+
 function extractSpecifics(message: string): string[] {
   const found = [
     ...collect(/\$\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\d+(?:\.\d{2})?/g, message),
     ...collect(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, message),
     ...collect(new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), message),
     ...collect(/\b\d{4}-\d{2}-\d{2}\b/g, message),
-    ...collect(/\b(?:[Aa]t|[Pp]lay in|[Pp]lay|[Cc]oming to)\s+(?:[Tt]he\s+|[Oo]ur\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
-      .map((name) => name.replace(/^The\s+/i, ""))
+    ...namedPlaces(message, AT_PLACE),
+    ...namedPlaces(message, ASK_PLACE)
   ];
   const unique: string[] = [];
   for (const value of found) {
@@ -450,12 +458,24 @@ function usableFacts(facts: readonly string[], voice: SocialVoiceKey): string[] 
   return usable;
 }
 
-export function unknownSocialInboxFacts(message: string, facts: readonly string[], excludeNames: readonly string[] = []): string[] {
+export function unknownSocialInboxFacts(message: string, facts: readonly string[], excludeNames: readonly string[] = [], triage?: SocialInboxTriage): string[] {
   const excluded = new Set(excludeNames.map((name) => name.trim().toLowerCase()).filter(Boolean));
-  const specifics = extractSpecifics(message).filter((value) => {
+  let specifics = extractSpecifics(message).filter((value) => {
     if (excluded.has(value.toLowerCase())) return false;
     return !facts.some((fact) => fact.toLowerCase().includes(value.toLowerCase()));
   });
+  // A thanks or unclear line that only names a room is not a place ask.
+  if (triage === "thanks" || triage === "unknown") {
+    const namedAsk = TOPICS.some((topic) =>
+      (topic.label === "place" || topic.label === "lineup" || topic.label === "doors" || topic.label === "date" || topic.label === "show status")
+      && topic.ask.test(message)
+    );
+    if (!namedAsk) {
+      const asked = new Set(namedPlaces(message, ASK_PLACE).map((value) => value.toLowerCase()));
+      const mentioned = new Set(namedPlaces(message, AT_PLACE).map((value) => value.toLowerCase()).filter((value) => !asked.has(value)));
+      specifics = specifics.filter((value) => !mentioned.has(value.toLowerCase()));
+    }
+  }
   const unknown: string[] = [];
   for (const topic of TOPICS) {
     if (!topic.ask.test(message)) continue;
@@ -558,7 +578,7 @@ export function draftSocialInboxReply(input: {
   const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
   // Thanks triage used to skip topic holds. A thanks line must not hide a fact ask.
   const holdFacts = asks || input.triage === "thanks";
-  const unknown = holdFacts ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
+  const unknown = holdFacts ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? [], input.triage) : [];
   if ((socialInboxNamedSong(input.message) || socialInboxPlayRequest(input.message)) && !unknown.some((item) => item.toLowerCase() === "song")) {
     unknown.push("song");
   }
