@@ -403,3 +403,26 @@ test("a second device cannot approve a revised reply by its old selection", asyn
   assert.equal(db.replies[0].status, "drafted");
   assert.equal(db.forbidden.length, 0);
 });
+
+test("duplicate legacy replies require one fresh review before approval", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const item = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?"
+  }, actor, now);
+  const first = await service.draftReply("band-a", item.recordedId, actor, now);
+  const extra = await db.client.socialReplyDraft.create({
+    data: { inboxItemId: item.recordedId, body: "Doors at nine.", status: "drafted" }
+  });
+  for (const draftIds of [[first.draftId], [extra.id], [first.draftId, extra.id]]) {
+    await assert.rejects(service.approveSelected("band-a", { draftIds }, actor, now),
+      error => error.getStatus() === 409);
+  }
+  assert.equal(db.approvals.length, 0);
+  const fresh = await service.draftReply("band-a", item.recordedId, actor, now);
+  assert.equal(db.replies.length, 1);
+  assert.ok(![first.draftId, extra.id].includes(fresh.draftId));
+  assert.equal((await service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now)).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
+});

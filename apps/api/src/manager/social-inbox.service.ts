@@ -86,6 +86,7 @@ export class SocialInboxService {
       });
       if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
       if (locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
+      if (item.replies.length > 1) return { decision: "require_approval" as const, reason: "multiple_replies", executed: false };
       const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
       const platform = item.platform as SocialPlatform;
       const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
@@ -366,6 +367,16 @@ export class SocialInboxService {
         const selected = parsed.draftIds.map((id) => found.get(id));
         if (selected.some((row) => !row || row.inboxItem.artistId !== artistId)) {
           throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
+        }
+        // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
+        const itemIds = new Set(rows.map((row) => row.inboxItemId));
+        const siblings = await tx.socialReplyDraft.findMany({
+          where: { inboxItemId: { in: [...itemIds] } },
+          select: { id: true },
+          take: itemIds.size + 1
+        });
+        if (siblings.length !== itemIds.size) {
+          throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
         }
         const planned = [];
         for (const draft of selected) {

@@ -8,6 +8,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Social reply review
 - A stale selection could approve revised wording on another device. Serialize inbox changes by band and give changed drafts a fresh ID. The unit and integration social-inbox tests cover stable retries, concurrent redrafts, approval racing a revision and rejection of an entire selection containing an obsolete ID.
 
+- Older races could leave competing drafts for one comment. Hold automatic replies and reject even a single selection on ambiguous items. The social-inbox legacy duplicate test requires a fresh review after consolidation.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 
