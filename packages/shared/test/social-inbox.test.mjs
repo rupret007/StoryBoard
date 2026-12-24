@@ -1269,7 +1269,7 @@ test("a negative comment draft holds without dismissing the fan", () => {
 });
 
 test("an opt-out comment gets no reply draft", () => {
-  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment", "Please stop DMing me", "Never contact me again", "No more replies", "Stop sending me messages", "Please stop texting me", "Don't send me messages", "Don't text me", "No more texts", "Don't respond to me", "Please stop responding", "No more DMs", "Leave us alone"]) {
+  for (const message of ["Please stop replying to my comments. Not interested.", "Thanks, but don’t contact me", "Please stop messaging me", "Stop commenting", "Don't comment", "Please stop DMing me", "Never contact me again", "No more replies", "Stop sending me messages", "Please stop texting me", "Don't send me messages", "Don't text me", "No more texts", "Don't respond to me", "Please stop responding", "No more DMs", "Leave us alone", "Stop writing me", "Don't write me", "Please stop writing me"]) {
     assert.equal(socialInboxOptedOut(message), true, message);
     const draft = draftSocialInboxReply({
       voice: "stalemate", triage: classifySocialInbox(message) === "thanks" ? "thanks" : "unknown",
@@ -1307,6 +1307,10 @@ test("an opt-out comment gets no reply draft", () => {
   assert.equal(socialInboxOptedOut("Don't respond with spoilers"), false);
   assert.equal(socialInboxOptedOut("Stop responding to comments on the mix"), false);
   assert.equal(socialInboxOptedOut("Don't stop responding"), false);
+  assert.equal(socialInboxOptedOut("Don't write me off"), false);
+  assert.equal(socialInboxOptedOut("Stop writing songs about the road"), false);
+  assert.equal(socialInboxOptedOut("Please stop writing the setlist"), false);
+  assert.equal(socialInboxOptedOut("Don't stop writing me"), false);
   assert.equal(socialInboxOptedOut("Please don't message the venue yet"), false);
   assert.equal(socialInboxOptedOut("No more DMs needed"), false);
   const stopBy = draftSocialInboxReply({
