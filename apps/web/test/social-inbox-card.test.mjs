@@ -251,6 +251,11 @@ test("an owner can open one recorded comment from Social inbox without using bul
   const booking = elements(view({ isOwner: true }));
   assert.equal(booking.some(node => node.props?.href === "/social/review/draft-thanks"), true);
   assert.equal(booking.some(node => String(node.props?.href ?? "").includes("/social/review/draft-booking")), false);
+  const bookingComment = elements(view({
+    isOwner: true,
+    list: { ...list, items: [{ ...list.items[0], kind: "comment", kindLabel: "Comment" }] }
+  }));
+  assert.equal(bookingComment.some(node => node.props?.href === "/social/review/draft-booking"), true);
   const reviewPage = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/page.tsx", import.meta.url), "utf8");
   assert.match(reviewPage, /provider account and original post have not been verified/);
 });

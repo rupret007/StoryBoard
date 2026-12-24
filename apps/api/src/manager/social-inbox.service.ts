@@ -468,7 +468,8 @@ export class SocialInboxService {
         });
         for (const row of rows) {
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
-          if (row.inboxItem.ownerReviewOnly || (row.inboxItem.kind === "comment" && socialInboxComplaint(row.inboxItem.body))) {
+          if (row.inboxItem.ownerReviewOnly || (row.inboxItem.kind === "comment"
+            && (row.inboxItem.triage === "booking" || socialInboxComplaint(row.inboxItem.body)))) {
             if (!ownerReview || replies.length !== 1) {
               throw new ConflictException("This comment needs its own owner review.");
             }

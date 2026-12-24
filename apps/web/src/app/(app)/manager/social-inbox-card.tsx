@@ -314,6 +314,7 @@ export function SocialInboxView({
                             && (draft.status === "drafted" || draft.status === "pending_approval")
                             && (draft.ownerReviewOnly || (item.kind === "comment"
                               && (((item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)
+                                || item.triage === "booking"
                                 || (item.triage === "unknown" && socialInboxComplaint(item.body))))) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}

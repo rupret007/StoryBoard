@@ -38,7 +38,8 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
     && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
   const complaint = item.triage === "unknown" && socialInboxComplaint(item.body);
-  if (complaint) {
+  const bookingComment = item.triage === "booking";
+  if (complaint || bookingComment) {
     if (socialInboxOptedOut(item.body) || flags.isSpam) return null;
   } else if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;
   return {
@@ -107,7 +108,7 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     }
     const rows = await tx.socialInboxItem.findMany({
       where: {
-        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question", "unknown"] },
+        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question", "unknown", "booking"] },
         OR: [
           { replies: { some: { status: "drafted", approvalRequestId: null } } },
           { ownerReviewOnly: true, replies: { some: { status: "pending_approval", approvalRequestId: null } } }
