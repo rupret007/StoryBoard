@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
-  inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
-  redactInboxText, socialInboxOptedOut, socialReplyAutomationFlags, type CommentReview
+  inboxTextRejected, isAmbiguousReply, isEditableSocialReply, presentSocialInboxItem,
+  redactInboxText, scoreAutomationCandidate, socialInboxOptedOut, socialReplyAutomationFlags,
+  type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -35,6 +36,18 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   });
   if (socialInboxOptedOut(item.body) || flags.isSpam || flags.isOptedOut || !item.draft.willReply
     || item.triage === "troll" || item.triage === "spam") return null;
+  // Missing-fact notes can name a payment or fee without promising one. Score the reply copy.
+  if (isAmbiguousReply(draft.body)) return null;
+  const replyCopy = draft.body.split("\n")
+    .filter((line) => !line.startsWith("Needs Jeff:") && line.trim() !== "This reply does not name them.")
+    .join("\n");
+  const score = scoreAutomationCandidate({ channel: "social_replies", text: replyCopy });
+  const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
+    && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
+  const shortClearDraft = score.riskReasons.length > 0
+    && score.riskReasons.every((reason) => reason === "short_or_ambiguous")
+    && !isAmbiguousReply(draft.body);
+  if (score.riskLevel === "high" && !briefOwnerReply && !shortClearDraft) return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: draft.body

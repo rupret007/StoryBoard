@@ -28,6 +28,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - Skipping is a decision to leave one comment unanswered. The owner phone test distinguishes Cancel, Decide later and Confirm skip. The integration test verifies skip creates no approval and cannot enter bulk approval.
 
 - Short edits could bypass the ambiguity check. Share the normalized wording check with Auto. The social inbox integration suite rejects “Not sure”, “Possibly” and full-width “ＴＢＤ”. The isolation suite compares edit and skip against missing drafts across bands.
+- Opening booking and missing-fact comments for owner review dropped the reply wording check, so an owner could save “Not sure” or “Pay us $500.” Keep ambiguous and payment-promise edits off the review path. Keep a short clear owner edit such as “Thanks!” and keep a payment-ask comment reviewable when the draft itself does not promise money. The social-inbox unit test covers those edits.
 
 ## Owner alert on Home
 - The reply reminder added a second initial read and the review screen showed unrelated email setup. Owner reply browser tests require the initial Home aggregate, a refresh on return and no Gmail banner on the review screen. Gmail banner tests keep the booking prompt and prevent unrelated client reads.

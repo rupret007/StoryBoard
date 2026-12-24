@@ -728,3 +728,40 @@ test("a later comment from the same recorded author stays skipped after an opt-o
   assert.equal(otherBandDraft.items.find((item) => item.id === otherBand.recordedId).draft.willReply, true);
   assert.equal(db.approvals.length, 0);
 });
+
+test("an owner cannot save an ambiguous or payment-promise reply", async () => {
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const open = async (body = "Loved the set") => {
+    const db = memory();
+    db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+    const service = serviceFor(db);
+    const recorded = await service.recordItem("band-a", {
+      platform: "facebook", kind: "comment", authorLabel: "Casey", body
+    }, actor, now);
+    const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+    const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+    return { db, service, recorded, drafted, review };
+  };
+
+  for (const reply of ["Not sure", "Not  sure", "Possibly", "ＴＢＤ", "Pay us $500."]) {
+    const { db, service, drafted, review } = await open();
+    await assert.rejects(
+      service.reviseComment("band-a", drafted.draftId, { action: "edit", review, reply }, actor),
+      (error) => error.getStatus() === 400
+    );
+    assert.equal(db.approvals.length, 0);
+  }
+
+  const brief = await open();
+  const saved = await brief.service.reviseComment("band-a", brief.drafted.draftId, {
+    action: "edit", review: brief.review, reply: "Thanks!"
+  }, actor);
+  assert.ok(saved.nextDraftId);
+  assert.equal((await brief.service.commentReview("band-a", actor.operatorId, saved.nextDraftId)).reply, "Thanks!");
+
+  const paid = await open("Thanks, please send payment");
+  assert.equal(paid.review.skipOnly, undefined);
+  assert.doesNotMatch(paid.review.reply, /\$|we(?:'|’)ll pay|payment sent/i);
+  assert.equal(paid.db.approvals.length, 0);
+  assert.equal(paid.db.forbidden.length, 0);
+});
