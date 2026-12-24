@@ -1010,6 +1010,24 @@ test("a comment that only says stop stays on owner review", async () => {
   }, actor, now);
   const stopRespondingDraft = await service.draftReply("band-a", stopResponding.recordedId, actor, now);
   assert.equal(stopRespondingDraft.items.find((item) => item.id === stopResponding.recordedId).draft.status, "skipped");
+  const stopWriting = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Harper", body: "Stop writing me"
+  }, actor, now);
+  const stopWritingDraft = await service.draftReply("band-a", stopWriting.recordedId, actor, now);
+  assert.equal(stopWritingDraft.items.find((item) => item.id === stopWriting.recordedId).draft.status, "skipped");
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, stopWritingDraft.draftId),
+    (error) => error.getStatus() === 404
+  );
+  const writeOff = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Quinn", body: "Don't write me off"
+  }, actor, now);
+  const writeOffDraft = await service.draftReply("band-a", writeOff.recordedId, actor, now);
+  const writeOffReply = writeOffDraft.items.find((item) => item.id === writeOff.recordedId).draft;
+  assert.equal(writeOffReply.willReply, true);
+  assert.doesNotMatch(writeOffReply.body, /asked for no more replies/);
+  const writeOffReview = await service.commentReview("band-a", actor.operatorId, writeOffDraft.draftId);
+  assert.equal(writeOffReview.comment, "Don't write me off");
   const spoilersRespond = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Remy", body: "Don't respond with spoilers"
   }, actor, now);
