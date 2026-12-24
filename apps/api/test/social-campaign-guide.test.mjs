@@ -168,6 +168,24 @@ async function preparePromotion(db, show, details) {
     contentHash: approvalContentHash(row), approvedSnapshot: freezeApproval(row) });
 }
 
+test("a generated caption uses a recorded place and does not treat the show title as the venue", async () => {
+  const titled = fixture();
+  titled.show.title = "Friday Night";
+  const { previews: [plain] } = await titled.call(titled.preview);
+  assert.doesNotMatch(plain.caption, /Friday Night/);
+  const located = fixture();
+  located.show.title = "Friday Night";
+  located.show.locationName = "Example Hall";
+  const { previews: [named] } = await located.call(located.preview);
+  assert.match(named.caption, /Example Hall/);
+  const venued = fixture();
+  venued.show.title = "Friday Night";
+  venued.show.venue = { name: "Saved Hall" };
+  const { previews: [venue] } = await venued.call(venued.preview);
+  assert.match(venue.caption, /Saved Hall/);
+  assert.doesNotMatch(venue.caption, /Friday Night/);
+});
+
 test("verified long links stay whole in evidence and each generated caption saves", async () => {
   for (const platform of ["instagram", "facebook"]) {
     const { db, show, account, call, preview } = fixture();

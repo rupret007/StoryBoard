@@ -266,7 +266,8 @@ export class SocialWeeklyPlanService {
             (p.eventId === show.id || !distinctVenues(show, p.event)));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
           const lead = platform === "instagram" ? "On stage" : platform === "youtube" ? "Catch us live" : "Join us live";
-          const proposed = `${lead} · ${show.locationName || show.title}\n${date}${closing}`;
+          const place = show.locationName || show.venue?.name;
+          const proposed = place ? `${lead} · ${place}\n${date}${closing}` : `${lead} · ${date}${closing}`;
           const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
           const generated = valid(proposed) ? proposed : `${lead} · ${date}`;
           const latest = previous.at(-1);
