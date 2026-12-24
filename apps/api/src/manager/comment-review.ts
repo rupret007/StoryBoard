@@ -116,7 +116,8 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
       include: { replies: { take: 2 } }
     });
     const reviews = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap((row) => {
-      const candidate = reviewableComment(row, operatorId);
+      // Include skip-only changed comments. The owner still has to decide.
+      const candidate = ownerDecision(row, operatorId);
       return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
     });
     return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };

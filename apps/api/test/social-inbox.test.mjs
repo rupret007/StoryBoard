@@ -689,6 +689,9 @@ test("a changed comment after an owner decision stays skip-only", async () => {
   assert.equal(held.skipOnly, true);
   assert.equal(held.reply, "");
   assert.equal(held.comment, "What time are doors?");
+  const heldAlerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(heldAlerts.reviews.some((row) => row.draftId === fresh.draftId), true);
+  assert.equal(JSON.stringify(heldAlerts).includes("What time are doors?"), false);
   await assert.rejects(
     service.reviseComment("band-a", fresh.draftId, { action: "edit", review: held, reply: "Doors at seven." }, actor),
     (error) => error.getStatus() === 409
@@ -700,6 +703,8 @@ test("a changed comment after an owner decision stays skip-only", async () => {
   const skipped = await service.reviseComment("band-a", fresh.draftId, { action: "skip", review: held }, actor);
   assert.equal(skipped.nextDraftId, null);
   assert.equal(db.approvals.length, 0);
+  const afterSkip = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(afterSkip.reviews.some((row) => row.draftId === fresh.draftId), false);
   const firstAsk = await service.recordItem("band-a", {
     platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?", externalId: "doors-one"
   }, actor, now);
