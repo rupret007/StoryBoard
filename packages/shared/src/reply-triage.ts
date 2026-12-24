@@ -20,7 +20,7 @@ const CATEGORY: Record<ReplyTriageCategory, { priority: number; label: string; n
   yes: { priority: 100, label: "Said yes", nextStep: "They said yes. Confirm the date and details before anything is booked.", needsPerson: true },
   offer: { priority: 98, label: "Offer", nextStep: "Check the offer terms and decide.", needsPerson: true },
   date: { priority: 92, label: "Suggested a date", nextStep: "Check the calendar, then answer the date.", needsPerson: true },
-  interested: { priority: 90, label: "Interested", nextStep: "Reply with open dates and details.", needsPerson: true },
+  interested: { priority: 90, label: "Interested", nextStep: "Check the calendar, then answer with dates.", needsPerson: true },
   needs_info: { priority: 85, label: "Question", nextStep: "Send what they asked for.", needsPerson: true },
   unknown: { priority: 70, label: "Unclear", nextStep: "Read it and decide what it is.", needsPerson: true },
   bounce: { priority: 50, label: "Bounced", nextStep: "The address bounced. Find a better contact.", needsPerson: true },

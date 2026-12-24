@@ -75,7 +75,7 @@ export type InboxNextAction = { key: InboxNextActionKey; label: string };
 export const INBOX_NEXT_ACTIONS: Record<InboxCategory, InboxNextAction> = {
   offer: { key: "review_offer", label: "Check the offer against your floor, then counter or accept." },
   hold_request: { key: "check_hold", label: "Check the date against your calendar, then place a hold." },
-  inquiry: { key: "send_dates", label: "Reply with a few open dates and your press kit." },
+  inquiry: { key: "send_dates", label: "Check the calendar, then reply with dates you can offer." },
   confirmation: { key: "confirm_show", label: "Make sure the show is on your calendar and marked confirmed." },
   advance: { key: "answer_advance", label: "Answer the advance questions for this show." },
   other: { key: "read_it", label: "Read it in Gmail and decide." }

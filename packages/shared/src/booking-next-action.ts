@@ -263,7 +263,7 @@ export function bookingNextAction(fact: BookingNextActionFact): BookingNextActio
     return decide("follow_up", "They asked a question. Send what they asked for.", fact);
   }
   if (confident("maybe")) {
-    return decide("follow_up", "They might be interested. Reply with open dates or details.", fact);
+    return decide("follow_up", "They might be interested. Check the calendar, then answer with dates.", fact);
   }
   if (fact.stage === "target" && fact.daysSinceLastTouch == null) {
     return decide("wait", "This is still a target, not an open conversation.", fact);
