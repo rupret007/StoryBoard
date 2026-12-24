@@ -284,6 +284,34 @@ test("a redacted DM draft cannot be bulk approved", async () => {
   assert.deepEqual(db.forbidden, []);
 });
 
+test("a TikTok DM draft cannot be bulk approved", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "tiktok", kind: "dm", authorLabel: "Clip Guest", body: "Great show, thanks!"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const item = drafted.items.find((row) => row.id === recorded.recordedId);
+  assert.equal(item.manualReminder, true);
+  assert.match(item.draft.body, /does not reply on TikTok/);
+  await assert.rejects(
+    () => service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /does not reply on TikTok/.test(error.message)
+  );
+  const comment = await service.recordItem("band-a", {
+    platform: "tiktok", kind: "comment", authorLabel: "Clip Fan", body: "Loved the clip"
+  }, actor, now);
+  const reminder = await service.draftReply("band-a", comment.recordedId, actor, now);
+  await assert.rejects(
+    () => service.approveSelected("band-a", { draftIds: [reminder.draftId] }, actor, now),
+    (error) => error.getStatus() === 409 && /owner review/.test(error.message)
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies.find((row) => row.id === drafted.draftId).status, "drafted");
+  assert.deepEqual(db.forbidden, []);
+});
+
 test("approving selected drafts writes one local approval each and a foreign id approves nothing", async () => {
   const db = memory();
   const service = serviceFor(db);

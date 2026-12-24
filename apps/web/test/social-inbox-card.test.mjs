@@ -204,6 +204,33 @@ test("a redacted DM draft stays off bulk approval", () => {
   assert.doesNotMatch(text(heldSelected), /reply selected|replies selected/);
 });
 
+test("a TikTok DM draft stays off bulk approval", () => {
+  const tiktok = {
+    ...list.items[0],
+    id: "item-tiktok",
+    platform: "tiktok",
+    platformLabel: "TikTok",
+    authorLabel: "Clip Guest",
+    body: "Great show, thanks!",
+    triage: "thanks",
+    triageLabel: "Thanks",
+    manualReminder: true,
+    draft: {
+      ...list.items[0].draft,
+      id: "draft-tiktok",
+      body: "Thanks for the note.\nManual reminder. BandDuder does not reply on TikTok.",
+      needsJeff: false,
+      unknownFacts: []
+    }
+  };
+  const shown = view({ list: { ...list, items: [tiktok, list.items[1]] } });
+  assert.equal(elements(shown).some((node) => node.props?.["data-testid"] === "select-social-reply-draft-tiktok"), false);
+  assert.match(text(shown), /does not reply on TikTok/);
+  const heldSelected = view({ list: { ...list, items: [tiktok, list.items[1]] }, selected: ["draft-tiktok"] });
+  assert.equal(elements(heldSelected).find((node) => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
+  assert.doesNotMatch(text(heldSelected), /reply selected|replies selected/);
+});
+
 test("a viewer can read and cannot record, draft, or approve", () => {
   const reader = view({
     canManage: false,

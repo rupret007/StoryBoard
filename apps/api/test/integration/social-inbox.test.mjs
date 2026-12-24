@@ -203,6 +203,23 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     });
     assert.match(reminder.body, /does not reply on TikTok/);
     assert.equal(reminder.json().items.find((item) => item.id === tiktok.json().recordedId).manualReminder, true);
+    const tiktokDm = await app.inject({
+      method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
+      payload: { platform: "tiktok", kind: "dm", authorLabel: "Clip Guest", body: "Great show, thanks!" }
+    });
+    assert.equal(tiktokDm.statusCode, 200, tiktokDm.body);
+    const tiktokDraft = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${tiktokDm.json().recordedId}/draft-reply`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(tiktokDraft.statusCode, 200, tiktokDraft.body);
+    assert.equal(tiktokDraft.json().items.find((item) => item.id === tiktokDm.json().recordedId).manualReminder, true);
+    const tiktokApprove = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [tiktokDraft.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(tiktokApprove.statusCode, 409, tiktokApprove.body);
+    assert.match(tiktokApprove.body, /does not reply on TikTok/);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 0);
 
     const viewerDraft = await app.inject({
       method: "POST", url: `/manager/social-inbox/${bookingId}/draft-reply`, payload: {}, headers: headers(viewer.id)

@@ -599,6 +599,10 @@ export class SocialInboxService {
           if (draft.inboxItem.kind === "dm" && this.unreadableSocialReply(draft.inboxItem, draft.body)) {
             throw new ConflictException("This reply could not be read. Nothing was sent.");
           }
+          // Comments stay on owner review. A TikTok DM stays a manual reminder.
+          if (draft.inboxItem.kind === "dm" && draft.inboxItem.platform === "tiktok") {
+            throw new ConflictException("BandDuder does not reply on TikTok. Nothing was sent.");
+          }
           // A skip draft still has to match the reply current rules would write.
           // Later-author opt-out stays on the thanks/question path so that 409 keeps its own message.
           if (draft.inboxItem.kind === "dm" && draft.body.startsWith("No reply.")

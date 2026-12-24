@@ -84,7 +84,7 @@ export function SocialInboxCard({ artistId, canManage, isOwner }: { artistId: st
     const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
     setList(value);
     setCategory(nextCategory);
-    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.draft.body.includes("[hidden]"))));
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]"))));
     return value;
   }
 
@@ -247,7 +247,7 @@ export function SocialInboxView({
   onApprove: () => void;
 }) {
   const voice = list?.voiceKey ?? "unknown";
-  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.draft.body.includes("[hidden]")));
+  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && isEditableSocialReply(item.draft) && !item.draft.needsJeff && !item.redacted && !item.manualReminder && !item.draft.body.includes("[hidden]")));
 
   return (
     <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
@@ -313,7 +313,7 @@ export function SocialInboxView({
                     <ul className="space-y-3">
                 {rows.map((item) => {
                   const draft = item.draft;
-                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft) && !draft.needsJeff && !item.redacted && !draft.body.includes("[hidden]"));
+                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft) && !draft.needsJeff && !item.redacted && !item.manualReminder && !draft.body.includes("[hidden]"));
                   const canRedraft = Boolean(canManage && (
                     !draft
                     || (item.kind === "dm" && draft && isEditableSocialReply(draft))
