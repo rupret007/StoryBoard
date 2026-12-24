@@ -64,7 +64,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A weekly plan proposed a thank-you for a confirmed show that was not marked completed. Keep thank-you items on completed shows only. The weekly-plan test covers a confirmed show without a thank-you and a completed show with one.
 - After comments left bulk Select, a drafted comment also lost Draft reply again. Keep redraft available for an unapproved comment, and keep Select on DMs only. The social inbox card test covers that split.
 - A thanks comment that named another band's song drafted a generic note with no catalog hold. Keep that song unnamed, do not claim or deny it, and require an owner edit before approval. The shared social-inbox test covers “your song Dust Road” and leaves “Love this song!” unheld.
-- A generic “Doors at seven” fact answered “What time are doors on Friday?” Keep a named night on hold unless the fact names that night. The shared social-inbox test covers the Friday question and a matching Friday fact.
+- A generic “Doors at seven” fact answered “What time are doors on Friday?” Keep a named night or room on hold unless the fact names that night or room. The shared social-inbox test covers the Friday question, a matching Friday fact, and a venue-named doors question.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

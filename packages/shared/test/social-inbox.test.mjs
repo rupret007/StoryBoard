@@ -186,6 +186,19 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   });
   assert.equal(fridayOnFile.needsJeff, false);
   assert.match(fridayOnFile.body, /Friday doors at seven/);
+
+  const venue = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "What time are doors at Mill Street Taproom?",
+    confirmedFacts: ["Doors at seven."],
+    excludeNames: ["The Copper Lanterns"]
+  });
+  assert.equal(venue.needsJeff, true);
+  assert.match(venue.body, /Needs Jeff:/);
+  assert.doesNotMatch(venue.body, /On file: Doors at seven/);
+  assert.doesNotMatch(venue.body, /seven/);
 });
 
 test("a complaint draft holds without promising a refund or blame", () => {
