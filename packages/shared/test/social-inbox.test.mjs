@@ -378,6 +378,39 @@ test("a missing fact is flagged for Jeff and a banned phrase is not repeated", (
   assert.equal(photos.needsJeff, true);
   assert.match(photos.body, /Needs Jeff: photos/);
   assert.doesNotMatch(photos.body, /Doors at seven|photos are fine|you can film/i);
+
+  const camera = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Can I bring a camera?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(camera.needsJeff, true);
+  assert.match(camera.body, /Needs Jeff: photos/);
+  assert.doesNotMatch(camera.body, /Doors at seven|photos are fine|you can film/i);
+
+  const eighteen = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Is it 18+?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(eighteen.needsJeff, true);
+  assert.match(eighteen.body, /Needs Jeff: age/);
+  assert.doesNotMatch(eighteen.body, /Doors at seven|all ages welcome/i);
+
+  const kids = draftSocialInboxReply({
+    voice: "unknown",
+    triage: "question",
+    platform: "facebook",
+    message: "Can I bring kids?",
+    confirmedFacts: ["Doors at seven."]
+  });
+  assert.equal(kids.needsJeff, true);
+  assert.match(kids.body, /Needs Jeff: age/);
+  assert.doesNotMatch(kids.body, /Doors at seven|all ages welcome/i);
 });
 
 test("a booking money comment stays noncommittal and does not accept a deadline", () => {
