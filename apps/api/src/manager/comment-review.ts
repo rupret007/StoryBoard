@@ -67,8 +67,11 @@ export function ownerDecision(row: RecordedComment, operatorId: string): Comment
   if (!draft || draft.status !== "drafted" || draft.approvalRequestId !== null ||
       !item || item.manualReminder || item.redacted || [row.authorLabel, row.body].some(inboxTextRejected)) return null;
   // After the owner has already decided, a later redraft is skip-only. The source changed.
-  // A leftover reply on a comment that now asks to stop is also skip-only.
-  if (!row.ownerReviewOnly && !(socialInboxOptedOut(item.body) && item.draft?.willReply)) return null;
+  // A leftover reply on a comment that now asks to stop, or now reads as spam or a troll, is also skip-only.
+  const leftoverHold = Boolean(item.draft?.willReply) && (
+    socialInboxOptedOut(item.body) || item.triage === "spam" || item.triage === "troll"
+  );
+  if (!row.ownerReviewOnly && !leftoverHold) return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: "", skipOnly: true

@@ -1370,6 +1370,50 @@ test("a leftover reply stays skip-only when the comment now asks to stop", async
   assert.equal(db.forbidden.length, 0);
 });
 
+test("a leftover reply stays skip-only when the comment now reads as spam or a troll", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Riley", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const original = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(original.skipOnly, undefined);
+  db.items[0].body = "Buy followers";
+  const held = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  assert.equal(held.comment, "Buy followers");
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(alerts.reviews.some((row) => row.draftId === drafted.draftId), true);
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [drafted.draftId] }, actor, now, { reviewed: original }),
+    (error) => error.getStatus() === 409
+  );
+  const skipped = await service.reviseComment("band-a", drafted.draftId, { action: "skip", review: held }, actor);
+  assert.equal(skipped.nextDraftId, null);
+  const troll = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  const trollDraft = await service.draftReply("band-a", troll.recordedId, actor, now);
+  db.items.find((row) => row.id === troll.recordedId).body = "You guys are trash and you suck";
+  const trollHeld = await service.commentReview("band-a", actor.operatorId, trollDraft.draftId);
+  assert.equal(trollHeld.skipOnly, true);
+  assert.equal(trollHeld.comment, "You guys are trash and you suck");
+  const spam = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Promo", body: "Buy followers"
+  }, actor, now);
+  const skipDraft = await service.draftReply("band-a", spam.recordedId, actor, now);
+  await assert.rejects(
+    service.commentReview("band-a", actor.operatorId, skipDraft.draftId),
+    (error) => error.getStatus() === 404
+  );
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("owner review follows the current comment wording, not a stale spam label", async () => {
   const db = memory();
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
