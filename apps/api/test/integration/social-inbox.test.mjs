@@ -200,7 +200,29 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(foreignDraft.statusCode, 403);
 
     const bookingDraftId = bookingDraft.json().draftId;
-    const doorsDraftId = drafted.json().draftId;
+    // Another device revises the confirmed facts while the first review is still open.
+    await client.socialVoiceProfile.update({
+      where: { artistId: stalemate.id }, data: { confirmedFacts: ["Doors at nine."] }
+    });
+    const redraft = () => app.inject({
+      method: "POST", url: `/manager/social-inbox/${doors.json().recordedId}/draft-reply`,
+      payload: {}, headers: headers(member.id)
+    });
+    const [left, right] = await Promise.all([redraft(), redraft()]);
+    assert.equal(left.statusCode, 200, left.body);
+    assert.equal(right.statusCode, 200, right.body);
+    const doorsDraftId = left.json().draftId;
+    assert.notEqual(doorsDraftId, drafted.json().draftId);
+    assert.equal(doorsDraftId, right.json().draftId);
+    assert.equal(await client.socialReplyDraft.count({ where: { inboxItemId: doors.json().recordedId } }), 1);
+    assert.match(left.json().items.find(item => item.id === doors.json().recordedId).draft.body, /Doors at nine/);
+    const stale = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [bookingDraftId, drafted.json().draftId] }, headers: headers(member.id)
+    });
+    assert.equal(stale.statusCode, 404, stale.body);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), 0);
+    assert.equal((await client.socialReplyDraft.findUniqueOrThrow({ where: { id: doorsDraftId } })).status, "drafted");
     const viewerApprove = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [bookingDraftId, doorsDraftId] }, headers: headers(viewer.id)
@@ -245,6 +267,17 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const savedDrafts = await client.socialReplyDraft.findMany({ where: { id: { in: [bookingDraftId, doorsDraftId] } } });
     assert.ok(savedDrafts.every((row) => row.status === "approved" && row.sentExternalId == null && row.approvalRequestId));
 
+    const lockedRevision = await redraft();
+    assert.equal(lockedRevision.statusCode, 409, lockedRevision.body);
+    const leftover = await client.socialReplyDraft.create({
+      data: { inboxItemId: doors.json().recordedId, body: "Doors at six.", status: "drafted" }
+    });
+    const blocked = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [leftover.id] }, headers: headers(member.id)
+    });
+    assert.equal(blocked.statusCode, 409, blocked.body);
+    assert.match(blocked.body, /already has a reviewed reply/);
     const again = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [bookingDraftId, doorsDraftId] }, headers: headers(member.id)
@@ -265,6 +298,46 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.ok(filtered.json().items.every((item) => item.triage === "booking"));
     assert.doesNotMatch(filtered.body, /Private Room|Brightside|access_token/);
     assert.doesNotMatch(filtered.body, new RegExp(token));
+
+    // A tap on the first phone and a revision on the second must never both succeed.
+    const comment = await client.socialInboxItem.create({
+      data: {
+        artistId: stalemate.id, platform: "facebook", kind: "comment", externalId: `race-${suffix}`,
+        authorLabel: "Fan", body: "What time are doors?", triage: "question", needsReply: true
+      }
+    });
+    const original = await client.socialReplyDraft.create({
+      data: { inboxItemId: comment.id, body: "Doors at seven.", status: "drafted" }
+    });
+    const [tap, revision] = await Promise.all([
+      app.inject({
+        method: "POST", url: "/manager/social-inbox/approve-selected",
+        payload: { draftIds: [original.id] }, headers: headers(member.id)
+      }),
+      app.inject({
+        method: "POST", url: `/manager/social-inbox/${comment.id}/draft-reply`,
+        payload: {}, headers: headers(member.id)
+      })
+    ]);
+    const remaining = await client.socialReplyDraft.findMany({ where: { inboxItemId: comment.id } });
+    assert.equal(remaining.length, 1);
+    const [reply] = remaining;
+    if (tap.statusCode === 200) {
+      assert.equal(revision.statusCode, 409, revision.body);
+      assert.equal(reply.id, original.id);
+      assert.equal(reply.body, original.body);
+      assert.equal(reply.status, "approved");
+      assert.ok(reply.approvalRequestId);
+    } else {
+      assert.equal(tap.statusCode, 404, tap.body);
+      assert.equal(revision.statusCode, 200, revision.body);
+      assert.notEqual(reply.id, original.id);
+      assert.match(reply.body, /Doors at nine/);
+      assert.equal(reply.status, "drafted");
+      assert.equal(reply.approvalRequestId, null);
+    }
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), tap.statusCode === 200 ? 3 : 2);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
   } finally {
     await app.close();
   }

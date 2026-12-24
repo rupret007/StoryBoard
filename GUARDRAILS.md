@@ -5,6 +5,13 @@ This file records permanent repository guardrails. Each entry names the failure,
 ## Booking agent availability fixtures
 - The agent test double assumed every opportunity query used a stage list. Keep the negotiation and date window queries distinct. The agent open dates test in `booking-agent-tick.test.mjs` covers holds through their final day, expired and undated expiries, offers, confirmed dates and other bands.
 
+## Social reply review
+- A stale selection could approve revised wording on another device. Serialize inbox changes by band and give changed drafts a fresh ID. The unit and integration social-inbox tests cover stable retries, concurrent redrafts, approval racing a revision and rejection of an entire selection containing an obsolete ID.
+
+- Older races could leave competing drafts for one comment. Hold automatic replies and reject even a single selection on ambiguous items. The social-inbox legacy duplicate test requires a fresh review after consolidation.
+
+- A competing draft must never override an approved reply or hide a hold. Social inbox and controlled automation integration tests verify safe approval retries, an explicit reviewed warning and a recorded automation hold.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 

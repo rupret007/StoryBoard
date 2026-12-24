@@ -96,6 +96,12 @@ export class SocialInboxService {
       const decision = await automation.decide(artistId, "social_replies", flags, now, [
         { text: draft?.body ?? "", metadata: { inboundText: item.body } }
       ], tx);
+      if (item.replies.length > 1) {
+        await automation.recordHeld(tx, artistId, "social_replies", decision, {
+          inboxItemId: item.id, triage, reason: "multiple_replies", summary: "Held competing reply drafts for review."
+        });
+        return { decision: "require_approval" as const, reason: "multiple_replies", executed: false };
+      }
       if (decision.decision !== "auto_execute" || !draft) {
         await automation.recordHeld(tx, artistId, "social_replies", decision, {
           inboxItemId: item.id, triage, summary: `Held a ${platform} ${item.kind} for review (${decision.reason.replaceAll("_", " ")}).`
@@ -170,6 +176,7 @@ export class SocialInboxService {
     const externalId = parsed.externalId ?? socialInboxLocalExternalId(parsed);
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const ctx = await this.context(tx, artistId);
         const triage = classifySocialInbox(parsed.body);
         const needsReply = triage !== "spam" && triage !== "troll";
@@ -274,6 +281,7 @@ export class SocialInboxService {
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new NotFoundException("Inbox item not found");
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const ctx = await this.context(tx, artistId);
         const item = await tx.socialInboxItem.findFirst({
           where: { id, artistId },
@@ -294,12 +302,20 @@ export class SocialInboxService {
           confirmedFacts: ctx.facts,
           excludeNames: [ctx.name, "Jeff", "BandDuder"]
         });
-        const current = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped") ?? null;
-        const saved = current
-          ? await tx.socialReplyDraft.update({
-            where: { id: current.id },
-            data: { body: drafted.body, status: drafted.status }
-          })
+        // Review selections refer to the exact wording displayed on the device.
+        const editable = item.replies.filter((reply) => reply.status === "drafted" || reply.status === "skipped");
+        const current = editable[0];
+        const unchanged = editable.length === 1 && current?.body === drafted.body && current.status === drafted.status;
+        if (current && !unchanged) {
+          const removed = await tx.socialReplyDraft.deleteMany({
+            where: { inboxItemId: item.id, approvalRequestId: null, status: { in: ["drafted", "skipped"] } }
+          });
+          if (removed.count !== editable.length) {
+            throw new ConflictException("Reload to review the latest reply. Nothing was sent.");
+          }
+        }
+        const saved = unchanged && current
+          ? current
           : await tx.socialReplyDraft.create({
             data: { inboxItemId: item.id, body: drafted.body, status: drafted.status }
           });
@@ -347,6 +363,7 @@ export class SocialInboxService {
     }
     try {
       return await this.prisma.client.$transaction(async (tx) => {
+        await lockAutomationArtist(tx, artistId);
         const rows = await tx.socialReplyDraft.findMany({
           where: { id: { in: parsed.draftIds } },
           include: { inboxItem: true }
@@ -354,11 +371,25 @@ export class SocialInboxService {
         const found = new Map(rows.map((row) => [row.id, row]));
         const selected = parsed.draftIds.map((id) => found.get(id));
         if (selected.some((row) => !row || row.inboxItem.artistId !== artistId)) {
-          throw new NotFoundException("Reply draft not found");
+          throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
+        }
+        // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
+        const siblings = await tx.socialReplyDraft.findMany({
+          where: { inboxItemId: { in: rows.map((row) => row.inboxItemId) } },
+          select: { inboxItemId: true, status: true, approvalRequestId: true }
+        });
+        for (const row of rows) {
+          if (row.status === "approved" && row.approvalRequestId) continue;
+          const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
+          if (replies.length === 1) continue;
+          if (replies.some((reply) => reply.approvalRequestId || ["approved", "pending_approval", "sent"].includes(reply.status))) {
+            throw new ConflictException("This comment already has a reviewed reply. Nothing was sent.");
+          }
+          throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
         }
         const planned = [];
         for (const draft of selected) {
-          if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply draft not found");
+          if (!draft || draft.inboxItem.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           const platform = draft.inboxItem.platform;
           const kind = draft.inboxItem.kind;
           const triage = draft.inboxItem.triage;
@@ -395,7 +426,7 @@ export class SocialInboxService {
             }
           });
           if (!existing) createdCount += 1;
-          if (approval.artistId !== artistId) throw new NotFoundException("Reply draft not found");
+          if (approval.artistId !== artistId) throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
           if (draft.status !== "approved" || draft.approvalRequestId !== approval.id || !draft.approvedAt) {
             await tx.socialReplyDraft.update({
               where: { id: draft.id },

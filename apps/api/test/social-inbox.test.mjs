@@ -36,6 +36,7 @@ function matches(row, where = {}) {
 function memory() {
   const items = [];
   const replies = [];
+  let nextReply = 0;
   const approvals = [];
   const audits = [];
   const forbidden = [];
@@ -67,6 +68,7 @@ function memory() {
     return { ...row, replies: replies.filter((reply) => reply.inboxItemId === row.id) };
   }
   const client = {
+    $queryRaw: async () => [],
     operator: { findUnique: async ({ where }) => operators[where.id] ?? null },
     artistMembership: {
       findUnique: async ({ where }) => memberships.find((row) => row.operatorId === where.operatorId_artistId.operatorId && row.artistId === where.operatorId_artistId.artistId) ?? null,
@@ -107,7 +109,7 @@ function memory() {
     socialReplyDraft: {
       findMany: async ({ where, include }) => replies.filter((row) => matches(row, where)).map((row) => include?.inboxItem ? { ...row, inboxItem: items.find((item) => item.id === row.inboxItemId) } : row),
       create: async ({ data }) => {
-        const row = { id: `draft-${replies.length + 1}`, createdAt: now, updatedAt: now, approvalRequestId: null, approvedBy: null, approvedAt: null, sentExternalId: null, status: "drafted", ...data };
+        const row = { id: `draft-${++nextReply}`, createdAt: now, updatedAt: now, approvalRequestId: null, approvedBy: null, approvedAt: null, sentExternalId: null, status: "drafted", ...data };
         replies.push(row);
         return row;
       },
@@ -372,4 +374,55 @@ test("the session guard blocks anonymous, cross-band, and viewer inbox writes", 
   } finally {
     await app.close();
   }
+});
+
+test("a second device cannot approve a revised reply by its old selection", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const item = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Guest", body: "What time are doors?"
+  }, actor, now);
+  const a = await service.draftReply("band-a", item.recordedId, actor, now);
+  const before = db.replies[0].body;
+  db.client.socialVoiceProfile.findUnique = async () => ({
+    voiceKey: "stalemate", confirmedFacts: ["Doors at nine."]
+  });
+  const b = await service.draftReply("band-a", item.recordedId, actor, new Date(+now + 1000));
+  const after = db.replies[0].body;
+  assert.notEqual(before, after);
+  assert.match(before, /Doors at seven/);
+  assert.match(after, /Doors at nine/);
+  assert.notEqual(a.draftId, b.draftId);
+  const repeat = await service.draftReply("band-a", item.recordedId, actor, now);
+  assert.equal(repeat.draftId, b.draftId);
+  await assert.rejects(service.approveSelected("band-a", { draftIds: [a.draftId] }, actor, now),
+    error => error.getStatus() === 404);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies.length, 1);
+  assert.equal(db.replies[0].status, "drafted");
+  assert.equal(db.forbidden.length, 0);
+});
+
+test("duplicate legacy replies require one fresh review before approval", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const item = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?"
+  }, actor, now);
+  const first = await service.draftReply("band-a", item.recordedId, actor, now);
+  const extra = await db.client.socialReplyDraft.create({
+    data: { inboxItemId: item.recordedId, body: "Doors at nine.", status: "drafted" }
+  });
+  for (const draftIds of [[first.draftId], [extra.id], [first.draftId, extra.id]]) {
+    await assert.rejects(service.approveSelected("band-a", { draftIds }, actor, now),
+      error => error.getStatus() === 409);
+  }
+  assert.equal(db.approvals.length, 0);
+  const fresh = await service.draftReply("band-a", item.recordedId, actor, now);
+  assert.equal(db.replies.length, 1);
+  assert.ok(![first.draftId, extra.id].includes(fresh.draftId));
+  assert.equal((await service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now)).createdCount, 1);
+  assert.equal(db.forbidden.length, 0);
 });
