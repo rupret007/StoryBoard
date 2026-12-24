@@ -277,6 +277,7 @@ test("an owner can open one recorded comment from Social inbox without using bul
   assert.equal(bookingComment.some(node => node.props?.href === "/social/review/draft-booking"), true);
   const reviewPage = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/page.tsx", import.meta.url), "utf8");
   assert.match(reviewPage, /provider account and original post have not been verified/);
+  assert.match(reviewPage, /does not identify the provider account or prove delivery/);
 });
 
 test("an owner can review a complaint comment and bulk approval stays off that path", () => {

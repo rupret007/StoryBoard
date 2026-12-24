@@ -64,6 +64,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A weekly plan proposed a thank-you for a confirmed show that was not marked completed. Keep thank-you items on completed shows only. The weekly-plan test covers a confirmed show without a thank-you and a completed show with one.
 - After comments left bulk Select, a drafted comment also lost Draft reply again. Keep redraft available for an unapproved comment, and keep Select on DMs only. The social inbox card test covers that split.
 - A thanks comment that named another band's song drafted a generic note with no catalog hold. Keep that song unnamed, do not claim or deny it, and require an owner edit before approval. The shared social-inbox test covers “your song Dust Road” and leaves “Love this song!” unheld.
+- The owner review screen said the provider account was unverified, but it did not say a local approval is only recorded wording. Keep saved, approved, submitted, and confirmed separate. The social inbox card test checks that review copy.
 - A generic “Doors at seven” fact answered “What time are doors on Friday?” Keep a named night or room on hold unless the fact names that night or room. The same rule covers a Friday ticket-price question against a generic price. The shared social-inbox test covers the Friday doors question, a matching Friday fact, a venue-named doors question, and a Friday ticket question.
 
 ## Hey Duder
