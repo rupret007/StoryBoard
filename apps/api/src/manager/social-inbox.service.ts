@@ -14,7 +14,6 @@ import {
   presentSocialInboxItem,
   presentSocialInboxList,
   resolveSocialInboxVoice,
-  socialInboxComplaint,
   socialInboxApprovalNotice,
   socialInboxLocalExternalId,
   socialInboxApprovalPayload,
@@ -475,23 +474,19 @@ export class SocialInboxService {
         });
         for (const row of rows) {
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
-          const flags = socialReplyAutomationFlags({
-            triage: row.inboxItem.triage, body: row.inboxItem.body, willReply: true, needsJeff: false
-          });
-          if (row.inboxItem.ownerReviewOnly || (row.inboxItem.kind === "comment"
-            && (row.inboxItem.triage === "booking" || socialInboxComplaint(row.inboxItem.body)
-              || flags.isFinancialOrContractual || flags.isDisputeOrNegativeSentiment))) {
-            if (!ownerReview || replies.length !== 1) {
-              throw new ConflictException("This comment needs its own owner review.");
-            }
-            // The full source and draft were rechecked above under the band lock.
-            continue;
-          }
           if (replies.some((reply) => reply.status === "failed")) {
             throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
           }
           if (replies.some((reply) => reply.status === "sent" || reply.status === "pending_approval")) {
             throw new ConflictException("A reply has already been sent or submitted for review. Check the conversation.");
+          }
+          if (row.inboxItem.ownerReviewOnly || row.inboxItem.kind === "comment") {
+            const alreadyApproved = row.status === "approved" && Boolean(row.approvalRequestId);
+            if ((!ownerReview && !alreadyApproved) || replies.length !== 1) {
+              throw new ConflictException("This comment needs its own owner review.");
+            }
+            // The full source and draft were rechecked above under the band lock.
+            continue;
           }
           if (row.status === "approved" && row.approvalRequestId) continue;
           if (!isEditableSocialReply(row)) {

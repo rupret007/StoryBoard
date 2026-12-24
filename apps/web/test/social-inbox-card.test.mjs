@@ -168,8 +168,9 @@ test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
     onToggle(id) { toggled = id; },
     onApprove() { approved += 1; }
   });
-  elements(armed).find((node) => node.props?.["data-testid"] === "select-social-reply-draft-thanks").props.onChange();
-  assert.equal(toggled, "draft-thanks");
+  assert.equal(elements(armed).some((node) => node.props?.["data-testid"] === "select-social-reply-draft-thanks"), false);
+  elements(armed).find((node) => node.props?.["data-testid"] === "select-social-reply-draft-booking").props.onChange();
+  assert.equal(toggled, "draft-booking");
   const button = elements(armed).find((node) => node.props?.["data-testid"] === "approve-social-replies");
   assert.equal(button.props.disabled, false);
   button.props.onClick();
@@ -185,7 +186,7 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   assert.equal(elements(reader).find((node) => node.type === "button"), undefined);
   assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "approve-social-replies"), undefined);
   assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "record-social-inbox-form"), undefined);
-  assert.match(text(reader), /A member records items, drafts replies, and approves them/);
+  assert.match(text(reader), /Comment replies need the owner/);
   assert.match(text(reader), /No inbox items are recorded/);
   const loading = view({ list: null });
   assert.match(text(loading), /Checking the social inbox/);

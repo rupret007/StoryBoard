@@ -158,7 +158,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
 
     const doors = await app.inject({
       method: "POST", url: "/manager/social-inbox", headers: headers(member.id),
-      payload: { platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?" }
+      payload: { platform: "facebook", kind: "dm", authorLabel: "Fan", body: "What time are doors?" }
     });
     assert.equal(doors.statusCode, 200, doors.body);
     const drafted = await app.inject({
@@ -329,7 +329,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       assert.equal(reply.status, "approved");
       assert.ok(reply.approvalRequestId);
     } else {
-      assert.equal(tap.statusCode, 404, tap.body);
+      assert.equal(tap.statusCode, 409, tap.body);
       assert.equal(revision.statusCode, 200, revision.body);
       assert.notEqual(reply.id, original.id);
       assert.match(reply.body, /Doors at nine/);
@@ -363,6 +363,7 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const financial = await fixture("financial", { body: "Thanks, please send payment" });
     const id = first.replies[0].id;
     const nextId = second.replies[0].id;
+    const unsure = await fixture("unsure", { replies: { create: { status: "drafted", body: "Needs Jeff: venue" } } });
     const excluded = await Promise.all([
       fixture("private", { kind: "dm" }),
       fixture("foreign", { artistId: radDad.id }),
@@ -371,7 +372,6 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
       fixture("hidden-reply", { replies: { create: { status: "drafted", body: `Bearer ${token}` } } }),
       fixture("hidden", { body: `Bearer ${token}` }),
       fixture("skip", { triage: "spam" }),
-      fixture("unsure", { replies: { create: { status: "drafted", body: "Needs Jeff: venue" } } }),
       fixture("failed", { replies: { create: { status: "failed", body: "Check this" } } })
     ]);
     const alertPath = "/manager/social-inbox/comment-alerts";
@@ -386,8 +386,11 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     assert.equal(alert.statusCode, 200, alert.body);
     assert.doesNotMatch(alert.body, /Same Guest|Loved the show|Thanks for joining|Bearer/);
     const ids = alert.json().reviews.map(row => row.draftId);
-    assert.ok(ids.includes(id) && ids.includes(nextId) && ids.includes(financial.replies[0].id));
+    assert.ok(ids.includes(id) && ids.includes(nextId) && ids.includes(financial.replies[0].id) && ids.includes(unsure.replies[0].id));
     assert.equal((await readReview(reviewPath + financial.replies[0].id)).statusCode, 200);
+    const unsureReview = await readReview(reviewPath + unsure.replies[0].id);
+    assert.equal(unsureReview.statusCode, 200, unsureReview.body);
+    assert.equal((await decide(unsureReview.json(), owner.id, unsure.replies[0].id)).statusCode, 409);
     assert.equal((await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [financial.replies[0].id] }, headers: headers(member.id)

@@ -1,6 +1,6 @@
 "use client";
 
-import { isEditableSocialReply, socialInboxComplaint, socialReplyAutomationFlags, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
+import { isEditableSocialReply, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -250,7 +250,7 @@ export function SocialInboxView({
               {approving ? "Approving selected" : "Approve selected"}
             </button>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items, drafts replies, and approves them.</p>
+            <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items and drafts replies. Comment replies need the owner.</p>
           )}
         </div>
         <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in BandDuder. Nothing is sent. Standing auto-rules are off."}</p>
@@ -285,7 +285,7 @@ export function SocialInboxView({
               <ul className="space-y-3" data-testid="social-inbox-items">
                 {list.items.map((item) => {
                   const draft = item.draft;
-                  const canCheck = Boolean(canManage && draft && isEditableSocialReply(draft));
+                  const canCheck = Boolean(canManage && item.kind === "dm" && draft && isEditableSocialReply(draft));
                   return (
                     <li key={item.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-inbox-item" data-triage={item.triage} data-platform={item.platform}>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -320,12 +320,7 @@ export function SocialInboxView({
                           ) : null}
                           {isOwner && draft && !draft.approvalRequestId && !item.manualReminder && !item.redacted
                             && (draft.status === "drafted" || draft.status === "pending_approval")
-                            && (draft.ownerReviewOnly || (item.kind === "comment"
-                              && (((item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)
-                                || item.triage === "booking"
-                                || socialReplyAutomationFlags({ triage: item.triage, body: item.body, willReply: draft.willReply, needsJeff: draft.needsJeff }).isFinancialOrContractual
-                                || socialReplyAutomationFlags({ triage: item.triage, body: item.body, willReply: draft.willReply, needsJeff: draft.needsJeff }).isDisputeOrNegativeSentiment
-                                || (item.triage === "unknown" && socialInboxComplaint(item.body))))) ? (
+                            && (draft.ownerReviewOnly || (item.kind === "comment" && draft.willReply))) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}
                           {draft.status === "failed" ? (

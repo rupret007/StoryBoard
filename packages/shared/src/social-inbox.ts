@@ -167,7 +167,7 @@ export type ParsedSocialInboxIngest = {
   receivedAt: Date;
 };
 
-const NOTICE = "Comments and DMs recorded for this band. Booking and venue messages come first. Approving a reply stays in BandDuder. Nothing is sent to Facebook, Instagram, YouTube, or TikTok. Standing auto-rules are off.";
+const NOTICE = "Comments and DMs recorded for this band. Booking and venue messages come first. Comment replies need the owner. Approving a reply stays in BandDuder. Nothing is sent to Facebook, Instagram, YouTube, or TikTok. Standing auto-rules are off.";
 const APPROVAL_NOTICE = "Selected replies are approved in BandDuder. Nothing was sent.";
 
 const PLATFORM_LABEL: Record<SocialPlatform, string> = {

@@ -244,7 +244,7 @@ test("approving selected drafts writes one local approval each and a foreign id 
     platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue?"
   }, actor, now);
   const second = await service.recordItem("band-a", {
-    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+    platform: "facebook", kind: "dm", authorLabel: "Fan", body: "Loved the set"
   }, actor, now);
   const other = await service.recordItem("band-b", {
     platform: "instagram", kind: "dm", authorLabel: "Private Room", body: "Can you play our venue?"
@@ -388,7 +388,7 @@ test("a second device cannot approve a revised reply by its old selection", asyn
   const service = serviceFor(db);
   const actor = { label: "member@example.test", operatorId: "member" };
   const item = await service.recordItem("band-a", {
-    platform: "facebook", kind: "comment", authorLabel: "Guest", body: "What time are doors?"
+    platform: "facebook", kind: "dm", authorLabel: "Guest", body: "What time are doors?"
   }, actor, now);
   const a = await service.draftReply("band-a", item.recordedId, actor, now);
   const before = db.replies[0].body;
@@ -416,7 +416,7 @@ test("duplicate legacy replies require one fresh review before approval", async 
   const service = serviceFor(db);
   const actor = { label: "member@example.test", operatorId: "member" };
   const item = await service.recordItem("band-a", {
-    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?"
+    platform: "facebook", kind: "dm", authorLabel: "Fan", body: "What time are doors?"
   }, actor, now);
   const first = await service.draftReply("band-a", item.recordedId, actor, now);
   const extra = await db.client.socialReplyDraft.create({
@@ -452,9 +452,9 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   const actor = { label: "owner@example.test", operatorId: "owner" };
   const changed = (error) => error.getStatus() === 409 && /no longer matches/.test(error.message);
   const stale = (error) => error.getStatus() === 409 && /review changed|no longer matches/.test(error.message);
-  const prepare = async (authorLabel, body = "Loved the set") => {
+  const prepare = async (authorLabel, body = "Loved the set", kind = "comment") => {
     const { recordedId } = await service.recordItem("band-a", {
-      platform: "facebook", kind: "comment", authorLabel, body
+      platform: "facebook", kind, authorLabel, body
     }, actor, now);
     const { draftId } = await service.draftReply("band-a", recordedId, actor, now);
     const item = db.items.find((row) => row.id === recordedId);
@@ -471,6 +471,7 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   };
 
   const owned = await prepare("First Guest");
+  await assert.rejects(owned.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
   assert.equal((await owned.individual()).createdCount, 1);
   const [approval] = db.approvals;
   const binding = approval.payload.commentBinding;
@@ -539,18 +540,21 @@ test("an individual owner approval stays bound to the exact comment and reply", 
   await assert.rejects(upset.bulk(), (error) => error.getStatus() === 409 && /owner review/.test(error.message));
   assert.equal((await upset.individual()).createdCount, 1);
 
-  // Bulk and older approvals carry no binding. They still replay and are never backfilled.
-  const plain = await prepare("Second Guest");
+  // Bulk DM approvals carry no binding. They still replay and are never backfilled.
+  const plain = await prepare("Second Guest", "Loved the set", "dm");
   assert.equal((await plain.bulk()).createdCount, 1);
   assert.equal("commentBinding" in db.approvals[1].payload, false);
   assert.equal("individualOwnerReview" in db.approvals[1].payload, false);
   assert.equal((await plain.bulk()).createdCount, 0);
   assert.equal("commentBinding" in db.approvals[1].payload, false);
-  // An unlinked draft with an unbound approval cannot become an individual owner review.
-  Object.assign(plain.reply, { status: "drafted", approvalRequestId: null });
-  await assert.rejects(plain.individual(), changed);
-  assert.equal(plain.reply.status, "drafted");
-  assert.equal(db.approvals.length, 2);
+  // An unlinked comment draft with an unbound approval cannot become an individual owner review.
+  const unbound = await prepare("Third Guest");
+  assert.equal((await unbound.individual()).createdCount, 1);
+  const unboundApproval = db.approvals.find((row) => row.id === unbound.reply.approvalRequestId);
+  Object.assign(unbound.reply, { status: "drafted", approvalRequestId: null });
+  await assert.rejects(unbound.individual(), changed);
+  assert.equal(unbound.reply.status, "drafted");
+  assert.equal(db.approvals.includes(unboundApproval), true);
   assert.deepEqual(db.forbidden, []);
 });
 

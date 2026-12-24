@@ -57,6 +57,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A thanks comment that asked for payment stayed off owner review and could still be bulk approved. Keep financial or contract comments on the individual owner path. The social inbox card and owner-review tests cover “Thanks, please send payment”.
 - A negative comment such as “This was terrible.” drafted “Noted.” and could be bulk approved. Hold that comment for the owner, and do not dismiss the fan. The shared draft test and the social inbox card test cover that line.
 - Pasting an edited comment from the same author created a second local item with no warning, because the local id hashes the wording. Keep the earlier comment and tell the owner to check whether this is an edit. The social inbox tests cover the kept original and the phone notice.
+- A member could bulk approve a comment reply. Keep every comment reply on the individual owner path. DMs can still be approved in a selected batch. The social inbox card test hides Select on a comment and still offers it on a booking DM.
 - The record form defaulted to DM, so a pasted comment missed owner review and the Home alert. Default Kind to Comment and keep DM available. The social inbox card test checks the default and the Comment hint.
 
 ## Hey Duder

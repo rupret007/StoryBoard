@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
-  isAmbiguousReply, inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
-  redactInboxText, scoreAutomationCandidate, socialInboxComplaint, socialInboxOptedOut,
-  socialReplyAutomationFlags, type CommentReview
+  inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
+  redactInboxText, socialInboxOptedOut, socialReplyAutomationFlags, type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -32,17 +31,8 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   const flags = socialReplyAutomationFlags({
     triage: item.triage, body: item.body, willReply: item.draft.willReply, needsJeff: item.draft.needsJeff
   });
-  const score = scoreAutomationCandidate({
-    channel: "social_replies", text: draft.body, metadata: { inboundText: item.body }
-  });
-  const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
-    && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
-  const complaint = item.triage === "unknown" && socialInboxComplaint(item.body);
-  const sensitive = complaint || item.triage === "booking" || flags.isFinancialOrContractual
-    || flags.isDisputeOrNegativeSentiment;
-  if (sensitive) {
-    if (socialInboxOptedOut(item.body) || flags.isSpam) return null;
-  } else if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;
+  if (socialInboxOptedOut(item.body) || flags.isSpam || flags.isOptedOut || !item.draft.willReply
+    || item.triage === "troll" || item.triage === "spam") return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: draft.body
@@ -109,7 +99,7 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     }
     const rows = await tx.socialInboxItem.findMany({
       where: {
-        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question", "unknown", "booking"] },
+        artistId, kind: "comment", needsReply: true,
         OR: [
           { replies: { some: { status: "drafted", approvalRequestId: null } } },
           { ownerReviewOnly: true, replies: { some: { status: "pending_approval", approvalRequestId: null } } }
