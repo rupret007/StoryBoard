@@ -325,7 +325,7 @@ function promoIdea(voice: SocialVoiceKey, step: ShowPromotionStepKey, place: str
 
 function fillerIdea(voice: SocialVoiceKey, kind: string, filename: string): string {
   if (voice === "stalemate") return `Saved ${kind} "${filename}". An idea for later, not a post.`;
-  if (voice === "rad_dad") return `Saved ${kind} "${filename}" could open a singalong. Still just an idea.`;
+  if (voice === "rad_dad") return `Saved ${kind} "${filename}". Still just an idea.`;
   return `Saved ${kind} "${filename}" can be used in a later draft.`;
 }
 

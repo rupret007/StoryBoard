@@ -24,7 +24,7 @@ test("a Rad Dad weekly reminder does not claim the audience knows the choruses",
 test("a Rad Dad weekly promo idea does not invite the reader or claim a singalong", () => {
   assert.match(weekly, /announce: `\$\{place\} on \$\{when\}\.`/);
   assert.match(weekly, /"day-of": `Tonight at \$\{place\}\.`/);
-  assert.doesNotMatch(weekly, /Come sing along|The singalong is the point/);
+  assert.doesNotMatch(weekly, /Come sing along|The singalong is the point|could open a singalong/);
 });
 
 test("the promotion kit asks for a public announcement check before sharing", () => {

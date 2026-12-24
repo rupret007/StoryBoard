@@ -68,6 +68,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 - A weekly-plan thank-you item was titled “Thank fans and the venue” with no attendance record. Title that item “Thank the venue”. The weekly-plan test checks the completed-show title.
 - A Rad Dad weekly-plan reminder said “Bring the people who know every chorus” with no audience record. Keep that reminder on the recorded place only. The weekly-plan test checks the reminder line.
 - A Rad Dad weekly-plan announce said “Come sing along” and a day-of idea said “The singalong is the point” with no attendance or format record. Keep those ideas on the recorded place and time. The show-promotion copy test checks those lines.
+- A Rad Dad weekly-plan filler said a saved file “could open a singalong” with no format record. Keep that filler as an idea only. The show-promotion copy test checks that line.
 - After comments left bulk Select, a drafted comment also lost Draft reply again. Keep redraft available for an unapproved comment, and keep Select on DMs only. The social inbox card test covers that split.
 - Social inbox mixed comment replies and DMs in one list, so owner comment review was hard to scan on a phone. Group Comment replies separately from DMs. The social inbox card test checks those headings.
 - Social inbox named the platform and kind, but not that the provider account is unverified. Keep “Account unverified.” on each recorded item. The social inbox groups test checks that line.
