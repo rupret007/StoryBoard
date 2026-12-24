@@ -1,6 +1,6 @@
 "use client";
 
-import { isEditableSocialReply, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
+import { isEditableSocialReply, socialInboxComplaint, socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -312,7 +312,9 @@ export function SocialInboxView({
                           ) : null}
                           {isOwner && draft && !draft.approvalRequestId && !item.manualReminder && !item.redacted
                             && (draft.status === "drafted" || draft.status === "pending_approval")
-                            && (draft.ownerReviewOnly || (item.kind === "comment" && (item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)) ? (
+                            && (draft.ownerReviewOnly || (item.kind === "comment"
+                              && (((item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)
+                                || (item.triage === "unknown" && socialInboxComplaint(item.body))))) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}
                           {draft.status === "failed" ? (

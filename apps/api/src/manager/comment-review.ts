@@ -3,7 +3,8 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
   isAmbiguousReply, inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
-  redactInboxText, scoreAutomationCandidate, socialReplyAutomationFlags, type CommentReview
+  redactInboxText, scoreAutomationCandidate, socialInboxComplaint, socialInboxOptedOut,
+  socialReplyAutomationFlags, type CommentReview
 } from "@storyboard/shared";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -36,7 +37,10 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   });
   const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
     && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
-  if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;
+  const complaint = item.triage === "unknown" && socialInboxComplaint(item.body);
+  if (complaint) {
+    if (socialInboxOptedOut(item.body) || flags.isSpam) return null;
+  } else if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;
   return {
     artistId: row.artistId, operatorId, itemId: row.id, draftId: draft.id,
     platform: item.platformLabel, author: row.authorLabel, comment: row.body, reply: draft.body
@@ -103,7 +107,7 @@ export function readCommentAlerts(db: PrismaService["client"], artistId: string,
     }
     const rows = await tx.socialInboxItem.findMany({
       where: {
-        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question"] },
+        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question", "unknown"] },
         OR: [
           { replies: { some: { status: "drafted", approvalRequestId: null } } },
           { ownerReviewOnly: true, replies: { some: { status: "pending_approval", approvalRequestId: null } } }

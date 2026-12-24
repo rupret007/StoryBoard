@@ -18,6 +18,7 @@ const {
   presentSocialInboxList,
   redactInboxText,
   socialInboxApprovalPayload,
+  socialInboxComplaint,
   socialInboxLocalExternalId,
   socialInboxOptedOut,
   socialInboxPriority,
@@ -159,6 +160,8 @@ test("a complaint draft holds without promising a refund or blame", () => {
   assert.match(draft.body, /do not have a confirmed answer/);
   assert.doesNotMatch(draft.body, /refund|you will get|venue was at fault|sound was fine|investigat/i);
   assert.doesNotMatch(draft.body, /^Noted\./);
+  assert.equal(socialInboxComplaint(message), true);
+  assert.equal(socialInboxComplaint("Loved the set"), false);
 });
 
 test("an opt-out comment gets no reply draft", () => {

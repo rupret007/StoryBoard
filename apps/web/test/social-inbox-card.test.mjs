@@ -254,3 +254,26 @@ test("an owner can open one recorded comment from Social inbox without using bul
   const reviewPage = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/page.tsx", import.meta.url), "utf8");
   assert.match(reviewPage, /provider account and original post have not been verified/);
 });
+
+test("an owner can review a complaint comment and bulk approval stays off that path", () => {
+  const item = {
+    ...list.items[1],
+    id: "item-complaint",
+    body: "Paid $25 and couldn't hear the vocals. I want my money back.",
+    triage: "unknown",
+    triageLabel: "Unclear",
+    draft: {
+      ...list.items[1].draft,
+      id: "draft-complaint",
+      body: "Thanks for telling us. We do not have a confirmed answer on file.\nNeeds Jeff: $25\nThis reply does not name them.",
+      needsJeff: true,
+      unknownFacts: ["$25"]
+    }
+  };
+  const owner = elements(view({ isOwner: true, list: { ...list, items: [item] } }));
+  const member = elements(view({ isOwner: false, list: { ...list, items: [item] } }));
+  assert.equal(owner.some(node => node.props?.href === "/social/review/draft-complaint"), true);
+  assert.equal(member.some(node => node.props?.href === "/social/review/draft-complaint"), false);
+  const decide = readFileSync(new URL("../src/app/(app)/social/review/[draftId]/reply-decision.tsx", import.meta.url), "utf8");
+  assert.match(decide, /Edit the reply to remove missing-fact notes before approving/);
+});

@@ -46,6 +46,11 @@ export function socialInboxOptedOut(body: string): boolean {
   return OPT_OUT.test(body ?? "");
 }
 
+/** A complaint or refund ask needs the owner, not bulk approval. */
+export function socialInboxComplaint(body: string): boolean {
+  return COMPLAINT.test(body ?? "");
+}
+
 type TopicRule = {
   label: string;
   ask: RegExp;

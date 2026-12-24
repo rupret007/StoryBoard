@@ -81,9 +81,12 @@ export function ReplyDecision({ review }: { review: CommentReview }) {
             ) : state === "skip" ? (
               <p className="text-sm">Close this comment without replying? This also stops automatic replies for this comment.</p>
             ) : null}
+            {state === "open" && /^Needs Jeff:/m.test(review.reply) ? (
+              <p className="text-sm">Edit the reply to remove missing-fact notes before approving.</p>
+            ) : null}
             {review.skipOnly && state === "open" ? (
               <button type="button" className="sb-btn-secondary w-full" onClick={() => setState("skip")}>Skip reply</button>
-            ) : <button type="button" className="sb-btn-primary w-full"
+            ) : state === "open" && /^Needs Jeff:/m.test(review.reply) ? null : <button type="button" className="sb-btn-primary w-full"
               disabled={busy || (state === "edit" && (!words.trim() || words.trim() === review.reply))}
               onClick={() => void decide()}>
               {busy ? "Saving…" : state === "open" ? "Approve this reply" : state === "edit" ? "Save and review" : "Confirm skip"}

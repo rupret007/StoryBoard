@@ -14,6 +14,7 @@ import {
   presentSocialInboxItem,
   presentSocialInboxList,
   resolveSocialInboxVoice,
+  socialInboxComplaint,
   socialInboxApprovalNotice,
   socialInboxLocalExternalId,
   socialInboxApprovalPayload,
@@ -456,6 +457,9 @@ export class SocialInboxService {
           if (!current || current.skipOnly || !matchesCommentReview(current, ownerReview.reviewed)) {
             throw new ConflictException("This review changed. Reopen the original comment before deciding.");
           }
+          if (/^Needs Jeff:/m.test(current.reply)) {
+            throw new ConflictException("Add the missing facts or edit the reply before approving.");
+          }
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
         const siblings = await tx.socialReplyDraft.findMany({
@@ -464,7 +468,7 @@ export class SocialInboxService {
         });
         for (const row of rows) {
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
-          if (row.inboxItem.ownerReviewOnly) {
+          if (row.inboxItem.ownerReviewOnly || (row.inboxItem.kind === "comment" && socialInboxComplaint(row.inboxItem.body))) {
             if (!ownerReview || replies.length !== 1) {
               throw new ConflictException("This comment needs its own owner review.");
             }
