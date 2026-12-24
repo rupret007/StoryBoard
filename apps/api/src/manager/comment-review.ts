@@ -1,8 +1,10 @@
 import { ForbiddenException } from "@nestjs/common";
 import {
+  mergeWorkflowNotifyPrefs, SOCIAL_INBOX_FETCH_CAP, type CommentAlerts,
   inboxTextRejected, isEditableSocialReply, presentSocialInboxItem,
   redactInboxText, scoreAutomationCandidate, socialReplyAutomationFlags, type CommentReview
 } from "@storyboard/shared";
+import type { PrismaService } from "../prisma/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 
 type RecordedComment = Parameters<typeof presentSocialInboxItem>[0];
@@ -41,4 +43,27 @@ export function matchesCommentReview(current: CommentReview, raw: unknown) {
   const input = raw as Record<string, unknown>;
   const fields = Object.entries(current);
   return Object.keys(input).length === fields.length && fields.every(([key, value]) => input[key] === value);
+}
+
+export function readCommentAlerts(db: PrismaService["client"], artistId: string, operatorId: string): Promise<CommentAlerts> {
+  return db.$transaction(async (tx) => {
+    const member = await requireReviewOwner(tx, artistId, operatorId);
+    if (!mergeWorkflowNotifyPrefs(member.workflowNotifyPrefs).approvals.inApp) {
+      return { artistId, reviews: [], truncated: false };
+    }
+    const rows = await tx.socialInboxItem.findMany({
+      where: {
+        artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question"] },
+        replies: { some: { status: "drafted", approvalRequestId: null } }
+      },
+      orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+      take: SOCIAL_INBOX_FETCH_CAP + 1,
+      include: { replies: { take: 2 } }
+    });
+    const reviews = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap((row) => {
+      const candidate = reviewableComment(row, operatorId);
+      return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
+    });
+    return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
+  });
 }

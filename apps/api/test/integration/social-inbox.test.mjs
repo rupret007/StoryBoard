@@ -417,6 +417,11 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
     const where = { operatorId_artistId: { operatorId: owner.id, artistId: stalemate.id } };
     await client.artistMembership.update({ where, data: { role: "member" } });
     assert.equal((await decide(snapshot)).statusCode, 403);
+    // A demotion after controller authorization must still fail under the transaction lock.
+    const service = app.get(SocialInboxService);
+    await assert.rejects(service.approveSelected(stalemate.id, { draftIds: [id] },
+      { label: owner.email, operatorId: owner.id }, new Date(), { reviewed: snapshot }),
+      error => error.getStatus() === 403);
     const { defaultWorkflowNotifyPrefs } = require("@storyboard/shared");
     await client.artistMembership.update({ where, data: {
       role: "owner", workflowNotifyPrefs: { ...defaultWorkflowNotifyPrefs, approvals: { inApp: false, email: true } }

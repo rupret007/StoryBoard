@@ -1,5 +1,5 @@
 import { SurfaceCard } from "@storyboard/ui";
-import type { HomeAutomationSummary, HomeScorecard } from "@storyboard/shared";
+import type { CommentAlerts, HomeAutomationSummary, HomeScorecard } from "@storyboard/shared";
 import { AskStoryBoardPanel } from "../manager/ask-storyboard-panel";
 import { AutomationSummary } from "./home-automation-summary";
 import { HomeQuickActions } from "./home-quick-actions";
@@ -12,11 +12,12 @@ type Props = {
   operatorId?: string;
   canManage: boolean;
   isOwner: boolean;
+  commentAlerts?: CommentAlerts | null;
   scorecard: HomeScorecard | null;
   automation: HomeAutomationSummary | null;
 };
 
-export function HomeHub({ artistId, canManage, isOwner, scorecard, automation }: Props) {
+export function HomeHub({ artistId, canManage, isOwner, commentAlerts, scorecard, automation }: Props) {
   return (
     <div data-testid="home-hub" className="min-w-0 space-y-3 wrap-anywhere">
       {canManage && (
@@ -24,7 +25,7 @@ export function HomeHub({ artistId, canManage, isOwner, scorecard, automation }:
           <AskStoryBoardPanel key={artistId} artistId={artistId} variant="home" />
         </SurfaceCard>
       )}
-      {isOwner && canManage ? <CommentAlert key={artistId} artistId={artistId} /> : null}
+      {isOwner && canManage ? <CommentAlert key={artistId} artistId={artistId} initial={commentAlerts?.artistId === artistId ? commentAlerts : null} /> : null}
       <HomeQuickActions key={artistId} canManage={canManage} isOwner={isOwner} />
       {canManage ? <Scorecard data={scorecard?.artistId === artistId ? scorecard : null} /> : null}
       {canManage ? <AutomationSummary data={automation?.artistId === artistId ? automation : null} isOwner={isOwner} /> : null}

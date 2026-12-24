@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
@@ -17,16 +17,19 @@ export class SocialInboxController {
   ) {}
 
   @Get("comment-alerts")
+  @Header("Cache-Control", "private, no-store")
   async alerts(
     @CurrentOperator() operator: RequestOperator,
     @Req() request: FastifyRequest,
     @Headers("x-artist-id") header?: string
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
     return this.inbox.commentAlerts(artistId, operator.id);
   }
 
   @Get("comment-review/:draftId")
+  @Header("Cache-Control", "private, no-store")
   async review(
     @Param("draftId") draftId: string,
     @CurrentOperator() operator: RequestOperator,
@@ -34,6 +37,7 @@ export class SocialInboxController {
     @Headers("x-artist-id") header?: string
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
     return this.inbox.commentReview(artistId, operator.id, draftId);
   }
 
@@ -47,6 +51,7 @@ export class SocialInboxController {
     @Headers("x-artist-id") header?: string
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
     const result = await this.inbox.approveSelected(artistId, { draftIds: [draftId] },
       { label: operator.email, operatorId: operator.id }, new Date(), { reviewed: body });
     return { artistId, draftId, createdCount: result.createdCount, sends: result.sends, externalWrites: result.externalWrites };

@@ -25,10 +25,13 @@ test("only managers can ask, band changes remount interactions and foreign resul
   for (const role of ["owner", "member", "viewer"]) {
     const permissions = { isOwner: role === "owner", canManage: role !== "viewer" };
     const foreign = { artistId: "b" };
-    const tree = elements(HomeHub({ ...permissions, artistId: "a", scorecard: foreign, automation: foreign }));
+    const tree = elements(HomeHub({ ...permissions, artistId: "a", commentAlerts: foreign, scorecard: foreign, automation: foreign }));
     const alert = tree.find((node) => node.type === "comment-alert");
     assert.equal(Boolean(alert), role === "owner");
-    if (alert) assert.equal(alert.key, "a");
+    if (alert) {
+      assert.equal(alert.key, "a");
+      assert.equal(alert.props.initial, null);
+    }
     const ask = tree.find((node) => node.type === "ask");
     assert.equal(Boolean(ask), permissions.canManage);
     if (ask) {

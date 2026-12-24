@@ -5,10 +5,10 @@ import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 
 /** A read-only projection of open local drafts. No push, tracking or provider calls. */
-export function CommentAlert({ artistId }: { artistId: string }) {
-  const [alerts, setAlerts] = useState<CommentAlerts | null>(null);
+export function CommentAlert({ artistId, initial }: { artistId: string; initial: CommentAlerts | null }) {
+  const [alerts, setAlerts] = useState<CommentAlerts | null>(initial);
   const [selected, setSelected] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState(!initial);
   useEffect(() => {
     let controller: AbortController | undefined;
     function refresh() {
@@ -26,7 +26,6 @@ export function CommentAlert({ artistId }: { artistId: string }) {
         if (!signal.aborted) setUnavailable(true);
       });
     }
-    refresh();
     document.addEventListener("visibilitychange", refresh);
     return () => {
       controller?.abort();

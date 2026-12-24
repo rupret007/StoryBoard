@@ -30,7 +30,9 @@ test("a private Home alert opens one recorded comment and cannot approve a chang
   const earlier = await seed("night-one", "Great show at the lake!");
   const newer = await seed("night-two", "Loved your set at the park!");
   const approvals: string[] = [];
+  let alertReads = 0;
   page.on("request", request => {
+    if (request.url() === inbox + "/comment-alerts") alertReads += 1;
     if (request.method() === "POST" && request.url().startsWith(inbox)) approvals.push(request.url());
   });
   const alert = page.getByTestId("comment-alert");
@@ -45,15 +47,18 @@ test("a private Home alert opens one recorded comment and cannot approve a chang
   await expect(alert).not.toContainText(/Casey|lake|park/);
   await alert.getByRole("button", { name: "Next reply" }).click();
   await expect(open).toHaveAttribute("href", "/social/review/" + earlier);
+  expect(alertReads).toBe(0);
   const refreshed = page.waitForResponse(response => response.url() === inbox + "/comment-alerts");
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await refreshed;
+  expect(alertReads).toBe(1);
   await expect(open).toHaveAttribute("href", "/social/review/" + earlier);
   await capture("alert");
   await open.click();
   await expect(page.getByText("Great show at the lake!")).toBeVisible();
   await expect(page.getByText("Loved your set at the park!")).toHaveCount(0);
   await expect(decide).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("connect-gmail-banner")).toHaveCount(0);
   await capture("decision");
   expect(approvals).toEqual([]);
   await decide.click();

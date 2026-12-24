@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   AUTOMATION_APPROVER_LABEL,
-  mergeWorkflowNotifyPrefs,
   type CommentAlerts,
   classifySocialInbox,
   isEditableSocialReply,
@@ -30,7 +29,7 @@ import {
   type SocialInboxKind,
   type SocialInboxTriage
 } from "@storyboard/shared";
-import { matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
+import { readCommentAlerts, matchesCommentReview, requireReviewOwner, reviewableComment } from "./comment-review";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
@@ -158,26 +157,7 @@ export class SocialInboxService {
 
   /** Home shows a private reminder derived from open drafts, never comment text. */
   async commentAlerts(artistId: string, operatorId: string): Promise<CommentAlerts> {
-    return this.prisma.client.$transaction(async (tx) => {
-      const member = await requireReviewOwner(tx, artistId, operatorId);
-      if (!mergeWorkflowNotifyPrefs(member.workflowNotifyPrefs).approvals.inApp) {
-        return { artistId, reviews: [], truncated: false };
-      }
-      const rows = await tx.socialInboxItem.findMany({
-        where: {
-          artistId, kind: "comment", needsReply: true, triage: { in: ["thanks", "question"] },
-          replies: { some: { status: "drafted", approvalRequestId: null } }
-        },
-        orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
-        take: SOCIAL_INBOX_FETCH_CAP + 1,
-        include: { replies: { take: 2 } }
-      });
-      const reviews = rows.slice(0, SOCIAL_INBOX_FETCH_CAP).flatMap((row) => {
-        const candidate = reviewableComment(row, operatorId);
-        return candidate ? [{ draftId: candidate.draftId, platform: candidate.platform }] : [];
-      });
-      return { artistId, reviews, truncated: rows.length > SOCIAL_INBOX_FETCH_CAP };
-    });
+    return readCommentAlerts(this.prisma.client, artistId, operatorId);
   }
 
   async commentReview(artistId: string, operatorId: string, draftId: string) {

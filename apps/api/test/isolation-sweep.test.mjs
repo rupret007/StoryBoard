@@ -363,6 +363,16 @@ test("every artist-scoped mutation with a band write policy rejects a viewer", a
   await assert.rejects(async () => invoke("POST /booking-agent/kill-switch", killSwitch), status(403));
 });
 
+test("members cannot reach owner comment reads or decisions before the service", async () => {
+  for (const key of [
+    "GET /manager/social-inbox/comment-alerts",
+    "GET /manager/social-inbox/comment-review/:draftId",
+    "POST /manager/social-inbox/comment-review/:draftId/approve"
+  ]) {
+    await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));
+  }
+});
+
 test("members cannot change owner-only escalation, Telegram, credential or booking-agent controls", async () => {
   for (const key of [
     "POST /llm-credentials", "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
