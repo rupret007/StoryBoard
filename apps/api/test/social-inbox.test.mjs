@@ -1090,7 +1090,7 @@ test("a greeting or how-compliment stays off the missing-fact question path", as
   db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
   const service = serviceFor(db);
   const actor = { label: "owner@example.test", operatorId: "owner" };
-  for (const body of ["How are you?", "How cool is this song?", "Loved the set?"]) {
+  for (const body of ["How are you?", "How are you doing today?", "How cool is this song?", "Loved the set?"]) {
     const recorded = await service.recordItem("band-a", {
       platform: "facebook", kind: "comment", authorLabel: body, body
     }, actor, now);

@@ -67,6 +67,10 @@ test("triage is deterministic and booking outranks a question in the same note",
   assert.equal(classifySocialInbox("What time are doors?"), "question");
   assert.equal(classifySocialInbox("How are you?"), "unknown");
   assert.equal(classifySocialInbox("Hey, how are you?"), "unknown");
+  assert.equal(classifySocialInbox("How are you today?"), "unknown");
+  assert.equal(classifySocialInbox("How are you doing today?"), "unknown");
+  assert.equal(classifySocialInbox("How's it going today?"), "unknown");
+  assert.equal(classifySocialInbox("What's up tonight?"), "unknown");
   assert.equal(classifySocialInbox("How cool is this song"), "unknown");
   assert.equal(classifySocialInbox("How cool is this song?"), "unknown");
   assert.equal(classifySocialInbox("Loved the set?"), "thanks");
@@ -96,6 +100,12 @@ test("triage is deterministic and booking outranks a question in the same note",
   });
   assert.equal(greeting.willReply, true);
   assert.doesNotMatch(greeting.body, /That is not on file/);
+  const greetingToday = draftSocialInboxReply({
+    voice: "stalemate", triage: classifySocialInbox("How are you doing today?"), platform: "instagram",
+    message: "How are you doing today?", confirmedFacts: []
+  });
+  assert.equal(greetingToday.willReply, true);
+  assert.doesNotMatch(greetingToday.body, /That is not on file/);
   const howCompliment = draftSocialInboxReply({
     voice: "stalemate", triage: classifySocialInbox("How cool is this song?"), platform: "instagram",
     message: "How cool is this song?", confirmedFacts: []
