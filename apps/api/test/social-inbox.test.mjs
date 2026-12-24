@@ -652,6 +652,54 @@ test("delivery history cannot be overwritten by a local approval or redraft", as
   }
 });
 
+test("a changed comment after an owner decision stays skip-only", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const first = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "Loved the set", externalId: "night-two"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", first.recordedId, actor, now);
+  const opened = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  assert.equal(opened.skipOnly, undefined);
+  const edited = await service.reviseComment("band-a", drafted.draftId, {
+    action: "edit", review: opened, reply: "Thanks, Casey!"
+  }, actor);
+  const pending = await service.commentReview("band-a", actor.operatorId, edited.nextDraftId);
+  assert.equal(pending.reply, "Thanks, Casey!");
+  assert.equal(pending.skipOnly, undefined);
+  await service.reviseComment("band-a", edited.nextDraftId, { action: "skip", review: pending }, actor);
+  const changed = await service.recordItem("band-a", {
+    platform: "instagram", kind: "comment", authorLabel: "Casey", body: "What time are doors?", externalId: "night-two"
+  }, actor, now);
+  assert.equal(changed.recordedId, first.recordedId);
+  const fresh = await service.draftReply("band-a", first.recordedId, actor, now);
+  const held = await service.commentReview("band-a", actor.operatorId, fresh.draftId);
+  assert.equal(held.skipOnly, true);
+  assert.equal(held.reply, "");
+  assert.equal(held.comment, "What time are doors?");
+  await assert.rejects(
+    service.reviseComment("band-a", fresh.draftId, { action: "edit", review: held, reply: "Doors at seven." }, actor),
+    (error) => error.getStatus() === 409
+  );
+  await assert.rejects(
+    service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now, { reviewed: held }),
+    (error) => error.getStatus() === 409
+  );
+  const skipped = await service.reviseComment("band-a", fresh.draftId, { action: "skip", review: held }, actor);
+  assert.equal(skipped.nextDraftId, null);
+  assert.equal(db.approvals.length, 0);
+  const firstAsk = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?", externalId: "doors-one"
+  }, actor, now);
+  const firstDraft = await service.draftReply("band-a", firstAsk.recordedId, actor, now);
+  const firstReview = await service.commentReview("band-a", actor.operatorId, firstDraft.draftId);
+  assert.equal(firstReview.skipOnly, undefined);
+  assert.match(firstReview.reply, /Doors at seven/);
+  assert.equal(db.forbidden.length, 0);
+});
+
 test("a later comment from the same recorded author stays skipped after an opt-out", async () => {
   const db = memory();
   const service = serviceFor(db);

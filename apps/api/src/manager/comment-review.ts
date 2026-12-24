@@ -23,6 +23,8 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   if (row.kind !== "comment" || !row.needsReply || row.replies?.length !== 1) return null;
   const [draft] = row.replies;
   if (!draft || draft.approvalRequestId !== null) return null;
+  // After the owner has already decided, a later redraft is skip-only. The source changed.
+  if (row.ownerReviewOnly && draft.status === "drafted") return null;
   const edited = row.ownerReviewOnly && draft.status === "pending_approval";
   if (!edited && (!isEditableSocialReply(draft) || draft.status !== "drafted")) return null;
   const item = presentSocialInboxItem(row);
