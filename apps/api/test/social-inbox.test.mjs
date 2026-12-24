@@ -1013,3 +1013,31 @@ test("a redraft uses the current comment wording, not a stale triage label", asy
   assert.equal(db.approvals.length, 0);
   assert.equal(db.forbidden.length, 0);
 });
+
+test("a same-text re-paste after an owner skip keeps the comment closed", async () => {
+  const db = memory();
+  db.client.$queryRaw = async () => [{ role: "owner", workflowNotifyPrefs: null }];
+  const service = serviceFor(db);
+  const actor = { label: "owner@example.test", operatorId: "owner" };
+  const recorded = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  const drafted = await service.draftReply("band-a", recorded.recordedId, actor, now);
+  const review = await service.commentReview("band-a", actor.operatorId, drafted.draftId);
+  await service.reviseComment("band-a", drafted.draftId, { action: "skip", review }, actor);
+  assert.equal(db.items[0].needsReply, false);
+  const replayed = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Casey", body: "Loved the set"
+  }, actor, now);
+  assert.equal(replayed.recordedId, recorded.recordedId);
+  assert.equal(db.items[0].needsReply, false);
+  assert.equal(db.replies[0].status, "skipped");
+  await assert.rejects(
+    service.draftReply("band-a", recorded.recordedId, actor, now),
+    (error) => error.getStatus() === 409
+  );
+  const alerts = await service.commentAlerts("band-a", actor.operatorId);
+  assert.equal(alerts.reviews.length, 0);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.forbidden.length, 0);
+});

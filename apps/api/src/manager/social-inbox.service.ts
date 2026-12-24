@@ -302,7 +302,8 @@ export class SocialInboxService {
             throw new ConflictException("This comment already has a reviewed reply. The new wording was not saved. Nothing was sent.");
           }
           if (locked || sameText) {
-            if (!locked && sameText && (existing.triage !== triage || existing.needsReply !== needsReply)) {
+            if (!locked && sameText && !existing.ownerReviewOnly
+              && (existing.triage !== triage || existing.needsReply !== needsReply)) {
               await tx.socialInboxItem.update({
                 where: { id: existing.id },
                 data: { triage, needsReply }
