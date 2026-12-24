@@ -205,3 +205,18 @@ test("the digest sorts booking first, filters a category, and approvals do not s
   assert.throws(() => parseSocialInboxIngest({ platform: "instagram", kind: "dm", authorLabel: "Fan", body: `Bearer ${token}` }), /Nothing was saved/);
   assert.deepEqual(parseSocialInboxApproval({ draftIds: ["draft-1", "draft-1", "draft-2"] }).draftIds, ["draft-1", "draft-2"]);
 });
+test("a newer abandoned draft never hides the reviewed reply or an uncertain delivery", () => {
+  const base = {
+    id: "item", artistId: "test-band", platform: "instagram", kind: "comment",
+    authorLabel: "Guest", body: "Great show!", triage: "thanks", needsReply: true, receivedAt: new Date(0)
+  };
+  const leftover = { id: "abandoned", status: "drafted", body: "Old wording", createdAt: new Date(20), approvalRequestId: null };
+  for (const status of ["sent", "approved", "pending_approval", "failed"]) {
+    const previous = { id: "reviewed", status, body: "Thanks!", createdAt: new Date(10), approvalRequestId: status === "failed" ? null : "approval" };
+    for (const replies of [[leftover, previous], [previous, leftover]]) {
+      const view = presentSocialInboxItem({ ...base, replies });
+      assert.equal(view.draft.id, previous.id, status);
+      assert.equal(view.draft.status, status);
+    }
+  }
+});

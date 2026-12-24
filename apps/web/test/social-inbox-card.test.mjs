@@ -205,3 +205,15 @@ test("Social hub renders the inbox and Manager keeps one status link", () => {
   assert.doesNotMatch(manager, /SocialInboxCard/);
   assert.match(hub, /SocialInboxCard artistId=\{artistId\} canManage=\{canManage\}/);
 });
+test("the phone offers no approval or redraft for a reviewed reply or uncertain delivery", () => {
+  const item = list.items[1];
+  for (const status of ["sent", "failed", "pending_approval", "approved", "drafted"]) {
+    const draft = { ...item.draft, status, statusLabel: status, approvalRequestId: status === "failed" ? null : "reviewed" };
+    const tree = view({ list: { ...list, items: [{ ...item, draft }] }, selected: [draft.id] });
+    const ids = elements(tree).map(node => node.props?.["data-testid"]);
+    assert.ok(!ids.includes(`select-social-reply-${draft.id}`), status);
+    assert.ok(!ids.includes(`draft-social-reply-${item.id}`), status);
+    assert.equal(elements(tree).find(node => node.props?.["data-testid"] === "approve-social-replies").props.disabled, true);
+    if (status === "failed") assert.match(text(tree), /Check the original conversation/);
+  }
+});

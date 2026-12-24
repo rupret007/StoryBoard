@@ -539,6 +539,11 @@ function replyWillReply(body: string): boolean {
   return !body.startsWith("No reply.");
 }
 
+/** Only unlinked local drafts are editable. A failed delivery needs reconciliation. */
+export function isEditableSocialReply(reply: { status: string; approvalRequestId: string | null }): boolean {
+  return reply.approvalRequestId === null && (reply.status === "drafted" || reply.status === "skipped");
+}
+
 export function presentSocialInboxItem(row: {
   id: string;
   artistId: string;
@@ -565,7 +570,10 @@ export function presentSocialInboxItem(row: {
   const triage = SOCIAL_INBOX_TRIAGE.includes(row.triage as SocialInboxTriage) ? row.triage as SocialInboxTriage : "unknown";
   const author = redactInboxText(row.authorLabel);
   const body = redactInboxText(row.body);
-  const latest = [...(row.replies ?? [])].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id))[0] ?? null;
+  const replies = [...(row.replies ?? [])].sort((a, b) =>
+    b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
+  // An abandoned draft must not hide a prior decision or evidence of delivery.
+  const latest = replies.find((reply) => !isEditableSocialReply(reply)) ?? replies[0] ?? null;
   let draft: SocialInboxDraftView | null = null;
   if (latest && SOCIAL_INBOX_REPLY_STATUSES.includes(latest.status as SocialInboxReplyStatus)) {
     const status = latest.status as SocialInboxReplyStatus;

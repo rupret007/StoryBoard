@@ -426,3 +426,24 @@ test("duplicate legacy replies require one fresh review before approval", async 
   assert.equal((await service.approveSelected("band-a", { draftIds: [fresh.draftId] }, actor, now)).createdCount, 1);
   assert.equal(db.forbidden.length, 0);
 });
+test("delivery history cannot be overwritten by a local approval or redraft", async () => {
+  for (const status of ["sent", "pending_approval", "failed", "approved"]) {
+    const db = memory();
+    const service = serviceFor(db);
+    const actor = { label: "member@example.test", operatorId: "member" };
+    const item = await service.recordItem("band-a", {
+      platform: "facebook", kind: "comment", authorLabel: "Guest", body: "Great show!"
+    }, actor, now);
+    const previous = await db.client.socialReplyDraft.create({
+      data: { inboxItemId: item.recordedId, body: "Thanks!", status }
+    });
+    await assert.rejects(service.approveSelected("band-a", { draftIds: [previous.id] }, actor, now),
+      error => error.getStatus() === 409, status);
+    await assert.rejects(service.draftReply("band-a", item.recordedId, actor, now),
+      error => error.getStatus() === 409, status);
+    assert.equal(db.replies.length, 1);
+    assert.equal(previous.status, status);
+    assert.equal(db.approvals.length, 0);
+    assert.equal(db.forbidden.length, 0);
+  }
+});

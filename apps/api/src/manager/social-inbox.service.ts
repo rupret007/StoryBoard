@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import {
   AUTOMATION_APPROVER_LABEL,
   classifySocialInbox,
+  isEditableSocialReply,
   socialReplyAutomationFlags,
   cleanConfirmedFacts,
   draftSocialInboxReply,
@@ -73,7 +74,7 @@ export class SocialInboxService {
     const existing = await this.prisma.client.socialInboxItem.findFirst({ where: { id: itemId, artistId }, include: { replies: true } });
     if (!existing) throw new NotFoundException("Inbox item not found");
     const locked = (replies: { approvalRequestId: string | null; status: string }[]) =>
-      replies.some((reply) => reply.approvalRequestId != null || ["approved", "pending_approval", "sent"].includes(reply.status));
+      replies.some((reply) => !isEditableSocialReply(reply));
     if (locked(existing.replies)) return none("already_reviewed");
     if (!existing.replies.some((reply) => reply.status === "drafted" || reply.status === "skipped")) {
       await this.draftReply(artistId, itemId, actor, now);
@@ -141,7 +142,7 @@ export class SocialInboxService {
     const { settings } = await this.automation.settings(artistId);
     if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
     const open = await this.prisma.client.socialInboxItem.findMany({
-      where: { artistId, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent"] } }] } } },
+      where: { artistId, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent", "failed"] } }] } } },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
     });
     for (const { id } of open) {
@@ -218,7 +219,7 @@ export class SocialInboxService {
             metadata: this.auditMetadata(parsed.platform, parsed.kind, triage)
           }, tx);
         } else {
-          const locked = existing.replies.some((reply) => reply.approvalRequestId != null || reply.status === "approved" || reply.status === "pending_approval" || reply.status === "sent");
+          const locked = existing.replies.some((reply) => !isEditableSocialReply(reply));
           const sameText = existing.body === parsed.body && existing.authorLabel === parsed.authorLabel;
           recordedId = existing.id;
           if (locked || sameText) {
@@ -291,7 +292,10 @@ export class SocialInboxService {
         if (!PLATFORMS.includes(item.platform as typeof PLATFORMS[number]) || !KINDS.includes(item.kind as typeof KINDS[number])) {
           throw new BadRequestException("This inbox item could not be read. Nothing was sent.");
         }
-        const locked = item.replies.some((reply) => reply.approvalRequestId != null || reply.status === "approved" || reply.status === "pending_approval" || reply.status === "sent");
+        if (item.replies.some((reply) => reply.status === "failed")) {
+          throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
+        }
+        const locked = item.replies.some((reply) => !isEditableSocialReply(reply));
         if (locked) throw new ConflictException("This reply is already approved. Nothing was sent.");
         const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
         const drafted = draftSocialInboxReply({
@@ -303,7 +307,7 @@ export class SocialInboxService {
           excludeNames: [ctx.name, "Jeff", "BandDuder"]
         });
         // Review selections refer to the exact wording displayed on the device.
-        const editable = item.replies.filter((reply) => reply.status === "drafted" || reply.status === "skipped");
+        const editable = item.replies.filter(isEditableSocialReply);
         const current = editable[0];
         const unchanged = editable.length === 1 && current?.body === drafted.body && current.status === drafted.status;
         if (current && !unchanged) {
@@ -381,8 +385,14 @@ export class SocialInboxService {
         for (const row of rows) {
           if (row.status === "approved" && row.approvalRequestId) continue;
           const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
+          if (replies.some((reply) => reply.status === "failed")) {
+            throw new ConflictException("Delivery needs checking. Check the original conversation before replying.");
+          }
+          if (!isEditableSocialReply(row)) {
+            throw new ConflictException("This reply is no longer available for approval.");
+          }
           if (replies.length === 1) continue;
-          if (replies.some((reply) => reply.approvalRequestId || ["approved", "pending_approval", "sent"].includes(reply.status))) {
+          if (replies.some((reply) => !isEditableSocialReply(reply))) {
             throw new ConflictException("This comment already has a reviewed reply. Nothing was sent.");
           }
           throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
@@ -406,6 +416,9 @@ export class SocialInboxService {
           const existing = await tx.approvalRequest.findUnique({
             where: { artistId_sourceKey: { artistId, sourceKey: spec.sourceKey } }
           });
+          if (draft.status === "approved" && (!existing || draft.approvalRequestId !== existing.id)) {
+            throw new ConflictException("The approval record needs checking. Nothing was sent.");
+          }
           if (existing) this.assertLocalReplyApproval(existing, artistId, draft.id, draft.inboxItem.id);
           planned.push({ draft, spec, existing });
         }
