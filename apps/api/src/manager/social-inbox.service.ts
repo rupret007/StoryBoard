@@ -86,7 +86,6 @@ export class SocialInboxService {
       });
       if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
       if (locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
-      if (item.replies.length > 1) return { decision: "require_approval" as const, reason: "multiple_replies", executed: false };
       const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
       const platform = item.platform as SocialPlatform;
       const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
@@ -97,6 +96,12 @@ export class SocialInboxService {
       const decision = await automation.decide(artistId, "social_replies", flags, now, [
         { text: draft?.body ?? "", metadata: { inboundText: item.body } }
       ], tx);
+      if (item.replies.length > 1) {
+        await automation.recordHeld(tx, artistId, "social_replies", decision, {
+          inboxItemId: item.id, triage, reason: "multiple_replies", summary: "Held competing reply drafts for review."
+        });
+        return { decision: "require_approval" as const, reason: "multiple_replies", executed: false };
+      }
       if (decision.decision !== "auto_execute" || !draft) {
         await automation.recordHeld(tx, artistId, "social_replies", decision, {
           inboxItemId: item.id, triage, summary: `Held a ${platform} ${item.kind} for review (${decision.reason.replaceAll("_", " ")}).`
@@ -369,13 +374,17 @@ export class SocialInboxService {
           throw new NotFoundException("Reply unavailable or revised. Reload to review the latest wording. Nothing was sent.");
         }
         // Old concurrent drafts may predate the per-band lock. Never guess which one is current.
-        const itemIds = new Set(rows.map((row) => row.inboxItemId));
         const siblings = await tx.socialReplyDraft.findMany({
-          where: { inboxItemId: { in: [...itemIds] } },
-          select: { id: true },
-          take: itemIds.size + 1
+          where: { inboxItemId: { in: rows.map((row) => row.inboxItemId) } },
+          select: { inboxItemId: true, status: true, approvalRequestId: true }
         });
-        if (siblings.length !== itemIds.size) {
+        for (const row of rows) {
+          if (row.status === "approved" && row.approvalRequestId) continue;
+          const replies = siblings.filter((reply) => reply.inboxItemId === row.inboxItemId);
+          if (replies.length === 1) continue;
+          if (replies.some((reply) => reply.approvalRequestId || ["approved", "pending_approval", "sent"].includes(reply.status))) {
+            throw new ConflictException("This comment already has a reviewed reply. Nothing was sent.");
+          }
           throw new ConflictException("Multiple replies exist for a comment. Redraft and review it again. Nothing was sent.");
         }
         const planned = [];

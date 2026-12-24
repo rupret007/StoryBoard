@@ -10,6 +10,8 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 - Older races could leave competing drafts for one comment. Hold automatic replies and reject even a single selection on ambiguous items. The social-inbox legacy duplicate test requires a fresh review after consolidation.
 
+- A competing draft must never override an approved reply or hide a hold. Social inbox and controlled automation integration tests verify safe approval retries, an explicit reviewed warning and a recorded automation hold.
+
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
 

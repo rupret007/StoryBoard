@@ -269,6 +269,15 @@ test("social inbox triage, drafts, and approval stay local to one band", async (
 
     const lockedRevision = await redraft();
     assert.equal(lockedRevision.statusCode, 409, lockedRevision.body);
+    const leftover = await client.socialReplyDraft.create({
+      data: { inboxItemId: doors.json().recordedId, body: "Doors at six.", status: "drafted" }
+    });
+    const blocked = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected",
+      payload: { draftIds: [leftover.id] }, headers: headers(member.id)
+    });
+    assert.equal(blocked.statusCode, 409, blocked.body);
+    assert.match(blocked.body, /already has a reviewed reply/);
     const again = await app.inject({
       method: "POST", url: "/manager/social-inbox/approve-selected",
       payload: { draftIds: [bookingDraftId, doorsDraftId] }, headers: headers(member.id)

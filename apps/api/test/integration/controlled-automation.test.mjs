@@ -134,6 +134,14 @@ test("social replies: Approve first does nothing; Auto within rules replies to r
   assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId } }), 0);
 
   await automation.update(a.artistId, a.owner, { ...autoAll, socialRepliesDailyCap: 2 });
+  const duplicate = await record("Thank you for a great show!");
+  await client.socialReplyDraft.createMany({
+    data: ["Thanks!", "Thank you!"].map((body) => ({ inboxItemId: duplicate, body, status: "drafted" }))
+  });
+  const pause = await inbox.autoReplyIfAllowed(a.artistId, duplicate, actor);
+  assert.deepEqual([pause.reason, pause.executed], ["multiple_replies", false]);
+  assert.equal(await autoRuns(a.artistId, "automation.held"), 1);
+  assert.equal(await client.approvalRequest.count({ where: { artistId: a.artistId } }), 0);
   const done = await inbox.autoReplyIfAllowed(a.artistId, thanksId, actor);
   assert.deepEqual([done.decision, done.executed], ["auto_execute", true]);
   const reply = await client.socialReplyDraft.findFirstOrThrow({ where: { inboxItemId: thanksId } });
