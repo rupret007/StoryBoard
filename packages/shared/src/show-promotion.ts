@@ -129,7 +129,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const hooks = {
     announce: "We have a show coming up.",
     remind: "A reminder about this week's show.",
-    "day-of": "See you at the show today.",
+    "day-of": "The show is today.",
     thank: `Thank you, ${location}, for having us.`
   };
   const subjects = { announce: "Upcoming show", remind: "This week's show", "day-of": "Today's show", thank: "Thank you" };

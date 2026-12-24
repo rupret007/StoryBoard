@@ -24,3 +24,8 @@ test("a Rad Dad weekly reminder does not claim the audience knows the choruses",
 test("the promotion kit asks for a public announcement check before sharing", () => {
   assert.match(kit, /Confirm the venue allows a public announcement before sharing\./);
 });
+
+test("a day-of draft does not assume the reader is coming", () => {
+  assert.match(promotion, /The show is today\./);
+  assert.doesNotMatch(promotion, /See you at the show today/);
+});

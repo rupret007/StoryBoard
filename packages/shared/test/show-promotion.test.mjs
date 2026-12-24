@@ -73,6 +73,15 @@ test("the first useful step follows the venue calendar and a thank-you requires 
   assert.deepEqual(remaining("2030-06-12T17:00Z", true), []);
 });
 
+test("a day-of draft does not assume the reader is coming", () => {
+  const kit = buildShowPromotion(gig);
+  const dayOf = kit.steps.find((step) => step.key === "day-of");
+  for (const text of Object.values(dayOf.drafts)) {
+    assert.doesNotMatch(text, /See you|coming out|attended|everyone who/i);
+  }
+  assert.match(dayOf.drafts.email, /The show is today/);
+});
+
 test("a thank-you draft thanks the venue without inventing attendance", () => {
   const kit = buildShowPromotion(gig);
   const thank = kit.steps.find((step) => step.key === "thank");
