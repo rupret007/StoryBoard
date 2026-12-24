@@ -38,7 +38,8 @@ export function reviewableComment(row: RecordedComment, operatorId: string): Com
   const briefOwnerReply = edited && draft.body.length < 10 && !isAmbiguousReply(draft.body)
     && score.riskReasons.every((reason) => reason === "short_or_ambiguous");
   const complaint = item.triage === "unknown" && socialInboxComplaint(item.body);
-  const sensitive = complaint || item.triage === "booking" || flags.isFinancialOrContractual;
+  const sensitive = complaint || item.triage === "booking" || flags.isFinancialOrContractual
+    || flags.isDisputeOrNegativeSentiment;
   if (sensitive) {
     if (socialInboxOptedOut(item.body) || flags.isSpam) return null;
   } else if (Object.values(flags).some(Boolean) || (score.riskLevel === "high" && !briefOwnerReply)) return null;

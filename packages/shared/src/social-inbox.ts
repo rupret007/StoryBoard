@@ -40,6 +40,7 @@ const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|
 const THANKS = /\b(thank you|thanks|thank|loved|love this|love the|great show|great set|amazing set|killed it|watched|watching|unreal)\b/i;
 const OPT_OUT = /\b(?:unsubscribe|opt[- ]?out|leave me alone|remove me|please stop|stop (?:replying|messaging|contacting|emailing)|(?:don['’]?t|do not) (?:message|contact|email|dm|reply)(?: me)?)\b/i;
 const COMPLAINT = /\b(?:refund|money back|complain\w*|rude|couldn't hear|could not hear|can't hear|cannot hear)\b/i;
+const NEGATIVE = /\b(?:refund|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|angry|rude|hate|ripped off|never again)\b/i;
 
 /** A fan asked this band to stop replying. Skipping one comment is a separate decision. */
 export function socialInboxOptedOut(body: string): boolean {
@@ -49,6 +50,11 @@ export function socialInboxOptedOut(body: string): boolean {
 /** A complaint or refund ask needs the owner, not bulk approval. */
 export function socialInboxComplaint(body: string): boolean {
   return COMPLAINT.test(body ?? "");
+}
+
+/** Negative or disputed comments need a holding draft and owner review. */
+export function socialInboxNegative(body: string): boolean {
+  return NEGATIVE.test(body ?? "");
 }
 
 type TopicRule = {
@@ -389,7 +395,7 @@ function opener(voice: SocialVoiceKey, triage: SocialInboxTriage, hasFacts: bool
     if (voice === "rad_dad") return "We don't have that on file.";
     return "That is not on file.";
   }
-  if (COMPLAINT.test(message)) return "Thanks for telling us. We do not have a confirmed answer on file.";
+  if (COMPLAINT.test(message) || NEGATIVE.test(message)) return "Thanks for telling us. We do not have a confirmed answer on file.";
   if (voice === "rad_dad") return "Got it.";
   return "Noted.";
 }

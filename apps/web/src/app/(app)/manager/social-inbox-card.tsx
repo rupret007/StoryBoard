@@ -316,6 +316,7 @@ export function SocialInboxView({
                               && (((item.triage === "thanks" || item.triage === "question") && !draft.needsJeff)
                                 || item.triage === "booking"
                                 || socialReplyAutomationFlags({ triage: item.triage, body: item.body, willReply: draft.willReply, needsJeff: draft.needsJeff }).isFinancialOrContractual
+                                || socialReplyAutomationFlags({ triage: item.triage, body: item.body, willReply: draft.willReply, needsJeff: draft.needsJeff }).isDisputeOrNegativeSentiment
                                 || (item.triage === "unknown" && socialInboxComplaint(item.body))))) ? (
                             <a className="sb-btn-secondary mt-3 inline-flex" href={`/social/review/${encodeURIComponent(draft.id)}`}>Review reply</a>
                           ) : null}

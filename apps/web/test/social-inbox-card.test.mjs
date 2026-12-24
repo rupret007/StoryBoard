@@ -283,6 +283,27 @@ test("an owner can review a complaint comment and bulk approval stays off that p
   assert.match(decide, /Edit the reply to remove missing-fact notes before approving/);
 });
 
+test("an owner can review a negative comment and bulk approval stays off that path", () => {
+  const item = {
+    ...list.items[1],
+    id: "item-negative",
+    body: "This was terrible.",
+    triage: "unknown",
+    triageLabel: "Unclear",
+    draft: {
+      ...list.items[1].draft,
+      id: "draft-negative",
+      body: "Thanks for telling us. We do not have a confirmed answer on file.",
+      needsJeff: false,
+      unknownFacts: []
+    }
+  };
+  const owner = elements(view({ isOwner: true, list: { ...list, items: [item] } }));
+  const member = elements(view({ isOwner: false, list: { ...list, items: [item] } }));
+  assert.equal(owner.some(node => node.props?.href === "/social/review/draft-negative"), true);
+  assert.equal(member.some(node => node.props?.href === "/social/review/draft-negative"), false);
+});
+
 test("an owner can review a financial comment and bulk approval stays off that path", () => {
   const item = {
     ...list.items[1],

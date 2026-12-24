@@ -19,6 +19,7 @@ const {
   redactInboxText,
   socialInboxApprovalPayload,
   socialInboxComplaint,
+  socialInboxNegative,
   socialInboxLocalExternalId,
   socialInboxOptedOut,
   socialInboxPriority,
@@ -162,6 +163,19 @@ test("a complaint draft holds without promising a refund or blame", () => {
   assert.doesNotMatch(draft.body, /^Noted\./);
   assert.equal(socialInboxComplaint(message), true);
   assert.equal(socialInboxComplaint("Loved the set"), false);
+});
+
+test("a negative comment draft holds without dismissing the fan", () => {
+  const message = "This was terrible.";
+  assert.equal(classifySocialInbox(message), "unknown");
+  const draft = draftSocialInboxReply({
+    voice: "stalemate", triage: "unknown", platform: "facebook", message, confirmedFacts: []
+  });
+  assert.match(draft.body, /Thanks for telling us/);
+  assert.match(draft.body, /do not have a confirmed answer/);
+  assert.doesNotMatch(draft.body, /^Noted\./);
+  assert.equal(socialInboxNegative(message), true);
+  assert.equal(socialInboxNegative("Loved the set"), false);
 });
 
 test("an opt-out comment gets no reply draft", () => {
