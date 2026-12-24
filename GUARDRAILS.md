@@ -46,6 +46,7 @@ This file records permanent repository guardrails. Each entry names the failure,
 
 ## Social inbox reply evidence
 - An opaque item ID containing “9pm” caused a false invented-hours failure. Keep that ID pattern in the integration fixture. Check the fan's actual linked reply for the verified door time and invented hours. Keep credential and foreign-band assertions on the whole response.
+- Thanks drafts assumed the commenter attended. Named band voices said “Glad you came” or “Glad you were in the room” for comments such as “Loved the set”. Thank someone for coming or watching only when that comment says so. Otherwise keep a neutral note. The shared social-inbox tests cover ambiguous praise, a video comment, a self-reported attendance line and a YouTube “Great show”.
 
 ## Hey Duder
 - Switching a second tab could send a time off or hold link to the wrong band and break the show link. Match the original band against the signed-in session before loading any source. The two-band browser case opens all three, checks the mismatch and returns to the show without losing private edits.

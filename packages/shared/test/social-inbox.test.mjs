@@ -61,8 +61,8 @@ test("reply drafts use confirmed facts only and keep Stalemate and Rad Dad apart
     message: "Loved the set",
     confirmedFacts: ["Doors at seven."]
   });
-  assert.match(rad.body, /Glad you were in the room/);
-  assert.doesNotMatch(rad.body, /Glad you came|We'll look|Doors at seven/);
+  assert.equal(rad.body, "Thanks for the note.");
+  assert.doesNotMatch(rad.body, /Glad you came|Glad you were in the room|We'll look|Doors at seven|coming|watching/);
 
   const booking = draftSocialInboxReply({
     voice: "stalemate",
@@ -88,6 +88,36 @@ test("reply drafts use confirmed facts only and keep Stalemate and Rad Dad apart
   });
   assert.equal(plain.body, "Thanks for the note.");
   assert.doesNotMatch(plain.body, /Glad you came|Glad you were in the room/);
+});
+
+test("thanks drafts never assume attendance or viewing without the comment saying so", () => {
+  const ambiguous = draftSocialInboxReply({
+    voice: "stalemate", triage: "thanks", platform: "instagram",
+    message: "You guys were unreal", confirmedFacts: []
+  });
+  assert.equal(ambiguous.body, "Thanks for the note.");
+  assert.doesNotMatch(ambiguous.body, /came|coming|watching|in the room|show|video/);
+
+  const watched = draftSocialInboxReply({
+    voice: "rad_dad", triage: "thanks", platform: "youtube",
+    message: "Just watched the Harbor Light live video three times in a row.", confirmedFacts: []
+  });
+  assert.equal(watched.body, "Thanks for watching.");
+  assert.doesNotMatch(watched.body, /came|coming|in the room|attended/);
+
+  const attended = draftSocialInboxReply({
+    voice: "stalemate", triage: "thanks", platform: "facebook",
+    message: "I was at the Riverside Hall show Saturday. Best night in ages!", confirmedFacts: []
+  });
+  assert.equal(attended.body, "Thanks for coming.");
+  assert.doesNotMatch(attended.body, /watching|in the room|remember seeing/);
+
+  const youtubePraise = draftSocialInboxReply({
+    voice: "stalemate", triage: "thanks", platform: "youtube",
+    message: "Great show", confirmedFacts: []
+  });
+  assert.equal(youtubePraise.body, "Thanks for the note.");
+  assert.doesNotMatch(youtubePraise.body, /came|coming|watching|in the room/);
 });
 
 test("a missing fact is flagged for Jeff and a banned phrase is not repeated", () => {

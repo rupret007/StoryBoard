@@ -347,12 +347,22 @@ function relevantFacts(message: string, facts: readonly string[]): string[] {
   }).slice(0, 3);
 }
 
-function opener(voice: SocialVoiceKey, triage: SocialInboxTriage, hasFacts: boolean): string {
-  if (triage === "thanks") {
-    if (voice === "rad_dad") return "Glad you were in the room.";
-    if (voice === "stalemate") return "Glad you came.";
-    return "Thanks for the note.";
+const ATTENDED = /\b(?:i|we) (?:was|were) at\b|\b(?:i|we) attended\b|\bcame to (?:the |your )?(?:show|gig|concert)\b|\bsaw you (?:live|play)\b/i;
+const WATCHED = /\b(?:watched|watching)\b|\b(?:the|your) (?:video|clip|stream)\b|\blive ?stream\b/i;
+
+function thanksOpener(voice: SocialVoiceKey, message: string): string {
+  const attended = ATTENDED.test(message);
+  const watched = WATCHED.test(message);
+  if (attended && !watched) {
+    if (voice === "stalemate") return "Thanks for coming.";
+    return "Thanks for coming out.";
   }
+  if (watched && !attended) return "Thanks for watching.";
+  return "Thanks for the note.";
+}
+
+function opener(voice: SocialVoiceKey, triage: SocialInboxTriage, hasFacts: boolean, message: string): string {
+  if (triage === "thanks") return thanksOpener(voice, message);
   if (triage === "booking") {
     if (voice === "rad_dad") return "Send the date and the room.";
     if (voice === "stalemate") return "Date, room, and the offer. We'll look.";
@@ -395,7 +405,7 @@ export function draftSocialInboxReply(input: {
   const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
   const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
   const included = asks ? relevantFacts(input.message, facts) : [];
-  const lines = [opener(voice, input.triage, included.length > 0)];
+  const lines = [opener(voice, input.triage, included.length > 0, input.message)];
   if (included.length > 0) lines.push(`On file: ${included.join(" ")}`);
   if (unknown.length > 0) {
     lines.push(`Needs Jeff: ${unknown.join(" · ")}`);
