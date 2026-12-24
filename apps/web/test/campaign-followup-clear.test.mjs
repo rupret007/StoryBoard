@@ -15,6 +15,11 @@ test("campaign recipient follow-up blur can clear a stored date and resyncs from
   assert.doesNotMatch(client, /if \(date\) void onUpdate/);
 });
 
+test("a saved campaign email stays marked for a person to check", () => {
+  assert.match(client, /Check this saved email before using it\./);
+  assert.match(client, /No booking email saved\./);
+});
+
 test("campaign recipients are grouped into Needs you, Check Sent, They replied, and Closed", () => {
   assert.match(client, /\["Needs you", \["needs_contact", "ready", "approval_requested", "drafted"\]\]/);
   assert.match(client, /\["Check Sent", \["sent"\]\]/);
