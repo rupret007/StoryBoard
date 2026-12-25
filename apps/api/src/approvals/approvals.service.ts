@@ -1549,16 +1549,14 @@ export class ApprovalsService {
       canReconcile: canMutate && isOwner
     };
     const queryWindow = this.approvalPagination(pagination);
-    const completeCounts = await this.workQueueCounts(
-      artistId,
-      observedAt,
-      excludeSocialPostBatch
-    );
-    // Named, not listed: other screens may mention a post this person cannot open here.
-    const waitingForAdmin = excludeSocialPostBatch
-      ? await this.prisma.client.approvalRequest.count({
-        where: { artistId, actionType: "social_post_batch", status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } }
-      })
+    const [completeCounts, bandCounts] = await Promise.all([
+      this.workQueueCounts(artistId, observedAt, excludeSocialPostBatch),
+      excludeSocialPostBatch ? this.workQueueCounts(artistId, observedAt) : null
+    ]);
+    // Named, not listed: other screens may send this person here for a post only an Admin
+    // can approve, run or check. The two reads can differ by a moment, so never go below zero.
+    const waitingForAdmin = bandCounts
+      ? Math.max(0, bandCounts.attentionTotal - completeCounts.attentionTotal)
       : 0;
     const capabilities =
       isOwner || !canMutate

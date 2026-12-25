@@ -193,7 +193,7 @@ test("Ask records social_status without calling ManagerService", async () => {
   assert.equal(writes.length, 0);
   assert.equal(read.mode, "deterministic");
   assert.match(read.answer, /Last confirmed public post: Manic · Instagram · .* · 52 days ago/);
-  assert.match(read.answer, /Review the Manic clip - pending/);
+  assert.match(read.answer, /Review the Manic clip - pending · an Admin approves social posts/);
   assert.ok(read.citations.some((row) => row.href === "/social"));
   assert.equal(audits[0].action, "manager.question_answered");
   assert.equal(audits[0].metadata.intent, "social_status");

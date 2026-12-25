@@ -85,6 +85,9 @@ test("the card shows days dark, approvals, stuck receipts, and the venue kit dat
   assert.match(text(tree), /Acoustic teaser - saved Metricool reference awaiting verification/);
   assert.match(text(tree), /Metricool and native platform schedules aren't visible yet/);
   assert.match(text(tree), /This card does not post/);
+  const waitingRow = (id) => text(elements(tree).find((node) => node.props?.["data-testid"] === `social-status-approval-${id}`));
+  assert.match(waitingRow("approval-1"), /Pending · an Admin approves social posts/);
+  assert.match(waitingRow("approval-2"), /Proposed$/, "a promotion review is not kept for an Admin");
   assert.equal(elements(tree).some((node) => node.props?.["data-testid"] === "social-status-truncated"), false);
   assert.doesNotMatch(text(tree), /band-b|Other band|Simulated/);
   const links = elements(tree).filter((node) => node.type === "a");

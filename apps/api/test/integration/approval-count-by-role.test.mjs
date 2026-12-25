@@ -128,13 +128,14 @@ test("a manager is told about no social post approvals, because Approvals keeps 
   await approval(artistId, "social_post_batch", { status: "pending", createdAt: old });
   await approval(artistId, "social_post_batch", { status: "approved" });
   await approval(artistId, "social_post_batch", { status: "failed" });
+  await approval(artistId, "social_post_batch", { status: "executed" });
 
   const none = { pendingDecision: 0, readyToExecute: 0, needsReconciliation: 0, attentionTotal: 0 };
   const manages = await told(artistId, manager, "member");
   assert.deepEqual(manages, {
     queue: none, badge: none, stats: none, homeStats: none, weekly: none, weeklyTitles: [],
     digestCount: 0, digestTitles: [], digestToday: [],
-    today: [], homeToday: [], advice: [], actions: [], aged: 0, waitingForAdmin: 1
+    today: [], homeToday: [], advice: [], actions: [], aged: 0, waitingForAdmin: 3
   });
 
   const all = { pendingDecision: 1, readyToExecute: 1, needsReconciliation: 1, attentionTotal: 3 };

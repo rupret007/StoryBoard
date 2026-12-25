@@ -802,11 +802,12 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     const executionUnknown = stage === "execution_unknown";
     const failed = stage === "failed_needs_reconciliation";
     const ready = stage === "approved_ready";
+    const open = approval.actionType === "social_post_batch" ? "An Admin can open" : "Open";
     addToday({
       stableKey: `approval-${approval.id}`,
       title: executionUnknown ? `Reconcile uncertain execution: ${approval.title}` : failed ? `Reconcile failed work: ${approval.title}` : ready ? `Execute approved work: ${approval.title}` : `Review approval: ${approval.title}`,
       reason: executionUnknown ? "An execution attempt was recorded without a final result. Retrying could duplicate an outside action." : failed ? "The outside action failed or ended ambiguously. A replacement must not be prepared until the saved result is reviewed." : ready ? "A band-approved executable action is ready, but it still requires a separate human execution step." : "External work is waiting for a human decision.",
-      nextAction: executionUnknown || failed ? "Open Approvals, verify the provider and delivery history, and do not retry this request automatically." : `${approval.actionType === "social_post_batch" ? "An Admin can open" : "Open"} Approvals, inspect the exact payload, and approve, reject, or execute it there.`,
+      nextAction: executionUnknown || failed ? `${open} Approvals, verify the provider and delivery history, and do not retry this request automatically.` : `${open} Approvals, inspect the exact payload, and approve, reject, or execute it there.`,
       workstream: "band_operations",
       priority: "high",
       evidenceIds: [approval.id],

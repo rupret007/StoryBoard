@@ -2662,6 +2662,14 @@ test("a brief says an Admin approves a social post, because the whole band reads
   assert.match(pending.today.find((item) => item.evidenceIds.includes("post-pending")).nextAction, /^An Admin /);
   const ready = intelligence.deterministicManagerBriefCandidates(managerFacts({ approvals: [post("post-ready", "approved")], opportunities: [] }), now);
   assert.match(ready.decisionsNeeded.find((item) => item.evidenceIds.includes("post-ready")).explanation, /needs an Admin to run it/);
+  const lost = { ...post("post-unknown", "approved"), executionAttemptedAt: new Date(now.getTime() - 60 * 60 * 1000) };
+  for (const check of [post("post-failed", "failed"), lost]) {
+    const brief = intelligence.deterministicManagerBriefCandidates(managerFacts({ approvals: [check], opportunities: [] }), now);
+    assert.match(brief.today.find((item) => item.evidenceIds.includes(check.id)).nextAction, /^An Admin can open Approvals, verify .* do not retry/);
+  }
+  const email = { ...post("email-failed", "failed"), actionType: "outbound_email_batch" };
+  const other = intelligence.deterministicManagerBriefCandidates(managerFacts({ approvals: [email], opportunities: [] }), now);
+  assert.match(other.today.find((item) => item.evidenceIds.includes("email-failed")).nextAction, /^Open Approvals, verify /);
 });
 
 test("manager preserves logistics beside readiness and scans past earlier events", () => {

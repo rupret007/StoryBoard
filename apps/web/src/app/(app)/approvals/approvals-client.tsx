@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
+import { waitingForAdminText } from "@/lib/admin-approvals";
 import { scopedApiFetch } from "@/lib/api";
 import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
@@ -247,17 +248,13 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
-  const forAdmin = queue.waitingForAdmin ?? 0;
+  const forAdmin = waitingForAdminText(queue.waitingForAdmin);
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
-      {forAdmin > 0 ? (
-        <p className="text-sm text-[var(--text-secondary)]">
-          {`${forAdmin} social ${forAdmin === 1 ? "post is" : "posts are"} waiting for an Admin. Only an Admin can approve social posts.`}
-        </p>
-      ) : null}
+      {forAdmin && hasActiveWork ? <p className="text-sm text-[var(--text-secondary)]">{forAdmin}</p> : null}
       {sendResults}
 
       <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
@@ -278,8 +275,8 @@ export function ApprovalsClient({
 
       {!hasActiveWork ? (
         <EmptyState
-          title="No approval work needs attention"
-          description="You’re caught up."
+          title={forAdmin ? "No approvals need you" : "No approval work needs attention"}
+          description={forAdmin ?? "You’re caught up."}
           icon={<ShieldCheck className="h-6 w-6" />}
         />
       ) : null}

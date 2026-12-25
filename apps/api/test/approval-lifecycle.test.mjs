@@ -523,14 +523,9 @@ test("work queue is tenant-scoped, capability-aware, and summarizes mixed delive
   const countQueries = queries
     .filter((entry) => entry.op === "count")
     .map((entry) => entry.query.where.artistId);
-  assert.deepEqual(countQueries, [
-    "artist-1",
-    "artist-1",
-    "artist-1",
-    "artist-1",
-    "artist-1",
-    "artist-1"
-  ]);
+  // Six for the queue this member can open, six for the whole band's, which says how many wait for an Admin.
+  assert.deepEqual(countQueries, Array.from({ length: 12 }, () => "artist-1"));
+  assert.equal(result.waitingForAdmin, 0);
 });
 
 test("viewer work queue preserves visibility while disabling every mutation", async () => {

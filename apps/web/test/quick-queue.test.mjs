@@ -258,3 +258,11 @@ test("a reviewed phone send moves focus to its delivery result", async () => {
   assert.equal(requests.length, 2);
   assert.deepEqual(focused, ["January pitch"]);
 });
+
+test("a manager with an empty quick list still reads that a social post waits for an Admin", () => {
+  const read = (patch) => text(load([], []).render({ queue: queue({ pendingDecision: [], ...patch }), loadError: null }));
+  const waiting = read({ waitingForAdmin: 1 });
+  assert.match(waiting, /Nothing waiting on you/);
+  assert.match(waiting, /1 social post is waiting for an Admin\. Only an Admin can approve, run or check social posts\./);
+  for (const patch of [{}, { waitingForAdmin: 0 }]) assert.doesNotMatch(read(patch), /waiting for an Admin/);
+});

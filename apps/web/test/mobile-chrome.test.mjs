@@ -566,6 +566,40 @@ test("approval preview defers and archives locally, and Undo restores the draft"
   assert.doesNotMatch(readSource("components/mobile/ApprovalPreviewSheet.tsx"), /\/approve|\/reject|\/execute|send:\s*true/);
 });
 
+test("the empty approval preview still says a social post waits for an Admin", async () => {
+  const read = async (patch) => {
+    let component;
+    let openSheet;
+    const effects = [];
+    const { ApprovalPreviewSheet } = loadWebModule("../src/components/mobile/ApprovalPreviewSheet.tsx", {
+      imports: {
+        react: { useCallback: (callback) => callback, useState: (initial) => component.useState(initial), useEffect: (effect) => { effects.push(effect); } },
+        "@storyboard/shared": shared,
+        "next/link": { default: "a" },
+        "@/lib/api": { scopedApiFetch: () => async () => ({ capabilities: { canDecide: true, canExecute: true, canReconcile: true }, pendingDecision: [], ...patch }) },
+        "./BottomSheet": { BottomSheet: "sheet" },
+        "./UndoToastProvider": { showUndoToast() { return 1; }, undoPendingChange() {} }
+      },
+      globals: { window: { addEventListener(_type, listener) { openSheet = listener; }, removeEventListener() {} }, AbortController }
+    });
+    component = mountComponent(ApprovalPreviewSheet);
+    const settle = async () => {
+      const tree = component.render({ artistId: "example-band" });
+      for (const effect of effects.splice(0)) effect();
+      await new Promise((resolve) => setImmediate(resolve));
+      return tree;
+    };
+    await settle();
+    openSheet();
+    await settle();
+    return walk(await settle()).map(text).join(" ");
+  };
+  const waiting = await read({ waitingForAdmin: 2 });
+  assert.match(waiting, /Nothing waiting on you\./);
+  assert.match(waiting, /2 social posts are waiting for an Admin\. Only an Admin can approve, run or check social posts\./);
+  assert.doesNotMatch(await read({}), /waiting for an Admin/);
+});
+
 test("Cmd+K and Ctrl+K stay closed while Stage Mode is on screen, and the preview sheet is not mounted", () => {
   const stageNode = { nodeType: 1 };
   const route = { pathname: "/dashboard", stageDom: true };
