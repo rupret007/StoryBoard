@@ -68,7 +68,9 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   expect((await another.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
+  // Both copies are listed and the page stayed there instead of jumping to the top.
   await another.click();
   await expect(harborNights).toHaveCount(2);
   await expect(notice).toHaveCount(0);
+  expect(await readableNow(harborNights.first().getByText("Harbor Night", { exact: true }).first()), "the copy is on screen without scrolling").toBe(true);
 });

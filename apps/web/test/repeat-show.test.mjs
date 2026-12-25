@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-function addEventForm({ events = [], createImpl } = {}) {
+function addEventForm({ events = [], createImpl, router = { refresh() {} }, globals } = {}) {
   const requests = [];
   const opened = [];
   let mounted;
   const { OperationsClient } = loadWebModule("../src/app/(app)/operations/operations-client.tsx", {
+    ...(globals ? { globals } : {}),
     imports: {
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "@/lib/api": {
@@ -17,7 +18,7 @@ function addEventForm({ events = [], createImpl } = {}) {
           return { id: "example-event" };
         }
       },
-      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      "next/navigation": { useRouter: () => router },
       ...Object.fromEntries([
         ["conflict-warning", "ConflictWarning"], ["time-off", "TimeOff"], ["ledger-card", "LedgerCard"],
         ["settlement-sheet-card", "SettlementSheetCard"], ["payouts-card", "PayoutsCard"],
@@ -41,6 +42,11 @@ function addEventForm({ events = [], createImpl } = {}) {
   };
   const page = mountComponent(OperationsClient);
   mounted = page;
+  const workspace = () => {
+    const current = mounted;
+    mounted = page;
+    try { return elements(page.render(props)).find(({ type }) => type?.name === "Events").props; } finally { mounted = current; }
+  };
   const eventsNode = elements(page.render(props)).find(({ type }) => type?.name === "Events");
   assert.ok(eventsNode, "Shows workspace is rendered");
   mounted = mountComponent(eventsNode.type);
@@ -58,6 +64,7 @@ function addEventForm({ events = [], createImpl } = {}) {
     requests,
     opened,
     nodes: render,
+    workspace,
     fill: (label, value) => field(label).props.onChange({ target: { value } }),
     text: () => JSON.stringify(render().map(({ props: attrs }) => attrs?.children ?? attrs)),
     buttons: () => render().filter(({ type }) => type === "button").map(({ props: attrs }) => attrs),
@@ -112,6 +119,17 @@ test("the already-on-the-list notice and Add another sit on the existing show, n
     { form: false, cards: ["show-1"] });
   // The list on this page may be older than the saved show. Then the form still has to say it.
   assert.deepEqual(await repeated([show("show-0", "Early Fair")]), { form: true, cards: [] });
+});
+
+test("a save after a show was opened loads the new address in place instead of refreshing the old one", async () => {
+  const calls = [];
+  const location = { href: "https://example.test/operations?tab=events", pathname: "/operations", search: "?tab=events" };
+  const window = { location, history: { replaceState(_state, _title, url) { location.search = url.slice(url.indexOf("?")); location.href = `https://example.test${url}`; } } };
+  const form = addEventForm({ globals: { URL, window }, router: { refresh: () => calls.push("refresh"), replace: (path, options) => calls.push(`replace ${path} scroll ${options.scroll}`) } });
+  await form.workspace().create("/events", {});
+  form.workspace().openWorkspace("events", "show-1");
+  await form.workspace().create("/events", {});
+  assert.deepEqual(calls, ["refresh", "replace /operations?tab=events&event=show-1 scroll false"]);
 });
 
 test("Add another stays available when saving the copy fails", async () => {

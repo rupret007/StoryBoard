@@ -47,6 +47,11 @@ function replaceOpsWorkspaceUrl(tab: Tab, eventId?: string, focus?: OpsWorkspace
   window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 }
 
+/** The show the API returned instead of saving a second one with the same title and start. */
+function repeatedEventId(saved: unknown) {
+  return saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string" ? saved.id : null;
+}
+
 export function OperationsClient({ artistId, currentOperatorId, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
@@ -63,6 +68,12 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
     setFocus(nextFocus ?? null);
     replaceOpsWorkspaceUrl(nextTab, eventId, nextFocus);
   }
+  function refreshWorkspace() {
+    // Opening a tab or show changes the address without asking the server. A plain refresh then jumps to the top
+    // or reloads the page and drops what was typed, so load the new address in place.
+    if (tab === initialTab && focusEvent === focusEventId && focus === focusField) router.refresh();
+    else router.replace(`${window.location.pathname}${window.location.search}`, { scroll: false });
+  }
   async function create(path: string, json: unknown, method = "POST", signal?: AbortSignal) {
     if (!canManage) {
       const message = "Operations changes are disabled until BandDuder can verify member or owner access.";
@@ -72,7 +83,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
-      router.refresh();
+      refreshWorkspace();
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
@@ -85,7 +96,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
     {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
     {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
     {loadError || accessState === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => startWorkspaceRefresh(() => router.refresh())}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
+      <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => startWorkspaceRefresh(refreshWorkspace)}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
     {error ? <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</div> : null}
@@ -115,10 +126,10 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
-    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={refreshWorkspace} />}
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}-${focusEvent ?? ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} initialEventId={focusEvent} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
-    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => router.refresh()} />}
+    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={refreshWorkspace} />}
   </div>;
 }
 
@@ -161,10 +172,11 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
         type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD",
         ...(allowDuplicate ? { allowDuplicate: true } : {})
       });
-      if (saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string") {
-        setRepeat({ eventId: saved.id });
-        setCreatedEventId(saved.id);
-        openWorkspace("events", saved.id);
+      const repeatId = repeatedEventId(saved);
+      if (repeatId) {
+        setRepeat({ eventId: repeatId });
+        setCreatedEventId(repeatId);
+        openWorkspace("events", repeatId);
         return;
       }
       setRepeat(null);
@@ -180,7 +192,7 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
     await saveEvent(false);
   }
   const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
-    <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Opened the existing show. Add another only if you mean to keep a second copy.</p>
+    <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Add another only if you mean to keep a second copy.</p>
     <button type="button" disabled={busy} className="sb-btn-secondary mt-3 min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button>
   </div> : null;
   return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
