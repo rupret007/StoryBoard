@@ -27,7 +27,8 @@ test("Week saves only sourced per-account drafts and rejects stale campaign edit
   expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
   const baseTime = Date.now();
   async function show(id: string, days: number, locationName = "Friday Club", overlap = false) {
-    const payload = { title: "Friday Club", locationName, type: "gig", status: "confirmed",
+    // Same title and start is one show now. An overlap fixture needs its own title.
+    const payload = { title: overlap ? `${locationName} same night` : "Friday Club", locationName, type: "gig", status: "confirmed",
       startsAt: new Date(baseTime + days * 86400000).toISOString(), timezone: "America/Chicago" };
     let response = await post("/events", payload, id);
     if (overlap) {
