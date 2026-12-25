@@ -53,13 +53,17 @@ export function FeatureStories() {
                 <img
                   src={`/landing/${story.screenshotSlot}-desktop.png`}
                   alt={`${story.title} screenshot`}
-                  className="hidden w-full sm:block"
+                  width={1440}
+                  height={900}
+                  className="hidden h-auto w-full sm:block"
                   loading="lazy"
                 />
                 <img
                   src={`/landing/${story.screenshotSlot}-mobile.png`}
                   alt={`${story.title} on mobile`}
-                  className="w-full sm:hidden"
+                  width={390}
+                  height={844}
+                  className="h-auto w-full sm:hidden"
                   loading="lazy"
                 />
               </div>

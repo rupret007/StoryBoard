@@ -31,6 +31,7 @@ export default function LandingPage() {
     <div className="min-h-screen overflow-x-clip bg-[var(--canvas)]">
       <LandingHeader />
 
+      <main>
       {/* Hero */}
       <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-12 pt-12 sm:px-6 sm:pt-16 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:pb-16 lg:pt-24">
         <div className="min-w-0">
@@ -126,6 +127,7 @@ export default function LandingPage() {
           <WaitlistInlineForm />
         </div>
       </section>
+      </main>
 
       <LandingFooter />
     </div>
