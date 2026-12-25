@@ -232,7 +232,6 @@ export class BookingCampaignsService {
     actorLabel?: string | null,
     actorOperatorId?: string | null
   ) {
-    await this.profiles.assertReady(artistId);
     if (input.status && input.status !== BookingCampaignStatus.draft) {
       throw new BadRequestException("New campaigns must start as drafts");
     }
@@ -355,7 +354,6 @@ export class BookingCampaignsService {
     actorLabel?: string | null,
     actorOperatorId?: string | null
   ) {
-    await this.profiles.assertReady(artistId);
     return this.prisma.client.$transaction(async (tx) => {
       // Serialize recipient additions with approval preparation. Without a row
       // lock, two requests can both observe 24 recipients and create a 26th.

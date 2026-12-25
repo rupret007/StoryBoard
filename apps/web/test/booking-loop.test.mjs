@@ -91,7 +91,10 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
         serverApiFetch: async (path, init) => {
           assert.equal(init.artistId, artistId);
           if (path === "/document-templates?kind=pitch_first") return [template];
-          if (path === "/booking-profile") return { profile: null };
+          if (path === "/booking-profile") return {
+            profile: { homeCity: "Austin", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 400, bookingPitch: "A live set." },
+            ready: true, missing: []
+          };
           return [];
         }
       }

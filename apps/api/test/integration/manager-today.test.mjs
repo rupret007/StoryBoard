@@ -335,6 +335,34 @@ test("Today links to the missing advance, exact offer and due promotion step", a
   assert.deepEqual(ctx.sent, []);
 });
 
+test("Today does not offer Prepare until the booking facts are saved", async () => {
+  const ctx = await band("pitch-facts");
+  const artistId = ctx.artist.id;
+  await client.artistBookingProfile.update({
+    where: { artistId },
+    data: { homeCity: null, genres: [], targetCapacityMin: null, targetCapacityMax: null, bookingPitch: null }
+  });
+  const campaign = await ctx.campaigns.create(artistId, {
+    name: "First booking pitch",
+    subjectTemplate: "Hi {{contactName}}",
+    bodyTemplate: "{{bookingPitch}}",
+    defaultFollowUpDays: 7,
+    deliveryMode: "draft_only"
+  }, ctx.operator.email, ctx.operator.id);
+  await venue(ctx, campaign.id, "Example Hall", { status: "ready" });
+  const ready = (await ctx.today.candidates(artistId)).find((item) => item.kind === "campaign_ready");
+  assert.ok(ready, "a draft with a ready venue still appears on Today");
+  assert.equal(ready.action, undefined);
+  assert.match(ready.detail, /Save the home city, genre, venue size, and booking pitch/);
+  assert.deepEqual(bookingCopyLintViolations(`${ready.title} ${ready.detail}`), []);
+  await assert.rejects(
+    () => ctx.today.prepare(artistId, { type: "prepare_campaign", campaignId: campaign.id }, ctx.operator.email, ctx.operator.id),
+    (error) => error?.getStatus?.() === 400 && /booking profile/.test(error.message)
+  );
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+  assert.deepEqual(ctx.sent, []);
+});
+
 test("Today never offers a follow-up if the original envelope is empty", async () => {
   const ctx = await band("missing-pitch");
   const artistId = ctx.artist.id;

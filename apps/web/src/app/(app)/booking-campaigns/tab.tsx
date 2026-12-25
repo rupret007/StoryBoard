@@ -30,6 +30,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   let sprints: BookingMarketSprint[] = [];
   let pitchTemplates: DocumentTemplate[] | undefined;
   let previewValues: BookingTemplateValues | undefined;
+  let bookingProfile: BookingProfileResponse | null = null;
+  let profileLoadError = false;
   let artistId: string | null = null;
   let isOwner = false;
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
@@ -88,7 +90,9 @@ export default async function BookingCampaignsPage({ searchParams }: {
     if (contactRows.status === "fulfilled") contacts = contactRows.value;
     if (sprintRows.status === "fulfilled") sprints = sprintRows.value;
     if (templateResult.status === "fulfilled") pitchTemplates = templateResult.value.flat();
+    if (access.canManage && profileResult.status === "rejected") profileLoadError = true;
     if (profileResult.status === "fulfilled" && profileResult.value) {
+      bookingProfile = profileResult.value;
       const { profile } = profileResult.value;
       previewValues = {
         artistName: access.artistName,
@@ -165,6 +169,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
         isOwner={isOwner}
         pitchTemplates={pitchTemplates}
         previewValues={previewValues}
+        bookingProfile={bookingProfile}
+        profileLoadError={profileLoadError}
         initialCampaigns={campaigns}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}

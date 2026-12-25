@@ -36,6 +36,7 @@ import {
   TaskStatus
 } from "../generated/prisma/enums";
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
+import { bookingProfileReadiness } from "../booking/booking-profiles.service";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
 import { BookingNextActionsService, movesByOpportunity } from "../booking/booking-next-actions.service";
 import { OutcomeLearningService } from "../booking/outcome-learning.service";
@@ -122,7 +123,7 @@ export class ManagerTodayService {
     const bookingMoves = movesByOpportunity(offerViews);
     const calendarStart = new Date(`${today}T00:00:00Z`);
     const holdWindow = { gte: calendarStart, lte: new Date(+calendarStart + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
-    const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion] =
+    const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion, bookingProfile] =
       await Promise.all([
         approvalAttention ?? this.intelligence.getApprovalAttention(artistId),
         this.replyTriage.items(artistId),
@@ -205,8 +206,13 @@ export class ManagerTodayService {
         }),
         this.nextActions.list(artistId, now, offerViews),
         this.operations.eventReadinessList(artistId, MANAGER_TODAY_ADVANCE_DAYS, now, [BandEventStatus.confirmed]),
-        todayPromotionCandidates(db, artistId, zone, now)
+        todayPromotionCandidates(db, artistId, zone, now),
+        db.artistBookingProfile.findUnique({
+          where: { artistId },
+          select: { homeCity: true, genres: true, targetCapacityMin: true, targetCapacityMax: true, bookingPitch: true }
+        })
       ]);
+    const profileReady = bookingProfileReadiness(bookingProfile).ready;
 
     const candidates: ManagerTodayCandidate[] = [...todayAdvanceCandidates(advance, zone, now), ...promotion];
     if (attention.needsReconciliation > 0) {
@@ -341,14 +347,16 @@ export class ManagerTodayService {
     }
     for (const campaign of readyCampaigns) {
       const ready = campaign._count.recipients;
-      const oneClick = ready <= CAMPAIGN_BATCH_LIMIT;
+      const oneClick = profileReady && ready <= CAMPAIGN_BATCH_LIMIT;
       candidates.push({
         kind: "campaign_ready",
         key: `campaign_ready:${campaign.id}`,
         title: `Pitch ${plural(ready, "venue")}: ${campaign.name}`,
-        detail: oneClick
-          ? "Ready to pitch. Preparing puts the emails in Approvals; nothing sends."
-          : `More than ${CAMPAIGN_BATCH_LIMIT} venues are ready. Pick a batch on the campaign page.`,
+        detail: !profileReady
+          ? "Save the home city, genre, venue size, and booking pitch on Pitch campaigns, then prepare. Nothing sends."
+          : oneClick
+            ? "Ready to pitch. Preparing puts the emails in Approvals; nothing sends."
+            : `More than ${CAMPAIGN_BATCH_LIMIT} venues are ready. Pick a batch on the campaign page.`,
         href: "/booking-campaigns",
         count: ready,
         ...(oneClick

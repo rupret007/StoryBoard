@@ -20,6 +20,7 @@ import type {
   BookingCampaign,
   BookingMarketSprint,
   BookingCampaignRecipient,
+  BookingProfileResponse,
   BookingProspect,
   Contact,
   DocumentTemplate
@@ -57,14 +58,23 @@ const recipientStatusLabels: Record<BookingCampaignRecipient["status"], string> 
 
 const bookingProfileError = [
   /^Complete the booking profile before continuing: /,
-  "Open Band and complete your booking profile, then return to Pitch campaigns."
+  "Save your home city, genre, venue size, and booking pitch on this page, then request draft review."
 ] as const;
+
+const missingFactLabels: Record<string, string> = {
+  "home market": "your home city",
+  "at least one genre": "a genre",
+  "target capacity range": "minimum and maximum venue capacity",
+  "booking pitch": "a short booking pitch"
+};
 
 export function BookingCampaignsClient({
   artistId,
   isOwner,
   pitchTemplates,
   previewValues,
+  bookingProfile = null,
+  profileLoadError = false,
   initialCampaigns,
   qualifiedProspects,
   contacts,
@@ -80,6 +90,8 @@ export function BookingCampaignsClient({
   isOwner: boolean;
   pitchTemplates: DocumentTemplate[] | undefined;
   previewValues: BookingTemplateValues | undefined;
+  bookingProfile?: BookingProfileResponse | null;
+  profileLoadError?: boolean;
   initialCampaigns: BookingCampaign[];
   qualifiedProspects: BookingProspect[];
   contacts: Contact[];
@@ -92,6 +104,7 @@ export function BookingCampaignsClient({
   firstRunTemplate?: boolean;
 }) {
   const canManage = Boolean(artistId) && accessState === "manage" && campaignsLoaded && !loadError;
+  const profileReady = Boolean(bookingProfile?.ready) && !profileLoadError;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const router = useRouter();
   const [form, setForm] = useState({
@@ -250,18 +263,33 @@ export function BookingCampaignsClient({
     ? <PitchTemplates artistId={artistId} isOwner={isOwner} templates={pitchTemplates} previewValues={previewValues} firstRun={firstRunTemplate} />
     : null;
   if (firstRunTemplate) return <div className="space-y-4">{alerts}{templates}</div>;
+  const factsCard = canManage ? (
+    profileLoadError ? (
+      <SurfaceCard>
+        <p role="alert" className="text-sm">Could not load the booking facts for this band. Refresh the page before requesting draft review.</p>
+        <button type="button" className="sb-btn-secondary mt-3" onClick={() => router.refresh()}>Retry loading</button>
+      </SurfaceCard>
+    ) : !profileReady ? (
+      <BookingPitchFactsForm artistId={artistId} profile={bookingProfile} />
+    ) : null
+  ) : null;
   if (firstRunPitch && firstDraftSaved && campaignsLoaded) {
     return (
-      <SurfaceCard id="new-campaign" className="scroll-mt-20">
-        <p role="status" className="font-semibold">{savedFirstDraft ? "Your pitch draft is saved. Nothing has been sent." : "Your workspace already has a pitch draft."}</p>
-        <a href="/booking-campaigns" className="sb-btn-secondary mt-3">View pitch campaigns</a>
-      </SurfaceCard>
+      <div className="space-y-4">
+        {alerts}
+        {factsCard}
+        <SurfaceCard id="new-campaign" className="scroll-mt-20">
+          <p role="status" className="font-semibold">{savedFirstDraft ? "Your pitch draft is saved. Nothing has been sent." : "Your workspace already has a pitch draft."}</p>
+          <a href="/booking-campaigns" className="sb-btn-secondary mt-3">View pitch campaigns</a>
+        </SurfaceCard>
+      </div>
     );
   }
 
   return (
     <div className="min-w-0 space-y-6">
       {alerts}
+      {factsCard}
       {previews.length > 0 ? <SurfaceCard><div className="flex items-center gap-2"><MailCheck className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Personalized email preview</h2></div><p className="mt-1 text-xs text-[var(--text-muted)]">{previewDeliveryMode === "send_on_execution" ? "These messages are waiting in Approvals. Choose Approve and send to send the batch now, or Approve only and choose Carry out when ready." : "These messages are waiting in Approvals. Execution creates Gmail drafts only. If Approvals offers Approve and send, choosing it changes the batch to send email."}</p><div className="mt-4 space-y-3">{previews.map((preview) => <div key={preview.recipientId} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><p className="text-xs text-[var(--text-muted)]">To: {preview.to}</p><p className="mt-1 font-medium text-[var(--text-primary)]">{preview.subject}</p><pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-[var(--text-secondary)]">{preview.body}</pre><p className="mt-2 text-xs text-[var(--text-muted)]">Follow up: {(() => { const due = describeTaskDueDate(preview.followUpDueAt); return due ? `${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : "date unavailable"; })()}</p></div>)}</div><a className="sb-btn-secondary mt-4" href="/approvals"><CheckCircle2 className="h-4 w-4" />Open Approvals</a></SurfaceCard> : null}
 
       {!firstRunPitch && campaignsLoaded && initialCampaigns.length > 0 && (
@@ -280,6 +308,7 @@ export function BookingCampaignsClient({
               onAdd={addRecipient}
               onPrepare={prepare}
               onUpdateRecipient={updateRecipient}
+              profileReady={profileReady}
             />
           ))}
         </div>
@@ -343,7 +372,8 @@ function CampaignCard({
   accessState,
   onAdd,
   onPrepare,
-  onUpdateRecipient
+  onUpdateRecipient,
+  profileReady
 }: {
   artistId: string | null;
   campaign: BookingCampaign;
@@ -358,6 +388,7 @@ function CampaignCard({
     recipientId: string,
     json: Record<string, unknown>
   ) => Promise<void>;
+  profileReady: boolean;
 }) {
   const [prospectId, setProspectId] = useState("");
   const canManage = accessState === "manage";
@@ -365,8 +396,8 @@ function CampaignCard({
   const available = campaign.recipients.length >= 25
     ? []
     : qualifiedProspects.filter((prospect) => !campaign.recipients.some((recipient) => recipient.prospect.id === prospect.id));
-  const canPrepareInitial = canManage && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready");
-  const canPrepareReplacement = canManage && Boolean(campaign.approvalState?.canPrepareReplacement);
+  const canPrepareInitial = canManage && profileReady && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready");
+  const canPrepareReplacement = canManage && profileReady && Boolean(campaign.approvalState?.canPrepareReplacement);
   const sendRejected = campaign.approvalState?.lifecycleStage === "send_rejected";
   const replacementLabel = sendRejected ? "Prepare new approval" : "Prepare replacement approval";
   const requiresRepair = Boolean(campaign.approvalState?.requiresRepair);
@@ -390,6 +421,9 @@ function CampaignCard({
           ) : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a>
             : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}
         </div>
+        {!profileReady && canManage && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready") ? (
+          <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">Save the booking facts above, then request draft review. Nothing is sent.</p>
+        ) : null}
         {requiresRepair ? (
           <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
             <p>Something was already done for this batch. Check Gmail for sent messages or drafts. Add a task for any follow-up or booking record you need to update.</p>
@@ -510,4 +544,78 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
       : <button type="button" aria-label={`Record manual send for ${recipient.prospect.name}`} className="sb-btn-secondary max-w-full" onClick={() => setConfirmManual(true)}>Record manual send</button>)}
     {manualError && <p role="alert" className="text-sm text-[var(--danger)]">{manualError}</p>}
     {canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 min-w-0 max-w-full px-1! py-2 text-xs!" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {bandDayLabel(recipient.followUpDueAt.slice(0, 10))}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
+}
+
+function BookingPitchFactsForm({
+  artistId,
+  profile
+}: {
+  artistId: string | null;
+  profile: BookingProfileResponse | null;
+}) {
+  const router = useRouter();
+  const saved = profile?.profile;
+  const [homeCity, setHomeCity] = useState(saved?.homeCity ?? "");
+  const [genres, setGenres] = useState(saved?.genres.join(", ") ?? "");
+  const [targetCapacityMin, setTargetCapacityMin] = useState(saved?.targetCapacityMin?.toString() ?? "");
+  const [targetCapacityMax, setTargetCapacityMax] = useState(saved?.targetCapacityMax?.toString() ?? "");
+  const [bookingPitch, setBookingPitch] = useState(saved?.bookingPitch ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const missing = new Intl.ListFormat("en-US").format(
+    (profile?.missing ?? ["home market", "at least one genre", "target capacity range", "booking pitch"])
+      .map((item) => missingFactLabels[item] ?? item)
+  );
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!artistId || busy) return;
+    if (Boolean(targetCapacityMin) !== Boolean(targetCapacityMax)) {
+      setError("Enter both venue capacities or leave both blank.");
+      return;
+    }
+    if (Number(targetCapacityMin) > Number(targetCapacityMax)) {
+      setError("The maximum venue capacity must be at least the minimum.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await scopedApiFetch(artistId)<BookingProfileResponse>("/booking-profile", {
+        method: "PUT",
+        json: {
+          homeCity: homeCity.trim() || null,
+          genres: genres.split(",").map((genre) => genre.trim()).filter(Boolean),
+          targetCapacityMin: targetCapacityMin ? Number(targetCapacityMin) : null,
+          targetCapacityMax: targetCapacityMax ? Number(targetCapacityMax) : null,
+          bookingPitch: bookingPitch.trim() || null
+        }
+      });
+      router.refresh();
+    } catch (caught) {
+      setError(operatorActionErrorMessage(caught, "Could not save those booking facts. Check the fields, then try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SurfaceCard id="pitch-booking-facts" className="scroll-mt-20">
+      <h2 className="text-lg font-semibold">Save the booking facts for this pitch</h2>
+      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        Add {missing} here. You can save the pitch draft first. Requesting review still waits for these facts. Nothing is sent.
+      </p>
+      <form className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" onSubmit={(event) => void save(event)}>
+        <label className="block min-w-0"><span className="sb-label">Home city</span><input required className="sb-input mt-1.5 min-w-0" value={homeCity} onChange={(event) => setHomeCity(event.target.value)} /></label>
+        <label className="block min-w-0"><span className="sb-label">Genres (comma separated)</span><input required className="sb-input mt-1.5 min-w-0" value={genres} onChange={(event) => setGenres(event.target.value)} placeholder="Indie rock, folk" /></label>
+        <label className="block min-w-0"><span className="sb-label">Venue capacity minimum</span><input required min="1" max="1000000" type="number" className="sb-input mt-1.5 min-w-0" value={targetCapacityMin} onChange={(event) => setTargetCapacityMin(event.target.value)} /></label>
+        <label className="block min-w-0"><span className="sb-label">Venue capacity maximum</span><input required min="1" max="1000000" type="number" className="sb-input mt-1.5 min-w-0" value={targetCapacityMax} onChange={(event) => setTargetCapacityMax(event.target.value)} /></label>
+        <label className="block min-w-0 md:col-span-2"><span className="sb-label">Short booking pitch</span><textarea required maxLength={4000} className="sb-input mt-1.5 min-h-24" value={bookingPitch} onChange={(event) => setBookingPitch(event.target.value)} placeholder="What do you sound like, and who comes to your shows?" /></label>
+        <div className="md:col-span-2">
+          <button className="sb-btn-primary" disabled={busy} type="submit">{busy ? "Saving..." : "Save booking facts"}</button>
+        </div>
+      </form>
+      {error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
+    </SurfaceCard>
+  );
 }

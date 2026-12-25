@@ -27,6 +27,7 @@ function campaignClient(respond) {
   mounted = mountComponent(BookingCampaignsClient);
   const defaults = {
     artistId: "example-band", accessState: "manage", campaignsLoaded: true, loadError: null,
+    bookingProfile: { profile: { genres: ["rock"] }, ready: true, missing: [] },
     initialCampaigns: [], qualifiedProspects: [], contacts: [], sprints: []
   };
   return (props = {}) => mounted.render({ ...defaults, ...props });
