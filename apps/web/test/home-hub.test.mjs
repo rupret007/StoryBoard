@@ -319,14 +319,18 @@ test("Bandmate gig view puts load-in and setlist first and marks missing values"
   assert.ok(missing.showHref);
 
   const empty = helpers.projectBandmateGig({ artistId: "band-a", state: "empty", generatedAt: chicagoShow.generatedAt, show: null }, "band-a");
-  assert.match(bandmateText(helpers.BandmateGigView({ model: empty, stale: false, offline: false })), /No upcoming show/);
+  // Home reads confirmed gigs only, so an unconfirmed date may exist. Never say none is recorded.
+  const emptyText = bandmateText(helpers.BandmateGigView({ model: empty, stale: false, offline: false }));
+  assert.match(emptyText, /No confirmed show coming up/);
+  assert.match(emptyText, /Shows lists any dates still being worked out/);
+  assert.doesNotMatch(emptyText, /No upcoming show|recorded for this band/);
   const failed = helpers.projectBandmateGig({ artistId: "band-a", state: "unavailable", generatedAt: null, show: null }, "band-a");
   const failedText = bandmateText(helpers.BandmateGigView({ model: failed, stale: false, offline: false }));
   assert.match(failedText, /could not be loaded/);
-  assert.doesNotMatch(failedText, /No upcoming show/);
+  assert.doesNotMatch(failedText, /No (?:upcoming|confirmed) show/);
   const offlineMissing = bandmateText(helpers.BandmateGigView({ model: failed, stale: true, offline: true }));
   assert.match(offlineMissing, /could not be loaded/);
-  assert.doesNotMatch(offlineMissing, /Showing saved show details|This copy may be stale|No upcoming show/);
+  assert.doesNotMatch(offlineMissing, /Showing saved show details|This copy may be stale|No (?:upcoming|confirmed) show/);
 });
 
 test("Bandmate links stay on authorized in-band records and drop foreign cache", () => {
@@ -387,7 +391,7 @@ test("stale offline copies stay labeled and Home still uses one selected-band ag
   assert.match(text, /This copy may be stale/);
   assert.match(text, /Metro Chicago/);
   assert.match(text, /Friday set/);
-  assert.doesNotMatch(text, /No upcoming show|could not be loaded/);
+  assert.doesNotMatch(text, /No (?:upcoming|confirmed) show|could not be loaded/);
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   const gig = readFileSync(new URL("../src/app/(app)/dashboard/bandmate-quick-start.tsx", import.meta.url), "utf8");
   const hub = readFileSync(new URL("../src/app/(app)/dashboard/home-hub.tsx", import.meta.url), "utf8");
@@ -480,7 +484,7 @@ test("Bandmate Home uses the selected-band in-memory copy when the live snapshot
   assert.match(rendered, /Friday set/);
   assert.match(rendered, /You are offline/);
   assert.match(rendered, /This copy may be stale/);
-  assert.doesNotMatch(rendered, /FULL HOME|Private door split|No upcoming show|Foreign Hall|Foreign set/);
+  assert.doesNotMatch(rendered, /FULL HOME|Private door split|No (?:upcoming|confirmed) show|Foreign Hall|Foreign set/);
   helpers.writeBandmateMode("op-1", "band-a", "full");
   const full = helpers.BandmateHome({
     operatorId: "op-1",

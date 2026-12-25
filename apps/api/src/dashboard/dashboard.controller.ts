@@ -32,7 +32,7 @@ export class DashboardController {
       req.storyboardSession ?? null,
       artistHeader
     );
-    return dashboardMetrics(this.prisma.client, artistId, new Date(), this.intelligence.getApprovalAttention(artistId)).stats;
+    return dashboardMetrics(this.prisma.client, artistId, new Date(), this.intelligence.getApprovalAttention(artistId, { operatorId: operator.id })).stats;
   }
 
   @Get("home")
@@ -69,6 +69,6 @@ export class DashboardController {
       artistHeader
     );
     await this.membership.assertMembership(operator.id, artistId);
-    return this.intelligence.getInsights(artistId);
+    return this.intelligence.getInsights(artistId, { operatorId: operator.id });
   }
 }

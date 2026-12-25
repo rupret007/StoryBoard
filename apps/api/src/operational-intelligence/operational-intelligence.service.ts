@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { bookingHealthLabel, type BookingHealthLabel } from "@storyboard/shared";
-import { readApprovalAttention, type ApprovalAttention } from "./approval-attention";
+import { approvalsReadableBy, readApprovalAttention, type ApprovalAttention, type ApprovalReader } from "./approval-attention";
 export type { ApprovalAttention } from "./approval-attention";
 import { ApprovalStatus, BookingStage, TaskStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
@@ -88,8 +88,17 @@ export class OperationalIntelligenceService {
     private readonly config: ConfigService
   ) {}
 
-  async getApprovalAttention(artistId: string): Promise<ApprovalAttention> {
-    return readApprovalAttention(this.prisma.client, artistId);
+  async getApprovalAttention(artistId: string, reader?: ApprovalReader): Promise<ApprovalAttention> {
+    return readApprovalAttention(this.prisma.client, artistId, await this.readerRole(artistId, reader));
+  }
+
+  private async readerRole(artistId: string, reader: ApprovalReader = {}) {
+    if (reader.role || !reader.operatorId) return reader.role ?? null;
+    const membership = await this.prisma.client.artistMembership.findUnique({
+      where: { operatorId_artistId: { operatorId: reader.operatorId, artistId } },
+      select: { role: true }
+    });
+    return membership?.role ?? null;
   }
 
   async runUrgentTelegramScan(telegram: WorkflowTelegramService, artistId?: string): Promise<{
@@ -199,11 +208,12 @@ export class OperationalIntelligenceService {
     return { artists: artists.length, sends };
   }
 
-  private async agedPendingApprovals(artistId: string, minAgeDays: number) {
+  private async agedPendingApprovals(artistId: string, minAgeDays: number, role?: string | null) {
     const cutoff = new Date(Date.now() - minAgeDays * 86400000);
     return this.prisma.client.approvalRequest.findMany({
       where: {
         artistId,
+        ...approvalsReadableBy(role),
         status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] },
         createdAt: { lt: cutoff }
       },
@@ -214,7 +224,8 @@ export class OperationalIntelligenceService {
   /**
    * Booking health score: start at 100, subtract weighted impact per factor (documented).
    */
-  async getInsights(artistId: string, attention?: Promise<ApprovalAttention>): Promise<DashboardInsights> {
+  async getInsights(artistId: string, reader?: ApprovalReader, attention?: Promise<ApprovalAttention>): Promise<DashboardInsights> {
+    const role = await this.readerRole(artistId, reader);
     const globalStale =
       this.config.get<number>("WORKFLOW_STALE_FOLLOWUP_DAYS") ?? 7;
     const artist = await this.prisma.client.artist.findUnique({
@@ -255,8 +266,8 @@ export class OperationalIntelligenceService {
       }),
       this.tasks.overdueByDueDate(artistId, grace),
       this.tasks.followUpsOlderThan(artistId, staleDays),
-      attention ?? this.getApprovalAttention(artistId),
-      this.agedPendingApprovals(artistId, urgentAgeDays),
+      attention ?? this.getApprovalAttention(artistId, { role }),
+      this.agedPendingApprovals(artistId, urgentAgeDays, role),
       this.prisma.client.task.findMany({
         where: { artistId, status: { not: TaskStatus.done } }
       }),

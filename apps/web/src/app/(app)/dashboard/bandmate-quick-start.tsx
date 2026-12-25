@@ -299,7 +299,7 @@ export function projectBandmateGig(snapshot: BandmateShowSnapshot | null | undef
 function emptyModel(state: "empty" | "unavailable", generatedAt: string | null = null): BandmateGigModel {
   return {
     state,
-    title: state === "empty" ? "No upcoming show" : "Show details unavailable",
+    title: state === "empty" ? "No confirmed show coming up" : "Show details unavailable",
     venue: "Venue not recorded",
     date: "Date not recorded",
     loadIn: "Load-in unconfirmed",
@@ -522,7 +522,7 @@ export function BandmateGigView({
           </p>
         ) : null}
         {model.state === "empty" ? (
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">No upcoming show is recorded for this band.</p>
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">Shows lists any dates still being worked out.</p>
         ) : null}
         {model.state === "ready" ? (
           <dl className="mt-2 grid min-w-0 gap-3">

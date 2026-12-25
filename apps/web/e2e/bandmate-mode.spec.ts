@@ -246,7 +246,7 @@ test("Bandmate mode marks empty, missing, error, offline and denied states", asy
   const emptyId = await createBand(page, sourceArtistId, `Bandmate Empty ${Date.now()}`);
   await page.goto("/dashboard");
   await openBandmateMode(page);
-  await expect(page.getByTestId("bandmate-gig-view")).toContainText("No upcoming show");
+  await expect(page.getByTestId("bandmate-gig-view")).toContainText("No confirmed show coming up");
   await expect(page.getByTestId("bandmate-load-in")).toHaveCount(0);
   await capture(page, "bandmate-mode-empty.png");
 
@@ -285,7 +285,7 @@ test("Bandmate mode marks empty, missing, error, offline and denied states", asy
   await expect(page.getByTestId("bandmate-setlist")).toContainText("Offline set");
   await expect(page.getByTestId("bandmate-gig-view").getByRole("status")).toContainText("You are offline");
   await expect(page.getByTestId("bandmate-gig-view").getByRole("status")).toContainText("This copy may be stale");
-  await expect(page.getByTestId("bandmate-gig-view")).not.toContainText("No upcoming show");
+  await expect(page.getByTestId("bandmate-gig-view")).not.toContainText("No confirmed show coming up");
   await capture(page, "bandmate-mode-offline.png");
   await context.setOffline(false);
 
@@ -476,7 +476,7 @@ test("switching bands clears the previous gig cache and toggling mode leaves per
   await expect(page.getByText("A set")).toHaveCount(0);
   await expect(page.getByText("A Hall")).toHaveCount(0);
   await openBandmateMode(page);
-  await expect(page.getByTestId("bandmate-gig-view")).toContainText("No upcoming show");
+  await expect(page.getByTestId("bandmate-gig-view")).toContainText("No confirmed show coming up");
   await page.getByTestId("bandmate-mode-toggle").click();
   const after = await (await page.request.get(`${api}/auth/me`)).json();
   expect(after.memberships.find((row: { artistId: string }) => row.artistId === bandA)?.role).toBe(roleBefore);
