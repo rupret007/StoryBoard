@@ -16,6 +16,7 @@ import { renderTextPdf } from "./simple-pdf";
 import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, openRehearsalSlots, rehearsalCandidates, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot, type RehearsalSuggestionQuery } from "./rehearsal-schedule";
 import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
+import { inactivePeopleWhenNoneActive } from "./inactive-people";
 import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "./show-advance";
@@ -353,7 +354,7 @@ export class OperationsService {
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true } })
     ]);
     if (!event) throw new NotFoundException("Event not found");
-    return deterministicShowReadiness(event, members, now);
+    return deterministicShowReadiness(event, members, now, await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length));
   }
   async eventDayOf(artistId: string, id: string, now = new Date()) {
     const [event, members] = await Promise.all([
@@ -361,7 +362,7 @@ export class OperationsService {
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true, email: true, roles: true, instruments: true, active: true } })
     ]);
     if (!event) throw new NotFoundException("Event not found");
-    const readiness = deterministicShowReadiness(event, members, now);
+    const readiness = deterministicShowReadiness(event, members, now, await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length));
     const { approvals, ...eventView } = event;
     const [conflicts] = await this.conflictsForEvents(artistId, [event]);
     return {
@@ -383,7 +384,8 @@ export class OperationsService {
       this.prisma.client.bandEvent.findMany({ where: { artistId, type: "gig", status: { in: statuses }, OR: [{ startsAt: { gte: now, lte: through } }, { status: "confirmed", startsAt: null }] }, include: eventDetailInclude(artistId), orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }], take: 50 }),
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true } })
     ]);
-    return events.map((event) => ({ ...deterministicShowReadiness(event, members, now), timezone: event.timezone }));
+    const inactive = await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length);
+    return events.map((event) => ({ ...deterministicShowReadiness(event, members, now, inactive), timezone: event.timezone }));
   }
   private async rehearsalConflicts(artistId: string, slots: { id?: string; startsAt: Date; endsAt: Date | null; timezone: string | null }[], options?: { activeOnly: boolean }) {
     if (!slots.length) return [];

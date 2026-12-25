@@ -72,7 +72,7 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
   return "low";
 }
 
-export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date()): ShowReadiness {
+export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
   const daysUntil = event.startsAt ? Math.ceil((event.startsAt.getTime() - now.getTime()) / DAY_MS) : null;
   const gaps: ShowReadinessGap[] = [];
   const addGap = (gap: Omit<ShowReadinessGap, "severity"> & { severity?: "low" | "med" | "high" }) => gaps.push({ ...gap, severity: gap.severity ?? severity(daysUntil) });
@@ -90,7 +90,8 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
     }, 0);
     peopleScore = Math.round((points / activeMembers.length) * 25);
   }
-  if (!activeMembers.length) addGap({ code: "no_active_lineup", category: "people", severity: "high", title: "Lineup missing", detail: "No active band members are recorded for availability planning.", nextAction: "Add the performing lineup in Manager before confirming readiness.", evidenceIds: [event.id] });
+  if (!activeMembers.length && inactivePeople) addGap({ code: "lineup_all_inactive", category: "people", severity: "high", title: "Everyone is inactive", detail: "Every person recorded for this band is inactive, so availability cannot be planned.", nextAction: "Open Band profile and tap Reactivate for each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
+  else if (!activeMembers.length) addGap({ code: "no_active_lineup", category: "people", severity: "high", title: "No people recorded", detail: "Nobody who plays in this band is recorded yet, so availability cannot be planned.", nextAction: "Open Band profile and add each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
   if (unavailable.length) addGap({ code: "member_unavailable", category: "people", severity: "high", title: "Availability conflict", detail: `${unavailable.length} active member${unavailable.length === 1 ? " is" : "s are"} unavailable.`, nextAction: "Resolve the lineup conflict or record a replacement before treating the show as ready.", evidenceIds: unique([event.id, ...unavailable.flatMap((member) => responseByMember.get(member.id) ? [responseByMember.get(member.id)!.id, member.id] : [member.id])]) });
   if (unknown.length || tentative.length) addGap({ code: "availability_unresolved", category: "people", title: "Availability unresolved", detail: `${unknown.length + tentative.length} active member response${unknown.length + tentative.length === 1 ? " is" : "s are"} unknown or tentative.`, nextAction: "Collect a clear availability response from every active performer.", evidenceIds: unique([event.id, ...unknown.map((member) => member.id), ...tentative.map((member) => member.id)]) });
   categories.push({ category: "people", score: peopleScore, maxScore: 25, detail: `${activeMembers.length - unknown.length - tentative.length - unavailable.length}/${activeMembers.length} active members are recorded available.` });

@@ -55,6 +55,24 @@ test("event readiness next action points at the existing attach or duration surf
   assert.equal(deposit?.focus, "money");
 });
 
+test("a missing lineup sends the band to Band profile to add people", () => {
+  const empty = shared.eventReadinessNextAction("event-a", [
+    { code: "no_active_lineup", nextAction: "Open Band profile and add each person who plays. Then come back to Shows to record who is available." }
+  ]);
+  assert.equal(empty?.href, "/band");
+  assert.equal(empty?.tab, undefined);
+  assert.doesNotMatch(empty?.nextAction ?? "", /lineup in Manager/i);
+  assert.match(empty?.nextAction ?? "", /Band profile/);
+});
+
+test("an all-inactive lineup also opens Band profile and offers to reactivate", () => {
+  const gap = shared.eventReadinessNextAction("event-a", [
+    { code: "lineup_all_inactive", nextAction: "Open Band profile and tap Reactivate for each person who plays." }
+  ]);
+  assert.equal(gap?.href, "/band");
+  assert.equal(shared.showControlActionLabel("lineup_all_inactive"), "Reactivate on Band profile");
+});
+
 test("invoice payment next action refuses voided rows and uses recorded balance", () => {
   const voided = shared.invoicePaymentNextAction({
     id: "inv-a",
