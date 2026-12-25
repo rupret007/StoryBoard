@@ -3,6 +3,7 @@ import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import type { RequestOperator } from "../auth/request-operator";
+import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { WeeklySummaryService } from "./weekly-summary.service";
 
@@ -11,7 +12,8 @@ import { WeeklySummaryService } from "./weekly-summary.service";
 export class WeeklySummaryController {
   constructor(
     private readonly summary: WeeklySummaryService,
-    private readonly membership: MembershipService
+    private readonly membership: MembershipService,
+    private readonly roles: RolePolicyService
   ) {}
 
   @Get()
@@ -25,6 +27,6 @@ export class WeeklySummaryController {
       req.storyboardSession ?? null,
       artistHeader
     );
-    return this.summary.build(artistId);
+    return this.summary.build(artistId, new Date(), await this.roles.getRole(operator.id, artistId));
   }
 }

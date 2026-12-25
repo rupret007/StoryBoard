@@ -1554,6 +1554,12 @@ export class ApprovalsService {
       observedAt,
       excludeSocialPostBatch
     );
+    // Named, not listed: other screens may mention a post this person cannot open here.
+    const waitingForAdmin = excludeSocialPostBatch
+      ? await this.prisma.client.approvalRequest.count({
+        where: { artistId, actionType: "social_post_batch", status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } }
+      })
+      : 0;
     const capabilities =
       isOwner || !canMutate
         ? operatorCapabilities
@@ -1661,6 +1667,7 @@ export class ApprovalsService {
       observedAt: observedAt.toISOString(),
       capabilities,
       counts: completeCounts,
+      waitingForAdmin,
       pendingDecision: rankedPending,
       readyToExecute,
       executionInProgress,

@@ -43,6 +43,7 @@ import {
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
 import type { Prisma } from "../generated/prisma/client";
+import { approvalsReadableBy } from "../operational-intelligence/approval-attention";
 import { PrismaService } from "../prisma/prisma.service";
 import { ManagerTodayService } from "./manager-today.service";
 
@@ -114,7 +115,8 @@ export class ManagerDigestService {
         select: { title: true, hideUntil: true }
       }),
       this.weekly(artistId, now, {
-        canEmailDraft: viewer?.role === ArtistMembershipRole.owner
+        canEmailDraft: viewer?.role === ArtistMembershipRole.owner,
+        role: viewer?.role
       })
     ]);
     const zone = zoneOr(settings?.timezone, "UTC");
@@ -151,7 +153,7 @@ export class ManagerDigestService {
   async weekly(
     artistId: string,
     now = new Date(),
-    options: { canEmailDraft?: boolean; todayItems?: WeeklyManagerReport["needsYou"] } = {}
+    options: { canEmailDraft?: boolean; role?: string | undefined; todayItems?: WeeklyManagerReport["needsYou"] } = {}
   ): Promise<WeeklyManagerReport> {
     const db = this.prisma.client;
     const [artist, settings] = await Promise.all([
@@ -161,6 +163,9 @@ export class ManagerDigestService {
     const zone = zoneOr(settings?.timezone, "UTC");
     const { weekStart, weekEnd, since, until, upcomingUntil } = weeklyReportWindow(now, zone);
     const duringWeek = { gte: since, lt: until };
+    const waitingWhere = {
+      artistId, ...approvalsReadableBy(options.role), status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
+    } satisfies Prisma.ApprovalRequestWhereInput;
     const counts = emptyWeeklyReportCounts();
     const recipientScope = { campaign: { artistId }, prospect: { artistId } };
     const pitchesWhere = {
@@ -258,7 +263,7 @@ export class ManagerDigestService {
         select: { id: true, title: true, payload: true, createdAt: true }
       }),
       db.approvalRequest.findMany({
-        where: { artistId, status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } },
+        where: waitingWhere,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
         select: { id: true, title: true }
@@ -417,9 +422,7 @@ export class ManagerDigestService {
     }));
     counts.approvalsWaiting = waitingLinks.length < WEEKLY_REPORT_LIST_LIMIT
       ? waitingLinks.length
-      : await db.approvalRequest.count({
-        where: { artistId, status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } }
-      });
+      : await db.approvalRequest.count({ where: waitingWhere });
 
     const upcomingAdvance: WeeklyReportLink[] = [];
     for (const show of upcomingShows) {

@@ -923,8 +923,9 @@ export class AskStoryBoardService {
       `${row.subject ?? "Booking reply"} · ${day}${row.intent ? ` · ${row.intent.replaceAll("_", " ")}` : ""}`, { type: "reply", date: day, intent: row.intent });
   }
 
-  private approvalEvidence(row: { id: string; title: string; status: string }) {
-    return evidence(row.id, row.title, `/approvals#approval-${idPath(row.id)}`, `${row.title} · ${row.status}`, { type: "approval", status: row.status });
+  private approvalEvidence(row: { id: string; title: string; status: string; actionType?: string }) {
+    const who = row.actionType === "social_post_batch" ? " · an Admin approves social posts" : "";
+    return evidence(row.id, row.title, `/approvals#approval-${idPath(row.id)}`, `${row.title} · ${row.status}${who}`, { type: "approval", status: row.status });
   }
 
   private taskEvidence(row: { id: string; title: string; status: string; dueAt: Date | null }) {
@@ -1058,7 +1059,7 @@ export class AskStoryBoardService {
       bookings || !any ? this.opportunities(artistId, search, undefined, holdsOnly) : [],
       bookings || !any ? venueTimeZone(db, artistId) : "UTC",
       approvals || !any ? db.approvalRequest.findMany({ where: { artistId, status: { in: [...PENDING_APPROVALS] }, ...labelFilter },
-        select: { id: true, title: true, status: true }, orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
+        select: { id: true, title: true, status: true, actionType: true }, orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
       tasks || !any ? db.task.findMany({ where: { artistId, status: { not: "done" }, ...labelFilter },
         select: { id: true, title: true, status: true, dueAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: any ? LIST_LIMIT + 1 : 2 }) : [],
       deals || !any ? db.dealOffer.findMany({ where: { artistId, status: { in: ["proposed", "negotiating", "accepted"] }, ...labelFilter },

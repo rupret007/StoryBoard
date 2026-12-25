@@ -10,6 +10,7 @@ import type {
   BookingOpportunity,
   Task
 } from "../generated/prisma/client";
+import { approvalsReadableBy } from "../operational-intelligence/approval-attention";
 import { BookingStage, TaskStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { projectAuditEventsForRead } from "../audit-events/audit-event-projection";
@@ -18,7 +19,7 @@ import { projectAuditEventsForRead } from "../audit-events/audit-event-projectio
 export class WeeklySummaryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async build(artistId: string, now = new Date()) {
+  async build(artistId: string, now = new Date(), role?: string | null) {
     const [opportunities, tasks, approvals, audit, commands] = await Promise.all([
       this.prisma.client.bookingOpportunity.findMany({ where: { artistId } }),
       this.prisma.client.task.findMany({
@@ -26,7 +27,7 @@ export class WeeklySummaryService {
         include: { opportunity: true }
       }),
       this.prisma.client.approvalRequest.findMany({
-        where: { artistId },
+        where: { artistId, ...approvalsReadableBy(role) },
         include: {
           reconciliations: {
             select: { outcome: true, createdAt: true }

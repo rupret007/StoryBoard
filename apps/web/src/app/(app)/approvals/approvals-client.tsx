@@ -247,11 +247,17 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
+  const forAdmin = queue.waitingForAdmin ?? 0;
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
+      {forAdmin > 0 ? (
+        <p className="text-sm text-[var(--text-secondary)]">
+          {`${forAdmin} social ${forAdmin === 1 ? "post is" : "posts are"} waiting for an Admin. Only an Admin can approve social posts.`}
+        </p>
+      ) : null}
       {sendResults}
 
       <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">

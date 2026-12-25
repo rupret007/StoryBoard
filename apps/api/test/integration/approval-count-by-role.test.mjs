@@ -26,6 +26,10 @@ const { ManagerTodayFeedbackService } = await load("manager-today/manager-today-
 const { ManagerTodayController } = await load("manager-today/manager-today.controller");
 const { DashboardHomeService } = await load("dashboard/dashboard-home.service");
 const { DashboardController } = await load("dashboard/dashboard.controller");
+const { ManagerDigestService } = await load("manager-today/manager-digest.service");
+const { WeeklySummaryService } = await load("summary/weekly-summary.service");
+const { WeeklySummaryController } = await load("summary/weekly-summary.controller");
+const { AskStoryBoardService } = await load("manager/ask-storyboard.service");
 const { mockAdapters } = await load("integrations/adapters/mock/mock-adapters");
 
 const DAY = 86_400_000;
@@ -50,7 +54,9 @@ const roles = new RolePolicyService(prisma);
 const auth = new AuthService(config, prisma, null);
 const home = new DashboardHomeService(prisma, intelligence, today, {}, {}, {}, {});
 const dashboard = new DashboardController(prisma, membership, intelligence, roles, home);
-const todayController = new ManagerTodayController(today, membership, roles, new ManagerTodayFeedbackService(prisma, audit, today), {});
+const todayController = new ManagerTodayController(today, membership, roles, new ManagerTodayFeedbackService(prisma, audit, today), new ManagerDigestService(prisma, today));
+const summary = new WeeklySummaryController(new WeeklySummaryService(prisma), membership, roles);
+const ask = new AskStoryBoardService(prisma, audit, { answerRecordedQuestion: async () => null }, {}, {});
 
 const made = { artists: [], operators: [] };
 after(async () => {
@@ -79,12 +85,14 @@ const approval = (artistId, actionType, data) =>
 
 /** Everything the app tells one person about approvals, read the way each screen reads it. */
 async function told(artistId, who, role) {
-  const [shell, stats, insights, homePage, todayPage, queue] = await Promise.all([
+  const [shell, stats, insights, homePage, todayPage, digest, weekly, queue] = await Promise.all([
     auth.shell(who, artistId, role),
     dashboard.stats(who, {}, artistId),
     dashboard.insights(who, {}, artistId),
     dashboard.home(who, {}, artistId),
     todayController.list(who, {}, artistId),
+    todayController.digest(who, {}, artistId),
+    summary.get(who, {}, artistId),
     approvals.workQueue(artistId, true, {}, role === "owner")
   ]);
   const numbers = (row) => ({
@@ -98,11 +106,17 @@ async function told(artistId, who, role) {
     badge: numbers(shell.approvalAttention),
     stats: numbers(stats.approvalAttention),
     homeStats: numbers(homePage.stats.approvalAttention),
+    weekly: numbers(weekly.approvalWorkQueue.counts),
+    weeklyTitles: weekly.pendingApprovals.map((row) => row.title),
+    digestCount: digest.weekly.counts.approvalsWaiting,
+    digestTitles: digest.weekly.lists.approvalsWaiting.map((row) => row.title),
+    digestToday: approvalItems(digest.needsYou),
     today: approvalItems(todayPage),
     homeToday: approvalItems(homePage.today),
-    advice: homePage.summary.recommendations.filter((line) => /approv/i.test(line)),
+    advice: homePage.summary.recommendations.concat(weekly.recommendations).filter((line) => /approv/i.test(line)),
     actions: insights.priorityActions.concat(homePage.insights.priorityActions).filter((action) => /approv/i.test(action.id)).map((action) => action.id),
-    aged: insights.signals.pendingApprovalAgingCount
+    aged: insights.signals.pendingApprovalAgingCount,
+    waitingForAdmin: queue.waitingForAdmin
   };
 }
 
@@ -118,14 +132,16 @@ test("a manager is told about no social post approvals, because Approvals keeps 
   const none = { pendingDecision: 0, readyToExecute: 0, needsReconciliation: 0, attentionTotal: 0 };
   const manages = await told(artistId, manager, "member");
   assert.deepEqual(manages, {
-    queue: none, badge: none, stats: none, homeStats: none,
-    today: [], homeToday: [], advice: [], actions: [], aged: 0
+    queue: none, badge: none, stats: none, homeStats: none, weekly: none, weeklyTitles: [],
+    digestCount: 0, digestTitles: [], digestToday: [],
+    today: [], homeToday: [], advice: [], actions: [], aged: 0, waitingForAdmin: 1
   });
 
   const all = { pendingDecision: 1, readyToExecute: 1, needsReconciliation: 1, attentionTotal: 3 };
   const leads = await told(artistId, owner, "owner");
-  assert.deepEqual([leads.queue, leads.badge, leads.stats, leads.homeStats], [all, all, all, all]);
-  assert.equal(leads.aged, 1);
+  assert.deepEqual([leads.queue, leads.badge, leads.stats, leads.homeStats, leads.weekly], [all, all, all, all, all]);
+  assert.deepEqual([leads.digestCount, leads.digestTitles, leads.weeklyTitles], [1, ["Example social_post_batch"], ["Example social_post_batch"]]);
+  assert.deepEqual([leads.aged, leads.waitingForAdmin], [1, 0]);
   assert.ok(leads.today.some(([kind, count]) => kind === "approval_decisions" && count === 1));
 });
 
@@ -141,9 +157,20 @@ test("a manager still counts the approvals they can decide, and another band's s
 
   const counts = { pendingDecision: 1, readyToExecute: 1, needsReconciliation: 1, attentionTotal: 3 };
   const seen = await told(artistId, manager, "member");
-  assert.deepEqual([seen.queue, seen.badge, seen.stats, seen.homeStats], [counts, counts, counts, counts]);
-  assert.equal(seen.aged, 1);
+  assert.deepEqual([seen.queue, seen.badge, seen.stats, seen.homeStats, seen.weekly], [counts, counts, counts, counts, counts]);
+  assert.deepEqual([seen.digestCount, seen.digestTitles, seen.weeklyTitles], [1, ["Example outbound_email_batch"], ["Example outbound_email_batch"]]);
+  assert.deepEqual([seen.aged, seen.waitingForAdmin], [1, 1]);
   assert.ok(seen.today.some(([kind, count]) => kind === "approval_decisions" && count === 1));
+});
+
+test("Ask names an Admin as the person who approves a social post", async () => {
+  const artistId = await band();
+  const manager = await person(artistId, "member");
+  await approval(artistId, "social_post_batch", { status: "pending", title: "Friday flyer" });
+  await approval(artistId, "outbound_email_batch", { status: "pending", title: "Example Hall pitch" });
+  const { answer } = await ask.ask(artistId, manager, "Which approvals are waiting?");
+  assert.match(answer, /Friday flyer · pending · an Admin approves social posts/);
+  assert.match(answer, /Example Hall pitch · pending(?! · an Admin)/);
 });
 
 test("the band-wide count used for the band's own alerts still includes social posts", async () => {

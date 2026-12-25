@@ -98,6 +98,16 @@ test("a confirmed Calendar draft exposes the reviewed venue and schedule beside 
   assert.deepEqual(calls, []);
 });
 
+test("a manager with nothing to decide still reads that a social post waits for an Admin", () => {
+  const { component } = load();
+  const page = words(render(component, { ...queue([]), waitingForAdmin: 2 }));
+  assert.match(page, /2 social posts are waiting for an Admin\. Only an Admin can approve social posts\./);
+  assert.match(words(render(load().component, { ...queue([]), waitingForAdmin: 1 })), /1 social post is waiting for an Admin\./);
+  for (const q of [queue([]), { ...queue([]), waitingForAdmin: 0 }]) {
+    assert.doesNotMatch(words(render(load().component, q)), /waiting for an Admin/);
+  }
+});
+
 test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
   const { component, calls, refreshes } = load();
   const tree = render(component, queue([approval()]));
