@@ -14,7 +14,7 @@ Cursor loads [`.cursor/rules/storyboard.mdc`](.cursor/rules/storyboard.mdc) on e
 
 ## Stack pins
 
-Next.js 16 (`16.4.6`), Tailwind CSS 4 (`4.2.2`), NestJS 11 (`11.2.7`), Prisma 7 (`7.6.0`), Zod 4 (`4.3.6`), Playwright 1 (`1.57.0`). These are the `package.json` pins. Do not guess another major.
+Next.js 16 (`16.4.6`), Tailwind CSS 4 (`4.2.2`), NestJS 11 (`11.2.7`), Prisma 7 (`7.6.0`), Zod 4 (`4.6.6`), Playwright 1 (`1.57.0`). These are the `package.json` pins. Do not guess another major.
 
 ## Rules of engagement
 
