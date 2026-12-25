@@ -166,3 +166,63 @@ test("a campaign with a later date window only offers nights inside it", async (
   const expected = Array.from({ length: 6 }, (_, i) => label(addDays(start, i)));
   assert.equal(prepared.previews[0].body, `Open dates we can offer: ${expected.join("; ")}.`);
 });
+
+test("a venue lead that is not qualified is never offered and never leaves a half-made draft", async () => {
+  const ctx = await band("unqualified");
+  const { artistId } = ctx;
+  const ready = await venueProspect(artistId, "Example Hall", "Oklahoma City");
+  const lead = await venueProspect(artistId, "Example New Lead", "Oklahoma City");
+  await client.bookingProspect.update({ where: { id: lead.id }, data: { status: "discovered" } });
+
+  const view = await controller.preview({ city: "Oklahoma City", weeks: "2" }, ctx.member, req, artistId);
+  assert.deepEqual(view.venues.map((venue) => venue.name), ["Example Hall"]);
+  assert.deepEqual(view.markets, [{ city: "Oklahoma City", venues: 1 }]);
+  await assert.rejects(controller.create({ city: "Oklahoma City", weeks: 2, prospectIds: [ready.id, lead.id] }, ctx.member, req, artistId),
+    (error) => status(error) === 400 && /^Pick qualified Oklahoma City venues/.test(error.message));
+  assert.equal(await client.bookingCampaign.count({ where: { artistId } }), 0);
+});
+
+test("a failure while adding venues saves nothing, and a retry or double tap leaves one draft", async () => {
+  const ctx = await band("retry");
+  const { artistId } = ctx;
+  // A new band has no booking facts yet. The draft still saves; review waits for them.
+  await client.artistBookingProfile.update({ where: { artistId }, data: { homeCity: null, bookingPitch: null } });
+  const a = await venueProspect(artistId, "Example Hall", "Oklahoma City");
+  const b = await venueProspect(artistId, "Example Room", "Oklahoma City");
+  const body = { city: "Oklahoma City", weeks: 2, prospectIds: [a.id, b.id] };
+
+  const addRecipient = campaigns.addRecipient;
+  let calls = 0;
+  campaigns.addRecipient = function (...args) {
+    calls += 1;
+    if (calls === 2) throw new Error("connection lost");
+    return addRecipient.apply(this, args);
+  };
+  try {
+    await assert.rejects(controller.create(body, ctx.member, req, artistId), /connection lost/);
+  } finally {
+    delete campaigns.addRecipient;
+  }
+  assert.equal(await client.bookingCampaign.count({ where: { artistId } }), 0, "no half-made draft");
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: { startsWith: "booking_campaign." } } }), 0, "no history for a draft that was not saved");
+
+  const [first, second] = await Promise.all([
+    controller.create(body, ctx.member, req, artistId),
+    controller.create({ ...body, prospectIds: [b.id, a.id] }, ctx.member, req, artistId)
+  ]);
+  const third = await controller.create(body, ctx.member, req, artistId);
+  assert.equal(second.campaign.id, first.campaign.id);
+  assert.equal(third.campaign.id, first.campaign.id);
+  assert.equal(await client.bookingCampaign.count({ where: { artistId } }), 1);
+  assert.equal(await client.bookingCampaignRecipient.count({ where: { campaign: { artistId } } }), 2);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking_campaign.short_notice_created" } }), 1);
+  await assert.rejects(campaigns.prepareApproval(artistId, first.campaign.id, {}, ctx.owner.email, ctx.owner.id), /Complete the booking profile/);
+
+  const other = await controller.create({ ...body, prospectIds: [a.id] }, ctx.member, req, artistId);
+  assert.notEqual(other.campaign.id, first.campaign.id, "a different venue list is a different draft");
+
+  const booker = await client.contact.create({ data: { artistId, fullName: "Example New Booker", email: "new-booker@example.com" } });
+  await client.bookingProspect.update({ where: { id: a.id }, data: { contactId: booker.id } });
+  const fresh = await controller.create({ ...body, prospectIds: [a.id] }, ctx.member, req, artistId);
+  assert.deepEqual(fresh.campaign.recipients.map((row) => row.contactId), [booker.id], "a new booker never gets the old address back");
+});

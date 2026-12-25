@@ -71,3 +71,13 @@ test("viewers see nothing; no open nights is said plainly; copy is clean", async
   assert.deepEqual(bookingCopyLintViolations(source), []);
   assert.doesNotMatch(source, /—/);
 });
+
+test("a band with no qualified venue is told what to do before it can pick a city", async () => {
+  const component = load([], [], async () => preview({ markets: [] }));
+  const props = { artistId: "test-band", canManage: true };
+  button(component.render(props), "Find open nights").props.onClick();
+  await flush();
+  const tree = component.render(props);
+  assert.match(text(tree), /Mark a venue lead as qualified and link its booking email first/);
+  assert.equal(button(tree, "Make a draft campaign"), undefined);
+});

@@ -230,19 +230,20 @@ export class BookingCampaignsService {
     artistId: string,
     input: BookingCampaignCreateInput,
     actorLabel?: string | null,
-    actorOperatorId?: string | null
+    actorOperatorId?: string | null,
+    db: Prisma.TransactionClient = this.prisma.client
   ) {
     if (input.status && input.status !== BookingCampaignStatus.draft) {
       throw new BadRequestException("New campaigns must start as drafts");
     }
     if (input.marketSprintId) await this.assertMarketSprint(artistId, input.marketSprintId);
     const artist = input.defaultFollowUpDays === undefined
-      ? await this.prisma.client.artist.findUnique({
+      ? await db.artist.findUnique({
         where: { id: artistId },
         select: { followUpFirstDays: true }
       })
       : null;
-    const campaign = await this.prisma.client.bookingCampaign.create({
+    const campaign = await db.bookingCampaign.create({
       data: {
         artistId,
         name: input.name,
@@ -267,7 +268,7 @@ export class BookingCampaignsService {
       actorLabel,
       actorOperatorId: actorOperatorId ?? null,
       metadata: { name: campaign.name, status: campaign.status }
-    });
+    }, db);
     return projectCampaign(campaign);
   }
 
@@ -352,9 +353,10 @@ export class BookingCampaignsService {
     campaignId: string,
     input: BookingCampaignRecipientCreateInput,
     actorLabel?: string | null,
-    actorOperatorId?: string | null
+    actorOperatorId?: string | null,
+    db?: Prisma.TransactionClient
   ) {
-    return this.prisma.client.$transaction(async (tx) => {
+    const add = async (tx: Prisma.TransactionClient) => {
       // Serialize recipient additions with approval preparation. Without a row
       // lock, two requests can both observe 24 recipients and create a 26th.
       await this.lockCampaign(tx, artistId, campaignId);
@@ -445,7 +447,8 @@ export class BookingCampaignsService {
         tx
       );
       return recipient;
-    });
+    };
+    return db ? add(db) : this.prisma.client.$transaction(add);
   }
 
   async recordManualSend(
