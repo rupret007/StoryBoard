@@ -200,6 +200,8 @@ export function showControlActionLabel(code: string): string {
       return "Add an event";
     case "refresh_ops":
       return "Refresh operations";
+    case "no_active_lineup":
+      return "Add people on Band profile";
     default:
       return "Open next recorded work";
   }

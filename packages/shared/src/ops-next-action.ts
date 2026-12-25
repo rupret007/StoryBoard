@@ -122,6 +122,14 @@ export function eventReadinessNextAction(
       tab: "events"
     };
   }
+  if (top.code === "no_active_lineup") {
+    return {
+      policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
+      code: top.code,
+      nextAction: top.nextAction,
+      href: "/band"
+    };
+  }
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: top.code,
