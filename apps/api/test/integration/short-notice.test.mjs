@@ -220,4 +220,9 @@ test("a failure while adding venues saves nothing, and a retry or double tap lea
 
   const other = await controller.create({ ...body, prospectIds: [a.id] }, ctx.member, req, artistId);
   assert.notEqual(other.campaign.id, first.campaign.id, "a different venue list is a different draft");
+
+  const booker = await client.contact.create({ data: { artistId, fullName: "Example New Booker", email: "new-booker@example.com" } });
+  await client.bookingProspect.update({ where: { id: a.id }, data: { contactId: booker.id } });
+  const fresh = await controller.create({ ...body, prospectIds: [a.id] }, ctx.member, req, artistId);
+  assert.deepEqual(fresh.campaign.recipients.map((row) => row.contactId), [booker.id], "a new booker never gets the old address back");
 });

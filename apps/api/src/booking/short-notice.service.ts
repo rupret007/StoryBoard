@@ -99,9 +99,10 @@ export class ShortNoticeService {
           dateWindowStart: new Date(dateWindowStart), dateWindowEnd: new Date(dateWindowEnd)
         },
         orderBy: { createdAt: "asc" },
-        select: { id: true, recipients: { select: { prospectId: true } } }
+        select: { id: true, recipients: { select: { prospectId: true, contactId: true, status: true } } }
       });
-      const same = drafts.find(({ recipients }) => recipients.length === chosen.length && recipients.every((row) => chosen.includes(row.prospectId)));
+      const same = drafts.find(({ recipients }) => recipients.length === chosen.length && recipients.every((row) =>
+        chosen.includes(row.prospectId) && row.contactId === preview.contacts.get(row.prospectId) && row.status === BookingCampaignRecipientStatus.ready));
       if (same) return same.id;
       const campaign = await this.campaigns.create(artistId, { ...draft, dateWindowStart, dateWindowEnd }, actor.actorLabel, actor.actorOperatorId, tx);
       for (const prospectId of chosen) {
