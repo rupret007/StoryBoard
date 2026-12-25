@@ -178,7 +178,7 @@ test("a venue lead that is not qualified is never offered and never leaves a hal
   assert.deepEqual(view.venues.map((venue) => venue.name), ["Example Hall"]);
   assert.deepEqual(view.markets, [{ city: "Oklahoma City", venues: 1 }]);
   await assert.rejects(controller.create({ city: "Oklahoma City", weeks: 2, prospectIds: [ready.id, lead.id] }, ctx.member, req, artistId),
-    (error) => status(error) === 400);
+    (error) => status(error) === 400 && /^Pick qualified Oklahoma City venues/.test(error.message));
   assert.equal(await client.bookingCampaign.count({ where: { artistId } }), 0);
 });
 

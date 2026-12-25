@@ -79,7 +79,7 @@ export class ShortNoticeService {
     const chosen = [...new Set(input.prospectIds)];
     const eligible = new Map(preview.venues.map((venue) => [venue.prospectId, venue]));
     const missing = chosen.filter((id) => !eligible.has(id));
-    if (missing.length) throw new BadRequestException(`Pick ${input.city} venues with a booking email that are not marked do not contact.`);
+    if (missing.length) throw new BadRequestException(`Pick qualified ${input.city} venues with a booking email that are not marked do not contact.`);
     const draft = {
       name: shortNoticeCampaignName(input.city.trim(), preview.dates),
       subjectTemplate: SHORT_NOTICE_SUBJECT,

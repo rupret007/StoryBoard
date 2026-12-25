@@ -228,8 +228,9 @@ export function BookingCampaignsClient({
           [/(?:is|are) marked do not contact\. Nothing was prepared\.$/, "The draft includes a venue marked Do not contact. Check the venue list and prepare a separate draft for venues you can contact."],
           [/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was prepared\.$/, "A recipient opted out. Prepare a separate draft with recipients who can receive booking email."]
         ]));
-      // Someone else may have cleared a fact since this page loaded. Reload so the facts form appears.
-      router.refresh();
+      // Someone may have cleared a fact since this page loaded. Reload so the facts form appears. Only then:
+      // a refresh while offline can leave the page and lose the warning about an unknown result.
+      if (caught && typeof caught === "object" && "message" in caught && bookingProfileError[0].test(String(caught.message))) router.refresh();
     } finally {
       setBusy(null);
     }

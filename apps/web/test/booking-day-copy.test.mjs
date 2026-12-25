@@ -319,6 +319,21 @@ test("prepare still asks for the booking facts on this page", async () => {
   assert.equal(refreshes, 1, "the page reloads so the facts form appears");
 });
 
+test("an unknown prepare result keeps its warning on the page", async () => {
+  let refreshes = 0;
+  const render = campaignClient(async () => { throw new TypeError("Failed to fetch"); }, {
+    onRefresh: () => { refreshes += 1; },
+    initialCampaigns: [{
+      id: "example-campaign", name: "Example run", status: "draft", deliveryMode: "draft_only",
+      recipients: [{ id: "example-recipient", status: "ready", prospect: { id: "example-hall", name: "Example Hall" } }]
+    }]
+  });
+  campaignCard(render()).find(({ props }) => props?.["aria-label"] === "Request draft review for Example run").props.onClick();
+  await new Promise(setImmediate);
+  assertRecovery(alertCopy(render()), /Open Approvals to see if it is there before trying again/);
+  assert.equal(refreshes, 0);
+});
+
 test("a rejected send points to a fresh approval for only the rejected emails", () => {
   const render = campaignClient(undefined, { initialCampaigns: [rejectedCampaign()] });
   const card = campaignCard(render());
