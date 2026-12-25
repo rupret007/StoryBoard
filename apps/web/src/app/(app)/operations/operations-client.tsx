@@ -127,6 +127,7 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
+  const [repeatNotice, setRepeatNotice] = useState("");
   const createdEvent = events.find((event) => event.id === createdEventId);
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
@@ -143,13 +144,20 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);
-  async function addEvent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveEvent(allowDuplicate = false) {
     setCreatedEventId(null);
+    setRepeatNotice("");
     try {
       const saved = await create("/events", {
-        type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD"
+        type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD",
+        ...(allowDuplicate ? { allowDuplicate: true } : {})
       });
+      if (saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string") {
+        setRepeatNotice("This show is already on the list.");
+        setCreatedEventId(saved.id);
+        openWorkspace("events", saved.id);
+        return;
+      }
       if (type === "gig") captureBandEvent("show_created", { status: "draft" });
       setTitle((current) => current === title ? "" : current);
       if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
@@ -157,15 +165,21 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
       // Operations displays the request error.
     }
   }
+  async function addEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await saveEvent(false);
+  }
   return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
     <SurfaceCard id="ops-add-event" className="order-2 lg:order-1">
       <h2 className="font-semibold">Add an event</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">Use events as the hub for people, timing, advance work, and settlement.</p>
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
-        <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-w-0" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
-        <button disabled={busy} className="sb-btn-primary"><Plus className="h-4 w-4" /> Add event</button>
+        <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeatNotice(""); }} /></label>
+        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setRepeatNotice(""); }} /></label>
+        {repeatNotice ? <p role="status" className="text-sm text-amber-100">{repeatNotice} Opened the existing show. Add another only if you mean to keep a second copy.</p> : null}
+        {repeatNotice ? <button type="button" disabled={busy} className="sb-btn-secondary min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button> : null}
+        <button disabled={busy} className="sb-btn-primary min-h-11"><Plus className="h-4 w-4" /> Add event</button>
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
