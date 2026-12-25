@@ -454,7 +454,7 @@ export class OperationsService {
     const { acknowledgeConflicts, allowDuplicate, ...fields } = input;
     const create = async (tx: Prisma.TransactionClient) => {
       const startsAt = eventDate(fields.startsAt);
-      if (!allowDuplicate && startsAt) {
+      if (!allowDuplicate && startsAt && fields.type === "gig") {
         const existing = await tx.bandEvent.findFirst({
           where: { artistId, type: fields.type, title: fields.title, startsAt, status: { not: "cancelled" } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],

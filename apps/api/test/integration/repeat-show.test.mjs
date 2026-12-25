@@ -86,3 +86,21 @@ test("confirming a show names a leftover copy instead of treating it as a differ
     (error) => error?.getStatus?.() === 409 && /Club Show/.test(error.message) && !/copy of this show/.test(error.message)
   );
 });
+
+test("two rehearsals at the same start keep both rooms and notes", async (t) => {
+  const { client, artist, actor, operations } = await setup(t);
+  const slot = { title: "Rehearsal", startsAt: "2031-06-01T23:00:00.000Z", endsAt: "2031-06-02T01:00:00.000Z", timezone: "America/Chicago" };
+  const first = await operations.createRehearsal(artist.id, { ...slot, locationName: "Studio A", notes: "horns" }, actor.email, actor.id);
+  const second = await operations.createRehearsal(artist.id, { ...slot, locationName: "Studio B", notes: "rhythm" }, actor.email, actor.id);
+  assert.notEqual(second.event.id, first.event.id);
+  assert.equal(second.event.alreadyRecorded, undefined);
+  const rows = await client.bandEvent.findMany({
+    where: { artistId: artist.id, type: "rehearsal" },
+    orderBy: { createdAt: "asc" },
+    select: { locationName: true, productionNotes: true }
+  });
+  assert.deepEqual(rows, [
+    { locationName: "Studio A", productionNotes: "horns" },
+    { locationName: "Studio B", productionNotes: "rhythm" }
+  ]);
+});
