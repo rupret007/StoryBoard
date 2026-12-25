@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { loadWebModule } from "./component-harness.mjs";
 
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL("../src/components/onboarding-gate.tsx", import.meta.url), "utf8");
@@ -51,7 +53,7 @@ function onboarding(canCreateFirstWorkspace, requiresCohortCode = false) {
   });
   function render() {
     index = 0;
-    return exports.OnboardingGate({ showDevHint: false, canCreateFirstWorkspace, requiresCohortCode });
+    return exports.OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode });
   }
   return {
     requests, navigation,
@@ -130,4 +132,33 @@ test("allowlist sends the required code only to new workspace creation", () => {
   findElements(join.form("Accept invitation"), "input")[0].props.onChange({ target: { value: "band-token" } });
   join.form("Accept invitation").props.onSubmit({ preventDefault() {} });
   assert.deepEqual(join.requests[0].json, { token: "band-token" });
+});
+
+test("the create-band screen shows no developer seed tip, even with Dev login on", async () => {
+  for (const [signupMode, canCreateFirstWorkspace] of [["open", true], ["allowlist", false], ["invite_only", false]]) {
+    const { default: AppLayout } = loadWebModule("../src/app/(app)/layout.tsx", {
+      imports: {
+        "@/components/offline-session": { OfflineSession: () => null },
+        "@/components/onboarding-gate": loadWebModule("../src/components/onboarding-gate.tsx", {
+          imports: { "next/navigation": { useRouter: () => ({ refresh() {} }) } }
+        }),
+        "@/components/analytics-identity": {},
+        "@/components/api-unreachable-card": {},
+        "@/components/app-shell": {},
+        "@/components/connect-gmail-banner": {},
+        "@/components/google-connect-notice": {},
+        "@/components/sign-in-gate": {},
+        "@/lib/api-server": {
+          serverSession: async () => ({ operator: { id: "new-person", email: "new@example.com" }, memberships: [], currentArtistId: null }),
+          serverApiFetch: async () => ({ canCreateFirstWorkspace, signupMode })
+        }
+      },
+      globals: { process: { env: { AUTH_DEV_BYPASS: "true" } } }
+    });
+    const page = renderToStaticMarkup(await AppLayout({ children: null }));
+    assert.match(page, /Welcome to BandDuder/, signupMode);
+    assert.match(page, /Accept invitation/, signupMode);
+    assert.equal(/Create workspace/.test(page), signupMode !== "invite_only", signupMode);
+    assert.doesNotMatch(page, /db:seed|pnpm|dev tip/i, signupMode);
+  }
 });

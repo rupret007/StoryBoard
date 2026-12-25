@@ -39,7 +39,6 @@ export default async function AppLayout({
   }
 
   if (me.memberships.length === 0) {
-    const showDev = process.env.AUTH_DEV_BYPASS === "true";
     const eligibility = await serverApiFetch<{ canCreateFirstWorkspace: boolean; signupMode: string }>(
       "/onboarding/eligibility",
       { cache: "no-store" }
@@ -48,7 +47,6 @@ export default async function AppLayout({
       <>
         <OfflineSession scope={null} />
         <OnboardingGate
-          showDevHint={showDev}
           requiresCohortCode={eligibility?.signupMode === "allowlist"}
           canCreateFirstWorkspace={eligibility?.canCreateFirstWorkspace === true}
         />

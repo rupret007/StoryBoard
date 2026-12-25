@@ -7,8 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 
-export function OnboardingGate({ showDevHint, canCreateFirstWorkspace, requiresCohortCode = false }: {
-  showDevHint: boolean;
+export function OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode = false }: {
   canCreateFirstWorkspace: boolean;
   requiresCohortCode?: boolean;
 }) {
@@ -158,16 +157,6 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace, requiresC
 
         {error ? (
           <p role="alert" className="text-center text-sm text-amber-200/90">{error}</p>
-        ) : null}
-
-        {showDevHint ? (
-          <p className="text-center text-xs text-[var(--text-muted)]">
-            Dev tip: you can still run{" "}
-            <code className="rounded bg-[var(--surface-2)] px-1">
-              pnpm db:seed
-            </code>{" "}
-            for a pre-linked operator.
-          </p>
         ) : null}
       </div>
     </main>
