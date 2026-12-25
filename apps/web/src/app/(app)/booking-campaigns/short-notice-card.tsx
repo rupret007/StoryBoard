@@ -96,7 +96,8 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
         {preview ? (
           <div className="mt-3 space-y-2 text-sm">
             <p>{preview.dates.length ? `Open nights: ${preview.dates.map(dayText).join(", ")}. Follow-ups after ${preview.followUpDays} day${preview.followUpDays === 1 ? "" : "s"}.` : "No open nights in that window. Check the calendar or look further out."}</p>
-            {city && preview.venues.length === 0 ? <p>No venues in {city} have a booking email. Pick another city or add a booking contact in Venues.</p> : null}
+            {preview.markets.length === 0 ? <p>No venues are ready to pitch yet. Mark a venue lead as qualified and link its booking email first.</p> : null}
+            {city && preview.markets.length > 0 && preview.venues.length === 0 ? <p>No venues in {city} have a booking email. Pick another city or add a booking contact in Venues.</p> : null}
             {preview.venues.length ? (
               <ul className="space-y-1" aria-label="Venues to pitch">
                 {preview.venues.map((venue) => (
