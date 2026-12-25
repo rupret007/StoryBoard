@@ -10,7 +10,7 @@ type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "manag
   "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember" | "artistBookingProfile">>;
 type Conflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string; href: string; booking?: { id: string; confirmed: boolean } };
 /** city: where the new date would be. When left out, the excluded opportunity's venue city is used. */
-type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string; city?: string | null };
+type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string; city?: string | null; repeatTitle?: string; repeatStartsAt?: Date | null };
 
 const dayMs = 86_400_000;
 export const opportunityConflictBatchSize = 50;
@@ -106,13 +106,19 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
   const otherBands = await sharedMemberBusy(db, artistId, dates, now);
   // Travel-day flag for sibling bands' adjacent out-of-town shows; the sibling band's city/venue/title never leaves sharedMemberTravelBusy.
   const otherBandsTravel = await sharedMemberTravelBusy(db, artistId, travel.inputsWithCity, travel.homeCity, now);
-  return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
+  return inputs.map(({ date, excludeOpportunityId, excludeEventId, repeatTitle, repeatStartsAt }): Conflict[] => {
     const matches = byDate.get(date)!;
     return [
       ...otherBands.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
       ...otherBandsTravel.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
       ...matches.shows.filter((show) => show.id !== excludeEventId && (!excludeOpportunityId || show.opportunityId !== excludeOpportunityId))
-        .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
+        .map((show) => ({
+          kind: "show" as const,
+          label: repeatTitle && repeatStartsAt && show.title === repeatTitle && show.startsAt && +show.startsAt === +repeatStartsAt
+            ? `${show.title} (a copy of this show)`
+            : show.title,
+          href: `/operations/events/${show.id}`
+        })),
       ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ id, stage, title }) => ({
         ...(options?.includeBookingSource && { booking: { id, confirmed: stage === "confirmed" } }),
         kind: stage === "hold" ? "hold" as const : "offer" as const,

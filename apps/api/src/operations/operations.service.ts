@@ -451,12 +451,21 @@ export class OperationsService {
   async createEvent(artistId: string, input: EventCreate, actorLabel: string, actorOperatorId: string, inviteActiveMembers = false) {
     await this.validateEventRelations(artistId, input);
     validateEventTimeline(input);
-    const { acknowledgeConflicts, ...fields } = input;
+    const { acknowledgeConflicts, allowDuplicate, ...fields } = input;
     const create = async (tx: Prisma.TransactionClient) => {
+      const startsAt = eventDate(fields.startsAt);
+      if (!allowDuplicate && startsAt && fields.type === "gig") {
+        const existing = await tx.bandEvent.findFirst({
+          where: { artistId, type: fields.type, title: fields.title, startsAt, status: { not: "cancelled" } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true }
+        });
+        if (existing) return { ...(await this.event(artistId, existing.id, tx)), alreadyRecorded: true as const };
+      }
       const data = { artistId, ...cleanDates(fields) } as Prisma.BandEventUncheckedCreateInput;
-      const day = eventLocalDate({ startsAt: eventDate(fields.startsAt), timezone: fields.timezone ?? null });
+      const day = eventLocalDate({ startsAt, timezone: fields.timezone ?? null });
       const acknowledgedConflicts = day && data.type === "gig" && ["hold", "confirmed"].includes(data.status ?? "")
-        ? await assertShowDateReviewed(tx, artistId, { date: day, ...(data.opportunityId && { excludeOpportunityId: data.opportunityId }) }, acknowledgeConflicts)
+        ? await assertShowDateReviewed(tx, artistId, { date: day, repeatTitle: fields.title, repeatStartsAt: startsAt, ...(data.opportunityId && { excludeOpportunityId: data.opportunityId }) }, acknowledgeConflicts)
         : [];
       if (inviteActiveMembers) {
         const members = await tx.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } });
@@ -473,7 +482,9 @@ export class OperationsService {
     for (let attempt = 1; ; attempt++) {
       try {
         const saved = await this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
-        await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
+        if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
+          await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
+        }
         return saved;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
@@ -504,7 +515,7 @@ export class OperationsService {
       const opportunityId = input.opportunityId === undefined ? existing.opportunityId : input.opportunityId;
       const acknowledgedConflicts = day && (input.type ?? existing.type) === "gig" && ["hold", "confirmed"].includes(status) &&
         (status !== existing.status || input.type && input.type !== existing.type || day !== eventLocalDate(existing))
-        ? await assertShowDateReviewed(tx, artistId, { date: day, excludeEventId: id, ...(opportunityId && { excludeOpportunityId: opportunityId }) }, acknowledgeConflicts)
+        ? await assertShowDateReviewed(tx, artistId, { date: day, excludeEventId: id, repeatTitle: input.title ?? existing.title, repeatStartsAt: eventDate(input.startsAt, existing.startsAt), ...(opportunityId && { excludeOpportunityId: opportunityId }) }, acknowledgeConflicts)
         : [];
       const row = await tx.bandEvent.update({ where: { id, artistId }, data });
       await this.audit.log({ artistId, aggregateType: "BandEvent", aggregateId: id, action: "event.updated", actorLabel, actorOperatorId,
