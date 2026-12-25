@@ -116,7 +116,8 @@ async function told(artistId, who, role) {
     advice: homePage.summary.recommendations.concat(weekly.recommendations).filter((line) => /approv/i.test(line)),
     actions: insights.priorityActions.concat(homePage.insights.priorityActions).filter((action) => /approv/i.test(action.id)).map((action) => action.id),
     aged: insights.signals.pendingApprovalAgingCount,
-    waitingForAdmin: queue.waitingForAdmin
+    waitingForAdmin: queue.waitingForAdmin,
+    capabilities: queue.capabilities
   };
 }
 
@@ -135,7 +136,8 @@ test("a manager is told about no social post approvals, because Approvals keeps 
   assert.deepEqual(manages, {
     queue: none, badge: none, stats: none, homeStats: none, weekly: none, weeklyTitles: [],
     digestCount: 0, digestTitles: [], digestToday: [],
-    today: [], homeToday: [], advice: [], actions: [], aged: 0, waitingForAdmin: 3
+    today: [], homeToday: [], advice: [], actions: [], aged: 0, waitingForAdmin: 3,
+    capabilities: { canDecide: false, canExecute: false, canReconcile: false }
   });
 
   const all = { pendingDecision: 1, readyToExecute: 1, needsReconciliation: 1, attentionTotal: 3 };

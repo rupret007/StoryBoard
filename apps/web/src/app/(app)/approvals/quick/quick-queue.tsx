@@ -86,7 +86,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
       {forAdmin ? <p className="text-sm text-[var(--text-secondary)]">{forAdmin}</p> : null}
       {sendResults}
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
-      {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
+      {!canDecide && !forAdmin ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
         <GuardrailResult.Provider value={publish}>
         {pending.map((approval) => {

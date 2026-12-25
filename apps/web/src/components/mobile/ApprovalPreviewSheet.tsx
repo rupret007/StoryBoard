@@ -138,7 +138,7 @@ export function ApprovalPreviewSheet({ artistId, followUp }: {
           <p className="text-sm text-[var(--text-secondary)]">Nothing waiting on you.</p>
         ) : null}
         {!loading && !loadError && forAdmin ? <p className="text-sm text-[var(--text-secondary)]">{forAdmin}</p> : null}
-        {queue && !queue.capabilities.canDecide ? (
+        {queue && !queue.capabilities.canDecide && !forAdmin ? (
           <p className="text-sm text-[var(--text-secondary)]">You can read these drafts. A member or owner can approve them. Hiding one here does not approve it.</p>
         ) : null}
         <ol className="space-y-3">

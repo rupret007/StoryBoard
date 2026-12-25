@@ -576,7 +576,7 @@ test("the empty approval preview still says a social post waits for an Admin", a
         react: { useCallback: (callback) => callback, useState: (initial) => component.useState(initial), useEffect: (effect) => { effects.push(effect); } },
         "@storyboard/shared": shared,
         "next/link": { default: "a" },
-        "@/lib/api": { scopedApiFetch: () => async () => ({ capabilities: { canDecide: true, canExecute: true, canReconcile: true }, pendingDecision: [], ...patch }) },
+        "@/lib/api": { scopedApiFetch: () => async () => ({ capabilities: { canDecide: false, canExecute: false, canReconcile: false }, pendingDecision: [], ...patch }) },
         "./BottomSheet": { BottomSheet: "sheet" },
         "./UndoToastProvider": { showUndoToast() { return 1; }, undoPendingChange() {} }
       },
@@ -597,6 +597,7 @@ test("the empty approval preview still says a social post waits for an Admin", a
   const waiting = await read({ waitingForAdmin: 2 });
   assert.match(waiting, /Nothing waiting on you\./);
   assert.match(waiting, /2 social posts are waiting for an Admin\. Only an Admin can approve, run or check social posts\./);
+  assert.doesNotMatch(waiting, /member or owner can approve/, "the same sheet must not say a member can approve it");
   assert.doesNotMatch(await read({}), /waiting for an Admin/);
 });
 
