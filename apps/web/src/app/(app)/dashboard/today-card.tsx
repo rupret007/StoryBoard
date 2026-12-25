@@ -83,7 +83,8 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
     case "approval_decisions": case "reconcile_approvals": case "ready_to_execute": return "Review approval";
     case "offer_waiting": return "Review offer";
     case "follow_ups_due": return "Open follow-ups";
-    case "advance_due": return "Open show";
+    // A lineup step opens Band profile, so it must not be labelled as the show.
+    case "advance_due": return /:(?:no_active_lineup|lineup_all_inactive)$/.test(item.key) ? "Open Band profile" : "Open show";
     case "promotion_due": return "Open promotion kit";
     default: return "Open";
   }

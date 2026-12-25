@@ -13,5 +13,7 @@ test("Shows does not send a band with no members to Manager for a lineup", () =>
   assert.doesNotMatch(readiness, /Add the performing lineup in Manager/);
   assert.match(shows, /Band profile/);
   assert.match(shows, /Add member/);
-  assert.match(shows, /href="\/band"/);
+  // The link opens Band profile on the Band members card, where Add member is.
+  assert.match(shows, /BAND_MEMBERS_HREF/);
+  assert.doesNotMatch(shows, /href="\/band"/);
 });

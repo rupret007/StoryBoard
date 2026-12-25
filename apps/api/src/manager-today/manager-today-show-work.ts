@@ -1,4 +1,5 @@
 import {
+  BAND_MEMBERS_HREF,
   bandToday,
   isValidIanaTimeZone,
   opsWorkspaceHref,
@@ -35,7 +36,11 @@ export function todayAdvanceCandidates(rows: (ShowReadiness & { timezone: string
       key: `advance_due:${show.eventId}:${gap.code}`,
       title: `${gap.title} · ${show.title}`,
       detail: `${gap.detail} ${gap.nextAction}`,
-      href: opsWorkspaceHref({ eventId: show.eventId, focus: gap.category === "performance" && gap.code === "setlist_missing" ? "setlist" : "details" }),
+      // A lineup step is not a show-details step: the person has to add or
+      // reactivate people on Band profile, so Today opens that card directly.
+      href: gap.code === "no_active_lineup" || gap.code === "lineup_all_inactive"
+        ? BAND_MEMBERS_HREF
+        : opsWorkspaceHref({ eventId: show.eventId, focus: gap.category === "performance" && gap.code === "setlist_missing" ? "setlist" : "details" }),
       dueOn: !overdue && showOn ? showOn : bandToday(now, zone),
       dueType: !overdue && showOn ? "show_date" : "suggested",
       urgency: show.daysUntil === null || overdue ? 9 : 9 - Math.min(9, show.daysUntil)
