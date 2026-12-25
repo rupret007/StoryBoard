@@ -74,7 +74,7 @@ export function BookingCampaignsClient({
   pitchTemplates,
   previewValues,
   bookingProfile = null,
-  profileLoadError = false,
+  profileLoadError: profileLoadFailed = false,
   initialCampaigns,
   qualifiedProspects,
   contacts,
@@ -104,6 +104,8 @@ export function BookingCampaignsClient({
   firstRunTemplate?: boolean;
 }) {
   const canManage = Boolean(artistId) && accessState === "manage" && campaignsLoaded && !loadError;
+  // An unread profile is unknown, not empty: a blank form here could overwrite saved facts.
+  const profileLoadError = profileLoadFailed || !bookingProfile;
   const profileReady = Boolean(bookingProfile?.ready) && !profileLoadError;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const router = useRouter();
@@ -226,6 +228,9 @@ export function BookingCampaignsClient({
           [/(?:is|are) marked do not contact\. Nothing was prepared\.$/, "The draft includes a venue marked Do not contact. Check the venue list and prepare a separate draft for venues you can contact."],
           [/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was prepared\.$/, "A recipient opted out. Prepare a separate draft with recipients who can receive booking email."]
         ]));
+      // Someone may have cleared a fact since this page loaded. Reload so the facts form appears. Only then:
+      // a refresh while offline can leave the page and lose the warning about an unknown result.
+      if (caught && typeof caught === "object" && "message" in caught && bookingProfileError[0].test(String(caught.message))) router.refresh();
     } finally {
       setBusy(null);
     }
@@ -309,6 +314,7 @@ export function BookingCampaignsClient({
               onPrepare={prepare}
               onUpdateRecipient={updateRecipient}
               profileReady={profileReady}
+              profileLoadError={profileLoadError}
             />
           ))}
         </div>
@@ -373,7 +379,8 @@ function CampaignCard({
   onAdd,
   onPrepare,
   onUpdateRecipient,
-  profileReady
+  profileReady,
+  profileLoadError
 }: {
   artistId: string | null;
   campaign: BookingCampaign;
@@ -389,6 +396,7 @@ function CampaignCard({
     json: Record<string, unknown>
   ) => Promise<void>;
   profileReady: boolean;
+  profileLoadError: boolean;
 }) {
   const [prospectId, setProspectId] = useState("");
   const canManage = accessState === "manage";
@@ -396,8 +404,11 @@ function CampaignCard({
   const available = campaign.recipients.length >= 25
     ? []
     : qualifiedProspects.filter((prospect) => !campaign.recipients.some((recipient) => recipient.prospect.id === prospect.id));
-  const canPrepareInitial = canManage && profileReady && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready");
-  const canPrepareReplacement = canManage && profileReady && Boolean(campaign.approvalState?.canPrepareReplacement);
+  const initialReady = canManage && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready");
+  const replacementReady = canManage && Boolean(campaign.approvalState?.canPrepareReplacement);
+  const canPrepareInitial = profileReady && initialReady;
+  const canPrepareReplacement = profileReady && replacementReady;
+  const waitsForFacts = !profileReady && (initialReady || replacementReady);
   const sendRejected = campaign.approvalState?.lifecycleStage === "send_rejected";
   const replacementLabel = sendRejected ? "Prepare new approval" : "Prepare replacement approval";
   const requiresRepair = Boolean(campaign.approvalState?.requiresRepair);
@@ -421,8 +432,10 @@ function CampaignCard({
           ) : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a>
             : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}
         </div>
-        {!profileReady && canManage && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready") ? (
-          <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">Save the booking facts above, then request draft review. Nothing is sent.</p>
+        {waitsForFacts ? (
+          <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">{profileLoadError
+            ? "The booking facts did not load. Choose Retry loading above before requesting draft review. Nothing is sent."
+            : "Save the booking facts above, then request draft review. Nothing is sent."}</p>
         ) : null}
         {requiresRepair ? (
           <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
@@ -440,6 +453,7 @@ function CampaignCard({
               ? "Choose Prepare new approval to preview only the rejected emails. Sending requires a separate approval and send action."
               : accessState === "read_only"
                 ? "Ask a band owner or member to prepare a new approval for the rejected emails."
+                : waitsForFacts ? "You can then preview only the rejected emails."
                 : "Refresh the campaign to check whether you can prepare a new approval."}
           </p>
         ) : canPrepareReplacement ? (

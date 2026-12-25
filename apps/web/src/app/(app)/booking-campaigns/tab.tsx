@@ -90,7 +90,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     if (contactRows.status === "fulfilled") contacts = contactRows.value;
     if (sprintRows.status === "fulfilled") sprints = sprintRows.value;
     if (templateResult.status === "fulfilled") pitchTemplates = templateResult.value.flat();
-    if (access.canManage && profileResult.status === "rejected") profileLoadError = true;
+    profileLoadError = access.canManage && (profileResult.status === "rejected" || !profileResult.value);
     if (profileResult.status === "fulfilled" && profileResult.value) {
       bookingProfile = profileResult.value;
       const { profile } = profileResult.value;

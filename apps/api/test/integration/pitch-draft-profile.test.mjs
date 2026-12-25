@@ -8,6 +8,9 @@ import auditMod from "../../dist/audit/audit.service.js";
 import approvalsMod from "../../dist/approvals/approvals.service.js";
 import campaignsMod from "../../dist/booking/booking-campaigns.service.js";
 import profilesMod from "../../dist/booking/booking-profiles.service.js";
+import profilesControllerMod from "../../dist/booking/booking-profiles.controller.js";
+import membershipMod from "../../dist/auth/membership.service.js";
+import rolesMod from "../../dist/auth/role-policy.service.js";
 import mockMod from "../../dist/integrations/adapters/mock/mock-adapters.js";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -84,4 +87,38 @@ test("a first pitch draft saves before the booking profile is complete, and appr
   assert.equal(prepared.previews.length, 1);
   assert.match(prepared.previews[0].body, /A tight live show/);
   assert.equal(await client.approvalRequest.count({ where: { artistId: artist.id, status: "pending" } }), 1);
+});
+
+test("everyone who sees the booking facts form can save it, and nobody else can", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const prisma = { client };
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Example Pitch Band", slug: `example-pitch-roles-${suffix}` } });
+  const other = await client.artist.create({ data: { name: "Example Other Band", slug: `example-pitch-roles-other-${suffix}` } });
+  const people = {};
+  t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: { in: [artist.id, other.id] } } });
+    await client.artist.deleteMany({ where: { id: { in: [artist.id, other.id] } } });
+    await client.operator.deleteMany({ where: { id: { in: Object.values(people).map(({ id }) => id) } } });
+    await client.$disconnect();
+  });
+  for (const [name, artistId, role] of [["owner", artist.id, "owner"], ["member", artist.id, "member"], ["viewer", artist.id, "viewer"], ["outsider", other.id, "owner"]]) {
+    people[name] = await client.operator.create({ data: { email: `example-${name}-${suffix}@example.test` } });
+    await client.artistMembership.create({ data: { artistId, operatorId: people[name].id, role } });
+  }
+  const controller = new profilesControllerMod.BookingProfilesController(
+    new profilesMod.BookingProfilesService(prisma, new auditMod.AuditService(prisma)),
+    new membershipMod.MembershipService(prisma),
+    new rolesMod.RolePolicyService(prisma)
+  );
+  const facts = (homeCity) => ({ homeCity, genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 400, bookingPitch: "A tight live show." });
+  const save = (who, homeCity) => controller.put(facts(homeCity), people[who], {}, artist.id);
+
+  assert.equal((await save("owner", "Owner City")).ready, true);
+  assert.equal((await save("member", "Member City")).ready, true);
+  for (const who of ["viewer", "outsider"]) {
+    await assert.rejects(save(who, "Wrong City"), (error) => error?.getStatus?.() === 403, who);
+  }
+  assert.equal((await controller.get(people.viewer, {}, artist.id)).profile.homeCity, "Member City");
+  assert.equal((await client.artistBookingProfile.count({ where: { artistId: other.id } })), 0);
 });

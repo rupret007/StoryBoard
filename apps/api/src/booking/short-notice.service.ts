@@ -11,7 +11,7 @@ import {
   type ShortNoticeCreateInput
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
-import { BookingCampaignDeliveryMode, BookingCampaignRecipientStatus } from "../generated/prisma/enums";
+import { BookingCampaignDeliveryMode, BookingCampaignRecipientStatus, BookingCampaignStatus, BookingProspectStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { BookingCampaignsService } from "./booking-campaigns.service";
@@ -48,7 +48,7 @@ export class ShortNoticeService {
     const [dates, prospects] = await Promise.all([
       bandOpenDates(db, artistId, { now, timezone: zone, weekdays, days: window.days, limit: 6 }),
       db.bookingProspect.findMany({
-        where: { artistId, contactId: { not: null }, contact: { email: { not: null } }, OR: [{ venueId: null }, { venue: { doNotContact: false } }] },
+        where: { artistId, status: BookingProspectStatus.qualified, contactId: { not: null }, contact: { email: { not: null } }, OR: [{ venueId: null }, { venue: { doNotContact: false } }] },
         orderBy: [{ name: "asc" }, { id: "asc" }],
         take: 500,
         select: {
@@ -79,23 +79,41 @@ export class ShortNoticeService {
     const chosen = [...new Set(input.prospectIds)];
     const eligible = new Map(preview.venues.map((venue) => [venue.prospectId, venue]));
     const missing = chosen.filter((id) => !eligible.has(id));
-    if (missing.length) throw new BadRequestException(`Pick ${input.city} venues with a booking email that are not marked do not contact.`);
-    const campaign = await this.campaigns.create(artistId, {
+    if (missing.length) throw new BadRequestException(`Pick qualified ${input.city} venues with a booking email that are not marked do not contact.`);
+    const draft = {
       name: shortNoticeCampaignName(input.city.trim(), preview.dates),
-      dateWindowStart: `${preview.window.start}T00:00:00.000Z`,
-      dateWindowEnd: `${preview.window.end}T23:59:59.000Z`,
       subjectTemplate: SHORT_NOTICE_SUBJECT,
       bodyTemplate: SHORT_NOTICE_BODY,
       defaultFollowUpDays: preview.followUpDays,
       deliveryMode: BookingCampaignDeliveryMode.draft_only
-    }, actor.actorLabel, actor.actorOperatorId);
-    for (const prospectId of chosen) {
-      await this.campaigns.addRecipient(artistId, campaign.id, { prospectId, contactId: preview.contacts.get(prospectId) ?? null }, actor.actorLabel, actor.actorOperatorId);
-    }
-    await this.audit.log({
-      artistId, aggregateType: "BookingCampaign", aggregateId: campaign.id, action: "booking_campaign.short_notice_created", actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-      metadata: { weeks: input.weeks, dates: preview.dates.length, venues: chosen.length, alreadyPitched: chosen.filter((id) => eligible.get(id)?.inOpenPitch).length }
-    });
-    return { campaign: await this.campaigns.get(artistId, campaign.id), dates: preview.dates, followUpDays: preview.followUpDays };
+    };
+    const dateWindowStart = `${preview.window.start}T00:00:00.000Z`;
+    const dateWindowEnd = `${preview.window.end}T23:59:59.000Z`;
+    // One transaction, so a venue that cannot be added leaves no half-made draft.
+    // The lock makes a double tap or a retry find the draft the first one saved.
+    const campaignId = await this.prisma.client.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["short-notice", artistId])}, 0))`;
+      const drafts = await tx.bookingCampaign.findMany({
+        where: {
+          artistId, ...draft, status: BookingCampaignStatus.draft, approvalRequestId: null,
+          dateWindowStart: new Date(dateWindowStart), dateWindowEnd: new Date(dateWindowEnd)
+        },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, recipients: { select: { prospectId: true, contactId: true, status: true } } }
+      });
+      const same = drafts.find(({ recipients }) => recipients.length === chosen.length && recipients.every((row) =>
+        chosen.includes(row.prospectId) && row.contactId === preview.contacts.get(row.prospectId) && row.status === BookingCampaignRecipientStatus.ready));
+      if (same) return same.id;
+      const campaign = await this.campaigns.create(artistId, { ...draft, dateWindowStart, dateWindowEnd }, actor.actorLabel, actor.actorOperatorId, tx);
+      for (const prospectId of chosen) {
+        await this.campaigns.addRecipient(artistId, campaign.id, { prospectId, contactId: preview.contacts.get(prospectId) ?? null }, actor.actorLabel, actor.actorOperatorId, tx);
+      }
+      await this.audit.log({
+        artistId, aggregateType: "BookingCampaign", aggregateId: campaign.id, action: "booking_campaign.short_notice_created", actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+        metadata: { weeks: input.weeks, dates: preview.dates.length, venues: chosen.length, alreadyPitched: chosen.filter((id) => eligible.get(id)?.inOpenPitch).length }
+      }, tx);
+      return campaign.id;
+    }, { maxWait: 10_000, timeout: 30_000 });
+    return { campaign: await this.campaigns.get(artistId, campaignId), dates: preview.dates, followUpDays: preview.followUpDays };
   }
 }
