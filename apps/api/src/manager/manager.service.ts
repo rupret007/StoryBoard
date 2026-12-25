@@ -519,7 +519,8 @@ export class ManagerService {
       this.prisma.client.bookingProspect.findMany({ where: { artistId, status: "qualified" }, select: { id: true, name: true, status: true, kind: true, city: true, updatedAt: true }, orderBy: { updatedAt: "asc" }, take: 30 })
     ]);
     const goalMeasurements = await this.measurementsForGoals(this.prisma.client, artistId, goals);
-    const eventsWithSignals = events.map((event) => event.type === "gig" ? { ...event, readiness: deterministicShowReadiness(event, members) } : { ...event, readiness: null });
+    const inactive = members.length ? 0 : await this.prisma.client.bandMember.count({ where: { artistId, active: false } });
+    const eventsWithSignals = events.map((event) => event.type === "gig" ? { ...event, readiness: deterministicShowReadiness(event, members, new Date(), inactive) } : { ...event, readiness: null });
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
     return deterministicManagerEvidenceHealth({ members, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
   }
@@ -1207,11 +1208,12 @@ export class ManagerService {
     const goalMeasurements = await this.measurementsForGoals(this.prisma.client, artistId, goals);
     const knowledgeHealth = deterministicManagerKnowledgeHealth({ profile, memoryFacts: memoryFacts.filter((fact) => fact.sensitivity === "normal") });
     const reasoningMemoryFacts = projectManagerMemoryForReasoning(profile, memoryFacts);
+    const inactivePeople = members.length ? 0 : await this.prisma.client.bandMember.count({ where: { artistId, active: false } });
     const eventsWithSignals = events.map(({ venue, contact, ...event }) => {
       const logisticsAssessment = assessEventLogistics({ ...event, venue, contact }, event.approvals);
       const venueName = venue?.name ?? null;
       if (event.type !== "gig") return { ...event, venueName, readiness: null, dayOf: null, logisticsAssessment };
-      const readiness = deterministicShowReadiness(event, members);
+      const readiness = deterministicShowReadiness(event, members, new Date(), inactivePeople);
       return { ...event, venueName, readiness, dayOf: deterministicEventDayOf(event, readiness, members), logisticsAssessment };
     });
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));

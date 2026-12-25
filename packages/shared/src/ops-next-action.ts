@@ -122,7 +122,7 @@ export function eventReadinessNextAction(
       tab: "events"
     };
   }
-  if (top.code === "no_active_lineup") {
+  if (top.code === "no_active_lineup" || top.code === "lineup_all_inactive") {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: top.code,

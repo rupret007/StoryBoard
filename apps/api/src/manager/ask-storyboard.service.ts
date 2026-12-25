@@ -18,6 +18,7 @@ import { QuietVenuesService } from "../booking/quiet-venues.service";
 import type { Prisma } from "../generated/prisma/client";
 import { ArtistMembershipRole, MembershipInviteStatus } from "../generated/prisma/enums";
 import { deterministicShowReadiness } from "../operations/event-readiness";
+import { inactivePeopleWhenNoneActive } from "../operations/inactive-people";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
@@ -569,7 +570,7 @@ export class AskStoryBoardService {
     const readiness = deterministicShowReadiness({
       ...event, venueId: venue?.id ?? null,
       contactId: event.contact?.artistId === artistId ? event.contact.id : null, setlist
-    }, members, now);
+    }, members, now, await inactivePeopleWhenNoneActive(db, artistId, members.length));
     const packet = event.advancePacket?.artistId === artistId ? event.advancePacket : null;
     const tasks = event.tasks.filter((task) => task.status !== "done");
     const shownTasks = tasks.slice(0, 3);
