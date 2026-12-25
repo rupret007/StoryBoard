@@ -1221,3 +1221,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 
 ## Create-band screen
 - With Dev login on, the create-band screen told a new bandleader to run `pnpm db:seed`. Production never showed it, but every local and demo walk did. Setup commands belong in docs/developer-runbook.md, never on a screen a band sees. `apps/web/test/onboarding-gate.test.mjs` renders the real layout and screen with Dev login on, for each sign-up mode, and fails if a setup command appears.
+
+## Empty lineup readiness
+- After a new band added a show, readiness told them to add the performing lineup in Manager. A new band has no members recorded, and Manager is not where a bandleader adds people. When nobody is recorded, readiness and Shows say to open Band profile and add each person who plays, then come back to record availability. `apps/api/test/lineup-empty.test.mjs` fails if a band with zero members is told to add the lineup in Manager. `apps/web/test/lineup-empty.test.mjs` checks the Shows empty copy. `packages/shared/test/ops-next-action.test.mjs` sends that gap to `/band`.
