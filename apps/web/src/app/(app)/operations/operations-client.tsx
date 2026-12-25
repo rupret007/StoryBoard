@@ -16,7 +16,7 @@ import { OperationsShowControl } from "./operations-show-control";
 import { SetlistBuilder } from "./setlist-builder";
 import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { ApiHttpError, apiFetch, publicApiBaseUrl } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, MemberUnavailability, MemberUnavailabilityRule, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
@@ -127,8 +127,10 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
-  const [repeatNotice, setRepeatNotice] = useState("");
+  // A new object for each repeat, so adding the same show again comes back to the notice.
+  const [repeat, setRepeat] = useState<{ eventId: string } | null>(null);
   const createdEvent = events.find((event) => event.id === createdEventId);
+  const repeatIsListed = Boolean(repeat && events.some((event) => event.id === repeat.eventId));
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
   useEffect(() => {
@@ -144,20 +146,28 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);
+  useEffect(() => {
+    if (!repeat) return;
+    // The show card can be taller than a phone, so land on the notice and not on the middle of the card.
+    const notice = document.getElementById("repeat-show-notice");
+    notice?.focus({ preventScroll: true });
+    notice?.scrollIntoView({ block: "center" });
+  }, [repeat, repeatIsListed]);
   async function saveEvent(allowDuplicate = false) {
     setCreatedEventId(null);
-    setRepeatNotice("");
+    if (!allowDuplicate) setRepeat(null);
     try {
       const saved = await create("/events", {
         type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD",
         ...(allowDuplicate ? { allowDuplicate: true } : {})
       });
       if (saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string") {
-        setRepeatNotice("This show is already on the list.");
+        setRepeat({ eventId: saved.id });
         setCreatedEventId(saved.id);
         openWorkspace("events", saved.id);
         return;
       }
+      setRepeat(null);
       if (type === "gig") captureBandEvent("show_created", { status: "draft" });
       setTitle((current) => current === title ? "" : current);
       if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
@@ -169,31 +179,35 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
     event.preventDefault();
     await saveEvent(false);
   }
+  const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+    <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Opened the existing show. Add another only if you mean to keep a second copy.</p>
+    <button type="button" disabled={busy} className="sb-btn-secondary mt-3 min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button>
+  </div> : null;
   return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
     <SurfaceCard id="ops-add-event" className="order-2 lg:order-1">
       <h2 className="font-semibold">Add an event</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">Use events as the hub for people, timing, advance work, and settlement.</p>
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
-        <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeatNotice(""); }} /></label>
-        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setRepeatNotice(""); }} /></label>
-        {repeatNotice ? <p role="status" className="text-sm text-amber-100">{repeatNotice} Opened the existing show. Add another only if you mean to keep a second copy.</p> : null}
-        {repeatNotice ? <button type="button" disabled={busy} className="sb-btn-secondary min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button> : null}
+        <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeat(null); }} /></label>
+        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setRepeat(null); }} /></label>
+        {repeatIsListed ? null : repeatNotice}
         <button disabled={busy} className="sb-btn-primary min-h-11"><Plus className="h-4 w-4" /> Add event</button>
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
-    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace} />)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
   </div>;
 }
 
-function EventCard({ event, readiness, members, contacts, venues, setlists, focusOpen, busy, create, openWorkspace }: { event: BandEvent; readiness: ShowReadiness | null; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusOpen: boolean; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
+function EventCard({ children, event, readiness, members, contacts, venues, setlists, focusOpen, busy, create, openWorkspace }: { children?: ReactNode; event: BandEvent; readiness: ShowReadiness | null; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusOpen: boolean; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [detailsOpen, setDetailsOpen] = useState(focusOpen);
   useEffect(() => { if (focusOpen) setDetailsOpen(true); }, [focusOpen]);
   const available = members.filter((member) => event.participants.find((participant) => participant.bandMember.id === member.id)?.response === "available").length;
   const next = readiness ? eventReadinessNextAction(event.id, readiness.gaps) : null;
   return <article id={`event-${event.id}`} className="rounded-xl border border-[var(--border)] p-4">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)] [overflow-wrap:anywhere]">{event.type} · {formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
+    {children}
     {event.type === "gig" && (event.status === "confirmed" || event.status === "completed") ? (
       <a className="sb-btn-secondary mt-3 min-h-11" href={showPromotionHref(event.id)}>
         {event.status === "completed" ? "Review show promotion" : "Promote this show"}

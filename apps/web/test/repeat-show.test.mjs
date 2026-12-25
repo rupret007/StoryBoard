@@ -57,6 +57,7 @@ function addEventForm({ events = [], createImpl } = {}) {
   return {
     requests,
     opened,
+    nodes: render,
     fill: (label, value) => field(label).props.onChange({ target: { value } }),
     text: () => JSON.stringify(render().map(({ props: attrs }) => attrs?.children ?? attrs)),
     buttons: () => render().filter(({ type }) => type === "button").map(({ props: attrs }) => attrs),
@@ -89,6 +90,44 @@ test("adding the same show twice says it is already there and opens the existing
   await again.onClick();
   assert.equal(form.requests.length, 2);
   assert.equal(form.requests[1].init.json.allowDuplicate, true);
+});
+
+test("the already-on-the-list notice and Add another sit on the existing show, not down in the form", async () => {
+  const show = (id, title) => ({
+    id, type: "gig", status: "draft", title, startsAt: "2031-04-12T01:00:00.000Z",
+    timezone: "America/Chicago", participants: [], conflicts: []
+  });
+  const says = (node) => /already on the list.*Add another with this name and time/s.test(JSON.stringify(elements(node).map(({ props }) => props?.children)));
+  const repeated = async (events) => {
+    const form = addEventForm({ events, createImpl: async () => ({ ...show("show-1", "Night Market"), alreadyRecorded: true }) });
+    form.fill("Title", "Night Market");
+    form.fill("Starts", "2031-04-11T20:00");
+    await form.submit();
+    return {
+      form: says(form.nodes().find(({ type }) => type === "form")),
+      cards: form.nodes().filter(({ type }) => type?.name === "EventCard").filter((card) => says(card.props.children)).map(({ props }) => props.event.id)
+    };
+  };
+  assert.deepEqual(await repeated([show("show-0", "Early Fair"), show("show-1", "Night Market"), show("show-2", "Late Fair")]),
+    { form: false, cards: ["show-1"] });
+  // The list on this page may be older than the saved show. Then the form still has to say it.
+  assert.deepEqual(await repeated([show("show-0", "Early Fair")]), { form: true, cards: [] });
+});
+
+test("Add another stays available when saving the copy fails", async () => {
+  const form = addEventForm({
+    createImpl: async (_path, init) => {
+      if (init.json.allowDuplicate) throw new Error("offline");
+      return { id: "show-1", alreadyRecorded: true };
+    }
+  });
+  form.fill("Title", "Night Market");
+  form.fill("Starts", "2031-04-11T20:00");
+  await form.submit();
+  const another = () => form.buttons().find((button) => /Add another/.test(JSON.stringify(button.children)));
+  await another().onClick();
+  assert.equal(form.requests.length, 2);
+  assert.ok(another(), "the person can still choose to add it");
 });
 
 test("two different shows on one day still save from the form", async () => {
