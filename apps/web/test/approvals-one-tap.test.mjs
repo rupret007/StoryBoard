@@ -98,6 +98,17 @@ test("a confirmed Calendar draft exposes the reviewed venue and schedule beside 
   assert.deepEqual(calls, []);
 });
 
+test("a manager with nothing to decide reads that a social post waits for an Admin, not that they are caught up", () => {
+  const emptyState = (q) => all(render(load().component, q)).find(({ props }) => props.title && props.description).props;
+  const line = "2 social posts are waiting for an Admin. Only an Admin can approve, run or check social posts.";
+  assert.deepEqual([emptyState({ ...queue([]), waitingForAdmin: 2 })].map(({ title, description }) => [title, description]), [["No approvals need you", line]]);
+  assert.match(emptyState({ ...queue([]), waitingForAdmin: 1 }).description, /^1 social post is waiting for an Admin\./);
+  for (const q of [queue([]), { ...queue([]), waitingForAdmin: 0 }]) assert.equal(emptyState(q).description, "You’re caught up.");
+  const busy = render(load().component, { ...queue([approval()]), waitingForAdmin: 2 });
+  assert.ok(words(busy).includes(line), "a manager with their own work still reads the line");
+  assert.doesNotMatch(words(render(load().component, queue([approval()]))), /waiting for an Admin/);
+});
+
 test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
   const { component, calls, refreshes } = load();
   const tree = render(component, queue([approval()]));

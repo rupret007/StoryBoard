@@ -125,7 +125,7 @@ export class ManagerTodayService {
     const holdWindow = { gte: calendarStart, lte: new Date(+calendarStart + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
     const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion, bookingProfile] =
       await Promise.all([
-        approvalAttention ?? this.intelligence.getApprovalAttention(artistId),
+        approvalAttention ?? this.intelligence.getApprovalAttention(artistId, { operatorId }),
         this.replyTriage.items(artistId),
         db.approvalRequest.findFirst({
           where: { artistId, actionType: { not: "social_post_batch" }, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } },

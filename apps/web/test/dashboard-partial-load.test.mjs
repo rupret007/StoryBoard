@@ -64,6 +64,17 @@ test("Home drops an entire foreign response and fails closed when the aggregate 
   }
 });
 
+test("a bandmate with only an unconfirmed date is not told that no show is recorded", async () => {
+  const viewer = { artistId: "a", memberships: [], isOwner: false, role: "viewer", canManage: false, operatorId: "op-3" };
+  const words = (tree) => tree.filter(({ type }) => type === "p").map(({ props }) => String(props.children)).join(" ");
+  const empty = words(await renderHome({
+    artistId: "a", generatedAt: "2030-06-01T12:00:00.000Z",
+    bandmateShow: { artistId: "a", state: "empty", generatedAt: "2030-06-01T12:00:00.000Z", show: null }
+  }, viewer));
+  assert.match(empty, /No confirmed show is coming up\. Shows lists any dates still being worked out\./);
+  assert.doesNotMatch(empty, /recorded for this band|could not be loaded/);
+});
+
 test("a failed command-center fetch does not claim a quiet or empty workspace", () => {
   assert.match(dashboard, /missing counts are not a quiet band/);
   assert.match(dashboard, /a missing briefing is not a quiet week/);

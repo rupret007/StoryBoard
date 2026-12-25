@@ -411,6 +411,8 @@ export type ApprovalWorkQueue = {
     canReconcile: boolean;
   };
   counts: ApprovalLifecycleCounts;
+  /** Social posts that need an Admin to approve, run or check them. Zero for an Admin and for a Bandmate. */
+  waitingForAdmin?: number;
   pendingDecision: ApprovalLifecycleItem[];
   readyToExecute: ApprovalLifecycleItem[];
   executionInProgress: ApprovalLifecycleItem[];

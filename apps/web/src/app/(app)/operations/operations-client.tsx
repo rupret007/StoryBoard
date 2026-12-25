@@ -126,6 +126,8 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   const [title, setTitle] = useState("");
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
+  const [timezone, setTimezone] = useState("America/Chicago");
+  const [timeError, setTimeError] = useState("");
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   const createdEvent = events.find((event) => event.id === createdEventId);
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
@@ -146,9 +148,13 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   async function addEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCreatedEventId(null);
+    const start = startsAt ? dateTimeLocalToIso(startsAt, timezone) : { ok: true as const, value: null };
+    if (!start.ok) return setTimeError(`Starts: ${start.message}`);
+    if (startsAt && !isValidIanaTimeZone(timezone)) return setTimeError("Pick a timezone such as America/Chicago.");
+    setTimeError("");
     try {
       const saved = await create("/events", {
-        type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD"
+        type, title, startsAt: start.value, timezone: startsAt ? timezone : null, status: "draft", currency: "USD"
       });
       if (type === "gig") captureBandEvent("show_created", { status: "draft" });
       setTitle((current) => current === title ? "" : current);
@@ -164,8 +170,10 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-w-0" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
-        <button disabled={busy} className="sb-btn-primary"><Plus className="h-4 w-4" /> Add event</button>
+        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setTimeError(""); }} /></label>
+        <label><span className="sb-label">Show timezone</span><select aria-label="Show timezone" className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(event) => { setTimezone(event.target.value); setTimeError(""); }}><option value="America/Chicago">America/Chicago (Central)</option><option value="America/New_York">America/New_York (Eastern)</option><option value="America/Denver">America/Denver (Mountain)</option><option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option><option value="America/Phoenix">America/Phoenix</option><option value="UTC">UTC</option></select></label>
+        {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event was saved.</p> : null}
+        <button disabled={busy} className="sb-btn-primary min-h-11"><Plus className="h-4 w-4" /> Add event</button>
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>

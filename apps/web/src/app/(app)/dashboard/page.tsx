@@ -142,7 +142,7 @@ export default async function DashboardPage() {
           <SurfaceCard>
             <h2 className="text-lg font-semibold">Next show</h2>
             {gig?.state === "empty" ? (
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">No upcoming show is recorded for this band.</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">No confirmed show is coming up. Shows lists any dates still being worked out.</p>
             ) : null}
             {gig?.state === "unavailable" || !gig ? (
               <p role="alert" className="mt-2 text-sm text-[var(--text-secondary)]">

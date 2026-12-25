@@ -802,11 +802,12 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     const executionUnknown = stage === "execution_unknown";
     const failed = stage === "failed_needs_reconciliation";
     const ready = stage === "approved_ready";
+    const open = approval.actionType === "social_post_batch" ? "An Admin can open" : "Open";
     addToday({
       stableKey: `approval-${approval.id}`,
       title: executionUnknown ? `Reconcile uncertain execution: ${approval.title}` : failed ? `Reconcile failed work: ${approval.title}` : ready ? `Execute approved work: ${approval.title}` : `Review approval: ${approval.title}`,
       reason: executionUnknown ? "An execution attempt was recorded without a final result. Retrying could duplicate an outside action." : failed ? "The outside action failed or ended ambiguously. A replacement must not be prepared until the saved result is reviewed." : ready ? "A band-approved executable action is ready, but it still requires a separate human execution step." : "External work is waiting for a human decision.",
-      nextAction: executionUnknown || failed ? "Open Approvals, verify the provider and delivery history, and do not retry this request automatically." : "Open Approvals, inspect the exact payload, and approve, reject, or execute it there.",
+      nextAction: executionUnknown || failed ? `${open} Approvals, verify the provider and delivery history, and do not retry this request automatically.` : `${open} Approvals, inspect the exact payload, and approve, reject, or execute it there.`,
       workstream: "band_operations",
       priority: "high",
       evidenceIds: [approval.id],
@@ -1106,8 +1107,8 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
       ...followThroughDecisions,
       ...facts.decisions.filter((decision) => decision.status === "open" && !followThroughDecisionTargetIds.has(decision.id)).map((decision) => ({ title: decision.title, explanation: decision.context ?? "A recorded decision is waiting for a choice.", evidenceIds: [decision.id] })),
       ...facts.decisions.filter((decision) => decision.status === "decided" && decision.reviewAt && decision.reviewAt <= now && !followThroughDecisionTargetIds.has(decision.id)).map((decision) => ({ title: `Review: ${decision.title}`, explanation: `The recorded choice was “${decision.choice}”. Compare the actual result with ${decision.expectedOutcome ? `the expected result: ${decision.expectedOutcome}` : "what the band expected"}.`, evidenceIds: [decision.id] })),
-      ...openApprovals.filter((approval) => !followThroughDecisionTargetIds.has(approval.id)).map((approval) => ({ title: approval.title, explanation: `This ${approval.actionType.replaceAll("_", " ")} is waiting for human approval.`, evidenceIds: [approval.id] })),
-      ...readyApprovals.filter((approval) => !followThroughDecisionTargetIds.has(approval.id)).map((approval) => ({ title: `Execute: ${approval.title}`, explanation: `This approved ${approval.actionType.replaceAll("_", " ")} still requires a separate human execution step.`, evidenceIds: [approval.id] }))
+      ...openApprovals.filter((approval) => !followThroughDecisionTargetIds.has(approval.id)).map((approval) => ({ title: approval.title, explanation: approval.actionType === "social_post_batch" ? "This social post is waiting for an Admin to approve it." : `This ${approval.actionType.replaceAll("_", " ")} is waiting for human approval.`, evidenceIds: [approval.id] })),
+      ...readyApprovals.filter((approval) => !followThroughDecisionTargetIds.has(approval.id)).map((approval) => ({ title: `Execute: ${approval.title}`, explanation: approval.actionType === "social_post_batch" ? "This approved social post still needs an Admin to run it." : `This approved ${approval.actionType.replaceAll("_", " ")} still requires a separate human execution step.`, evidenceIds: [approval.id] }))
     ].slice(0, 8),
     waitingOn: [
       ...followThroughWaiting,

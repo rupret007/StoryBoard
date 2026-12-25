@@ -317,7 +317,7 @@ export function presentSocialStatus(input: {
     if (approval.actionType !== "social_post_batch" && approval.actionType !== "show_promotion_review") continue;
     if (approval.status !== "pending" && approval.status !== "proposed") continue;
     const title = shortText(approval.title, "Social approval");
-    const line = `${title} - ${approval.status === "proposed" ? "proposed" : "pending"}`;
+    const line = `${title} - ${approval.status === "proposed" ? "proposed" : "pending"}${approval.actionType === "social_post_batch" ? " · an Admin approves social posts" : ""}`;
     approvals.push(line);
     approvalItems.push({
       id: approval.id,

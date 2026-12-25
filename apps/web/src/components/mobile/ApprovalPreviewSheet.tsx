@@ -4,6 +4,7 @@ import { quickApprovalView } from "@storyboard/shared";
 import Link from "next/link";
 import { GuardrailBadge, GuardrailBand, GuardrailResult } from "../approval-card/guardrail-badge";
 import { useCallback, useEffect, useState } from "react";
+import { waitingForAdminText } from "@/lib/admin-approvals";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { OPEN_APPROVAL_PREVIEW_EVENT } from "./command-palette-items";
@@ -121,6 +122,7 @@ export function ApprovalPreviewSheet({ artistId, followUp }: {
   }
 
   const cards = (queue?.pendingDecision ?? []).filter((item) => !hidden[item.id]);
+  const forAdmin = waitingForAdminText(queue?.waitingForAdmin);
 
   return (
     <BottomSheet
@@ -135,7 +137,8 @@ export function ApprovalPreviewSheet({ artistId, followUp }: {
         {!loading && !loadError && cards.length === 0 ? (
           <p className="text-sm text-[var(--text-secondary)]">Nothing waiting on you.</p>
         ) : null}
-        {queue && !queue.capabilities.canDecide ? (
+        {!loading && !loadError && forAdmin ? <p className="text-sm text-[var(--text-secondary)]">{forAdmin}</p> : null}
+        {queue && !queue.capabilities.canDecide && !forAdmin ? (
           <p className="text-sm text-[var(--text-secondary)]">You can read these drafts. A member or owner can approve them. Hiding one here does not approve it.</p>
         ) : null}
         <ol className="space-y-3">

@@ -1549,11 +1549,15 @@ export class ApprovalsService {
       canReconcile: canMutate && isOwner
     };
     const queryWindow = this.approvalPagination(pagination);
-    const completeCounts = await this.workQueueCounts(
-      artistId,
-      observedAt,
-      excludeSocialPostBatch
-    );
+    const [completeCounts, bandCounts] = await Promise.all([
+      this.workQueueCounts(artistId, observedAt, excludeSocialPostBatch),
+      excludeSocialPostBatch ? this.workQueueCounts(artistId, observedAt) : null
+    ]);
+    // Named, not listed: other screens may send this person here for a post only an Admin
+    // can approve, run or check. The two reads can differ by a moment, so never go below zero.
+    const waitingForAdmin = bandCounts
+      ? Math.max(0, bandCounts.attentionTotal - completeCounts.attentionTotal)
+      : 0;
     const capabilities =
       isOwner || !canMutate
         ? operatorCapabilities
@@ -1661,6 +1665,7 @@ export class ApprovalsService {
       observedAt: observedAt.toISOString(),
       capabilities,
       counts: completeCounts,
+      waitingForAdmin,
       pendingDecision: rankedPending,
       readyToExecute,
       executionInProgress,

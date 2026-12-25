@@ -110,7 +110,7 @@ export function BookingCampaignsClient({
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const router = useRouter();
   const [form, setForm] = useState({
-    name: firstRunPitch ? "First booking pitch" : "",
+    name: firstRunPitch ? "First booking pitch" : initialCampaigns.length ? "" : "First booking outreach",
     defaultFollowUpDays: "7",
     deliveryMode: "draft_only" as "draft_only" | "send_on_execution",
     marketSprintId: ""
@@ -328,7 +328,7 @@ export function BookingCampaignsClient({
           </p>
         </div>
         <form className="mt-5 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" onSubmit={(event) => void create(event)}>
-          <label className="block"><span className="sb-label">Campaign name</span><input required className="sb-input mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="First booking outreach" /></label>
+          <label className="block"><span className="sb-label">Campaign name</span><input required className="sb-input mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={initialCampaigns.length ? "Name this campaign" : "First booking outreach"} /></label>
           <label className="block"><span className="sb-label">Start from template</span>
             <select className="sb-select mt-1.5" value={pitch.id} onChange={(event) => {
               const selected = pitchOptions.find((option) => option.id === event.target.value);

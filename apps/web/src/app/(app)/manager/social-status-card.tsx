@@ -127,7 +127,7 @@ export function SocialStatusView({
                 {approvals.map((item) => (
                   <li key={item.id} className="min-w-0" data-testid={`social-status-approval-${item.id}`}>
                     <a className="inline-flex min-h-11 items-center break-words text-sm text-[var(--accent)] underline [overflow-wrap:anywhere]" href={item.href}>{item.title}</a>
-                    <p className="text-xs text-[var(--text-muted)]">{item.status === "proposed" ? "Proposed" : "Pending"}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{`${item.status === "proposed" ? "Proposed" : "Pending"}${item.actionType === "social_post_batch" ? " · an Admin approves social posts" : ""}`}</p>
                   </li>
                 ))}
               </ul>

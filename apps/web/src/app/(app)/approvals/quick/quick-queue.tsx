@@ -7,6 +7,7 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { waitingForAdminText } from "@/lib/admin-approvals";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalWorkQueue } from "@/lib/types";
 import { GuardrailBadge, GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
@@ -56,6 +57,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
     );
   }
   const canDecide = queue.capabilities.canDecide;
+  const forAdmin = waitingForAdminText(queue.waitingForAdmin);
   const canSend = Boolean(artistId && canDecide && queue.capabilities.canExecute);
   const pending = queue.pendingDecision.filter(({ id }) =>
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
@@ -81,9 +83,10 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
       <p className="text-sm text-[var(--text-secondary)]">
         {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
       </p>
+      {forAdmin ? <p className="text-sm text-[var(--text-secondary)]">{forAdmin}</p> : null}
       {sendResults}
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
-      {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
+      {!canDecide && !forAdmin ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
         <GuardrailResult.Provider value={publish}>
         {pending.map((approval) => {
