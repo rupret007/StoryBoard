@@ -92,7 +92,7 @@ JSON export is a separate, explicit step
 - `apps/api`: NestJS `11.2.7`, TypeScript, Fastify
 - `packages/shared`: shared types, contracts, and Zod schemas (CommonJS `dist` for the API)
 - `packages/ui`: reusable React UI primitives
-- PostgreSQL `16`, Redis `7`, Prisma ORM `7.6.0`, BullMQ `5.73.0`, Zod `4.3.6`
+- PostgreSQL `16`, Redis `7`, Prisma ORM `7.6.0`, BullMQ `5.73.0`, Zod `4.6.6`
 - Docker Compose for local infrastructure
 - OpenAI SDK for orchestration (optional locally via `OPENAI_ENABLED`)
 

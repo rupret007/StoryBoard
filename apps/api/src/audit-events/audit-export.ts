@@ -8,7 +8,12 @@ import { projectAuditEventForRead, type AuditEventForRead } from "./audit-event-
 export const AUDIT_EXPORT_LIMIT = 10_000;
 
 const isoDay = z.iso.date();
-const isoInstant = z.iso.datetime({ offset: true });
+// Zod 4.6 requires seconds on offset timestamps. Keep the older minute form
+// that audit export already accepted, such as 2030-06-02T00:00Z.
+const isoInstant = z.union([
+  z.iso.datetime({ offset: true }),
+  z.iso.datetime({ offset: true, precision: -1 })
+]);
 
 function filterDate(input: unknown, name: "from" | "to"): Date | undefined {
   if (input === undefined) return undefined;
