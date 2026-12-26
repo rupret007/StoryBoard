@@ -5,7 +5,7 @@ export type SetupStatus = {
   completed: number;
   total: number;
   nextStepId: SetupStepId | null;
-  /** A gig that is not finished or cancelled. */
+  /** A gig still ahead, or with no date yet, that is not finished or cancelled. */
   hasShow: boolean;
   /** Any post, drafted or sent. */
   hasPost: boolean;
@@ -18,7 +18,8 @@ export type SetupStatus = {
   }[];
 };
 
-export const FIRST_RUN_PITCH_HREF = "/booking-campaigns?from=first-run#new-campaign";
+/** The page itself. Its older /booking-campaigns address redirects, and a redirect after a tap drops the fragment. */
+export const FIRST_RUN_PITCH_HREF = "/booking?tab=campaigns&from=first-run#new-campaign";
 /** The booking steps, for someone who chose to fill open dates. Plain /setup asks what they want first. */
 export const BOOKING_SETUP_HREF = "/setup?goal=dates";
 const BOOKING_PREFERENCES_HREF = "/booking-agent?tab=settings&from=first-run#booking-preferences";
@@ -126,8 +127,8 @@ export function firstRunChoices({ hasShow }: Pick<SetupStatus, "hasShow">): Firs
       id: "promote",
       title: "Promote a show",
       detail: hasShow
-        ? "Pick a show from your list. Confirming it with its venue prepares promotion drafts."
-        : "Add the show. Confirming it with its venue prepares promotion drafts.",
+        ? "Pick a show from your list. Confirming it with a start time and venue prepares promotion drafts."
+        : "Add the show. Confirming it with a start time and venue prepares promotion drafts.",
       href: hasShow ? "/operations?tab=events#upcoming-shows" : "/operations?tab=events#ops-add-event"
     },
     {

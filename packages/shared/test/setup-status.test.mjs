@@ -26,7 +26,7 @@ test("recorded details advance the first-run checklist through all six steps", (
     [preferences, false, 2, "venues", "/venues?from=first-run#add-venue"],
     [lead, false, 3, "press_kit", "/band/epk?from=first-run"],
     [lead, true, 4, "templates", "/booking-campaigns?from=first-run-template#first-pitch-template"],
-    [template, true, 5, "first_campaign", "/booking-campaigns?from=first-run#new-campaign"],
+    [template, true, 5, "first_campaign", "/booking?tab=campaigns&from=first-run#new-campaign"],
     [draft, true, 6, null, undefined]
   ];
   for (const [input, reviewed, completed, nextStepId, href] of cases) {
@@ -53,7 +53,7 @@ test("the first question offers three jobs, and only the pitch job leads to book
   const choices = firstRunChoices({ hasShow: false });
   assert.deepEqual(choices.map(({ id, href }) => [id, href]), [
     ["promote", "/operations?tab=events#ops-add-event"],
-    ["dates", "/booking-campaigns?from=first-run#new-campaign"],
+    ["dates", "/booking?tab=campaigns&from=first-run#new-campaign"],
     ["active", "/social#social-composer"]
   ]);
   for (const { id, title, detail } of choices) if (id !== "dates") assert.doesNotMatch(`${title} ${detail}`, /pitch|booking|gmail/i);

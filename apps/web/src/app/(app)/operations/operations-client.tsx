@@ -199,7 +199,7 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
     <SurfaceCard id="ops-add-event" className="order-2 scroll-mt-20 lg:order-1">
       <h2 className="font-semibold">Add an event</h2>
-      <p className="mt-1 text-sm text-[var(--text-muted)]">Add a show, rehearsal or other date. When you confirm a show with its venue, BandDuder prepares promotion drafts for you to approve.</p>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">Add a show, rehearsal or other date. When you confirm a show with a start time and venue, BandDuder prepares promotion drafts for you to approve.</p>
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeat(null); }} /></label>

@@ -21,7 +21,12 @@ function fixture() {
           reads.push(id);
           assert.deepEqual(select.documentTemplates.where, { kind: "pitch_first" });
           assert.deepEqual(select.bookingCampaigns.where, { deliveryMode: "draft_only" });
-          assert.deepEqual(select.events.where, { type: "gig", status: { in: ["draft", "hold", "confirmed"] } });
+          const { OR: when, ...show } = select.events.where;
+          assert.deepEqual(show, { type: "gig", status: { in: ["draft", "hold", "confirmed"] } });
+          // Undated and coming shows count. One from last month does not, so Promote a show opens the add form.
+          assert.deepEqual(when[0], { startsAt: null });
+          const age = Date.now() - when[1].startsAt.gte.getTime();
+          assert.ok(age >= 24 * 60 * 60 * 1000 && age < 25 * 60 * 60 * 1000);
           const ready = id === readyArtist;
           return {
             name: "Test Band",

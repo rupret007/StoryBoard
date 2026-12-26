@@ -259,6 +259,12 @@ export function BookingCampaignsClient({
     }
   }
 
+  // Get started links to the form. For a new band that is the booking facts, which come before the pitch.
+  useEffect(() => {
+    if (!firstRunPitch || window.location.hash !== "#new-campaign") return;
+    (document.getElementById("pitch-booking-facts") ?? document.getElementById("new-campaign"))?.scrollIntoView({ block: "start" });
+  }, [firstRunPitch]);
+
   const alerts = <>
       <p role="status" className="sr-only">{announcement}</p>
       {loadError ? <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{loadError}<button type="button" className="sb-btn-secondary ml-2" onClick={() => router.refresh()}>Retry loading</button></p> : null}

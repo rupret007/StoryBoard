@@ -37,7 +37,7 @@ function fixture() {
 }
 
 const choiceHrefs = [
-  "/operations?tab=events#ops-add-event", "/booking-campaigns?from=first-run#new-campaign", "/social#social-composer"
+  "/operations?tab=events#ops-add-event", "/booking?tab=campaigns&from=first-run#new-campaign", "/social#social-composer"
 ];
 const hrefs = (html) => [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href.replaceAll("&amp;", "&"));
 

@@ -67,7 +67,7 @@ test("a new band says what it wants first and lands on that work", async ({ page
     await expect(page.getByRole("heading", { name: "First pitch draft" })).toBeVisible();
     // Email is part of pitching, so this is where Gmail setup belongs.
     await expect(page.getByTestId("connect-gmail-banner")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create pitch draft" })).toBeVisible();
+    await expect.poll(() => readableNow(page.getByLabel("Home city")), "the first booking fact is on screen").toBe(true);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/start-choice-dates.png" });
   }
   await page.getByRole("link", { name: "Back to Get started" }).click();
@@ -78,8 +78,16 @@ test("a new band says what it wants first and lands on that work", async ({ page
   await page.getByLabel("Note").fill("New rehearsal room, new songs on the way.");
   await page.getByRole("button", { name: "Draft captions" }).click();
   await expect(page.getByRole("heading", { name: "Per-platform preview" })).toBeVisible();
-  // Home stops asking once the band has started something.
-  await page.goto("/dashboard");
+  // Home stops asking once the band has started something. The card appears only after the page is live, so check the fact too.
+  const setup = await (await page.request.get(`${api}/setup-status`, { headers: { "x-artist-id": artistId } })).json();
+  expect(setup).toMatchObject({ artistId, hasPost: true, hasShow: false });
+  await page.goto("/dashboard", { waitUntil: "networkidle" });
   await expect(page.getByTestId("home-hub")).toBeVisible();
   await expect(page.getByRole("heading", { name: "What do you want to do first?" })).toHaveCount(0);
+
+  // The pitch choice also works for a band with no venue, template or booking facts.
+  await page.goto("/setup");
+  await choice("Fill open dates").click();
+  await page.getByRole("button", { name: "Create pitch draft" }).click();
+  await expect(page.getByText("Your pitch draft is saved. Nothing has been sent.")).toBeVisible();
 });
