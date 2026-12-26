@@ -58,12 +58,17 @@ test("Home writes the same command date on a UTC server and a Perth phone", (t) 
   });
   function renderInZone(zone) {
     process.env.TZ = zone;
-    const tree = load([], []).render({ today: today({ generatedAt, items: [] }), loadError: false });
+    const hidden = [{ key: "overdue_tasks", kind: "overdue_tasks", title: "Clear 1 overdue task",
+      state: "snoozed", until: "2026-12-27T22:49:00.000Z" }];
+    const tree = load([], []).render({ today: today({ generatedAt, items: [], hidden }), loadError: false });
     const time = elements(tree).find(({ type }) => type === "time");
-    return { dateTime: time.props.dateTime, text: text(time) };
+    const details = elements(tree).find(({ type }) => type === "details");
+    return { dateTime: time.props.dateTime, text: text(time), hidden: text(details) };
   }
   const server = renderInZone("UTC");
-  assert.deepEqual(server, { dateTime: "2026-12-26", text: "Sat, Dec 26" });
+  assert.equal(server.dateTime, "2026-12-26");
+  assert.equal(server.text, "Sat, Dec 26");
+  assert.match(server.hidden, /Snoozed until Dec 27/);
   assert.deepEqual(renderInZone("Australia/Perth"), server);
 });
 
