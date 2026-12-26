@@ -32,7 +32,8 @@ export type PastedShow = {
   city: string | null;
   notes: string;
   source: string;
-  flags: string[];
+  /** What to check, by the field it is about. */
+  flags: { date: string | null; time: string | null; venue: string | null };
   /** Why this show starts left out. The person can still add it. */
   leftOut: string | null;
 };
@@ -995,10 +996,6 @@ function finishShow(out: PastedSetup, draft: Draft, today: string) {
   const { place, date } = draft;
   const source = draft.lines.join(" / ");
   if (out.shows.length >= PASTE_MAX_SHOWS) { out.unused.push({ line: source, reason: PASTE_REASONS.tooMany }); return; }
-  const flags: string[] = [];
-  if (!date) flags.push("No date on your list, so it is blank.");
-  else if (date.flag) flags.push(date.flag);
-  if (draft.timeFlag) flags.push(draft.timeFlag);
   let venue: number | null = null;
   if (place.venue) {
     const name = place.venue;
@@ -1016,14 +1013,19 @@ function finishShow(out: PastedSetup, draft: Draft, today: string) {
       });
       venue = out.venues.length - 1;
     }
-  } else flags.push("No venue on your list, so it is blank.");
+  }
   const day = date?.day ?? null;
   const earlier = day ? out.shows.some((row) => row.day === day && row.venue === venue && row.time === draft.time && !row.leftOut && (venue !== null || row.title === place.title)) : false;
   out.shows.push({
     title: place.title, day, monthDay: date?.monthDay ?? null, time: draft.time, venue,
     city: venue === null ? [place.city, place.region].filter(Boolean).join(", ") || null : null,
     notes: [...new Set(draft.notes.map((note) => note.trim()).filter(Boolean))].join("\n"),
-    source, flags,
+    source,
+    flags: {
+      date: date ? date.flag : "No date on your list, so it is blank.",
+      time: draft.timeFlag,
+      venue: venue === null ? "No venue on your list, so it is blank." : null
+    },
     leftOut: draft.off ?? (day && day < today ? "This date has passed." : earlier ? "This show is on your list twice." : null)
   });
 }

@@ -137,7 +137,10 @@ export function pastedFactInput(key: PastedFactKey, value: string): { ok: true; 
 export function savedFactText(key: PastedFactKey, profile: SetupImportProfile | null): string {
   if (!profile) return "";
   if (key === "genres") return profile.genres.join(", ");
-  if (key === "targetCapacity") return profile.targetCapacityMin && profile.targetCapacityMax ? `${profile.targetCapacityMin} to ${profile.targetCapacityMax}` : "";
+  if (key === "targetCapacity") {
+    const { targetCapacityMin: min, targetCapacityMax: max } = profile;
+    return min && max ? `${min} to ${max}` : min ? `${min} or more` : max ? `up to ${max}` : "";
+  }
   const value = profile[key];
   return value === null || value === undefined ? "" : String(value);
 }

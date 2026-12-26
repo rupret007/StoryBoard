@@ -28,6 +28,8 @@ Mar 20, 2027 @ The Blue Door, Oklahoma City, OK - doors 7pm / show 8pm
 Date TBA - Cedar Room, Norman, OK
 Something with Dave, maybe spring??`;
 
+const flagsOf = (show) => Object.values(show.flags).filter(Boolean);
+
 test("a bio and show list become facts, and what is missing or unclear stays that way", () => {
   const found = parse(pasted);
   assert.deepEqual(Object.fromEntries(found.facts.map((fact) => [fact.key, fact.value])), {
@@ -40,7 +42,7 @@ test("a bio and show list become facts, and what is missing or unclear stays tha
   assert.deepEqual(found.venues.map(({ name, city, region, flag }) => [name, city, region, flag]), [
     ["Harbor Hall", "Tulsa", "OK", null], ["The Blue Door", "Oklahoma City", "OK", null], ["Cedar Room", "Norman", "OK", null]
   ]);
-  assert.deepEqual(found.shows.map(({ day, time, venue, flags }) => [day, time, venue, flags]), [
+  assert.deepEqual(found.shows.map((show) => [show.day, show.time, show.venue, flagsOf(show)]), [
     ["2027-03-13", "20:00", 0, []], ["2027-03-20", "20:00", 1, []], [null, null, 2, ["No date on your list, so it is blank."]]
   ]);
   assert.equal(found.shows[1].notes, "Doors 7:00 PM");
@@ -56,10 +58,10 @@ test("dates are read as written and never completed", () => {
     const show = one(line);
     assert.equal(show.day, "2027-03-14", line);
     assert.equal(show.place?.name, "Harbor Hall", line);
-    assert.deepEqual(show.flags, [], line);
+    assert.deepEqual(flagsOf(show), [], line);
   }
   const noYear = one("Sun Mar 14 - Harbor Hall, Tulsa, OK");
-  assert.deepEqual([noYear.day, noYear.monthDay, noYear.flags], [null, { month: 3, day: 14, weekday: 0 }, ["No year on your list, so the date is blank."]]);
+  assert.deepEqual([noYear.day, noYear.monthDay, flagsOf(noYear)], [null, { month: 3, day: 14, weekday: 0 }, ["No year on your list, so the date is blank."]]);
   for (const [line, flag] of [
     ["Mar 14-16, 2027 Harbor Hall", /more than one day/], ["Mar 14 & 15, 2027 - Harbor Hall", /more than one day/],
     ["Jan 7, 8, and 9 2027 - Harbor Hall", /more than one day/], ["Jan 7, Jan 14, Jan 21 2027 - Harbor Hall", /more than one day/],
@@ -68,10 +70,10 @@ test("dates are read as written and never completed", () => {
   ]) {
     const show = one(line);
     assert.equal(show.day, null, line);
-    assert.match(show.flags.join(" "), flag, line);
+    assert.match(show.flags.date, flag, line);
     assert.equal(show.place?.name, "Harbor Hall", line);
   }
-  assert.match(one("Sat, Mar 14, 2027 - Harbor Hall").flags[0], /says Saturday, but this date is a Sunday/);
+  assert.match(one("Sat, Mar 14, 2027 - Harbor Hall").flags.date, /says Saturday, but this date is a Sunday/);
   assert.equal(parse("Shows 2027\n3/14 Harbor Hall").shows[0].day, "2027-03-14");
   assert.equal(parse("Shows\n21/3/2027 Harbor Hall\n4/3/2027 Cedar Room").shows[1].day, "2027-03-04");
   assert.equal(parse("Shows\nMarch 2027\nFri 5 Harbor Hall, Tulsa").shows[0].day, "2027-03-05");
@@ -92,7 +94,7 @@ test("start times keep doors, ranges and missing AM or PM apart", () => {
     ["doors 7 / show 8", "20:00", "Doors 7:00 PM", 1], ["7:30", "19:30", "", 1], ["doors 7pm", null, "Doors 7:00 PM", 0], ["", null, "", 0]
   ]) {
     const show = one(`Mar 14, 2027 - Harbor Hall, Tulsa, OK - ${text}`);
-    assert.deepEqual([show.time, show.notes, show.flags.length, show.place?.name, show.place?.city], [time, notes, flags, "Harbor Hall", "Tulsa"], text);
+    assert.deepEqual([show.time, show.notes, flagsOf(show).length, show.place?.name, show.place?.city], [time, notes, flags, "Harbor Hall", "Tulsa"], text);
   }
 });
 
