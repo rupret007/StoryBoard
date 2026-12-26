@@ -198,6 +198,18 @@ test("jobsPaused skips fan-out targets and queued band jobs without throwing", a
   assert.deepEqual(skipped, { ok: true, skipped: true, reason: "jobsPaused" });
 });
 
+test("jobsPaused still lets the daily scan queue owner-requested band deletion when due", async () => {
+  const now = new Date("2027-01-09T18:00:00Z");
+  const processor = new WorkflowJobProcessorService({ client: {
+    artist: { findMany: async ({ where }) => {
+      assert.deepEqual(where, { deletionRequestedAt: { not: null }, deletionScheduledFor: { lte: now } });
+      return [{ id: "paused-band" }];
+    } },
+    artistPlan: { findMany: async () => [{ artistId: "paused-band" }] }
+  } });
+  assert.deepEqual(await processor.scanTargets("band.deletion.execute", now), ["paused-band"]);
+});
+
 test("integrationsPaused blocks outbound adapter writes and leaves reads alone", async () => {
   const registry = pauseOutboundAdapters({
     gmail: {
