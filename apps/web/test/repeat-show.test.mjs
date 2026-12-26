@@ -75,7 +75,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
     /** One of the two editors on a show, kept mounted so it can be filled in and saved. */
     showEditor(name) {
       const card = this.renderChild(render().find(({ type }) => type?.name === "EventCard"));
-      const node = card.find(({ type }) => type?.name === name);
+      let node = card.find(({ type }) => type?.name === name);
       assert.ok(node, `${name} is on the show`);
       const editor = mountComponent(node.type);
       const effects = [];
@@ -91,6 +91,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
         assert.ok(found, `${label} is in ${name}`);
         return found;
       };
+      nodes(); // On screen before anything is changed or reloaded.
       const zone = () => nodes().find(({ type, props: attrs }) => type === "select" && /timezone for/i.test(attrs["aria-label"]));
       return {
         zone,
@@ -98,6 +99,12 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
         value: (label) => labelled(label).props.value,
         fill: (label, value) => labelled(label).props.onChange({ target: { value } }),
         pickZone: (value) => zone().props.onChange({ target: { value } }),
+        /** The show list reloads after another form saved this show. */
+        reload(event) {
+          node = { ...node, props: { ...node.props, event: { ...node.props.event, ...event } } };
+          nodes();
+          effects.forEach((run) => run());
+        },
         /** The browser reports the picker near the screen. */
         comeOnScreen() {
           zone().props.ref?.({});
@@ -251,6 +258,30 @@ for (const [editor, startLabel] of editors) {
     assert.equal(form.requests[1].init.json.timezone, "Europe/London");
   });
 }
+
+for (const [editor, startLabel] of editors) {
+  test(`${editor}: saving does not undo the date and zone the other editor just saved`, async () => {
+    const form = await bandEventForm("new-band", null, null, { events: [undated] });
+    const show = form.showEditor(editor);
+    show.reload({ startsAt: "2027-10-02T19:00:00.000Z", timezone: "Europe/London", status: "hold", locationName: "The Example Room" });
+    assert.deepEqual([show.zone().props.value, show.value(startLabel)], ["Europe/London", "2027-10-02T20:00"]);
+    await show.submit();
+    const { timezone, startsAt, status, locationName } = form.requests[0].init.json;
+    assert.deepEqual([timezone, startsAt, status, locationName], ["Europe/London", "2027-10-02T19:00:00.000Z", "hold", "The Example Room"]);
+  });
+}
+
+test("a zone corrected on the card leaves the load-in moment alone and keeps notes typed in details", async () => {
+  const show = { ...undated, startsAt: "2027-09-12T00:00:00.000Z", loadInAt: "2027-09-11T21:00:00.000Z", timezone: "America/Chicago" };
+  const form = await bandEventForm("new-band", null, null, { events: [show] });
+  const details = form.showEditor("EventDetailsEditor");
+  details.fill("Production notes for", "Two vocal mics");
+  details.reload({ startsAt: "2027-09-11T18:00:00.000Z", timezone: "Europe/London" });
+  await details.submit();
+  const { timezone, startsAt, loadInAt, productionNotes } = form.requests[0].init.json;
+  assert.deepEqual([timezone, startsAt, loadInAt, productionNotes],
+    ["Europe/London", "2027-09-11T18:00:00.000Z", "2027-09-11T21:00:00.000Z", "Two vocal mics"]);
+});
 
 test("Add event keeps a zone picked for a show with no date yet, and leaves an untouched one unset", async () => {
   const form = await bandEventForm("new-band", null);

@@ -1,0 +1,67 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+
+// The phone is on neither the band's clock nor US Central.
+test.use({ timezoneId: "America/Los_Angeles", viewport: { width: 390, height: 844 } });
+
+async function openShows(page: Page, name: string, timezone?: string) {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band ${name} ${Date.now().toString(36)}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  if (timezone) {
+    const saved = await page.request.put(`${api}/manager/settings`, { headers: { origin: web, "x-artist-id": artistId }, data: { timezone } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  await page.goto("/operations?tab=events");
+}
+
+async function saveShow(page: Page, button: string) {
+  const saved = page.waitForResponse((response) =>
+    ["POST", "PATCH"].includes(response.request().method()) && /^\/events(\/[^/]+)?$/.test(new URL(response.url()).pathname));
+  await page.getByRole("button", { name: button }).click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  return response.request().postDataJSON();
+}
+
+test("a London show dated after it was added stays on London time in both editors", async ({ page }) => {
+  await openShows(page, "Zone London", "Europe/London");
+  await page.locator("#ops-add-event").getByLabel("Title").fill("Harbor Night");
+  await saveShow(page, "Add event");
+
+  await expect(page.getByLabel("Timezone for Harbor Night", { exact: true })).toHaveValue("Europe/London");
+  await page.getByLabel("Starts for Harbor Night").fill("2042-05-09T20:00");
+  expect(await saveShow(page, "Save show details")).toMatchObject({ startsAt: "2042-05-09T19:00:00.000Z", timezone: "Europe/London" });
+
+  await page.getByText("Manage readiness details").click();
+  await expect(page.getByLabel("Event timezone for Harbor Night")).toHaveValue("Europe/London");
+  await expect(page.getByLabel("Event start for Harbor Night")).toHaveValue("2042-05-09T20:00");
+  await page.getByLabel("Load-in for Harbor Night").fill("2042-05-09T16:30");
+  expect(await saveShow(page, "Save event details")).toMatchObject({
+    startsAt: "2042-05-09T19:00:00.000Z", loadInAt: "2042-05-09T15:30:00.000Z", timezone: "Europe/London"
+  });
+});
+
+test("a show saved on Central can be moved to London on its card, and its details keep that", async ({ page }) => {
+  await openShows(page, "Zone Corrected");
+  const add = page.locator("#ops-add-event");
+  await add.getByLabel("Title").fill("Pier Night");
+  await add.getByLabel("Starts").fill("2042-05-09T20:00");
+  await saveShow(page, "Add event");
+
+  const zone = page.getByLabel("Timezone for Pier Night", { exact: true });
+  await expect(zone).toHaveValue("America/Chicago");
+  await zone.selectOption("Europe/London");
+  expect(await saveShow(page, "Save show details")).toMatchObject({ startsAt: "2042-05-09T19:00:00.000Z", timezone: "Europe/London" });
+
+  await page.getByText("Manage readiness details").click();
+  await expect(page.getByLabel("Event timezone for Pier Night")).toHaveValue("Europe/London");
+  expect(await saveShow(page, "Save event details")).toMatchObject({ startsAt: "2042-05-09T19:00:00.000Z", timezone: "Europe/London" });
+});

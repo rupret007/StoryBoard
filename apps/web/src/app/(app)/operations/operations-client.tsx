@@ -163,6 +163,13 @@ function useZoneChoices(choices: string[]) {
   return { setPicker, choices: near ? choices : [] };
 }
 
+/** A show has two editors for the same facts. Follow what the other one saved, or the next save here puts the old value back. */
+function useRecorded<T extends string | boolean>(recorded: T) {
+  const [value, setValue] = useState(recorded);
+  useEffect(() => { setValue(recorded); }, [recorded]);
+  return [value, setValue] as const;
+}
+
 /** With no times, an untouched default zone is not something anyone recorded. Leave it unset, so the show follows the band's zone. */
 function zoneToSave(zone: string, bandZone: string, known: boolean) {
   return known || zone !== bandZone ? zone : null;
@@ -294,12 +301,12 @@ function gigVenueLabel(event: BandEvent) {
 
 function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: { event: BandEvent; eventTimeZones: EventTimeZones; venues: Venue[]; busy: boolean; create: Mutate }) {
   const zoneDefault = event.timezone?.trim() && isValidIanaTimeZone(event.timezone) ? event.timezone : eventTimeZones.defaultZone;
-  const [confirmed, setConfirmed] = useState(event.status === "confirmed");
-  const [venueId, setVenueId] = useState(event.venueId ?? "");
-  const [locationName, setLocationName] = useState(event.locationName ?? "");
-  const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, zoneDefault));
-  const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, zoneDefault));
-  const [timezone, setTimezone] = useState(zoneDefault);
+  const [confirmed, setConfirmed] = useRecorded(event.status === "confirmed");
+  const [venueId, setVenueId] = useRecorded(event.venueId ?? "");
+  const [locationName, setLocationName] = useRecorded(event.locationName ?? "");
+  const [startsAt, setStartsAt] = useRecorded(localDateTime(event.startsAt, zoneDefault));
+  const [endsAt, setEndsAt] = useRecorded(localDateTime(event.endsAt, zoneDefault));
+  const [timezone, setTimezone] = useRecorded(zoneDefault);
   const zones = useZoneChoices(eventTimeZones.choices);
   const [timeError, setTimeError] = useState("");
   const [schedulingWarning, setSchedulingWarning] = useState("");
@@ -393,21 +400,21 @@ function convertEventTimes(values: EventDateTimeValues, timezone: string) {
 function EventDetailsEditor({ accessState, event, eventTimeZones, members, everyoneInactive, contacts, venues, setlists, busy, create }: { accessState: OperationsAccessState; event: BandEvent; eventTimeZones: EventTimeZones; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; busy: boolean; create: Mutate }) {
   // A show with no recorded zone reads on the band's clock, so the times shown are the times saved.
   const recordedZone = event.timezone?.trim() || eventTimeZones.defaultZone;
-  const [status, setStatus] = useState(event.status);
-  const [venueId, setVenueId] = useState(event.venueId ?? "");
-  const [locationName, setLocationName] = useState(event.locationName ?? "");
+  const [status, setStatus] = useRecorded(event.status);
+  const [venueId, setVenueId] = useRecorded(event.venueId ?? "");
+  const [locationName, setLocationName] = useRecorded(event.locationName ?? "");
   const [address, setAddress] = useState(event.address ?? "");
   const [contactId, setContactId] = useState(event.contactId ?? "");
   const [setlistId, setSetlistId] = useState(event.setlistId ?? "");
-  const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, recordedZone));
-  const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, recordedZone));
-  const [timezone, setTimezone] = useState(recordedZone);
+  const [startsAt, setStartsAt] = useRecorded(localDateTime(event.startsAt, recordedZone));
+  const [endsAt, setEndsAt] = useRecorded(localDateTime(event.endsAt, recordedZone));
+  const [timezone, setTimezone] = useRecorded(recordedZone);
   const zones = useZoneChoices(eventTimeZones.choices);
-  const [loadInAt, setLoadInAt] = useState(localDateTime(event.loadInAt, recordedZone));
-  const [soundcheckAt, setSoundcheckAt] = useState(localDateTime(event.soundcheckAt, recordedZone));
-  const [doorsAt, setDoorsAt] = useState(localDateTime(event.doorsAt, recordedZone));
-  const [setAt, setSetAt] = useState(localDateTime(event.setAt, recordedZone));
-  const [curfewAt, setCurfewAt] = useState(localDateTime(event.curfewAt, recordedZone));
+  const [loadInAt, setLoadInAt] = useRecorded(localDateTime(event.loadInAt, recordedZone));
+  const [soundcheckAt, setSoundcheckAt] = useRecorded(localDateTime(event.soundcheckAt, recordedZone));
+  const [doorsAt, setDoorsAt] = useRecorded(localDateTime(event.doorsAt, recordedZone));
+  const [setAt, setSetAt] = useRecorded(localDateTime(event.setAt, recordedZone));
+  const [curfewAt, setCurfewAt] = useRecorded(localDateTime(event.curfewAt, recordedZone));
   const [timeError, setTimeError] = useState(() => initialEventTimeError(event));
   const [guarantee, setGuarantee] = useState(dollars(event.guaranteeMinor));
   const [deposit, setDeposit] = useState(dollars(event.depositMinor));
