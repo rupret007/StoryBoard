@@ -29,6 +29,7 @@ function load(requests, refreshes, respond = async () => ({ message: "3 follow-u
     "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } }
   };
   const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
+    globals: { Date },
     imports: {
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
@@ -46,6 +47,25 @@ function load(requests, refreshes, respond = async () => ({ message: "3 follow-u
 }
 
 const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+
+test("Home writes the same command date on a UTC server and a Perth phone", (t) => {
+  const generatedAt = "2026-12-26T22:49:00.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(generatedAt) });
+  const previous = process.env.TZ;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  });
+  function renderInZone(zone) {
+    process.env.TZ = zone;
+    const tree = load([], []).render({ today: today({ generatedAt, items: [] }), loadError: false });
+    const time = elements(tree).find(({ type }) => type === "time");
+    return { dateTime: time.props.dateTime, text: text(time) };
+  }
+  const server = renderInZone("UTC");
+  assert.deepEqual(server, { dateTime: "2026-12-26", text: "Sat, Dec 26" });
+  assert.deepEqual(renderInZone("Australia/Perth"), server);
+});
 
 test("today lists ranked items with a link each and prepares only approvals", async () => {
   const requests = [];
