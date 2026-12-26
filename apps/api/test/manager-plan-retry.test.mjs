@@ -9,6 +9,8 @@ const { managerPlanTemplate } = require("../dist/manager/manager-plan.js");
 
 const artistId = "artist-a";
 const conflict = () => Object.assign(new Error("Transaction failed due to a write conflict or a deadlock. Please retry your transaction"), { code: "P2034" });
+// The pg adapter can surface the same abort at COMMIT without a Prisma code.
+const commitAbort = () => Object.assign(new Error("TransactionWriteConflict"), { name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } });
 
 /**
  * In-memory stand-in for the plan tables. A transaction works on a private
@@ -102,4 +104,20 @@ test("a conflict that never clears stops after a few attempts with a plain try-a
   assert.equal(fixture.commits(), 0);
   assert.equal(fixture.store.goals.length, 0);
   assert.equal(fixture.audits.length, 0);
+});
+
+test("a plan transaction the pg adapter aborts at commit with SQLSTATE 40001 is retried", async () => {
+  const fixture = setup([commitAbort()]);
+  const plan = await fixture.ensure();
+  assert.equal(fixture.attempts(), 2);
+  assert.equal(fixture.commits(), 1);
+  assert.equal(plan.goals.length, managerPlanTemplate("original").goals.length);
+  assert.equal(new Set(fixture.store.goals.map((goal) => goal.sourceKey)).size, fixture.store.goals.length);
+});
+
+test("an unknown transaction failure is never replayed", async () => {
+  const fixture = setup([Object.assign(new Error("connection closed"), { name: "DriverAdapterError", cause: { kind: "TransactionClosed" } })]);
+  await assert.rejects(fixture.ensure(), /connection closed/);
+  assert.equal(fixture.attempts(), 1);
+  assert.equal(fixture.store.goals.length, 0);
 });

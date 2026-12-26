@@ -16,6 +16,7 @@ import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
 import { loadUnsettledShows } from "../booking/unsettled-shows";
+import { isAbortedSerialization } from "../lib/aborted-serialization";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -74,9 +75,6 @@ import { managerConversationAssistantMessageIsVisible, managerConversationReason
 
 const PROMPT_VERSION = MANAGER_PROMPT_VERSION;
 const MANAGER_PLAN_MAX_ATTEMPTS = 3;
-function prismaErrorCode(error: unknown) {
-  return error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : null;
-}
 const MANAGER_FACT_AGGREGATES = [
   "ArtistOperatingProfile", "BandMember", "BandMemberCheckIn", "ManagerGoal", "ManagerInitiative",
   "Task", "TaskDependency", "BookingOpportunity", "BandEvent", "ArtistProject", "DealOffer",
@@ -1032,7 +1030,7 @@ export class ManagerService {
         }, { isolationLevel: "Serializable" });
         break;
       } catch (error) {
-        if (prismaErrorCode(error) !== "P2034") throw error;
+        if (!isAbortedSerialization(error)) throw error;
         if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("The 90-day plan could not be saved because another band was saving at the same time; try again");
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
       }
