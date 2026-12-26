@@ -1,0 +1,1030 @@
+import { isKnownMarketName, normalizeUsState, US_STATES } from "./region-match";
+
+/**
+ * Reads a pasted bio and show list into facts a person can check. Pure text work:
+ * it never opens a web address, and a fact the text does not give stays null with
+ * a plain reason. Every non-empty line ends up in a fact, a heading or `unused`.
+ */
+
+export const PASTE_MAX_CHARS = 20_000;
+export const PASTE_MAX_SHOWS = 100;
+export const PASTE_MAX_PEOPLE = 20;
+
+export type PastedFactKey =
+  | "bookingPitch" | "homeCity" | "homeRegion" | "genres" | "typicalDraw"
+  | "setLengthMinutes" | "targetCapacity" | "pressKitUrl" | "liveVideoUrl";
+export type PastedFact = { key: PastedFactKey; value: string; source: string; flag: string | null };
+export type PastedPerson = { name: string; instruments: string[]; source: string; flag: string | null };
+export type PastedVenue = { name: string; city: string | null; region: string | null; source: string; flag: string | null };
+export type PastedMonthDay = { month: number; day: number; weekday: number | null };
+export type PastedShow = {
+  /** Null when the list names no event. The venue name is used instead. */
+  title: string | null;
+  /** YYYY-MM-DD, or null when the list does not give one full date. */
+  day: string | null;
+  /** Set when only the year is missing. */
+  monthDay: PastedMonthDay | null;
+  /** HH:mm, or null when the list gives no start time. */
+  time: string | null;
+  /** Position in `venues`. */
+  venue: number | null;
+  /** Town given without a venue. */
+  city: string | null;
+  notes: string;
+  source: string;
+  flags: string[];
+  /** Why this show starts left out. The person can still add it. */
+  leftOut: string | null;
+};
+export type PastedUnused = { line: string; reason: string };
+export type PastedSetup = {
+  facts: PastedFact[];
+  people: PastedPerson[];
+  venues: PastedVenue[];
+  shows: PastedShow[];
+  unused: PastedUnused[];
+  headings: string[];
+};
+
+export const PASTE_REASONS = {
+  unclear: "We could not tell what this is.",
+  web: "Web address. We did not open it.",
+  contact: "Contact details are not saved from a paste.",
+  social: "Social accounts are not saved from a paste.",
+  name: "Your band already has a name.",
+  button: "Looks like a button or link label.",
+  repeat: "We already found this fact in your text.",
+  tooMany: `Only ${PASTE_MAX_SHOWS} shows fit at once. Save these, then paste the rest.`,
+  tooManyPeople: `Only ${PASTE_MAX_PEOPLE} people fit at once.`
+} as const;
+
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
+const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const ORDINAL = "(?:st|nd|rd|th)?";
+const YEAR = "((?:19|20)\\d\\d|['’]\\d\\d)";
+const DASH = "[-\\u2010-\\u2015]";
+const LEAD_DAY = `(?:(${WEEKDAY})\\b\\.?,?\\s*(?:the\\s+)?)?`;
+
+const VENUE_WORD = /\b(?:hall|club|bar|pub|tavern|room|theat(?:er|re)|lounge|brewery|brewing|brewpub|taproom|tap house|taphouse|saloon|caf[eé]|coffee ?house|coffee|ballroom|arena|amphitheat(?:er|re)|stage|garage|warehouse|grill|cantina|winery|vineyard|distillery|records|festival|fest|fair|fairgrounds|church|center|centre|casino|hotel|inn|house|cellar|basement|den|park|pavilion|auditorium|barn|gallery|bookstore|bookshop|library|market|patio|plaza|kitchen|dive|roadhouse|social|underground|pizza|pizzeria|lanes|speakeasy|studio|depot|venue)\b/i;
+/** Second halves of town names that also follow a venue word: "Park City", "College Station". */
+const TOWN_TAIL = /^(?:city|springs?|station|harbor|hills?|falls|grove|beach|island|heights|ridge|creek|valley|lake|point|village|township)$/i;
+const TOWNS = new Set(("albuquerque,amarillo,ann arbor,arlington,asheville,athens,atlanta,baltimore,baton rouge,birmingham,boise,boston,boulder,brooklyn,buffalo,charleston,charlotte,chattanooga,chicago,cincinnati,cleveland,colorado springs,columbia,columbus,corpus christi,denton,denver,des moines,detroit,el paso,eugene,fayetteville,fort collins,fresno,grand rapids,honolulu,houston,indianapolis,iowa city,jackson,jacksonville,knoxville,lafayette,las vegas,lawrence,lexington,lincoln,little rock,long beach,los angeles,louisville,lubbock,madison,memphis,mesa,miami,milwaukee,minneapolis,mobile,nashville,new orleans,norfolk,oakland,omaha,orlando,pensacola,phoenix,pittsburgh,plano,portland,providence,raleigh,reno,richmond,riverside,rochester,sacramento,san antonio,san diego,san francisco,san jose,santa fe,savannah,seattle,shreveport,sioux falls,spokane,springfield,st paul,stillwater,syracuse,tallahassee,tampa,tempe,toledo,topeka,tucson,waco,wichita,wilmington").split(","));
+const PROVINCES = new Set(["ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE"]);
+const COUNTRIES = /^(?:canada|mexico|uk|u\.k\.|united kingdom|england|scotland|wales|ireland|northern ireland|france|germany|spain|italy|netherlands|belgium|australia|new zealand|japan)$/i;
+
+const GENRES = ["singer-songwriter", "alternative rock", "alternative country", "classic rock", "southern rock", "country rock", "indie rock", "indie folk", "indie pop", "folk rock", "garage rock", "psychedelic rock", "progressive rock", "post-punk", "post-rock", "pop punk", "pop rock", "punk rock", "hard rock", "blues rock", "soft rock", "yacht rock", "surf rock", "math rock", "red dirt", "honky tonk", "western swing", "power pop", "dream pop", "synth-pop", "synthpop", "heavy metal", "death metal", "black metal", "doom metal", "metalcore", "hip-hop", "hip hop", "r&b", "americana", "bluegrass", "alt-country", "alt-rock", "shoegaze", "electronic", "hardcore", "reggae", "country", "grunge", "gospel", "techno", "mariachi", "tejano", "cumbia", "latin", "blues", "house", "metal", "disco", "indie", "rock", "folk", "jazz", "soul", "funk", "punk", "emo", "ska", "rap", "pop"];
+const INSTRUMENT = /\b(?:vocals?|vox|voice|sing(?:er|s|ing)|guitar(?:s|ist)?|bass(?:ist)?|drum(?:s|mer)?|percussion(?:ist)?|keys|keyboards?(?:ist)?|piano|pianist|organ|synths?|sax(?:ophone|ophonist)?|trumpet(?:er)?|trombone|horns?|fiddle|violin(?:ist)?|viola|cello|cellist|banjo|mandolin|harmonica|accordion|pedal steel|lap steel|steel|ukulele|flute|clarinet|dj|turntables|harmon(?:y|ies)|lead|rhythm|backing|electronics|samples)\b/i;
+
+type Section = "none" | "bio" | "shows" | "people" | "booking";
+type LabelKind =
+  | "genres" | "home" | "people" | "draw" | "set" | "capacity" | "press" | "video" | "site" | "contact"
+  | "social" | "bio" | "name" | "date" | "venue" | "location" | "city" | "time" | "doors" | "extra" | "event" | "shows";
+const LABELS: Readonly<Record<string, LabelKind>> = Object.fromEntries((
+  [
+    ["genres", "genre,genres,style,styles,musical style,music style,sound"],
+    ["home", "hometown,home town,home base,home city,home,based in,based,from,we are from,we're from"],
+    ["people", "members,band members,the band,lineup,line-up,line up,personnel,players,musicians,who we are"],
+    ["draw", "draw,typical draw,average draw,local draw,usual draw,crowd,crowd size"],
+    ["set", "set length,set,sets,length of set,typical set"],
+    ["capacity", "capacity,room size,room sizes,venue size,venue capacity,target capacity,preferred capacity,ideal capacity"],
+    ["press", "epk,press kit,presskit,electronic press kit"],
+    ["video", "video,videos,live video,live videos,youtube,vimeo"],
+    ["site", "website,web,web site,site,link,links,spotify,bandcamp,soundcloud,apple music,music,listen,merch"],
+    ["contact", "email,e-mail,phone,cell,text,contact,booking,bookings,booking contact,for booking,management,manager,mgmt,agent"],
+    ["social", "instagram,ig,insta,facebook,fb,tiktok,twitter,x,threads,socials,social"],
+    ["bio", "bio,short bio,long bio,band bio,artist bio,biography,about,about us,about the band,our story,pitch,description,summary"],
+    ["name", "band,band name,artist,artist name,name,act"],
+    ["date", "date,when,day"],
+    ["venue", "venue,where,place"],
+    ["location", "location"],
+    ["city", "city,town"],
+    ["time", "time,start,start time,starts,show time,showtime,set time,music"],
+    ["doors", "doors,door,doors open"],
+    ["extra", "tickets,ticket,price,cost,cover,support,supports,with,notes,note,ages,load in,load-in"],
+    ["event", "event,event name,show name"],
+    ["shows", "shows,show,gigs,upcoming,tour,dates"]
+  ] as const
+).flatMap(([kind, names]) => names.split(",").map((name) => [name, kind] as const)));
+
+const URL_TEXT = /(?:https?:\/\/|www\.)[^\s<>()|]+|\b[a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9-]{1,63}){0,3}\.(?:com|net|org|band|music|co|io|fm|tv|me|us|uk|ca|info|link|live|page|site|rocks|example|test|be|ly|gl|gle|bio|app|dev)(?:\/[^\s<>()|]*)?(?![\w@.-]*@)(?!\w)/gi;
+const EMAIL_TEXT = /[^\s<>()|,;:@]{1,64}@[^\s<>()|,;:@]{1,200}\.[a-z]{2,24}/gi;
+const PHONE_TEXT = /(?:\+?1[ .-]?)?(?:\(\d{3}\)\s?|\b\d{3}[ .-])\d{3}[ .-]\d{4}\b/g;
+
+const linksIn = (text: string) => text.replace(EMAIL_TEXT, " ").match(URL_TEXT) ?? [];
+/** Longer lines are paragraphs, never one show or label. */
+const MAX_LINE = 600;
+const pad = (value: number) => String(value).padStart(2, "0");
+const has = (pattern: RegExp, text: string) => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text);
+const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
+const tidy = (text: string) => text.replace(/\s+/g, " ")
+  .replace(/^[\s,;:|/~*•·@\u2010-\u2015-]+|[\s,;:|/~*•·@\u2010-\u2015-]+$/g, "")
+  .replace(/^["“”']([^"“”']*)["“”']$/, "$1").trim();
+const townKey = (text: string) => text.toLowerCase().replace(/[.'’]/g, "").replace(/^saint /, "st ").replace(/\s+/g, " ").trim();
+const monthNumber = (text: string) => MONTH_KEYS.indexOf(text.slice(0, 3).toLowerCase()) + 1;
+const weekdayNumber = (text: string) => WEEKDAY_KEYS.indexOf(text.slice(0, 3).toLowerCase());
+
+export function weekdayOf(day: string) {
+  return new Date(`${day}T00:00:00Z`).getUTCDay();
+}
+
+function realDay(year: number, month: number, day: number): string | null {
+  const text = `${String(year).padStart(4, "0")}-${pad(month)}-${pad(day)}`;
+  const date = new Date(`${text}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text ? text : null;
+}
+
+/** The next time this day comes round, today included. Null when the weekday on the list does not match it. */
+export function nextUpcomingDay({ month, day, weekday }: PastedMonthDay, today: string): string | null {
+  const year = Number(today.slice(0, 4));
+  for (const candidate of [year, year + 1, year + 2, year + 3, year + 4]) {
+    const found = realDay(candidate, month, day);
+    if (found && found >= today) return weekday === null || weekdayOf(found) === weekday ? found : null;
+  }
+  return null;
+}
+
+/** The same place by name and town, however it is spaced or capitalised. */
+export function pastedVenueKey(venue: { name: string; city: string | null }) {
+  return JSON.stringify([venue.name, venue.city ?? ""].map((value) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase()));
+}
+
+/* ------------------------------------------------------------------ dates */
+
+type DateRead = {
+  index: number; length: number; day: string | null; monthDay: PastedMonthDay | null;
+  flag: string | null; keep: string | null;
+};
+type DateContext = { dayFirst: boolean; year: number | null; month: number | null };
+
+const RE_ISO = new RegExp(`${LEAD_DAY}\\b(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})\\b`, "i");
+const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?![\\d:])\\b(?:,?\\s*${YEAR}\\b)?`, "i");
+const RE_DAY_MONTH = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})${ORDINAL}\\.?\\s+(?:of\\s+)?(${MONTH})\\b\\.?(?:,?\\s*${YEAR}\\b)?`, "i");
+const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3(\\d{4}|\\d{2})\\b`, "i");
+const RE_NUMERIC = new RegExp(`^${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
+const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]))`, "i");
+const RE_MONTH_YEAR = new RegExp(`^(${MONTH})\\b\\.?,?\\s*((?:19|20)\\d\\d)\\b`, "i");
+const RE_WEEKDAY_ONLY = new RegExp(`^(?:(every)\\s+)?(${WEEKDAY}s?)\\b\\.?(?=\\s*[,:|]|\\s+${DASH}\\s)`, "i");
+const RE_EVERY = new RegExp(`^every\\s+(?:other\\s+)?${WEEKDAY}s?\\b`, "i");
+const RE_TRAILING_DAY = new RegExp(`^\\s*[,(]?\\s*(${WEEKDAY})\\b\\.?\\)?`, "i");
+const RE_NO_DATE = /\b(?:date|dates|day)\s*(?:is\s*)?(?:tba|tbd|tbc|to be (?:announced|confirmed|determined)|coming soon|unknown|\?+)|^(?:tba|tbd|tbc|to be (?:announced|confirmed|determined))\b/i;
+/** A second day right after the first: "14-16", "14 & 15", "14 to Apr 2". A clock time is not a second day. */
+const RE_RANGE_TAIL = new RegExp(
+  `^\\s*(${DASH}|&|\\+|and\\b|to\\b|thru\\b|through\\b|,(?=\\s*(?:and\\s+)?(?:${WEEKDAY}\\b\\.?,?\\s*)?${MONTH}\\b\\.?\\s*\\d))\\s*(?:and\\s+)?(?:${WEEKDAY}\\b\\.?,?\\s*)?` +
+  `(?:(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)|(${MONTH})\\b\\.?\\s*(\\d{1,2})${ORDINAL}|(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,;|@(]|${DASH}|:\\s|(?:19|20)\\d\\d\\b)|(?<=(?:&|\\+|and)\\s*\\d{1,2}(?:st|nd|rd|th)?)\\s+[A-Z])(?!\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m?\\b))` +
+  `(?:,?\\s*${YEAR}\\b)?`, "i");
+
+/** "7, 8, and 9 2027" after a month. */
+const RE_DAY_LIST = new RegExp(`^${ORDINAL}\\s*,\\s*\\d{1,2}${ORDINAL}(?:\\s*,?\\s*(?:and|&|,)\\s*\\d{1,2}${ORDINAL})+(?![\\d:/-])(?!\\s*[ap]\\.?m)(?:,?\\s*${YEAR}\\b)?`, "i");
+
+const toYear = (text: string | undefined) => !text ? null
+  : /^['’]?\d\d$/.test(text) ? 2000 + Number(text.slice(-2)) : Number(text);
+
+function readDate(line: string, ctx: DateContext): DateRead | null {
+  let year: number | null = null;
+  let month = 0;
+  let day = 0;
+  let weekdayText: string | undefined;
+  let hit: RegExpExecArray | null;
+  const order = (first: number, second: number) => ctx.dayFirst || first > 12 && second <= 12
+    ? [second, first] as const : [first, second] as const;
+
+  if ((hit = RE_ISO.exec(line))) {
+    weekdayText = hit[1]; year = Number(hit[2]); month = Number(hit[3]); day = Number(hit[4]);
+  } else if ((hit = RE_NUMERIC_YEAR.exec(line))) {
+    weekdayText = hit[1]; [month, day] = order(Number(hit[2]), Number(hit[4])); year = toYear(hit[5]);
+  } else {
+    const byMonth = RE_MONTH_DAY.exec(line);
+    const byDay = RE_DAY_MONTH.exec(line);
+    // "14 March 2027" also reads as "March 20". The one that starts first is the date.
+    if (byDay && (!byMonth || byDay.index < byMonth.index)) {
+      hit = byDay; weekdayText = hit[1]; day = Number(hit[2]); month = monthNumber(hit[3]!); year = toYear(hit[4]);
+    } else if (byMonth) {
+      hit = byMonth; weekdayText = hit[1]; month = monthNumber(hit[2]!); day = Number(hit[3]); year = toYear(hit[4]);
+    } else if ((hit = RE_NUMERIC.exec(line)) && (Number(hit[2]) <= 12 || ctx.dayFirst)) {
+      weekdayText = hit[1]; [month, day] = order(Number(hit[2]), Number(hit[3]));
+      if (month > 12) return null;
+    } else if (ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31) {
+      weekdayText = hit[1]; month = ctx.month; day = Number(hit[2]);
+    } else hit = null;
+  }
+
+  if (!hit) {
+    if ((hit = RE_EVERY.exec(line))) {
+      return { index: 0, length: hit[0].length, day: null, monthDay: null, keep: hit[0], flag: "This repeats, so the date is blank. Add the first date." };
+    }
+    if ((hit = RE_MONTH_YEAR.exec(line))) {
+      return { index: 0, length: hit[0].length, day: null, monthDay: null, keep: hit[0], flag: `Your list says ${tidy(hit[0])} but no day, so the date is blank.` };
+    }
+    if ((hit = RE_NO_DATE.exec(line))) {
+      return { index: hit.index, length: hit[0].length, day: null, monthDay: null, keep: null, flag: "No date on your list, so it is blank." };
+    }
+    if ((hit = RE_WEEKDAY_ONLY.exec(line))) {
+      return { index: 0, length: hit[0].length, day: null, monthDay: null, keep: hit[0], flag: "Your list gives a weekday but no date, so the date is blank." };
+    }
+    return null;
+  }
+
+  let end = hit.index + hit[0].length;
+  let several = false;
+  const more = RE_DAY_LIST.exec(line.slice(end));
+  if (more) { end += more[0].length; several = true; }
+  for (let last = day; ;) {
+    const range = RE_RANGE_TAIL.exec(line.slice(end));
+    if (!range) break;
+    const later = Number(range[4] ?? range[5] ?? 0);
+    if (!range[2] && !range[3] && (later <= last || later > 31)) break;
+    last = later;
+    end += range[0].length;
+    several = true;
+  }
+  if (several) {
+    const text = tidy(line.slice(hit.index, end));
+    return { index: hit.index, length: end - hit.index, day: null, monthDay: null, keep: `Dates on your list: ${text}`, flag: "Your list gives more than one day here, so the date is blank. Pick the day you play." };
+  }
+  if (!weekdayText) {
+    const after = RE_TRAILING_DAY.exec(line.slice(end));
+    // "Mar 14 Sun Room" names a room, so an unmarked weekday after the date needs its full name or brackets.
+    if (after && (/^\s*[,(]/.test(after[0]) || /day$/i.test(after[1]!))) { weekdayText = after[1]; end += after[0].length; }
+  }
+  const weekday = weekdayText ? weekdayNumber(weekdayText) : null;
+  year ??= ctx.year;
+  const base = { index: hit.index, length: end - hit.index, keep: null };
+  if (!realDay(year ?? 2028, month, day)) {
+    return { ...base, day: null, monthDay: null, keep: `Date on your list: ${tidy(hit[0])}`, flag: "That date does not exist, so it is blank." };
+  }
+  if (year === null) {
+    return { ...base, day: null, monthDay: { month, day, weekday }, flag: "No year on your list, so the date is blank." };
+  }
+  const found = realDay(year, month, day)!;
+  const flag = weekday !== null && weekdayOf(found) !== weekday
+    ? `Your list says ${WEEKDAY_NAMES[weekday]}, but this date is a ${WEEKDAY_NAMES[weekdayOf(found)]}. Check it.` : null;
+  return { ...base, day: found, monthDay: null, flag };
+}
+
+/* ------------------------------------------------------------------ times */
+
+type TimeRead = { rest: string; time: string | null; notes: string[]; flag: string | null };
+const MERIDIEM = "(a\\.?m\\.?|p\\.?m\\.?)(?![a-z])";
+const RE_LABEL_TIME = new RegExp(`\\b(doors?|load[- ]?in|sound ?check|show ?time|show|music|starts?|on ?stage|set ?time|set|time)(?:\\s+(?:open|opens|at|is))*\\s*[:@=-]?\\s*(?:at\\s+)?(\\d{1,2})(?::([0-5]\\d))?(?!\\d|/|-?\\s*min|-?\\s*song|\\s*hours?)\\s*${MERIDIEM.replace("(?![a-z])", "")}?(?![a-z\\d$])`, "gi");
+const RE_CLOCK_RANGE = new RegExp(`\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)?\\s*(?:${DASH}|to|til|till|until)\\s*(?:(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)|(\\d{1,2}):([0-5]\\d)(?!\\d))`, "gi");
+const RE_CLOCK = new RegExp(`\\b(\\d{1,2})(?::([0-5]\\d))?(?:\\s*${MERIDIEM}|([ap])\\b)|\\b([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)`, "gi");
+
+function clock(hourText: string, minuteText: string | undefined, half: string | undefined): { time: string; assumed: boolean } | null {
+  let hour = Number(hourText);
+  const minute = Number(minuteText ?? 0);
+  const meridiem = half?.toLowerCase()[0];
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return hour < 24 ? { time: `${pad(hour)}:${pad(minute)}`, assumed: false } : null;
+    hour = hour % 12 + (meridiem === "p" ? 12 : 0);
+    return { time: `${pad(hour)}:${pad(minute)}`, assumed: false };
+  }
+  if (hour > 23) return null;
+  if (hour >= 13 || hourText.length === 2 && hourText.startsWith("0") || hour === 0) return { time: `${pad(hour)}:${pad(minute)}`, assumed: false };
+  return { time: `${pad(hour === 12 ? 12 : hour + 12)}:${pad(minute)}`, assumed: true };
+}
+
+export function clockLabel(time: string) {
+  const [hour, minute] = time.split(":").map(Number) as [number, number];
+  return `${hour % 12 || 12}:${pad(minute)} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+function readTimes(text: string): TimeRead {
+  const notes: string[] = [];
+  let show: { time: string; assumed: boolean } | null = null;
+  let plain: { time: string; assumed: boolean } | null = null;
+  // "doors 7 / show 8pm": a bare hour takes the half of day written beside it.
+  text = text.replace(/\b(\d{1,2})\.([0-5]\d)(?=\s*[ap]\.?m)/gi, "$1:$2");
+  const shared = new RegExp(`\\d\\s*${MERIDIEM}|\\d([ap])\\b`, "i").exec(text);
+  const half = shared?.[1] ?? shared?.[2];
+  let rest = text.replace(RE_LABEL_TIME, (whole, label: string, hour: string, minute?: string, own?: string) => {
+    const read = clock(hour, minute, own ?? half);
+    if (!read || !own && !minute && Number(hour) > 12) return whole;
+    if (/^(?:door|load|sound)/i.test(label)) {
+      notes.push(`${/^door/i.test(label) ? "Doors" : /^load/i.test(label) ? "Load-in" : "Soundcheck"} ${clockLabel(read.time)}`);
+    } else show ??= read;
+    return " | ";
+  });
+  rest = rest.replace(RE_CLOCK_RANGE, (whole, hour: string, minute: string | undefined, own: string | undefined, ownShort: string | undefined,
+    endHour: string | undefined, _endMinute: string | undefined, endHalf: string | undefined, endShort: string | undefined) => {
+    const later = (endHalf ?? endShort)?.toLowerCase()[0];
+    const first = own ?? ownShort ?? (later && Number(hour) % 12 > Number(endHour) % 12 ? later === "a" ? "p" : "a" : later);
+    const read = clock(hour, minute, first);
+    if (!read) return whole;
+    plain ??= read;
+    notes.push(`Time on your list: ${tidy(whole)}`);
+    return " | ";
+  });
+  rest = rest.replace(RE_CLOCK, (whole, hour?: string, minute?: string, own?: string, short?: string, hour24?: string, minute24?: string) => {
+    const read = clock((hour ?? hour24)!, minute ?? minute24, own ?? short);
+    if (!read) return whole;
+    if (plain || show) notes.push(clockLabel(read.time));
+    else plain = read;
+    return " | ";
+  });
+  if (!show && !plain) rest = rest.replace(new RegExp(`(^|\\s)(\\d{1,2})\\s*${DASH}\\s*(\\d{1,2})\\s*$`), (whole, lead: string, hour: string, end: string) => {
+    if (Number(hour) < 1 || Number(hour) > 12 || Number(end) > 12) return whole;
+    plain = clock(hour, undefined, undefined);
+    notes.push(`Time on your list: ${tidy(whole)}`);
+    return `${lead}|`;
+  });
+  rest = rest.replace(/\bnoon\b/i, (whole) => {
+    if (show || plain) return whole;
+    plain = { time: "12:00", assumed: false };
+    return " | ";
+  });
+  const chosen = (show ?? plain) as { time: string; assumed: boolean } | null;
+  return {
+    rest, notes, time: chosen?.time ?? null,
+    flag: chosen?.assumed ? `Your list does not say AM or PM. We read ${clockLabel(chosen.time)}. Check it.` : null
+  };
+}
+
+/* ----------------------------------------------------------------- places */
+
+type Place = { title: string | null; venue: string | null; city: string | null; region: string | null; guess: boolean; extra: string[] };
+
+function regionCode(text: string, afterComma: boolean): string | null {
+  const value = text.trim().replace(/\.$/, "");
+  if (COUNTRIES.test(value) && (afterComma || /^[A-Z]/.test(value))) return value;
+  const bare = value.replace(/\./g, "");
+  if (/^[A-Za-z]{2}$/.test(bare)) {
+    // "in", "or", "me" and "ok" are words unless a comma or capitals mark a state.
+    const code = bare.toUpperCase();
+    return (bare === code || afterComma) && (Object.hasOwn(US_STATES, code) || PROVINCES.has(code)) ? code : null;
+  }
+  return afterComma || /^[A-Z]/.test(value) ? normalizeUsState(value) : null;
+}
+
+/** "Venue, City, ST", "City, ST", "City ST" and "Venue City, ST". */
+function cityAndState(text: string, towns: Set<string>): { before: string; city: string | null; region: string } | null {
+  const value = tidy(text.replace(/,?\s*(?:USA|U\.S\.A?\.?|United States)\.?\s*$/i, "").replace(/\s+\d{5}(?:-\d{4})?\s*$/, ""));
+  let left = "";
+  let region: string | null = null;
+  const comma = /^(.+),\s*([^,]+)$/.exec(value);
+  if (comma && (region = regionCode(comma[2]!, true))) left = comma[1]!.trim();
+  else {
+    const spaced = /^(.+?)\s+([A-Z]{2}|[A-Z]\.[A-Z]\.)$/.exec(value);
+    if (!spaced || !(region = regionCode(spaced[2]!, false))) return null;
+    left = tidy(spaced[1]!);
+  }
+  const cut = left.lastIndexOf(",");
+  if (cut >= 0) return { before: tidy(left.slice(0, cut)), city: tidy(left.slice(cut + 1)), region };
+  if (towns.has(townKey(left))) return { before: "", city: left, region };
+  const words = left.split(" ");
+  for (let i = words.length - 1; i > 0; i--) {
+    if (towns.has(townKey(words.slice(i).join(" "))) && i > 0 && VENUE_WORD.test(words.slice(0, i).join(" "))) {
+      return { before: words.slice(0, i).join(" "), city: words.slice(i).join(" "), region };
+    }
+  }
+  // "Harbor Hall Tulsa, OK": the town follows the last venue word. "Park City, UT" stays a town.
+  for (let i = words.length - 1; i > 1; i--) {
+    const town = words.slice(i).join(" ");
+    if (VENUE_WORD.test(words[i - 1]!) && !VENUE_WORD.test(town) && !TOWN_TAIL.test(town)) return { before: words.slice(0, i).join(" "), city: town, region };
+  }
+  if (words.length > 1 && VENUE_WORD.test(words.at(-1)!) && !TOWN_TAIL.test(words.at(-1)!)) return { before: left, city: null, region };
+  return { before: "", city: left, region };
+}
+
+const STREET = /^\d+\s+\S+/;
+const FILLER_TITLE = /^(?:live|playing|we play|we are playing|show|gig|concert|performance|performing|set|live music|location|venue)$/i;
+const NO_VENUE = /^(?:venue|location|place|city)?\s*(?:tba|tbd|tbc|to be (?:announced|confirmed|determined)|\?+)$/i;
+const PRIVATE = /\b(?:private|wedding|corporate (?:event|party|gig))\b/i;
+
+function readPlace(input: string, towns: Set<string>): Place {
+  const place: Place = { title: null, venue: null, city: null, region: null, guess: false, extra: [] };
+  const known = (text: string) => towns.has(townKey(text));
+  let text = tidy(input);
+  if (!text) return place;
+
+  const bracket = /^(.*?\S)\s*\(([^()]+)\)\s*(.*)$/.exec(text);
+  if (bracket) {
+    const inner = tidy(bracket[2]!);
+    const found = cityAndState(inner, towns);
+    if (found && !found.before && found.city) { place.city = found.city; place.region = found.region; }
+    else if (known(inner)) place.city = inner;
+    else if (inner) place.extra.push(inner);
+    text = tidy(`${bracket[1]} ${bracket[3]}`);
+  }
+
+  const at = /^(.*?)(?:\s*@\s*|(?:^|\s+)at\s+)(\S.*)$/i.exec(text);
+  if (at) {
+    const right = readPlace(at[2]!, towns);
+    const left = tidy(at[1]!);
+    const found = left ? cityAndState(left, towns) : null;
+    place.venue = right.venue ?? right.title;
+    place.title = right.venue ? right.title : null;
+    place.city ??= right.city;
+    place.region ??= right.region;
+    place.guess = right.guess;
+    place.extra.push(...right.extra);
+    if (found && !found.before && found.city) { place.city ??= found.city; place.region ??= found.region; }
+    else if (left && known(left)) place.city ??= left;
+    else if (left && !FILLER_TITLE.test(left)) {
+      if (place.title) place.extra.push(place.title);
+      place.title = left;
+    }
+    return place;
+  }
+
+  // A table keeps the town and the state in their own columns.
+  text = text.replace(/([^|,]+?)\s*\|\s*([^|,]+?)(?=\s*(?:\||$))/g, (whole, town: string, state: string) =>
+    regionCode(state, false) && /^[A-Z.]{2,4}$/.test(state) ? `${town}, ${state}` : whole);
+  type Part = { text: string; found: ReturnType<typeof cityAndState>; town: boolean; room: boolean };
+  const parts: Part[] = text.split(new RegExp(`\\s+(?:${DASH}+|/)\\s+|\\s*[|•·~;\\t]+\\s*|:\\s+`)).map(tidy).filter(Boolean)
+    .filter((part) => !NO_VENUE.test(part) && !FILLER_TITLE.test(part))
+    .map((part) => ({ text: part, found: cityAndState(part, towns), town: known(part), room: VENUE_WORD.test(part) }));
+  const rooms: string[] = [];
+  const located = parts.findIndex((part) => part.found);
+  const townOnly = located < 0 ? parts.findIndex((part) => part.town) : -1;
+
+  /** Names, streets and extras left once the town is known. The venue word, or the name nearest the town, wins. */
+  const settle = (names: string[]) => {
+    const kept: string[] = [];
+    for (const name of names) {
+      if (!/[\p{L}\d]/u.test(name) || NO_VENUE.test(name)) continue;
+      if (STREET.test(name) && /\b(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|hwy|highway|way|pkwy|suite)\b/i.test(name)) place.extra.push(`Address: ${name}`);
+      else kept.push(name);
+    }
+    if (!kept.length) return;
+    const withWord = kept.findIndex((name) => VENUE_WORD.test(name));
+    const pick = withWord >= 0 ? withWord : kept.length - 1;
+    place.venue = kept[pick]!;
+    kept.forEach((name, index) => {
+      if (index === pick) return;
+      if (index < pick && !place.title) place.title = name;
+      else place.extra.push(name);
+    });
+  };
+
+  if (located >= 0) {
+    const { found } = parts[located]!;
+    place.city ??= found!.city;
+    place.region ??= found!.region;
+    const before = found!.before ? found!.before.split(/,\s*/) : [];
+    const earlier = parts.slice(0, located).map((part) => part.text);
+    const later = parts.slice(located + 1).map((part) => part.text);
+    if (before.length) { settle([...earlier, ...before]); place.extra.push(...later); }
+    else if (earlier.length) { settle(earlier); place.extra.push(...later); }
+    else { settle(later.slice(0, 1)); place.extra.push(...later.slice(1)); }
+  } else if (townOnly >= 0 && !place.city) {
+    place.city = parts[townOnly]!.text;
+    const names = parts.filter((_, index) => index !== townOnly).map((part) => part.text);
+    settle(townOnly === 0 ? names.slice(0, 1) : names.slice(0, townOnly));
+    place.extra.push(...names.slice(townOnly === 0 ? 1 : townOnly));
+  } else if (parts.length === 1) {
+    const pieces = parts[0]!.text.split(/,\s*/).map(tidy).filter(Boolean);
+    const townAt = place.city ? -1 : pieces.findIndex((piece, index) => known(piece) && (index > 0 || pieces.length > 1));
+    if (townAt >= 0) {
+      place.city = pieces[townAt]!;
+      settle(pieces.filter((_, index) => index !== townAt));
+    } else if (place.city || pieces.length === 1) {
+      const inTown = place.city ? null : /^(.+?)\s+in\s+([A-Z][^,]*)$/.exec(pieces[0]!);
+      if (inTown) { place.city = inTown[2]!; settle([inTown[1]!]); }
+      else settle(pieces);
+    } else if (pieces.length === 2 && VENUE_WORD.test(pieces[1]!) && !VENUE_WORD.test(pieces[0]!)) {
+      place.title = pieces[0]!;
+      place.venue = pieces[1]!;
+    } else {
+      const last = pieces.at(-1)!;
+      const townLike = !/\d/.test(last) && wordCount(last) <= 3;
+      if (townLike) { place.city = last; place.guess = pieces.length > 2 || !VENUE_WORD.test(pieces[0]!); }
+      settle(townLike ? pieces.slice(0, -1) : pieces);
+    }
+  } else if (parts.length) {
+    const room = parts.findIndex((part) => part.room);
+    const venueAt = room >= 0 ? room : 0;
+    const townAt = place.city ? -1 : parts.findIndex((part, index) => index !== venueAt && !part.room && wordCount(part.text) <= 3 && !/\d/.test(part.text));
+    rooms.push(...parts.filter((_, index) => index !== townAt).map((part) => part.text));
+    const nested = parts[venueAt]!.text.split(/,\s*/);
+    if (nested.length === 2 && !place.city) {
+      place.venue = tidy(nested[0]!); place.city = tidy(nested[1]!);
+      const names = parts.filter((_, index) => index !== venueAt).map((part) => part.text);
+      place.title = names.shift() ?? null;
+      place.extra.push(...names);
+    } else {
+      if (townAt >= 0) { place.city = parts[townAt]!.text; place.guess = true; }
+      settle(rooms);
+    }
+  }
+  if (place.venue && PRIVATE.test(place.venue)) {
+    if (place.title) place.extra.push(place.title);
+    place.title = place.venue;
+    place.venue = null;
+  }
+  return place;
+}
+
+/* ------------------------------------------------------------------ shows */
+
+const STATUS_OFF = /\b(cancel+ed|cancel+ation|postponed)\b/i;
+const EXTRA_BITS: readonly RegExp[] = [
+  /\b(?:sold out|rescheduled|low tickets)\b/gi,
+  /\b(?:all ages|\d{2}\s?\+|(?:18|21) (?:and|&) (?:over|up)|aa only)(?!\w)/gi,
+  /(?:[$£€]\s?\d+(?:[.,]\d{2})?(?:\s*(?:-|\/|to)\s*[$£€]?\s?\d+(?:[.,]\d{2})?)*(?:\s*(?:adv(?:ance)?|dos|day of show|doors?|at the door|cover|guarantee|presale))?(?:\s*\/\s*[$£€]?\s?\d+(?:[.,]\d{2})?\s*(?:adv(?:ance)?|dos|day of show|doors?|at the door))?)/gi,
+  /\b(?:free (?:show|entry|admission|event)|no cover)\b/gi
+];
+const SUPPORT = /(?:^|\s)(?:w\/|with\s|feat(?:uring|\.)?\s|ft\.?\s|supporting\s|opening for\s|support(?:\s+from|:)\s)\s*.+$/i;
+const NOISE = /^(?:\(?\s*(?:buy |get |more )?(?:tickets?|tix|info|details|rsvp|directions|map|more|share|notify me|set reminder|on sale(?: now)?|free|link|website|facebook event|view all|load more|see all dates)\s*\)?[!.:]?)$/i;
+const NOISE_WORDS = /\b(?:buy tickets?|get tickets?|tickets? (?:here|at|on sale|link)|tickets|rsvp|more info|on sale now)\b:?/gi;
+
+type Draft = { lines: string[]; date: DateRead | null; time: string | null; timeFlag: string | null; place: Place; notes: string[]; off: string | null; stacked: boolean };
+const emptyPlace = (): Place => ({ title: null, venue: null, city: null, region: null, guess: false, extra: [] });
+const newDraft = (): Draft => ({ lines: [], date: null, time: null, timeFlag: null, place: emptyPlace(), notes: [], off: null, stacked: false });
+
+/** Everything on a show line except its date. Returns the place text that is left. */
+function readShowText(draft: Draft, input: string): string {
+  let text = ` ${input} `;
+  const links = linksIn(text);
+  text = text.replace(/\p{Extended_Pictographic}[\ufe0f\u200d]*/gu, " ");
+  if (has(EMAIL_TEXT, text) || has(PHONE_TEXT, text)) {
+    draft.notes.push("A contact detail on this line was left out.");
+    text = text.replace(/\b(?:contact|call|e-?mail|phone|text|tel)\b:?\s*(?:\p{Lu}[\p{L}'’-]+\s+){0,2}(?=\S+@|[+(\d])/giu, " ");
+  }
+  text = text.replace(EMAIL_TEXT, " ").replace(URL_TEXT, " ").replace(PHONE_TEXT, " ").replace(NOISE_WORDS, " | ");
+  const off = STATUS_OFF.exec(text);
+  if (off) {
+    draft.off = /^post/i.test(off[1]!) ? "Your list says this show is postponed." : "Your list says this show is cancelled.";
+    text = text.replace(STATUS_OFF, " ");
+  }
+  const times = readTimes(text);
+  text = times.rest;
+  if (times.time && !draft.time) { draft.time = times.time; draft.timeFlag = times.flag; }
+  else if (times.time) draft.notes.push(clockLabel(times.time));
+  const bits: string[] = [];
+  for (const pattern of EXTRA_BITS) text = text.replace(pattern, (whole) => { bits.push(tidy(whole)); return " | "; });
+  const support = SUPPORT.exec(text);
+  if (support) {
+    const [head, ...tail] = support[0].split(new RegExp(`\\s+${DASH}\\s+|\\s*\\|\\s*|\\s@\\s`));
+    // "with The Lanterns, Tulsa OK": the town after the last comma belongs to the show.
+    const town = cityAndState(tidy(head!), new Set());
+    const split = town?.before && town.city ? town : null;
+    draft.notes.push(split ? split.before : tidy(head!));
+    text = `${text.slice(0, support.index)} | ${[...tail, ...(split ? [`${split.city}, ${split.region}`] : [])].join(" | ")}`;
+  }
+  draft.notes.push(...times.notes, ...bits, ...links.map((link) => `Link on your list: ${link}`));
+  const left = tidy(text.replace(/\(\s*[|,\s]*\)/g, " ").replace(/\s*\|[\s|]*/g, " | ")
+    .replace(/(^|\|)\s*(?:at|on|from|@)\s*(?=\||$)/gi, "$1 ").replace(/\s(?:at|from|@)\s*(?=\||$)/gi, " "));
+  return new RegExp(`^${WEEKDAY}$`, "i").test(left) ? "" : left;
+}
+
+function addPlace(draft: Draft, text: string, towns: Set<string>) {
+  if (!text) return;
+  const found = readPlace(text, towns);
+  const place = draft.place;
+  if (place.city && !place.venue && !found.venue && found.city && !found.region) { found.venue = found.city; found.city = null; }
+  if (place.venue && found.venue) draft.notes.push(found.venue);
+  place.venue ??= found.venue;
+  place.title ??= found.title;
+  place.city ??= found.city;
+  place.region ??= found.region;
+  place.guess ||= found.guess;
+  draft.notes.push(...found.extra);
+}
+
+/* ------------------------------------------------------------------- text */
+
+const HEADING = /^(?:(?:our|the|all|my)\s+)?(?:(?:upcoming|past|previous|recent|live|tour|full|current|next|future|20\d\d|spring|summer|fall|autumn|winter)\s+)*(?:shows?|gigs?|tour(?:\s+dates?)?|dates|concerts?|performances?|show list|gig list|show dates|gig dates|schedule|calendar|upcoming|where to see us)(?:\s+20\d\d)?$/i;
+const RE_PERIOD = new RegExp(`^(?:(${MONTH})\\.?)?\\s*((?:19|20)\\d\\d)?$`, "i");
+
+function isProse(text: string) {
+  const words = wordCount(text);
+  return words >= 22 || words >= 7 && /[.!?]["”')]?$/.test(text);
+}
+
+function headingOf(line: string, bandName?: string): { section: Section; year: number | null; month: number | null } | null {
+  const text = line.replace(/^#+\s*/, "").replace(/^[*_=\s~-]+|[*_=\s~:-]+$/g, "").trim();
+  if (!text || text.length > 60) return null;
+  if (bandName && text.toLowerCase().startsWith(`${bandName.trim().toLowerCase()} `)) return headingOf(text.slice(bandName.trim().length).replace(/^['’]s?\s/, ""));
+  const year = /\b((?:19|20)\d\d)\b/.exec(text);
+  // The first row of a table: "Date | Venue | City".
+  const columns = text.toLowerCase().split(/\s*[|,]\s*/);
+  if (columns.length > 2 && columns.every((name) => Object.hasOwn(LABELS, name) || /^(?:state|region|country|address|status)$/.test(name))) return { section: "shows", year: null, month: null };
+  const period = RE_PERIOD.exec(text);
+  if (period && (period[1] || period[2])) return { section: "shows", year: toYear(period[2]), month: period[1] ? monthNumber(period[1]) : null };
+  if (HEADING.test(text)) return { section: "shows", year: toYear(year?.[1]), month: null };
+  const label = LABELS[text.toLowerCase()];
+  if (label === "bio") return { section: "bio", year: null, month: null };
+  if (label === "people") return { section: "people", year: null, month: null };
+  if (label === "contact" || label === "social" || label === "site") return { section: "booking", year: null, month: null };
+  return null;
+}
+
+function labelOf(line: string): { kind: LabelKind; value: string; name: string } | null {
+  const hit = new RegExp(`^([A-Za-z][A-Za-z '’/-]{0,28}?)\\s*(?::|=|\\s${DASH}(?=\\s))\\s*(.*)$`).exec(line);
+  if (!hit) return null;
+  const name = hit[1]!.trim().toLowerCase().replace(/’/g, "'");
+  const kind = Object.hasOwn(LABELS, name) ? LABELS[name]! : null;
+  return kind ? { kind, value: hit[2]!.trim(), name } : null;
+}
+
+const webAddress = (link: string) => {
+  const text = link.replace(/[.,;:!?'")\]]+$/, "");
+  return /^https?:\/\//i.test(text) ? text : `https://${text}`;
+};
+const isVideo = (link: string) => /(?:^|[/.])(?:youtube\.com|youtu\.be|vimeo\.com)(?:\/|$)/i.test(link);
+
+function numberIn(text: string): { value: string; range: boolean } | null {
+  const hit = new RegExp(`(\\d[\\d,]*)(?:\\s*(?:${DASH}|to)\\s*(\\d[\\d,]*))?`).exec(text);
+  return hit ? { value: String(Number(hit[1]!.replace(/,/g, ""))), range: Boolean(hit[2]) } : null;
+}
+const RANGE_FLAG = "Your text gives a range. We used the lower number. Check it.";
+
+function peopleIn(text: string, source: string): { people: PastedPerson[]; loose: string[] } {
+  const people: PastedPerson[] = [];
+  const loose: string[] = [];
+  const list = (value: string) => value.split(/\s*(?:,|\/|&|\+|\band\b)\s*/i).map(tidy).filter(Boolean);
+  // Commas inside brackets separate instruments, not people.
+  const chunks = text.replace(/\(([^)]*)\)/g, (_, inner: string) => `(${inner.replace(/,/g, "/").replace(/\band\b|&/gi, "/")})`)
+    .split(/\s*(?:[,;|]|\band\b|&)\s*/i).map((part) => part.trim()).filter(Boolean);
+  for (const chunk of chunks) {
+    const hit = new RegExp(`^([^(:]+?)\\s*(?:\\(([^)]*)\\)|(?::|\\s${DASH}|\\son\\b|\\splays\\b)\\s*(.+))$`, "i").exec(chunk);
+    let name = tidy(hit?.[1] ?? chunk);
+    let instruments = list(hit?.[2] ?? hit?.[3] ?? "");
+    if (hit && INSTRUMENT.test(name) && !INSTRUMENT.test(instruments.join(" "))) [name, instruments] = [instruments.join(" "), list(name)];
+    if (!hit && INSTRUMENT.test(name) && !/^[A-Z][\w.'’-]+ [A-Z]/.test(name)) {
+      if (people.length) people.at(-1)!.instruments.push(...list(name));
+      else loose.push(chunk);
+      continue;
+    }
+    if (!name || !/^\p{Lu}/u.test(name) || wordCount(name) > 5 || /[.!?]$/.test(name) && wordCount(name) > 2 || /\d/.test(name)) loose.push(chunk);
+    else people.push({ name, instruments, source, flag: null });
+  }
+  return { people, loose };
+}
+
+export function parsePastedSetup(input: string, options: { today: string; bandName?: string; homeCity?: string | null }): PastedSetup {
+  const out: PastedSetup = { facts: [], people: [], venues: [], shows: [], unused: [], headings: [] };
+  const raw = input.replace(/\r\n?/g, "\n").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/[\u200b-\u200f\u2060\ufeff]/g, "").split("\n");
+  const lines = joinSplitDates(raw.map((line) => line.trim().replace(/\s*\t+\s*/g, " | ")));
+  const towns = new Set(TOWNS);
+  if (options.homeCity) towns.add(townKey(options.homeCity));
+  // A town written with its state anywhere in the text is known everywhere in it.
+  for (const line of lines) for (const hit of line.matchAll(/(?:^|[,@(|–—-]|\bin|\bfrom)\s*([A-Z][A-Za-z.'’]+(?: [A-Z][A-Za-z.'’]+){0,2}),\s*([A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\b/g)) {
+    if (regionCode(hit[2]!, true) && !VENUE_WORD.test(hit[1]!)) towns.add(townKey(hit[1]!));
+  }
+  const townSet: Set<string> = Object.assign(towns, { has: (key: string) => Set.prototype.has.call(towns, key) || isKnownMarketName(key) });
+  const numeric = [...input.matchAll(/\b(\d{1,2})[/.](\d{1,2})[/.](?:\d{4}|\d{2})\b/g)].map((hit) => [Number(hit[1]), Number(hit[2])] as const);
+  const ctx: DateContext = {
+    dayFirst: numeric.some(([first, second]) => first > 12 && second <= 12) && !numeric.some(([first, second]) => first <= 12 && second > 12),
+    year: null, month: null
+  };
+
+  let section: Section = "none";
+  let draft: Draft | null = null;
+  const bio: string[] = [];
+  let bioBreak = false;
+  let run: string[] = [];
+
+  const unused = (line: string, reason: string) => { out.unused.push({ line, reason }); };
+  const fact = (key: PastedFactKey, value: string, source: string, flag: string | null = null) => {
+    const clean = value.trim();
+    if (!clean) return false;
+    if (out.facts.some((row) => row.key === key)) { unused(source, PASTE_REASONS.repeat); return true; }
+    out.facts.push({ key, value: clean, source, flag });
+    return true;
+  };
+  const addBio = (line: string) => {
+    const last = bio.at(-1);
+    if (last === undefined) bio.push(line);
+    else if (bioBreak) bio.push("", line);
+    else if (last.length > 45 && !/[.!?:]$/.test(last) || /^\p{Ll}/u.test(line)) bio[bio.length - 1] = `${last} ${line}`;
+    else bio.push(line);
+    bioBreak = false;
+  };
+  /** Plain lines before any heading are a bio only when together they read as sentences. */
+  const endRun = () => {
+    if (options.bandName && run.length > 1 && townKey(run[0]!) === townKey(options.bandName)) unused(run.shift()!, PASTE_REASONS.name);
+    if (!run.length) return;
+    if (isProse(run.join(" "))) { bioBreak = bio.length > 0; run.forEach(addBio); bioBreak = true; }
+    else for (const line of run) {
+      unused(line, options.bandName && townKey(line) === townKey(options.bandName) ? PASTE_REASONS.name : PASTE_REASONS.unclear);
+    }
+    run = [];
+  };
+  const endShow = () => {
+    if (!draft) return;
+    finishShow(out, draft, options.today);
+    draft = null;
+  };
+  const startShow = (line: string, date: DateRead | null) => {
+    endShow();
+    draft = newDraft();
+    draft.lines.push(line);
+    draft.date = date;
+    if (date?.keep) draft.notes.push(tidy(date.keep));
+    return draft;
+  };
+  const people = (text: string, source: string) => {
+    const found = peopleIn(text, source);
+    for (const person of found.people) {
+      if (out.people.some((row) => townKey(row.name) === townKey(person.name))) unused(source, PASTE_REASONS.repeat);
+      else if (out.people.length >= PASTE_MAX_PEOPLE) unused(source, PASTE_REASONS.tooManyPeople);
+      else out.people.push(person);
+    }
+    for (const chunk of found.loose) unused(chunk, PASTE_REASONS.unclear);
+  };
+  const home = (value: string, source: string, flag: string | null = null) => {
+    const found = cityAndState(value, townSet);
+    const city = tidy(found?.city ?? (found ? "" : value));
+    if (!city || wordCount(city) > 4) { unused(source, PASTE_REASONS.unclear); return; }
+    if (fact("homeCity", city, source, flag) && found && !out.facts.some((row) => row.key === "homeRegion")) fact("homeRegion", found.region, source, flag);
+  };
+
+  for (const line of lines) {
+    if (!line) { endRun(); if (bio.length) bioBreak = true; continue; }
+    if (line.length > MAX_LINE) {
+      if (section === "bio") addBio(line);
+      else if (section === "none") run.push(line);
+      else if (!bio.length) { endShow(); addBio(line); }
+      else unused(line, PASTE_REASONS.unclear);
+      continue;
+    }
+    const text = line.replace(/^(?:[-*•·▪►»>–—]+\s+)*(?:\d{1,2}[.)](?=\s+\D|\s+\d{1,4}[-/.])\s+)?/, "").replace(/\*\*|__/g, "").trim();
+    if (!text) { out.headings.push(line); continue; }
+
+    const heading = headingOf(text, options.bandName);
+    // "2027" or "March" under a date-only line would be odd, so a period always starts a new part of the list.
+    if (heading) {
+      endRun(); endShow();
+      out.headings.push(line);
+      section = heading.section;
+      if (heading.year !== null || heading.month === null) ctx.year = heading.year;
+      ctx.month = heading.month;
+      continue;
+    }
+
+    const label = labelOf(text);
+    // "Location: Tulsa" is the band's home until a show has started.
+    if (label?.kind === "location") label.kind = section === "shows" || draft ? "venue" : "home";
+    const link = linksIn(text)[0];
+    if (label && !(section === "bio" && ["name", "event", "extra", "time", "doors", "date", "venue", "city", "shows"].includes(label.kind))) {
+      const { kind, value } = label;
+      const inShow = ["date", "venue", "city", "time", "doors", "extra", "event"].includes(kind);
+      if (inShow) {
+        endRun();
+        section = "shows";
+        if (kind === "date") {
+          const date = readDate(value, ctx);
+          const open = draft as Draft | null;
+          const current: Draft = open && !open.date ? open : startShow(line, null);
+          if (current.lines.at(-1) !== line) current.lines.push(line);
+          current.date = date ?? { index: 0, length: 0, day: null, monthDay: null, keep: value ? `Date on your list: ${value}` : null, flag: "We could not read this date, so it is blank." };
+          if (current.date.keep) current.notes.push(tidy(current.date.keep));
+          if (date) addPlace(current, readShowText(current, cutOut(value, date)), townSet);
+          continue;
+        }
+        const open = draft as Draft | null;
+        const taken = !open || (kind === "venue" || kind === "event") && Boolean(open.place.venue && kind === "venue" || open.place.title && kind === "event");
+        const current: Draft = taken ? startShow(line, null) : open;
+        if (current.lines.at(-1) !== line) current.lines.push(line);
+        if (kind === "event") current.place.title = tidy(value) || null;
+        else if (kind === "city") {
+          const found = cityAndState(value, townSet);
+          current.place.city ??= found?.city ?? (tidy(value) || null);
+          current.place.region ??= found?.region ?? null;
+        } else if (kind === "time" || kind === "doors") {
+          const rest = readShowText(current, `${kind === "doors" ? "doors" : "show"} ${value}`);
+          const left = tidy(rest.replace(/^(?:doors|show)\b/i, ""));
+          if (left) current.notes.push(left);
+        } else if (kind === "extra") current.notes.push(tidy(`${label.name}: ${value}`));
+        else addPlace(current, readShowText(current, value), townSet);
+        continue;
+      }
+      else {
+        endRun(); endShow();
+        if (kind === "genres") fact("genres", value.split(/\s*(?:[,/;|]|\band\b|\s&\s)\s*/i).map(tidy).filter(Boolean).join(", "), line) || unused(line, PASTE_REASONS.unclear);
+        else if (kind === "home") home(value, line);
+        else if (kind === "people") { section = value ? section : "people"; if (value) people(value, line); else out.headings.push(line); }
+        else if (kind === "draw" || kind === "set" || kind === "capacity") numberFact(kind, value, line, fact) || unused(line, PASTE_REASONS.unclear);
+        else if (kind === "press" && link) fact("pressKitUrl", webAddress(link), line);
+        else if (kind === "video" && link) fact("liveVideoUrl", webAddress(link), line);
+        else if (kind === "social") unused(line, PASTE_REASONS.social);
+        else if (kind === "site") unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+        else if (kind === "contact") unused(line, PASTE_REASONS.contact);
+        else if (kind === "name") unused(line, PASTE_REASONS.name);
+        else if (kind === "bio") { section = "bio"; if (value) addBio(value); else out.headings.push(line); }
+        else if (kind === "shows") { section = "shows"; handleShowLine(value || line, line); }
+        else unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+        continue;
+      }
+    }
+
+    const withoutLink = tidy(text.replace(EMAIL_TEXT, "").replace(URL_TEXT, "").replace(PHONE_TEXT, ""));
+    if (!withoutLink || wordCount(withoutLink) <= 2 && !readDate(text, ctx) && (link || has(EMAIL_TEXT, text) || has(PHONE_TEXT, text))) {
+      endRun();
+      if (link && isVideo(link)) fact("liveVideoUrl", webAddress(link), line);
+      else unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.contact);
+      continue;
+    }
+    if (/^@[\w.]+$/.test(text)) { endRun(); unused(line, PASTE_REASONS.social); continue; }
+
+    if (section === "shows") { handleShowLine(text, line); continue; }
+    const date = readDate(text, ctx);
+    if (date && date.index === 0 && !datedSentence(cutOut(text, date))) {
+      endRun();
+      section = "shows";
+      handleShowLine(text, line);
+      continue;
+    }
+    if (section === "bio") addBio(text);
+    else if (section === "people" && !isProse(text)) people(text, line);
+    else if (section === "booking" && !isProse(text)) unused(line, has(EMAIL_TEXT, text) || has(PHONE_TEXT, text) ? PASTE_REASONS.contact : link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+    else run.push(text);
+  }
+  endRun();
+  endShow();
+
+  function handleShowLine(text: string, line: string) {
+    const read = readDate(text, ctx);
+    // "More dates coming soon" says nothing about one show.
+    const date = read && (read.day || read.monthDay || read.keep || !/^(?:more|new|additional|other|all)\b/i.test(text)) ? read : null;
+    const rest = date ? cutOut(text, date) : text;
+    if (date ? datedSentence(rest) : isProse(text)) {
+      if (!date && !bio.length && wordCount(text) >= 20) { endShow(); addBio(text); } else unused(line, PASTE_REASONS.unclear);
+      return;
+    }
+    if (date) {
+      const open = draft;
+      if (open && !open.date) {
+        const probe = newDraft();
+        // The place came first and its date is on the next line.
+        if (!readShowText(probe, rest)) {
+          open.lines.push(line);
+          open.date = date;
+          open.time ??= probe.time;
+          open.timeFlag ??= probe.timeFlag;
+          open.off ??= probe.off;
+          open.notes.push(...(date.keep ? [tidy(date.keep)] : []), ...probe.notes);
+          return;
+        }
+      }
+      const current = startShow(line, date);
+      const left = readShowText(current, rest);
+      current.stacked = !left;
+      addPlace(current, left, townSet);
+      return;
+    }
+    if (/^(?:more|new|additional|other|all)\b.*\b(?:dates?|shows?)\b/i.test(text)) { unused(line, PASTE_REASONS.unclear); return; }
+    if (NOISE.test(text)) { unused(line, PASTE_REASONS.button); return; }
+    const probe = newDraft();
+    const left = readShowText(probe, text);
+    const open = draft;
+    if (open) {
+      const place = left ? cityAndState(left, townSet) : null;
+      const townLine = place ? !place.before || STREET.test(place.before) : townSet.has(townKey(left));
+      if (open.stacked && open.place.venue && !open.place.title && !open.place.city && left && !place && !townLine && wordCount(left) <= 6 && !/\?/.test(left)) {
+        // Date, event, venue, town: one per line.
+        const before = open.place.venue;
+        open.stacked = false;
+        open.lines.push(line);
+        open.notes.push(...probe.notes);
+        if (VENUE_WORD.test(before) && !VENUE_WORD.test(left)) open.notes.push(left);
+        else { open.place.title = before; open.place.venue = null; addPlace(open, left, townSet); }
+        return;
+      }
+      if (!left || !open.place.city && townLine || !open.place.venue && !open.place.title) {
+        open.lines.push(line);
+        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
+        open.off ??= probe.off;
+        open.notes.push(...probe.notes);
+        addPlace(open, left, townSet);
+        return;
+      }
+    }
+    // No date anywhere. It is a show only if it clearly names a place.
+    const place = left ? readPlace(left, townSet) : emptyPlace();
+    const named = cityAndState(left, townSet);
+    if (left && !/\?/.test(left) && wordCount(left) <= 14 && place.venue && (named || VENUE_WORD.test(place.venue) || /@/.test(text))) {
+      const current = startShow(line, null);
+      addPlace(current, readShowText(current, text), townSet);
+      return;
+    }
+    unused(line, PASTE_REASONS.unclear);
+  }
+
+  if (bio.length) {
+    const pitch = bio.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    out.facts.unshift({ key: "bookingPitch", value: pitch, source: "", flag: null });
+    bioFacts(pitch, out, home, fact);
+  }
+  return out;
+}
+
+/** Website copies often put the month, day and year on their own lines. */
+function joinSplitDates(lines: string[]) {
+  const out: string[] = [];
+  const month = new RegExp(`^(?:${WEEKDAY}\\b\\.?,?\\s*)?${MONTH}\\.?$`, "i");
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]!;
+    const next = lines[i + 1];
+    if (next && month.test(line) && /^\d{1,2}(?:st|nd|rd|th)?,?$/i.test(next)) {
+      line = `${line} ${next}`;
+      i++;
+      if (/^(?:19|20)\d\d$/.test(lines[i + 1] ?? "")) line = `${line} ${lines[++i]}`;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+const cutOut = (text: string, date: DateRead) => `${text.slice(0, date.index)} | ${text.slice(date.index + date.length)}`;
+/** "March 14, 2019 was the day we met" starts with a date but is not a show. */
+const datedSentence = (rest: string) => /^[\s|,]*(?:was|were|is|saw|marks?|marked|we|our|they|i|and|the band|will|came)\b/i.test(rest) && wordCount(rest) > 4;
+
+function numberFact(kind: "draw" | "set" | "capacity", value: string, source: string, fact: (key: PastedFactKey, value: string, source: string, flag?: string | null) => boolean) {
+  if (kind === "capacity") {
+    const pair = new RegExp(`(\\d[\\d,]*)\\s*(?:${DASH}|to|and)\\s*(\\d[\\d,]*)`).exec(value);
+    if (!pair) return false;
+    return fact("targetCapacity", `${Number(pair[1]!.replace(/,/g, ""))} to ${Number(pair[2]!.replace(/,/g, ""))}`, source);
+  }
+  const found = numberIn(value);
+  if (!found) return false;
+  const minutes = kind === "set" && /\bhours?|hrs?\b/i.test(value) ? String(Number(found.value) * 60) : found.value;
+  return fact(kind === "draw" ? "typicalDraw" : "setLengthMinutes", minutes, source, found.range ? RANGE_FLAG : null);
+}
+
+const FROM_BIO = "We found this in your bio. Check it.";
+
+function bioFacts(pitch: string, out: PastedSetup, home: (value: string, source: string, flag?: string | null) => void,
+  fact: (key: PastedFactKey, value: string, source: string, flag?: string | null) => boolean) {
+  const missing = (key: PastedFactKey) => !out.facts.some((row) => row.key === key);
+  const flat = pitch.slice(0, 4_000).replace(/\s+/g, " ");
+  const sentence = (index: number) => {
+    const start = Math.max(flat.lastIndexOf(". ", index) + 1, 0);
+    const stop = flat.indexOf(". ", index);
+    return flat.slice(start, stop < 0 ? undefined : stop + 1).trim().slice(0, 240);
+  };
+  if (missing("homeCity")) {
+    const town = "([A-Z][\\w.'’]+(?: [A-Z][\\w.'’]+){0,2})";
+    const from = new RegExp(`\\b(?:based (?:out )?(?:in|of)|hailing from|out of|from|[Bb]ased in|[Ff]rom)\\s+${town},\\s*([A-Z][A-Za-z.]*(?: [A-Z][a-z]+)?)`).exec(flat);
+    const based = new RegExp(`\\b${town}(?:, ([A-Z][A-Za-z]+))?[- ]based\\b`).exec(flat);
+    const hit = from ?? based;
+    if (hit) {
+      const region = hit[2] ? regionCode(hit[2], true) ?? regionCode(hit[2].split(/[. ]/)[0]!, true) : null;
+      const city = hit[1]!.replace(/^(?:The|A|An)\s+/, "");
+      if (region || TOWNS.has(townKey(city)) || isKnownMarketName(city)) home(region ? `${city}, ${region}` : city, sentence(hit.index), FROM_BIO);
+    }
+  }
+  if (missing("genres")) {
+    let text = flat.toLowerCase();
+    const found: { genre: string; index: number }[] = [];
+    for (const genre of GENRES) {
+      const index = text.search(new RegExp(`(?<![\\w-])${genre.replace(/[-&]/g, (char) => char === "-" ? "[- ]" : char)}(?![\\w])`));
+      // "house" and "soul" are ordinary words more often than genres.
+      if (index < 0 || ["house", "soul", "latin", "pop"].includes(genre) && !/^[\w-]+(?:\s*(?:,|and|&|\/|-)|\s+(?:band|music|act|duo|trio|group|quartet))/.test(text.slice(index))) continue;
+      found.push({ genre, index });
+      text = `${text.slice(0, index)}${" ".repeat(genre.length)}${text.slice(index + genre.length)}`;
+    }
+    if (found.length) {
+      found.sort((a, b) => a.index - b.index);
+      fact("genres", found.slice(0, 6).map((row) => row.genre).join(", "), sentence(found[0]!.index), FROM_BIO);
+    }
+  }
+  const draw = /\b(?:draws?|drawing|draw of|brings?|bringing|pulls?|pulling)\b[^.\d]{0,30}\d[\d,]*(?:\s*(?:-|–|to)\s*\d[\d,]*)?\+?\s*(?:people|fans|heads|locally|a night|per show|at home)/i.exec(flat);
+  if (missing("typicalDraw") && draw) numberFact("draw", draw[0], sentence(draw.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
+  const set = /\b\d{2,3}(?:\s*(?:-|–|to)\s*\d{2,3})?[- ]min(?:ute)?s?\s+(?:\w+\s+)?sets?\b/i.exec(flat);
+  if (missing("setLengthMinutes") && set) numberFact("set", set[0], sentence(set.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
+  const capacity = /\b(?:rooms?|venues?|clubs?)\b[^.\d]{0,25}\d[\d,]*\s*(?:-|–|to|and)\s*\d[\d,]*(?:\s*(?:cap|people|seats))?|\b\d[\d,]*\s*(?:-|–|to)\s*\d[\d,]*[- ](?:cap(?:acity)?|seat|person)\b/i.exec(flat);
+  if (missing("targetCapacity") && capacity) numberFact("capacity", capacity[0], sentence(capacity.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
+}
+
+function finishShow(out: PastedSetup, draft: Draft, today: string) {
+  const { place, date } = draft;
+  const source = draft.lines.join(" / ");
+  if (out.shows.length >= PASTE_MAX_SHOWS) { out.unused.push({ line: source, reason: PASTE_REASONS.tooMany }); return; }
+  const flags: string[] = [];
+  if (!date) flags.push("No date on your list, so it is blank.");
+  else if (date.flag) flags.push(date.flag);
+  if (draft.timeFlag) flags.push(draft.timeFlag);
+  let venue: number | null = null;
+  if (place.venue) {
+    const name = place.venue;
+    const same = out.venues.findIndex((row) => pastedVenueKey({ name: row.name, city: null }) === pastedVenueKey({ name, city: null }) &&
+      (!row.city || !place.city || townKey(row.city) === townKey(place.city)));
+    if (same >= 0) {
+      const row = out.venues[same]!;
+      if (!row.city && place.city) { row.city = place.city; row.region = place.region; row.flag = place.guess ? cityGuess(place.city) : null; }
+      row.region ??= place.region;
+      venue = same;
+    } else {
+      out.venues.push({
+        name, city: place.city, region: place.region, source,
+        flag: !place.city ? "No town on your list. Add it to save this venue." : place.guess ? cityGuess(place.city) : null
+      });
+      venue = out.venues.length - 1;
+    }
+  } else flags.push("No venue on your list, so it is blank.");
+  const day = date?.day ?? null;
+  const earlier = day ? out.shows.some((row) => row.day === day && row.venue === venue && row.time === draft.time && !row.leftOut && (venue !== null || row.title === place.title)) : false;
+  out.shows.push({
+    title: place.title, day, monthDay: date?.monthDay ?? null, time: draft.time, venue,
+    city: venue === null ? [place.city, place.region].filter(Boolean).join(", ") || null : null,
+    notes: [...new Set(draft.notes.map((note) => note.trim()).filter(Boolean))].join("\n"),
+    source, flags,
+    leftOut: draft.off ?? (day && day < today ? "This date has passed." : earlier ? "This show is on your list twice." : null)
+  });
+}
+const cityGuess = (city: string) => `We read “${city}” as the town. Check it.`;
