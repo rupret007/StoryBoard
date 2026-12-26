@@ -158,3 +158,31 @@ history matched after restore; repeating restore into the populated target was
 refused. No live database, band data, provider or account was used. This receipt
 proves the recovery mechanism on synthetic data; it does not establish that an
 actual band database has been backed up or field-tested.
+
+## Nightly-dump restore drill on the backup host
+
+The nightly job writes `storyboard_demo-<UTC>.dump` plus a `sha256sum` sidecar
+into a private directory outside every Git tree. To prove the newest one can
+bring StoryBoard back, run the drill from a checkout that has a built API
+(`apps/api/dist`):
+
+```bash
+pnpm db:restore:nightly -- --backups /absolute/private/bandduder \
+  --target storyboard_restore_test_nightly \
+  --confirm-disposable storyboard_restore_test_nightly \
+  --receipt /absolute/private/bandduder/restore-drill-$(date -u +%Y%m%d).json
+```
+
+It picks the newest dump with a sidecar, checks the checksum, refuses any target
+that is not an explicitly confirmed `storyboard_restore_test_<label>` or that is
+the database the dump came from, then creates a throwaway role and database on
+the local PostgreSQL, restores with `--single-transaction --exit-on-error
+--no-owner --no-privileges`, and compares the row count of every table with the
+COPY rows in the archive. It then starts the API against the copy with a
+throwaway Redis and waits for `/health`. Whatever happens, it stops the API and
+Redis and drops the throwaway database and role; it fails if that cleanup does
+not succeed. The throwaway password is generated per run and stays in child
+environments, never in command arguments. The receipt records steps, seconds
+and counts only; no row data, URLs or passwords. It never connects to the
+source database. Unit coverage for the fencing, checksum, archive-count and
+comparison logic is `scripts/test/restore-drill.test.mjs`.

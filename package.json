@@ -46,6 +46,7 @@
     "prepare": "pnpm --filter @storyboard/shared build",
     "db:backup": "node scripts/backup-database.mjs",
     "db:restore:drill": "node scripts/restore-database.mjs",
+    "db:restore:nightly": "node scripts/restore-drill.mjs",
     "db:band:drill": "node scripts/band-extract-restore.mjs",
     "load-test:bands": "node scripts/load-test-bands.mjs",
     "test:recovery": "node --test scripts/test/database-recovery.test.mjs",

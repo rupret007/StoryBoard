@@ -6,6 +6,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer, connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -116,6 +117,24 @@ function admin(adminPrefix, args, options) {
   return run(command, [...prefix, ...args], options);
 }
 
+function freePort() {
+  return new Promise((done, fail) => {
+    const probe = createServer();
+    probe.once("error", fail);
+    probe.listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
+  });
+}
+
+async function waitForPort(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const open = await new Promise((done) => { const socket = connect(port, "127.0.0.1"); socket.once("connect", () => { socket.end(); done(true); }); socket.once("error", () => done(false)); });
+    if (open) return;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error("Throwaway Redis did not accept connections in time.");
+}
+
 async function waitForHealth(port, child, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -206,9 +225,11 @@ export async function runDrill(options, { log = console.log } = {}) {
 
     if (options["--skip-app"] !== "true") {
       await step("start the app against the restored copy", async () => {
-        run("docker", ["run", "-d", "--rm", "--name", redisName, "-p", "127.0.0.1::6379", "redis:7"]);
+        // Host networking: published bridge ports are not available on every drill host.
+        const redisPort = await freePort();
+        run("docker", ["run", "-d", "--rm", "--name", redisName, "--network", "host", "redis:7", "--port", String(redisPort)]);
         redisStarted = true;
-        const redisPort = run("docker", ["port", redisName, "6379/tcp"]).trim().split(":").at(-1);
+        await waitForPort(redisPort, 30_000);
         logFd = openSync(appLog, "w", 0o600);
         app = spawn("node", ["dist/main.js"], {
           cwd: join(repositoryRoot, "apps/api"),
