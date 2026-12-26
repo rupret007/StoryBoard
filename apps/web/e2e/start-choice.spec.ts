@@ -83,6 +83,7 @@ test.describe("Pitch campaign links on a phone", () => {
       expect((await setRole("owner", "viewer")).rowCount).toBe(1);
       await page.goto("/booking?tab=weekly-loop");
       const draft = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Draft this week’s batch" }) });
+      await expect(draft).toContainText("An Admin or Manager can draft");
       const link = draft.getByRole("link", { name: "Open Pitch campaigns" });
       const href = await link.getAttribute("href");
       await link.tap();
