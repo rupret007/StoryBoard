@@ -1313,3 +1313,32 @@ test("scheduled pitch drafts survive an interrupted preparation and a lost respo
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking_campaign.follow_up_prepared" } }), 1);
   assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
 });
+
+for (const outcome of ["replied", "declined", "opted_out", "logged_reply"]) {
+  test("scheduled pitch cancellation on " + outcome + " closes the waiting draft and reminder", async t => {
+    const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+    const actor = { actorLabel: ctx.operator.email, actorOperatorId: ctx.operator.id };
+    assert.equal((await run()).prepared, 1);
+    if (outcome === "opted_out") {
+      const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+      const agent = new BookingAgentService(prisma, audit);
+      await agent.addOptOut(artistId, ctx.operator, { kind: "domain", value: "example.com" });
+    } else if (outcome === "logged_reply") {
+      const { LoggedRepliesService } = await load("booking/logged-replies.service.js");
+      await new LoggedRepliesService(prisma, audit).log(artistId, { recipientId, channel: "phone", text: "Which dates?" }, actor);
+    } else {
+      if (outcome === "declined") {
+        await afterReview(ctx.approvals).approve(artistId, (await scheduled())[0].id, ctx.operator.email, ctx.operator.id);
+      }
+      await patch({ status: outcome });
+    }
+    const [draft] = await scheduled();
+    assert.equal(draft.status, "expired");
+    assert.equal(draft.executionAttemptedAt, null);
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } })).followUpDueAt, null);
+    assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+    assert.equal((await run(new Date(now.getTime() + 21 * DAY))).prepared, 0);
+    assert.equal((await scheduled()).length, 1);
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}

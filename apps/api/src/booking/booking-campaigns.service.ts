@@ -1,3 +1,4 @@
+import { cancelCampaignFollowUps } from "./cancel-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -541,6 +542,11 @@ export class BookingCampaignsService {
       },
       include: campaignInclude.recipients.include
       });
+      if (input.status && input.status !== current.status) {
+        await cancelCampaignFollowUps(tx, artistId, { recipientId, reason: input.status },
+          { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null });
+        updated.followUpDueAt = null;
+      }
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
       if (status !== current.status && signal) {

@@ -1,3 +1,4 @@
+import { cancelCampaignFollowUps } from "./cancel-follow-ups";
 import { answerEvidence, checkReplyDraft, lockReply, replyOrder, replyScope, reportInput, saveReport } from "./reply-evidence";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
@@ -381,6 +382,9 @@ export class BookingRepliesService {
               },
               data: { status: declined ? BookingCampaignRecipientStatus.declined : BookingCampaignRecipientStatus.replied }
             });
+            await cancelCampaignFollowUps(tx, artistId, {
+              recipientId: delivery.recipientId, reason: read.kind === "opt_out" ? "opted_out" : declined ? "declined" : "replied"
+            }, { actorLabel, actorOperatorId });
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
