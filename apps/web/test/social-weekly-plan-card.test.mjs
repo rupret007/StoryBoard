@@ -98,6 +98,7 @@ function view(props) {
     }
   });
   return SocialWeeklyPlanView({
+    planningAccess: "included",
     plans,
     snapshots,
     plansError: null,
@@ -183,4 +184,11 @@ test("Social hub renders the weekly plan and Manager keeps one status link", () 
   assert.match(manager, /SocialStatusLinkCard/);
   assert.doesNotMatch(manager, /SocialWeeklyPlanCard/);
   assert.match(hub, /SocialWeeklyPlanCard artistId=\{artistId\} canManage=\{canManage\} part="plan"/);
+});
+
+test("Free keeps saved weeks readable without offering Pro actions", () => {
+  const week = view({ part: "plan", planningAccess: "pro-required" });
+  assert.match(text(week), /Example Hall today/);
+  assert.doesNotMatch(text(week), /Draft this week|Approve week/);
+  assert.match(text(week), /Weekly planning requires Pro/);
 });

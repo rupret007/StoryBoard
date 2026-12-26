@@ -192,3 +192,24 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await expect(launch).not.toContainText(/stalemate|rad[ _]?dad|travis/i);
   await shot("details");
 });
+
+test("This week explains Pro and offers no working weekly draft on Free", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Free week ${Date.now()}` }
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { artistId } = await created.json();
+  const plan = await page.request.get(api + "/plan", { headers: { "x-artist-id": artistId } });
+  expect(await plan.json()).toMatchObject({ artistId, tier: "FREE" });
+  await page.goto("/social");
+  await page.getByRole("tab", { name: "This week" }).click();
+  const week = page.getByTestId("social-weekly-plan");
+  await expect(week).toBeVisible();
+  await expect(week.getByText("Checking this week’s draft.")).toHaveCount(0);
+  await expect(week).toContainText(/Weekly planning (needs|requires) Pro/);
+  await expect(week.getByRole("button", { name: "Draft this week", disabled: false })).toHaveCount(0);
+});
