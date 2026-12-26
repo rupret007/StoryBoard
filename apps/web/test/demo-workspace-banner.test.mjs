@@ -24,7 +24,9 @@ async function renderLayout(currentArtistId, memberships, activeArtistId) {
       "@/lib/api-server": {
         serverSession: async () => ({ operator: { email: "viewer@example.com" }, memberships, currentArtistId })
       }
-    }
+    },
+    // The layout reads the environment (the dev-login flag, the baked-in build id).
+    globals: { process: { env: {} } }
   });
   return renderToStaticMarkup(await AppLayout({ children: "Workspace content" }));
 }

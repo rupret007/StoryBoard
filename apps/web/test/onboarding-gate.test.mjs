@@ -48,12 +48,13 @@ function onboarding(canCreateFirstWorkspace, requiresCohortCode = false) {
       };
       if (name === "@/components/brand/BandDuderLogo") return { BandDuderLogo: () => null };
       if (name === "@/components/brand/DuderAvatar") return { DuderAvatar: () => null };
+      if (name === "@/components/report-problem") return { ReportProblem };
       return require(name);
     }
   });
   function render() {
     index = 0;
-    return exports.OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode });
+    return exports.OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode, version: VERSION });
   }
   return {
     requests, navigation,
@@ -67,6 +68,20 @@ function onboarding(canCreateFirstWorkspace, requiresCohortCode = false) {
 }
 
 const inviteOnlyNote = "BandDuder is invite-only. Ask a band owner for an invitation link, then paste it below.";
+
+// The gate renders instead of the app shell, so it carries "Report a problem" itself.
+const VERSION = "web@test-build";
+function ReportProblem() {
+  return null;
+}
+
+test("the gate offers Report a problem with the app version it was given", () => {
+  for (const [canCreateFirstWorkspace, requiresCohortCode] of [[true, false], [false, false], [false, true]]) {
+    const [control] = findElements(onboarding(canCreateFirstWorkspace, requiresCohortCode).render(), ReportProblem);
+    assert.ok(control, "the gate must render Report a problem");
+    assert.equal(control.props.version, VERSION);
+  }
+});
 
 test("eligible operators see the new band and accept-invite forms", () => {
   const gate = onboarding(true);
