@@ -173,16 +173,23 @@ export class BookingOpportunitiesService {
     const eventId = await this.stageTransaction(async (tx) => {
       const { pitch, opportunityId, confirmed } = await linkPitchForBooking(tx, artistId, campaignId, recipientId, show);
       if (confirmed) {
-        if (pitch.status !== "booked" || confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone) {
+        if (confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone) {
           throw new ConflictException("A confirmed show is already linked. Check its details in Shows.");
         }
-        return confirmed.id;
+        if (pitch.status === "booked") return confirmed.id;
       }
-      const { event } = await this.bookedWithin(tx, artistId, opportunityId, {
+      const event = confirmed ?? (await this.bookedWithin(tx, artistId, opportunityId, {
         date: start.value, feeMinor: show.feeMinor, currency: show.currency, notes: show.notes,
         acknowledgeConflicts: show.acknowledgeConflicts,
-        pitch: { recipientId, title: show.title, timezone: show.timezone }
-      }, actor);
+        pitch: { title: show.title, timezone: show.timezone }
+      }, actor)).event;
+      await tx.bookingCampaignRecipient.update({
+        where: { id: recipientId, campaignId, status: pitch.status },
+        data: { opportunityId, status: "booked", followUpDueAt: null }
+      });
+      if (pitch.followUpTaskId) await tx.task.updateMany({
+        where: { id: pitch.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
+      });
       await this.audit.log({
         artistId, ...actor, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
         action: "booking_campaign.recipient_updated",
@@ -212,7 +219,7 @@ export class BookingOpportunitiesService {
     tx: Prisma.TransactionClient, artistId: string, id: string,
     input: Omit<BookedOpportunityInput, "feeMinor"> & {
       feeMinor?: number | null | undefined;
-      pitch?: { recipientId: string; timezone: string; title: string };
+      pitch?: { timezone: string; title: string };
     },
     actor: { actorLabel: string; actorOperatorId: string },
     onConfirmed?: (newlyConfirmed: boolean) => void
@@ -273,7 +280,7 @@ export class BookingOpportunitiesService {
       if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts, input.pitch?.recipientId);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts, input.pitch ? "pitch" : "venue");
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }

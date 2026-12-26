@@ -38,9 +38,6 @@ export async function linkPitchForBooking(
   if (linkedId && !candidate) throw new NotFoundException("Booking opportunity not found");
   const linked = bookingForPitch(pitch, candidate);
   if (linked?.stage === "closed") throw new ConflictException("This booking is closed.");
-  if (linked?.event?.status === "confirmed") {
-    return { pitch, opportunityId: linked.id, confirmed: linked.event };
-  }
 
   const venueId = linked?.venueId ?? prospect.venueId ?? linked?.event?.venueId;
   if ([linked?.venueId, prospect.venueId, linked?.event?.venueId].some(id => id && id !== venueId)) {
@@ -50,6 +47,9 @@ export async function linkPitchForBooking(
   if (venueId && !venue) throw new NotFoundException("Venue not found");
   if (venue && show.venueName && venue.name !== show.venueName) {
     throw new ConflictException("The venue changed. Refresh the campaign before confirming.");
+  }
+  if (linked?.event?.status === "confirmed") {
+    return { pitch, opportunityId: linked.id, confirmed: linked.event };
   }
   if (!venue) {
     const name = show.venueName ?? (prospect.kind === "venue" ? prospect.name.trim() : "");
@@ -72,9 +72,6 @@ export async function linkPitchForBooking(
       where: { artistId, id: prospect.id }, data: { venueId: venue.id, opportunityId: opportunity.id }
     });
   }
-  await tx.bookingCampaignRecipient.update({
-    where: { id: recipientId, campaignId }, data: { opportunityId: opportunity.id }
-  });
   // A reply may predate the opportunity. Include its venue hold evidence in the normal confirmation check.
   await tx.bookingReply.updateMany({
     where: { artistId, recipientId, opportunityId: null }, data: { opportunityId: opportunity.id }
