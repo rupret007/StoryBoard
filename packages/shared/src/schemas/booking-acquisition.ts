@@ -489,6 +489,21 @@ export const bookingCampaignRecipientCreateSchema = z
   })
   .strict();
 
+export const pitchShowSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  date: z.iso.date(),
+  time: z.iso.time({ precision: -1 }),
+  timezone: z.string().trim().min(1).max(100),
+  venueName: z.string().trim().min(1).max(300).optional(),
+  city: z.string().trim().min(1).max(200).optional(),
+  feeMinor: z.number().int().min(0).max(2_147_483_647).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  notes: z.string().trim().max(5000).optional(),
+  acknowledgeConflicts: z.boolean().optional()
+}).strict();
+
+export type PitchShow = z.infer<typeof pitchShowSchema>;
+
 export const bookingCampaignRecipientPatchSchema = z
   .object({
     contactId: nullableId,
@@ -496,9 +511,10 @@ export const bookingCampaignRecipientPatchSchema = z
     outcomeNote: nullableText,
     outcomeKind: z.enum(bookingRecipientOutcomeKinds).nullable().optional(),
     followUpDueAt: isoDate.nullable().optional(),
-    status: z.enum(["replied", "declined", "booked"]).optional()
+    status: z.enum(["replied", "declined"]).optional()
   })
-  .strict();
+  .strict()
+  .or(z.object({ status: z.literal("booked"), show: pitchShowSchema }).strict());
 
 export const bookingCampaignPrepareApprovalSchema = z
   .object({

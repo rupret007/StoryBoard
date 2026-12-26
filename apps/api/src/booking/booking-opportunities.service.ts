@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
+import { BOOKING_STAGE_STALE_MESSAGE, dateTimeLocalToIso, isValidIanaTimeZone, nextBookingStages, type PitchShow } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -10,6 +10,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
+import { linkPitchForBooking } from "./pitch-booking";
 import { bookedDetails, finishBooking } from "./booked-checklist";
 import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 import type {
@@ -163,6 +164,37 @@ export class BookingOpportunitiesService {
     return updated;
   }
 
+  async bookPitch(
+    artistId: string, campaignId: string, recipientId: string, show: PitchShow,
+    actor: { actorLabel: string; actorOperatorId: string }
+  ) {
+    const start = dateTimeLocalToIso(`${show.date}T${show.time}`, show.timezone);
+    if (!start.ok) throw new BadRequestException(start.message);
+    const eventId = await this.stageTransaction(async (tx) => {
+      const { pitch, opportunityId, confirmed } = await linkPitchForBooking(tx, artistId, campaignId, recipientId, show);
+      if (confirmed) {
+        if (pitch.status !== "booked" || confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone) {
+          throw new ConflictException("A confirmed show is already linked. Check its details in Shows.");
+        }
+        return confirmed.id;
+      }
+      const { event } = await this.bookedWithin(tx, artistId, opportunityId, {
+        date: start.value, feeMinor: show.feeMinor, currency: show.currency, notes: show.notes,
+        acknowledgeConflicts: show.acknowledgeConflicts,
+        pitch: { recipientId, title: show.title, timezone: show.timezone }
+      }, actor);
+      await this.audit.log({
+        artistId, ...actor, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
+        action: "booking_campaign.recipient_updated",
+        metadata: { campaignId, from: pitch.status, status: "booked", opportunityId, eventId: event.id,
+          venueId: event.venueId, date: show.date, timezone: show.timezone, startsAt: start.value }
+      }, tx);
+      return event.id;
+    }, 2);
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actor.actorOperatorId, actor.actorLabel);
+    return { id: recipientId, status: "booked", eventId };
+  }
+
   async booked(
     artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string,
     onConfirmed?: (newlyConfirmed: boolean) => void
@@ -178,7 +210,10 @@ export class BookingOpportunitiesService {
    */
   async bookedWithin(
     tx: Prisma.TransactionClient, artistId: string, id: string,
-    input: Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined },
+    input: Omit<BookedOpportunityInput, "feeMinor"> & {
+      feeMinor?: number | null | undefined;
+      pitch?: { recipientId: string; timezone: string; title: string };
+    },
     actor: { actorLabel: string; actorOperatorId: string },
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
@@ -196,8 +231,8 @@ export class BookingOpportunitiesService {
       const dateOnlyInput = input.date.length === 10;
       const targetDate = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
       const recordedZone = linked?.timezone?.trim();
-      const timezone = dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
-        ? recordedZone : await bandShowTimezone(tx, artistId);
+      const timezone = input.pitch?.timezone ?? (dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
+        ? recordedZone : await bandShowTimezone(tx, artistId));
       // Review the show's local day: the saved timezone for a timed show, the entered day for a date-only one.
       const day = timezone ? eventLocalDate({ startsAt: targetDate, timezone })! : input.date.slice(0, 10);
       const linkedDay = dateOnlyInput && linked ? eventLocalDate(linked) : null;
@@ -221,16 +256,17 @@ export class BookingOpportunitiesService {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
         startsAt: dateOnlyInput ? recordedStart : targetDate,
         ...(timezone && {
-          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
+          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? (input.pitch ? null : new Date(+targetDate + DEFAULT_SHOW_DURATION_MS)),
           timezone
         }),
+        ...(input.pitch && { title: input.pitch.title, venueId: existing.venueId, locationName: existing.venue?.name ?? null }),
         guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
+        { opportunity: { targetDate: input.pitch ? new Date(`${day}T12:00:00Z`) : targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;
@@ -238,7 +274,7 @@ export class BookingOpportunitiesService {
       if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts, input.pitch?.recipientId);
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
@@ -302,9 +338,9 @@ export class BookingOpportunitiesService {
       ? (linked === undefined ? await this.linkedEvent(tx, artistId, id) : linked) : null;
     if (stage === BookingStage.confirmed && !existingEvent) {
       event = await tx.bandEvent.create({ data: {
-        startsAt: existing.targetDate, ...booked?.event,
+        startsAt: existing.targetDate,
         artistId, opportunityId: id, venueId: existing.venueId, type: "gig", status: "confirmed",
-        title: existing.title, locationName: existing.venue?.name ?? null
+        title: existing.title, locationName: existing.venue?.name ?? null, ...booked?.event
       } });
     } else if (!booked && existingEvent && existingEvent.type === "gig" &&
         (existingEvent.status === "draft" || existingEvent.status === "hold")) {

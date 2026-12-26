@@ -133,6 +133,14 @@ function campaignReadInclude(artistId: string) {
       ...campaignInclude.recipients,
       include: {
         ...campaignInclude.recipients.include,
+        prospect: { include: { venue: { where: { artistId }, select: { name: true, city: true } } } },
+        opportunity: { where: { artistId }, include: {
+          venue: true,
+          event: { where: { artistId }, select: {
+            id: true, status: true, title: true, startsAt: true, timezone: true, locationName: true,
+            approvals: { where: { artistId, actionType: "show_promotion_review", status: "pending" }, select: { id: true }, take: 1 }
+          } }
+        } },
         deliveries: receiptDeliveries(artistId)
       }
     }
@@ -491,7 +499,7 @@ export class BookingCampaignsService {
     artistId: string,
     campaignId: string,
     recipientId: string,
-    input: BookingCampaignRecipientPatchInput,
+    input: Exclude<BookingCampaignRecipientPatchInput, { status: "booked" }>,
     actorLabel?: string | null,
     actorOperatorId?: string | null
   ) {
@@ -509,6 +517,9 @@ export class BookingCampaignsService {
         "Recipient links cannot change after an approval batch has been prepared"
       );
     }
+    if (current.status === "booked" && (input.status || input.followUpDueAt || input.opportunityId !== undefined || input.contactId !== undefined)) {
+      throw new ConflictException("This pitch is already booked. Open the show to review it.");
+    }
     const contactId = input.contactId === undefined ? current.contactId : input.contactId;
     const opportunityId =
       input.opportunityId === undefined
@@ -524,7 +535,7 @@ export class BookingCampaignsService {
     );
     const recipient = await this.prisma.client.$transaction(async (tx) => {
       const updated = await tx.bookingCampaignRecipient.update({
-      where: { id: recipientId },
+      where: { id: recipientId, campaignId, status: current.status },
       data: {
         ...(input.contactId !== undefined ? { contactId } : {}),
         ...(input.opportunityId !== undefined ? { opportunityId } : {}),

@@ -32,7 +32,7 @@ export async function finishBooking(
   tx: Prisma.TransactionClient, audit: AuditService,
   { artistId, id, venueId }: { artistId: string; id: string; venueId: string | null },
   event: { id: string; startsAt: Date }, actor: { actorLabel: string; actorOperatorId: string },
-  acknowledgedConflicts: string[] = []
+  acknowledgedConflicts: string[] = [], recipientId?: string
 ) {
   const showDay = Date.parse(event.startsAt.toISOString().slice(0, 10));
   await tx.task.createMany({
@@ -55,8 +55,8 @@ export async function finishBooking(
     where: {
       campaign: { artistId }, status: { in: ["sent", "replied", "drafted"] },
       prospect: { artistId },
-      OR: [{ opportunityId: id }, { prospect: { artistId, opportunityId: id } },
-        ...(venueId ? [{ prospect: { artistId, venueId } }, { opportunity: { artistId, venueId } }] : [])]
+      ...(recipientId ? { id: recipientId } : { OR: [{ opportunityId: id }, { prospect: { artistId, opportunityId: id } },
+        ...(venueId ? [{ prospect: { artistId, venueId } }, { opportunity: { artistId, venueId } }] : [])] })
     },
     data: { status: "booked", followUpDueAt: null }
   });
