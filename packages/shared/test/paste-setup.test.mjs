@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   isSavedSetupShow, nextUpcomingDay, parsePastedSetup, PASTE_MAX_CHARS, PASTE_MAX_SHOWS, PASTE_REASONS, pastedFactInput, savedFactText, setupImportSchema, setupShowRecord
@@ -221,7 +222,7 @@ test("a show gets a calendar time only from both a date and a start time", () =>
 });
 
 test("the save request refuses unknown fields, bad references and an empty save", () => {
-  const body = { requestKey: "7f9c24e8-3b12-4fef-91e0-5a5c7c1d2e3f", expectedProfileVersion: null, timezone: "America/Chicago", profile: {}, people: [],
+  const body = { requestKey: randomUUID(), expectedProfileVersion: null, timezone: "America/Chicago", profile: {}, people: [],
     venues: [{ name: "Harbor Hall", city: "Tulsa", region: "OK" }], shows: [{ title: "Harbor Hall", day: null, time: null, venue: 0, place: null, notes: null }] };
   assert.equal(setupImportSchema.safeParse(body).success, true);
   for (const change of [{ venues: [], shows: [] }, { venues: [] }, { timezone: "Mars/Base" }, { requestKey: "x" }, { text: "raw paste" }, { profile: { preferredShowDays: [1] } },
