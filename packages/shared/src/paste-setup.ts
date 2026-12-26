@@ -10,6 +10,7 @@ export const PASTE_MAX_CHARS = 20_000;
 export const PASTE_MAX_SHOWS = 100;
 export const PASTE_MAX_PEOPLE = 20;
 
+export const PASTE_MORE_DATES = "This line has another date too. Check it.";
 export const PASTE_CHECK_PERSON = "We do not know this instrument, or your list gives none. Is this a person? Check it.";
 export const PASTE_WHICH_PLACE = "We could not tell which place this date belongs to. Check it.";
 
@@ -200,6 +201,8 @@ const RE_MORE_SHOWS = /^(?:more|new|additional|other|all)\b.*\b(?:dates?|shows?)
 const RE_TBA = /^(?:tba|tbd|tbc)$/i;
 /** These lines name a day that is not the day of the show. */
 const RE_OTHER_DAY = /^\W*(?:(?:re-?)?scheduled from|moved from|postponed from|originally|formerly|was|rain ?dates?|(?:tickets?|tix|pre-?sales?|vip)\b.{0,20}\bon ?sale|(?:tickets?|tix|pre-?sales?)\s+(?:start|go|from|until|by|on)|on ?sale|pre-?sale|early bird|rsvp by|deadline|last played|announced|updated|posted|published)\b/i;
+const RE_FREE_DAY = /^(?:(?:a |our )?(?:day|night) off|off|no (?:show|gig)|travel(?:l?ing)?(?: day)?|rest day|driving\b.*)(?:\s*[,.!-].*)?$/i;
+const RE_MORE_DATES = new RegExp(`\\b${MONTH}\\b\\.?\\s+\\d{1,2}\\b(?!:)|(?<![\\d/])\\d{1,2}/\\d{1,2}(?![\\d/])`, "i");
 /** A bare number is a day only under a month heading. */
 const RE_BARE_NUMBER = /^\d{1,2}(?:st|nd|rd|th)?$/i;
 const EVENT_WORD = /\b(?:release|party|night|fest|festival|benefit|fundraiser|anniversary|wedding|celebration|session|opening|birthday|jam|tribute|showcase|parade|picnic|bash|reunion|ball|dance|gala|show|event)\b/i;
@@ -207,7 +210,7 @@ const RE_NO_DATE = /\b(?:date|dates|day)\s*(?:is\s*)?(?:tba|tbd|tbc|to be (?:ann
 /** A second day right after the first: "14-16", "14 & 15", "14 to Apr 2". A clock time is not a second day. */
 const RE_RANGE_TAIL = new RegExp(
   `^\\s*(${DASH}|&|\\+|and\\b|to\\b|thru\\b|through\\b|,(?=\\s*(?:and\\s+)?(?:${WEEKDAY}\\b\\.?,?\\s*)?${MONTH}\\b\\.?\\s*\\d))\\s*(?:and\\s+)?(?:${WEEKDAY}\\b\\.?,?\\s*)?` +
-  `(?:(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)|(${MONTH})\\b\\.?\\s*(\\d{1,2})${ORDINAL}|(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,;|@(]|${DASH}|:\\s|(?:19|20)\\d\\d\\b)|(?<=(?:&|\\+|and)\\s*\\d{1,2}(?:st|nd|rd|th)?)\\s+[A-Z])(?!\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m?\\b))` +
+  `(?:(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)|(${MONTH})\\b\\.?\\s*(\\d{1,2})${ORDINAL}|(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,;|@(]|${DASH}|:\\s|/\\s|(?:19|20)\\d\\d\\b)|(?<=(?:&|\\+|and)\\s*\\d{1,2}(?:st|nd|rd|th)?)\\s+[A-Z])(?!\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m?\\b))` +
   `(?:,?\\s*${YEAR}\\b)?`, "i");
 
 /** "7, 8, and 9 2027" after a month. */
@@ -434,6 +437,8 @@ function cityAndState(text: string, towns: Set<string>): { before: string; city:
   const cut = left.lastIndexOf(",");
   if (cut >= 0) return { before: tidy(left.slice(0, cut)), city: tidy(left.slice(cut + 1)), region };
   if (towns.has(townKey(left))) return { before: "", city: left, region };
+  const inside = /^(.+?)\s+in\s+(\p{Lu}\S*(?:\s\p{Lu}\S*){0,2})$/u.exec(left);
+  if (inside) return { before: inside[1]!, city: inside[2]!, region };
   const street = RE_ADDRESS_TOWN.exec(left);
   if (street) return { before: street[1]!, city: street[2]!, region };
   const words = left.split(" ");
@@ -469,8 +474,15 @@ function readPlace(input: string, towns: Set<string>): Place {
     if (found && !found.before && found.city) { place.city = found.city; place.region = found.region; }
     else if (known(inner)) place.city = inner;
     else if (inner) place.extra.push(inner);
-    text = tidy(`${bracket[1]} ${bracket[3]}`);
+    // "The Crypt (Manchester, NH) - costume party!"
+    const note = place.city && /^\s*[-–—|,:]/.test(bracket[3]!) && !VENUE_WORD.test(bracket[3]!) ? tidy(bracket[3]!) : "";
+    if (note) place.extra.push(note);
+    text = tidy(note ? bracket[1]! : `${bracket[1]} ${bracket[3]}`);
   }
+
+  // "Dale's, Fort Smith AR. confirmed, not announced yet"
+  const after = /^(.+\s([A-Z]{2}))[.;]\s+(\p{Ll}.*)$/u.exec(text);
+  if (after && regionCode(after[2]!, false)) { place.extra.push(after[3]!); text = after[1]!; }
 
   const at = /^(.*?)(?:\s*@\s*|(?:^|\s+)at\s+)(\S.*)$/i.exec(text);
   if (at) {
@@ -538,6 +550,8 @@ function readPlace(input: string, towns: Set<string>): Place {
     place.extra.push(...names.slice(townOnly === 0 ? 1 : townOnly));
   } else if (parts.length === 1) {
     const pieces = parts[0]!.text.split(/,\s*/).map(tidy).filter(Boolean);
+    const lead = pieces.length === 2 && !place.city ? cityAndState(pieces[0]!, towns) : null;
+    if (lead && !lead.before && lead.city) { place.city = lead.city; place.region = lead.region; pieces.shift(); }
     const townAt = place.city ? -1 : pieces.findIndex((piece, index) => known(piece) && (index > 0 || pieces.length > 1));
     if (townAt >= 0) {
       place.city = pieces[townAt]!;
@@ -633,7 +647,7 @@ function readShowText(draft: Draft, input: string): string {
   }
   draft.notes.push(...times.notes, ...bits, ...links.map((link) => `Link on your list: ${link}`));
   const left = tidy(text.replace(/\(\s*[|,\s]*\)/g, " ").replace(/\s*\|[\s|]*/g, " | ")
-    .replace(/(^|\|)\s*(?:at|on|from|to|@)\s*(?=\||$)/gi, "$1 ").replace(/\s(?:at|from|@)\s*(?=\||$)/gi, " "));
+    .replace(/(^|\|)\s*(?:at|on|from|to|@)\s*(?=\||$)/gi, "$1 ").replace(/\s(?:at|from|on|@)\s*(?=\||$)/gi, " "));
   return new RegExp(`^${WEEKDAY}$`, "i").test(left) ? "" : left;
 }
 
@@ -683,7 +697,7 @@ function headingOf(line: string, bandName?: string): { section: Section; year: n
   return null;
 }
 
-const bulletless = (line: string) => line.replace(/^(?:[-*•·▪►»>–—]+\s+)*(?:\d{1,2}[.)](?=\s+\D|\s+\d{1,4}[-/.])\s+)?/, "").replace(/\*\*|__/g, "").trim();
+const bulletless = (line: string) => line.replace(/^(?:\p{Extended_Pictographic}[\ufe0f\u200d]*\s*)+(?=[\p{L}\d])/u, "").replace(/^(?:[-*•·▪►»>–—]+\s+)*(?:\d{1,2}[.)](?=\s+\D|\s+\d{1,4}[-/.])\s+)?/, "").replace(/\*\*|__/g, "").trim();
 
 function labelOf(line: string): { kind: LabelKind; value: string; name: string } | null {
   const hit = new RegExp(`^([A-Za-z][A-Za-z '’/-]{0,28}?)\\s*(?::|=|\\s${DASH}(?=\\s))\\s*(.*)$`).exec(line);
@@ -741,7 +755,7 @@ function peopleIn(text: string, source: string): { people: PastedPerson[]; loose
 export function parsePastedSetup(input: string, options: { today: string; bandName?: string; homeCity?: string | null }): PastedSetup {
   const out: PastedSetup = { facts: [], people: [], venues: [], shows: [], unused: [], headings: [] };
   const raw = input.replace(/\r\n?/g, "\n").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/[\u200b-\u200f\u2060\ufeff]/g, "").split("\n");
-  let lines = joinSplitDates(raw.map((line) => line.trim().replace(/\s*\t+\s*/g, " | ")));
+  let lines = joinSplitDates(raw.map((line) => columns(line.trim())));
   const towns = new Set(TOWNS);
   if (options.homeCity) towns.add(townKey(options.homeCity));
   // A town written with its state anywhere in the text is known everywhere in it.
@@ -893,6 +907,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     const label = labelOf(text);
     // "Location: Tulsa" is the band's home until a show has started.
     if (label?.kind === "location") label.kind = section === "shows" || draft ? "venue" : "home";
+    // "VENUE: Harbor Hall" and then "WHERE: Tulsa, OK".
+    if (label?.kind === "venue" && label.name !== "venue" && townOnly(label.value, townSet)) label.kind = "city";
     const link = linksIn(text)[0];
     // A fact sheet says "City: Tulsa, OK" about the band. A show says it next to a date or a venue.
     if (label?.kind === "city" && !draft && section !== "shows" && !showLabelNear(at)) {
@@ -1025,6 +1041,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     }
     // "Sat 6 - Harbor Hall" and then "7th Inning Grill": a number without its weekday may be a name.
     if (date && (ctx.weekdays || RE_NO_DATE.test(text)) && RE_BARE_NUMBER.test(tidy(text.slice(date.index, date.index + date.length)))) ordered.unsure.add(now);
+    if (date && RE_FREE_DAY.test(tidy(rest))) { endShow(); unused(line, PASTE_REASONS.unclear); return; }
+    if (date && RE_MORE_DATES.test(rest)) date.flag = [date.flag, PASTE_MORE_DATES].filter(Boolean).join(" ");
     if (date) {
       if (open && !open.date && !ordered.leads.has(now)) {
         const probe = newDraft();
@@ -1098,6 +1116,13 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     bioFacts(pitch, out, home, fact);
   }
   return out;
+}
+
+/** Tabs, a table's edges, stars and rows of dots stand between columns. */
+function columns(line: string) {
+  if (/^\|[\s|:-]*-[\s|:-]*\|$/.test(line)) return "";
+  const text = line.replace(/\s*\t+\s*/g, " | ").replace(/^\|\s*(.*\|.*?)\s*\|$/, "$1").replace(/\s[★☆✦✩⭐→»]\ufe0f?\s/gu, " | ");
+  return (text.match(/\s\.{3,}\s/g)?.length ?? 0) > 1 ? text.replace(/\s\.{3,}\s/g, " | ") : text;
 }
 
 /** Website copies often put the month, day and year on their own lines. */
@@ -1261,6 +1286,13 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
   };
   type Unit = { at: number; any: boolean; full: boolean; city: string | null; town: boolean };
   type Token = Unit & { kind: "date" | "whole" | "place" | "town" | "tba"; block: number; street: boolean; titled: boolean };
+  const tokensAt = (at: number, block: number): Token[] => {
+    const token = tokenAt(at, block);
+    if (token?.kind !== "whole") return token ? [token] : [];
+    const beside = details(cutOut(texts[at]!, read.get(at)!));
+    // "Sat 9/11 - Buffalo, NY": the date and the town of a venue on the next line or the line before.
+    return townOnly(beside, towns) ? [{ ...token, kind: "date" }, { ...token, kind: "town", any: true, town: true, city: townKey(cityAndState(beside, towns)?.city ?? beside) }] : [token];
+  };
   const tokenAt = (at: number, block: number): Token | null => {
     const kind = kinds[at]!, name = labels.get(at);
     const token = (is: Token["kind"], rest: Partial<Token> = {}): Token => ({ at, kind: is, block, any: false, full: false, city: null, town: false, street: false, titled: false, ...rest });
@@ -1276,7 +1308,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     const left = details(kind === "label" ? labelOf(texts[at]!)!.value : texts[at]!);
     const place = cityAndState(left, towns), known = towns.has(townKey(left));
     const street = place ? STREET.test(place.before) : RE_ADDRESS.test(left);
-    const town = name === "city" || (place ? !place.before : known);
+    const town = name === "city" || kind === "label" && name === "venue" && labelOf(texts[at]!)!.name !== "venue" && townOnly(left, towns) || (place ? !place.before : known);
     return token(town || street ? "town" : "place", { any: Boolean(place) || known || VENUE_WORD.test(left) || name === "venue", full: Boolean(place?.before && place.city) && !street, city: place?.city ? townKey(place.city) : town ? townKey(left) : null, street });
   };
   /** Name, street and town lines that make one place. */
@@ -1362,7 +1394,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     while (to < kinds.length && !ends.has(to)) to++;
     const blocks: number[][] = [[]];
     for (let at = from; at < to; at++) if (kinds[at] === "gap") blocks.push([]); else blocks.at(-1)!.push(at);
-    const tokens = blocks.map((block, index) => block.flatMap((at) => tokenAt(at, index) ?? []));
+    const tokens = blocks.map((block, index) => block.flatMap((at) => tokensAt(at, index)));
     const dated = tokens.filter((block) => block.some((token) => token.kind === "date"));
     if (dated.some((block) => !block.some((token) => token.kind === "place" || token.kind === "town"))) settle(tokens.flat(), blocks.flat());
     else tokens.forEach((block, index) => settle(block, blocks[index]!));
@@ -1435,10 +1467,15 @@ const RE_OTHER_ROLE = new RegExp(`^\\S+\\s+\\S.*?(?:\\s${DASH}\\s|\\().*\\p{Ll}`
 const onlyInstruments = (text: string) => INSTRUMENT.test(text) &&
   !/[\p{L}\d]/u.test(text.replace(new RegExp(INSTRUMENT.source, "gi"), " ").replace(/\b(?:and|electric|acoustic|upright|double|slide|classical|all|other|main|co|player|string|\d+)\b/gi, " "));
 
+function townOnly(text: string, towns: Set<string>) {
+  const place = cityAndState(text, towns);
+  return place ? !place.before && Boolean(place.city) : towns.has(townKey(text));
+}
+
 /** "Harbor Hall, Tulsa, OK - March 13, 2027": only a place stands before the date, not a sentence. */
 function placeBefore(text: string, towns: Set<string>) {
   const place = tidy(text);
-  return wordCount(place) <= 12 && place.split(/[\s,]+/).every((word) => /^(?:[\p{Lu}\d&|@/(\u2010-\u2015-]|(?:of|the|and|at|on|de|la|el)$)/u.test(word)) &&
+  return wordCount(place) <= 12 && place.split(/[\s,]+/).every((word) => /^(?:[\p{Lu}\d&|@/(\u2010-\u2015-]|(?:of|the|and|at|on|in|de|la|el)$)/u.test(word)) &&
     (Boolean(cityAndState(place, towns)) || towns.has(townKey(place)) || VENUE_WORD.test(place));
 }
 
