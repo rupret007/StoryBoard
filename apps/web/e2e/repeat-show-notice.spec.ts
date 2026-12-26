@@ -98,3 +98,32 @@ test("adding a show lands on its next readiness step without scrolling", async (
   await expect(next).toHaveText(/^Next: .+/);
   await expect.poll(() => readableNow(next), "the saved show's next step is on screen").toBe(true);
 });
+
+for (const action of ["Add event", "Save show details", "Save event details"]) {
+  test(`with three shows a failed ${action} stays on screen with a retry`, async ({ page }) => {
+    await openShows(page);
+    const cards = page.locator("article[id^=event-]");
+    await expect(cards).toHaveCount(3);
+    const adding = action === "Add event";
+    const form = adding ? page.locator("#ops-add-event") : cards.last();
+    if (action === "Save event details") await form.getByText("Manage readiness details").click();
+    const input = form.getByLabel(adding ? "Title" : action === "Save show details" ? /Venue name for/ : /Production notes for/);
+    await input.fill("Park stage");
+    const save = form.getByRole("button", { name: action, exact: true });
+    const path = adding ? "/events" : "/events/" + (await form.getAttribute("id"))!.slice("event-".length);
+    await page.route(api + path, route => route.fulfill({ status: 503, json: { message: "Show service unavailable." } }), { times: 1 });
+    await save.click();
+    const alert = page.getByRole("alert").filter({ hasText: "Show service unavailable." });
+    await expect(alert).toBeVisible();
+    await expect.poll(() => readableNow(alert), "the failure is readable without scrolling").toBe(true);
+    await expect(alert).toContainText(/not saved|couldn.t save/i);
+    await expect(alert).toContainText(/try again/i);
+    expect(await readableNow(save), "the retry button is also on screen").toBe(true);
+    await expect(input).toHaveValue("Park stage");
+    const retry = page.waitForResponse(response =>
+      response.url() === api + path && response.request().method() === (adding ? "POST" : "PATCH"));
+    await save.click();
+    expect((await retry).ok()).toBe(true);
+    await expect(alert).toHaveCount(0);
+  });
+}
