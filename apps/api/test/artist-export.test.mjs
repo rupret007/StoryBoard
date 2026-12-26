@@ -4,7 +4,7 @@ import test from "node:test";
 import { ArtistExportService } from "../dist/artists/artist-export.service.js";
 import exportTablesMod from "../dist/artists/artist-export-tables.js";
 
-const { ARTIST_EXPORT_TABLES, artistExportDelegate } = exportTablesMod;
+const { ARTIST_EXPORT_TABLES, ARTIST_EXPORT_CHILD_TABLES, artistExportDelegate } = exportTablesMod;
 import { ArtistsController } from "../dist/artists/artists.controller.js";
 import { ArtistsService } from "../dist/artists/artists.service.js";
 import { MembershipService } from "../dist/auth/membership.service.js";
@@ -27,7 +27,7 @@ function zipText(buffer) {
 }
 
 function fixture({ role = "owner" } = {}) {
-  const rows = Object.fromEntries(ARTIST_EXPORT_TABLES.map((model) => [model, []]));
+  const rows = Object.fromEntries([...ARTIST_EXPORT_TABLES, ...ARTIST_EXPORT_CHILD_TABLES.map((child) => child.model)].map((model) => [model, []]));
   rows.BandLlmCredential = [{ artistId, suffix: "Q7XZ", encryptedPayload: "sealed-provider-key" }];
   rows.BookingReply = [{ artistId, answerRecord: { binding: "private-report-binding", reports: [{ draft: "private-draft-reference" }] } }];
   rows.Venue = [
