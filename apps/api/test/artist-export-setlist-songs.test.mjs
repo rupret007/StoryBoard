@@ -3,7 +3,8 @@ import test from "node:test";
 import { ArtistExportService } from "../dist/artists/artist-export.service.js";
 import exportTablesMod from "../dist/artists/artist-export-tables.js";
 
-const { ARTIST_EXPORT_TABLES, ARTIST_EXPORT_CHILD_TABLES, artistExportDelegate } = exportTablesMod;
+const { ARTIST_EXPORT_TABLES, artistExportDelegate } = exportTablesMod;
+const CHILD_MODELS = ["SetlistItem", "EventParticipant", "EventScheduleItem"];
 import csvMod from "../dist/common/csv.js";
 const { parseCsv } = csvMod;
 
@@ -28,7 +29,7 @@ function zipEntries(buffer) {
 }
 
 function fixture() {
-  const rows = Object.fromEntries([...ARTIST_EXPORT_TABLES, ...ARTIST_EXPORT_CHILD_TABLES.map((child) => child.model)].map((model) => [model, []]));
+  const rows = Object.fromEntries([...ARTIST_EXPORT_TABLES, ...CHILD_MODELS].map((model) => [model, []]));
   rows.Song = [
     { id: "song-1", artistId, title: "Opening Number" },
     { id: "song-2", artistId, title: "Middle Tune" },
@@ -80,6 +81,7 @@ test("band export lists setlist songs in order and each show's people and day sc
   const { service, audits } = fixture();
   const entries = zipEntries(await service.exportZip(artistId, operator));
 
+  for (const model of CHILD_MODELS) assert.ok(entries[`${model}.csv`], `${model}.csv is missing from the export ZIP`);
   const setlistRows = parseCsv(entries["SetlistItem.csv"]);
   const header = setlistRows[0];
   const titleAt = header.indexOf("songTitle");
