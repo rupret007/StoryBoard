@@ -64,6 +64,12 @@ approval to act.
 
 ## A show is confirmed
 
+For a yes on a pitch, open **Pitch campaigns** and choose **Venue said yes**
+on that venue. Check the title and venue, enter the date, start time and
+timezone at the venue, then choose **Confirm show and prepare drafts**.
+The pitch moves to **Closed** with links to the show and its promotion
+drafts. Nothing is sent or posted.
+
 1. **Booked it** on the hold or offer. That creates the gig in **Band admin**.
    A confirmed show queues a calendar approval. It is a draft until you
    approve and execute it.

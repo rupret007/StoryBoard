@@ -28,6 +28,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { z } from "zod";
 import { BookingCampaignsService } from "./booking-campaigns.service";
+import { BookingOpportunitiesService } from "./booking-opportunities.service";
 import { BookingFollowUpsService } from "./booking-follow-ups.service";
 
 const followUpPrepareSchema = z.object({
@@ -43,7 +44,8 @@ export class BookingCampaignsController {
     private readonly campaigns: BookingCampaignsService,
     private readonly followUps: BookingFollowUpsService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    private readonly opportunities: BookingOpportunitiesService
   ) {}
 
   private artistId(operatorId: string, req: FastifyRequest, headerArtistId?: string) {
@@ -232,6 +234,11 @@ export class BookingCampaignsController {
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const parsed = bookingCampaignRecipientPatchSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (parsed.data.status === "booked") {
+      return this.opportunities.bookPitch(artistId, id, recipientId, parsed.data.show, {
+        actorLabel: operator.email, actorOperatorId: operator.id
+      });
+    }
     return this.campaigns.patchRecipient(
       artistId,
       id,

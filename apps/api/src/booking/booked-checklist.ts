@@ -32,7 +32,7 @@ export async function finishBooking(
   tx: Prisma.TransactionClient, audit: AuditService,
   { artistId, id, venueId }: { artistId: string; id: string; venueId: string | null },
   event: { id: string; startsAt: Date }, actor: { actorLabel: string; actorOperatorId: string },
-  acknowledgedConflicts: string[] = []
+  acknowledgedConflicts: string[] = [], scope: "pitch" | "venue" = "venue"
 ) {
   const showDay = Date.parse(event.startsAt.toISOString().slice(0, 10));
   await tx.task.createMany({
@@ -50,8 +50,8 @@ export async function finishBooking(
     data: { status: "done" }
   });
 
-  // Use the existing terminal recipient outcome that stops campaign and agent follow-ups.
-  await tx.bookingCampaignRecipient.updateMany({
+  // A pitch confirmation closes only its own recipient in bookPitch, including for an existing show.
+  if (scope === "venue") await tx.bookingCampaignRecipient.updateMany({
     where: {
       campaign: { artistId }, status: { in: ["sent", "replied", "drafted"] },
       prospect: { artistId },

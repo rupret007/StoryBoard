@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
+import { BOOKING_STAGE_STALE_MESSAGE, dateTimeLocalToIso, isValidIanaTimeZone, nextBookingStages, type PitchShow } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -10,6 +10,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
+import { linkPitchForBooking } from "./pitch-booking";
 import { bookedDetails, finishBooking } from "./booked-checklist";
 import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 import type {
@@ -163,6 +164,44 @@ export class BookingOpportunitiesService {
     return updated;
   }
 
+  async bookPitch(
+    artistId: string, campaignId: string, recipientId: string, show: PitchShow,
+    actor: { actorLabel: string; actorOperatorId: string }
+  ) {
+    const start = dateTimeLocalToIso(`${show.date}T${show.time}`, show.timezone);
+    if (!start.ok) throw new BadRequestException(start.message);
+    const eventId = await this.stageTransaction(async (tx) => {
+      const { pitch, opportunityId, confirmed } = await linkPitchForBooking(tx, artistId, campaignId, recipientId, show);
+      if (confirmed) {
+        if (confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone) {
+          throw new ConflictException("A confirmed show is already linked. Check its details in Shows.");
+        }
+        if (pitch.status === "booked") return confirmed.id;
+      }
+      const event = confirmed ?? (await this.bookedWithin(tx, artistId, opportunityId, {
+        date: start.value, feeMinor: show.feeMinor, currency: show.currency, notes: show.notes,
+        acknowledgeConflicts: show.acknowledgeConflicts,
+        pitch: { title: show.title, timezone: show.timezone }
+      }, actor)).event;
+      await tx.bookingCampaignRecipient.update({
+        where: { id: recipientId, campaignId, status: pitch.status },
+        data: { opportunityId, status: "booked", followUpDueAt: null }
+      });
+      if (pitch.followUpTaskId) await tx.task.updateMany({
+        where: { id: pitch.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
+      });
+      await this.audit.log({
+        artistId, ...actor, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
+        action: "booking_campaign.recipient_updated",
+        metadata: { campaignId, from: pitch.status, status: "booked", opportunityId, eventId: event.id,
+          venueId: event.venueId, date: show.date, timezone: show.timezone, startsAt: start.value }
+      }, tx);
+      return event.id;
+    }, 2);
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actor.actorOperatorId, actor.actorLabel);
+    return { id: recipientId, status: "booked", eventId };
+  }
+
   async booked(
     artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string,
     onConfirmed?: (newlyConfirmed: boolean) => void
@@ -178,7 +217,10 @@ export class BookingOpportunitiesService {
    */
   async bookedWithin(
     tx: Prisma.TransactionClient, artistId: string, id: string,
-    input: Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined },
+    input: Omit<BookedOpportunityInput, "feeMinor"> & {
+      feeMinor?: number | null | undefined;
+      pitch?: { timezone: string; title: string };
+    },
     actor: { actorLabel: string; actorOperatorId: string },
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
@@ -187,6 +229,8 @@ export class BookingOpportunitiesService {
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
       select: { id: true }
     });
+    // Pitch retries have already matched the live confirmed show. An old audit alone cannot confirm a pitch.
+    if (prior && input.pitch) throw new ConflictException("The linked show is no longer confirmed. Check it in Shows.");
     onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
     if (!prior) {
       const linked = await this.linkedEvent(tx, artistId, id);
@@ -196,8 +240,8 @@ export class BookingOpportunitiesService {
       const dateOnlyInput = input.date.length === 10;
       const targetDate = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
       const recordedZone = linked?.timezone?.trim();
-      const timezone = dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
-        ? recordedZone : await bandShowTimezone(tx, artistId);
+      const timezone = input.pitch?.timezone ?? (dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
+        ? recordedZone : await bandShowTimezone(tx, artistId));
       // Review the show's local day: the saved timezone for a timed show, the entered day for a date-only one.
       const day = timezone ? eventLocalDate({ startsAt: targetDate, timezone })! : input.date.slice(0, 10);
       const linkedDay = dateOnlyInput && linked ? eventLocalDate(linked) : null;
@@ -221,24 +265,22 @@ export class BookingOpportunitiesService {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
         startsAt: dateOnlyInput ? recordedStart : targetDate,
         ...(timezone && {
-          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
+          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? (input.pitch ? null : new Date(+targetDate + DEFAULT_SHOW_DURATION_MS)),
           timezone
         }),
+        ...(input.pitch && { title: input.pitch.title, venueId: existing.venueId, locationName: existing.venue?.name ?? null }),
         guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
-      const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
-      const event = linked ? await tx.bandEvent.update({
-        where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
-      }) : newEvent;
+      const event = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
+        { opportunity: { targetDate: input.pitch ? new Date(`${day}T12:00:00Z`) : targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
       if (!event) throw new NotFoundException("Linked event not found");
       if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts, input.pitch ? "pitch" : "venue");
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
@@ -302,15 +344,17 @@ export class BookingOpportunitiesService {
       ? (linked === undefined ? await this.linkedEvent(tx, artistId, id) : linked) : null;
     if (stage === BookingStage.confirmed && !existingEvent) {
       event = await tx.bandEvent.create({ data: {
-        startsAt: existing.targetDate, ...booked?.event,
+        startsAt: existing.targetDate,
         artistId, opportunityId: id, venueId: existing.venueId, type: "gig", status: "confirmed",
-        title: existing.title, locationName: existing.venue?.name ?? null
+        title: existing.title, locationName: existing.venue?.name ?? null, ...booked?.event
       } });
-    } else if (!booked && existingEvent && existingEvent.type === "gig" &&
-        (existingEvent.status === "draft" || existingEvent.status === "hold")) {
-      event = await tx.bandEvent.update({ where: { id: existingEvent.id, artistId }, data: { status: "confirmed" } });
+    } else if (existingEvent && (booked || (existingEvent.type === "gig" &&
+        (existingEvent.status === "draft" || existingEvent.status === "hold")))) {
+      event = await tx.bandEvent.update({
+        where: { id: existingEvent.id, artistId }, data: { ...booked?.event, status: "confirmed" }
+      });
     }
-    if (event) await this.audit.log({
+    if (event && existingEvent?.status !== "confirmed") await this.audit.log({
       artistId, aggregateType: "BandEvent", aggregateId: event.id,
       action: "event.confirmed_from_opportunity", ...actor, metadata: { opportunityId: id }
     }, tx);
