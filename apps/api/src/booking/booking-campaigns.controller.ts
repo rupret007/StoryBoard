@@ -60,7 +60,7 @@ export class BookingCampaignsController {
     @Req() req: FastifyRequest,
     @Headers("x-artist-id") artistHeader?: string
   ) {
-    return this.campaigns.list(await this.artistId(operator.id, req, artistHeader));
+    return this.campaigns.list(await this.artistId(operator.id, req, artistHeader), { followUpHistory: true });
   }
 
   /** Pitched venues and whether their day-7 or day-14 follow-up is due. Read-only. */

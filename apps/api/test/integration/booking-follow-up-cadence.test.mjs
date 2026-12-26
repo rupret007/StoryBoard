@@ -1342,3 +1342,53 @@ for (const outcome of ["replied", "declined", "opted_out", "logged_reply"]) {
     assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
   });
 }
+
+test("a manager can pause and resume a scheduled pitch and read its history after a stop", async t => {
+  const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+  const read = async () => {
+    const [campaign] = await ctx.campaigns.list(artistId, { followUpHistory: true });
+    return campaign.recipients.find(row => row.id === recipientId);
+  };
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  const paused = await read();
+  assert.equal(paused.followUpHistory?.at(-1)?.kind, "paused");
+  assert.equal(paused.followUpHistory.at(-1).dueAt, now.toISOString());
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).dueAt, null);
+  await patch({ followUpDueAt: paused.followUpHistory.at(-1).dueAt });
+  assert.equal((await run()).prepared, 1);
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  assert.equal((await ctx.followUps.list(artistId, now, ctx.operator.id, true))[0].preview, undefined);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.equal((await run()).prepared, 0);
+  await patch({ status: "declined" });
+  const stopped = await read();
+  assert.deepEqual(stopped.followUpHistory.map(event => event.kind), ["paused", "resumed", "prepared", "paused", "resumed", "declined"]);
+  assert.equal(stopped.followUpHistory[2].step, 1);
+  assert.equal(stopped.followUpHistory.at(-1).cancelled, true);
+  assert.doesNotMatch(JSON.stringify(stopped.followUpHistory), /@|approvalId|threadId|payload/);
+  assert.equal((await scheduled()).length, 1);
+  await assert.rejects(patch({ followUpDueAt: now.toISOString() }), /stopped/);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+test("scheduled pitch drafts stop before the due date and stay scoped to the opted-out band", async t => {
+  const { ctx, artistId, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+  t.mock.timers.setTime(now.getTime() - DAY);
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const agent = new BookingAgentService(prisma, audit);
+  const other = await setup();
+  const optOut = { kind: "email", value: "river-room+tour@example.com" };
+  await agent.addOptOut(other.artist.id, other.operator, optOut);
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+  assert.equal(recipient.followUpDueAt.toISOString(), now.toISOString());
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const entry = await agent.addOptOut(artistId, ctx.operator, optOut);
+  assert.equal((await run()).prepared, 0);
+  await agent.removeOptOut(artistId, ctx.operator, entry.id);
+  assert.equal((await run(new Date(now.getTime() + 14 * DAY))).prepared, 0);
+  await assert.rejects(patch({ followUpDueAt: now.toISOString() }), /stopped/);
+  assert.deepEqual(await scheduled(), []);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});

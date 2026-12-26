@@ -191,6 +191,10 @@ export class BookingFollowUpsService {
       unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
     }, now);
+    // An existing approval is held while its date is cleared or deferred.
+    if (!decision.due && decision.reason === "approval_pending" && (!row.followUpDueAt || row.followUpDueAt > now)) {
+      return { due: false as const, reason: "not_due" as const };
+    }
     const original = row.deliveries.findLast((delivery) =>
       (delivery.status === BookingCampaignDeliveryStatus.sent || delivery.status === BookingCampaignDeliveryStatus.drafted) &&
       !isFollowUpPayload(delivery.approval.payload));

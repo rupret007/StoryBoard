@@ -1,4 +1,5 @@
-import { cancelCampaignFollowUps } from "./cancel-follow-ups";
+import { campaignFollowUpHistory, FOLLOW_UP_TIMING } from "./campaign-follow-up-history";
+import { cancelCampaignFollowUps, FOLLOW_UP_STOPPED } from "./cancel-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -183,13 +184,20 @@ export class BookingCampaignsService {
     if (!rows.length) throw new NotFoundException("Booking campaign not found");
   }
 
-  async list(artistId: string) {
+  async list(artistId: string, options: { followUpHistory?: boolean } = {}) {
     const campaigns = await this.prisma.client.bookingCampaign.findMany({
       where: { artistId },
       include: campaignReadInclude(artistId),
       orderBy: { updatedAt: "desc" }
     });
-    return campaigns.map(projectCampaignRead);
+    const result = campaigns.map(projectCampaignRead);
+    if (!options.followUpHistory) return result;
+    const ids = result.flatMap(campaign => campaign.recipients.map(row => row.id));
+    const history = await campaignFollowUpHistory(this.prisma.client, artistId, ids);
+    return result.map(campaign => ({
+      ...campaign,
+      recipients: campaign.recipients.map(row => ({ ...row, followUpHistory: history.get(row.id) ?? [] }))
+    }));
   }
 
   async get(artistId: string, id: string) {
@@ -524,23 +532,42 @@ export class BookingCampaignsService {
       input.contactId !== undefined ? automaticStatus : current.status
     );
     const recipient = await this.prisma.client.$transaction(async (tx) => {
+      const timing = input.followUpDueAt !== undefined && !input.status;
+      const dueAt = input.followUpDueAt ? new Date(input.followUpDueAt) : null;
+      if (timing) {
+        // Re-read after locking so a stale date edit cannot undo a stop or a new step.
+        const [locked] = await tx.$queryRaw<{ status: string; followUpCount: number; followUpDueAt: Date | null }[]>`
+          SELECT "status", "followUpCount", "followUpDueAt" FROM "BookingCampaignRecipient"
+          WHERE id = ${recipientId} AND "campaignId" = ${campaignId} FOR UPDATE`;
+        if (!locked || ["replied", "declined", "booked"].includes(locked.status) ||
+            locked.followUpCount >= 2 || await tx.auditEvent.findFirst({
+              where: { artistId, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId, action: FOLLOW_UP_STOPPED },
+              select: { id: true }
+            })) throw new BadRequestException("Follow-ups have stopped for this pitch.");
+        if (locked.followUpCount !== current.followUpCount) throw new ConflictException("The follow-up changed. Refresh the campaign.");
+        if (locked.followUpDueAt?.getTime() !== dueAt?.getTime()) {
+          await tx.task.updateMany({
+            where: { artistId, bookingCampaignFollowUpFor: { id: recipientId }, status: { not: "done" } },
+            data: { dueAt }
+          });
+          await this.audit.log({
+            artistId, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId, action: FOLLOW_UP_TIMING,
+            actorLabel, actorOperatorId, metadata: { campaignId, reason: !dueAt ? "paused" : locked.followUpDueAt ? "rescheduled" : "resumed",
+              dueAt: (dueAt ?? locked.followUpDueAt)?.toISOString() }
+          }, tx);
+        }
+      }
       const updated = await tx.bookingCampaignRecipient.update({
-      where: { id: recipientId },
-      data: {
-        ...(input.contactId !== undefined ? { contactId } : {}),
-        ...(input.opportunityId !== undefined ? { opportunityId } : {}),
-        ...(input.outcomeNote !== undefined ? { outcomeNote: input.outcomeNote } : {}),
-        ...(input.outcomeKind !== undefined ? { outcomeKind: input.outcomeKind } : {}),
-        ...(input.followUpDueAt !== undefined
-          ? {
-              followUpDueAt: input.followUpDueAt
-                ? new Date(input.followUpDueAt)
-                : null
-            }
-          : {}),
-        status
-      },
-      include: campaignInclude.recipients.include
+        where: { id: recipientId, campaignId },
+        data: {
+          ...(input.contactId !== undefined ? { contactId } : {}),
+          ...(input.opportunityId !== undefined ? { opportunityId } : {}),
+          ...(input.outcomeNote !== undefined ? { outcomeNote: input.outcomeNote } : {}),
+          ...(input.outcomeKind !== undefined ? { outcomeKind: input.outcomeKind } : {}),
+          ...(timing ? { followUpDueAt: dueAt } : {}),
+          ...(input.status || input.contactId !== undefined ? { status } : {})
+        },
+        include: campaignInclude.recipients.include
       });
       if (input.status && input.status !== current.status) {
         await cancelCampaignFollowUps(tx, artistId, { recipientId, reason: input.status },
