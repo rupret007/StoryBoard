@@ -177,7 +177,7 @@ const RE_ISO = new RegExp(`${LEAD_DAY}\\b(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})\
 const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?!\\d|:\\d)\\b(?:,?\\s*${YEAR}\\b)?`, "i");
 const RE_DAY_MONTH = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})${ORDINAL}\\.?\\s+(?:of\\s+)?(${MONTH})\\b\\.?(?!\\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|ct|court)\\b)(?:,?\\s*${YEAR}\\b)?`, "i");
 const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3(\\d{4}|\\d{2})\\b`, "i");
-const RE_NUMERIC = new RegExp(`(?:^|(?<=\\S\\s${DASH}\\s)(?=[^/]*/\\d{1,2}\\s*(?:$|[(,|]|${DASH})))${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
+const RE_NUMERIC = new RegExp(`(?:^|(?<=\\S\\s${DASH}\\s|\\)\\s)(?=[^/]*/\\d{1,2}\\s*(?:$|[(,|]|${DASH})))${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
 const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]|\\s\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|(?:&|and\\b)\\s*\\d{1,2}(?!\\w)))`, "i");
 /** "Harbor Hall, Tulsa, OK - Sat 13 - 8pm" under a month heading. */
 const RE_LATER_DAY = new RegExp(`(?<=(?:\\s${DASH}|[,|(])\\s*)(${WEEKDAY})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,|@)]|${DASH}\\s|\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b))`, "i");
@@ -510,7 +510,7 @@ function readPlace(input: string, towns: Set<string>): Place {
   text = text.replace(/([^|,]+?)\s*\|\s*([^|,]+?)(?=\s*(?:\||$))/g, (whole, town: string, state: string) =>
     regionCode(state, false) && /^[A-Z.]{2,4}$/.test(state) ? `${town}, ${state}` : whole);
   type Part = { text: string; found: ReturnType<typeof cityAndState>; town: boolean; room: boolean };
-  const parts: Part[] = text.split(new RegExp(`\\s+(?:${DASH}+|/)\\s+|\\s*[|•·~;\\t]+\\s*|:\\s+`)).map(tidy).filter(Boolean)
+  const parts: Part[] = text.split(new RegExp(`\\s+(?:${DASH}+|//?)\\s+|\\s*[|•·~;\\t]+\\s*|:\\s+`)).map(tidy).filter(Boolean)
     .filter((part) => !NO_VENUE.test(part) && !FILLER_TITLE.test(part))
     .map((part) => ({ text: part, found: cityAndState(part, towns), town: known(part), room: VENUE_WORD.test(part) }));
     const located = parts.findIndex((part) => part.found);
@@ -521,6 +521,7 @@ function readPlace(input: string, towns: Set<string>): Place {
     const kept: string[] = [];
     for (const name of names) {
       if (!/[\p{L}\d]/u.test(name) || NO_VENUE.test(name)) continue;
+      if (/^\d{1,2}$/.test(name) && names.length > 1) { place.extra.push(name); continue; }
       if (STREET.test(name) && (new RegExp(`\\b(?:${STREET_WORD}|suite)\\b`, "i").test(name))) place.extra.push(`Address: ${name}`);
       else kept.push(name);
     }
@@ -551,8 +552,18 @@ function readPlace(input: string, towns: Set<string>): Place {
     settle(townOnly === 0 ? names.slice(0, 1) : names.slice(0, townOnly));
     place.extra.push(...names.slice(townOnly === 0 ? 1 : townOnly));
   } else if (parts.length === 1) {
-    const pieces = parts[0]!.text.split(/,\s*/).map(tidy).filter(Boolean);
+    const all = parts[0]!.text.split(/,\s*/).map(tidy).filter(Boolean);
+    // "bramble's, flagstaff, 8": a number alone is no place.
+    const pieces = all.length > 1 ? all.filter((piece) => !/^\d{1,2}$/.test(piece)) : all;
+    place.extra.push(...all.filter((piece) => !pieces.includes(piece)));
     const lead = pieces.length === 2 && !place.city ? cityAndState(pieces[0]!, towns) : null;
+    // "The Wandering Eye, Savannah GA, costume contest"
+    const middle = place.city ? -1 : pieces.findIndex((piece, index) => index > 0 && index < pieces.length - 1 && Boolean(cityAndState(piece, towns)?.city) && !cityAndState(piece, towns)!.before);
+    if (middle > 0) {
+      const town = cityAndState(pieces[middle]!, towns)!;
+      place.city = town.city; place.region = town.region;
+      place.extra.push(...pieces.splice(middle).slice(1));
+    }
     if (lead && !lead.before && lead.city) { place.city = lead.city; place.region = lead.region; pieces.shift(); }
     const townAt = place.city ? -1 : pieces.findIndex((piece, index) => known(piece) && (index > 0 || pieces.length > 1));
     if (townAt >= 0) {
@@ -778,7 +789,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   lines = ordered.lines;
   for (const [at, line] of lines.entries()) {
     const date = line.length < 90 ? readDate(line, { ...ctx }) : null;
-    if (date && date.index > 0 && (date.day || date.monthDay) && !tidy(line.slice(date.index + date.length)) && /[,:|\u2010-\u2015-]\s*$/.test(line.slice(0, date.index)) && isName(tidy(line.slice(0, date.index)))) endsInDate.add(at);
+    if (date && date.index > 0 && (date.day || date.monthDay) && !tidy(line.slice(date.index + date.length)) && /[),:|\u2010-\u2015-]\s*$/.test(line.slice(0, date.index)) && isName(tidy(line.slice(0, date.index)))) endsInDate.add(at);
   }
   /** The line being read. */
   let now = 0;
@@ -994,7 +1005,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
 
     if (section === "shows") { handleShowLine(text, line); continue; }
     const date = readDate(text, ctx);
-    if (date && (date.index === 0 || (date.day || date.monthDay) && (placeBefore(text.slice(0, date.index), townSet) || endsInDate.has(at) && endsInDate.size > 1)) && !datedSentence(cutOut(text, date))) {
+    if (date && (date.index === 0 || (date.day || date.monthDay) && (placeBefore(text.slice(0, date.index), townSet) || !readShowText(newDraft(), text.slice(0, date.index)) || endsInDate.has(at) && endsInDate.size > 1)) && !datedSentence(cutOut(text, date))) {
       endRun();
       section = "shows";
       handleShowLine(text, line);
@@ -1131,7 +1142,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
 function columns(line: string) {
   if (/^\|[\s|:-]*-[\s|:-]*\|$/.test(line)) return "";
   const text = line.replace(/\s*\t+\s*/g, " | ").replace(/^\|\s*(.*\|.*?)\s*\|$/, "$1").replace(/\s[★☆✦✩⭐→»]\ufe0f?\s/gu, " | ");
-  return (text.match(/\s\.{3,}\s/g)?.length ?? 0) > 1 ? text.replace(/\s\.{3,}\s/g, " | ") : text;
+  const dots = /^.{0,30}?\d\S{0,2}?\s*\.{4,}/.test(text) || (text.match(/\s\.{3,}\s/g)?.length ?? 0) > 1;
+  return dots ? text.replace(/\s*\.{3,}\s*/g, " | ") : text;
 }
 
 /** Website copies often put the month, day and year on their own lines. */
@@ -1231,6 +1243,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     const token = tokenAt(at, block);
     if (token?.kind !== "whole") return token ? [token] : [];
     const beside = details(cutOut(texts[at]!, read.get(at)!));
+    if (RE_FREE_DAY.test(tidy(beside))) return [];
     // "Sat 9/11 - Buffalo, NY": the date and the town of a venue on the next line or the line before.
     return townOnly(beside, towns) ? [{ ...token, kind: "date" }, { ...token, kind: "town", any: true, town: true, city: townKey(cityAndState(beside, towns)?.city ?? beside) }] : [token];
   };
@@ -1324,7 +1337,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
         // "March 13, 2027 - Mickey's" and then "Copper Room, Norman, OK": one show or two.
         if (whole && !whole.any && next.length) unsure.add(whole.at);
         // "May 14" and then "Cafe March 9th".
-        if (whole && known[from - 1]?.kind === "date" && known[from - 1]!.block === whole.block && (from < 2 || known[from - 2]!.kind === "whole" || known[from - 2]!.block !== whole.block)) for (const token of [whole, known[from - 1]!]) unsure.add(token.at);
+        if (whole && known[from - 1]?.kind === "date" && !known[from - 1]!.titled && known[from - 1]!.block === whole.block && (from < 2 || known[from - 2]!.kind === "whole" || known[from - 2]!.block !== whole.block)) for (const token of [whole, known[from - 1]!]) unsure.add(token.at);
         if (whole) for (const place of placesIn(next)) starts.add(place.at);
         const pairs = first > 0 ? null : pairUp(run);
         if (first >= 0 && (!pairs?.rows.every((row) => row.sure) || run.some((token) => token.titled) && run.length > 1)) sure = false;
@@ -1426,7 +1439,7 @@ const onlyInstruments = (text: string) => INSTRUMENT.test(text) &&
 
 function townOnly(text: string, towns: Set<string>) {
   const place = cityAndState(text, towns);
-  return place ? !place.before && Boolean(place.city) : towns.has(townKey(text));
+  return place ? !place.before && Boolean(place.city) && !place.city!.includes("|") && (towns.has(townKey(place.city!)) || wordCount(place.city!) < 4) : towns.has(townKey(text));
 }
 
 /** "Harbor Hall, Tulsa, OK - March 13, 2027": only a place stands before the date, not a sentence. */

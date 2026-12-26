@@ -487,3 +487,66 @@ test("the same shows are read the same way in every usual layout", () => {
   }
   assert.equal(wrong.length, 0, `${wrong.length} misread. First:\n${wrong[0]}`);
 });
+
+test("a date counts as certain only in a list that follows one order", () => {
+  const read = (text) => { const found = parse(text); return found.shows.map((show) => [show.day, found.venues[show.venue]?.name ?? show.title, /which place/.test(show.flags.date ?? "")]); };
+  const wrong = [];
+  /** Every date either stands at its own place or asks. */
+  const safe = (text, truth) => { for (const [day, name, asks] of read(text)) if (day && !asks && truth[name] !== day) wrong.push(`${text}\n=> ${day} ${name}`); };
+  const one = "2027-03-13", two = "2027-03-20", three = "2027-03-27";
+  // Two places after one date.
+  safe("Shows\nMarch 13, 2027\nHarbor Hall\nMarch 20, 2027\nCopper Room\nRail Club\nMarch 27, 2027\nThe Lantern Lounge", { "Harbor Hall": one, "Copper Room": two, "The Lantern Lounge": three });
+  safe("SHOWS\nMARCH 13, 2027\nMICKEY'S\nTHE BLUE HERON\nMARCH 20, 2027\nDUTCH'S", { "MICKEY'S": one, "DUTCH'S": two });
+  safe("Shows\nHarbor Hall\nMarch 13, 2027\nRail Club\nMickey's\nMarch 20, 2027", { "Harbor Hall": one, "Mickey's": two });
+  safe("Shows\n\nMarch 13, 2027\nWillow Street Tavern\n\nMarch 20, 2027\nThe Tin Barn\n\nFoxglove Theater", { "Willow Street Tavern": one, "The Tin Barn": two });
+  safe("Shows\nMarch 13, 2027 - Mickey's\nCopper Room, Norman, OK\nMarch 27, 2027 - Dutch's", { "Mickey's": one, "Dutch's": three });
+  // Two nights, dates in blocks of their own, a title that shifts the list, and an empty cell.
+  safe("Copper Room, Norman, OK\nMarch 13, 2027\nMarch 20, 2027\n\nHarbor Hall, Tulsa, OK\n\nRail Club, Wichita, KS\nMarch 27, 2027", { "Copper Room": one, "Rail Club": three });
+  safe("Upcoming\n\nHarbor Hall, Tulsa, OK\nMarch 13, 2027\n\nCopper Room, Norman, OK\n\nMarch 20, 2027\n\nRail Club, Wichita, KS", { "Harbor Hall": one, "Copper Room": two });
+  safe("Summer run\nMarch 13, 2027\n\nHarbor Hall\nMarch 20, 2027\n\nCopper Room\nMarch 27, 2027\n\nRail Club", { "Harbor Hall": one, "Copper Room": two, "Rail Club": three });
+  safe("| Date | Venue | Price |\n|---|---|---|\n| 3/13/2027 | Harbor Hall | $8 |\n| 3/20/2027 | | $10 |\n| | Copper Room | $10 |\n| 3/27/2027 | Rail Club | $5 |", { "Harbor Hall": one, "Rail Club": three });
+  // A line between a place and its date.
+  const between = ["We love this place and can't wait to come back!", "Link: harborhall.example", "Capacity: 200", "Facebook: harborhall", "Tickets on sale February 1, 2027", "Rescheduled from January 9, 2027"];
+  for (const line of between) {
+    assert.deepEqual(read(`Shows\nHarbor Hall, Tulsa, OK\n${line}\nMarch 13, 2027\nCopper Room, Norman, OK\nMarch 20, 2027\nRail Club, Wichita, KS\nMarch 27, 2027`),
+      [[one, "Harbor Hall", false], [two, "Copper Room", false], [three, "Rail Club", false]], line);
+  }
+  // The town beside the date, and the town under WHERE.
+  for (const text of ["Harbor Hall\nSat 3/13/2027 - Tulsa, OK\n\nCopper Room\nSat 3/20/2027 - Norman, OK", "VENUE: Harbor Hall\nWHERE: Tulsa, OK\nWHEN: March 13, 2027\n\nVENUE: Copper Room\nWHERE: Norman, OK\nWHEN: March 20, 2027"]) {
+    assert.deepEqual(read(text), [[one, "Harbor Hall", false], [two, "Copper Room", false]], text);
+  }
+  // Names that start with a number.
+  safe("March 2027\nSat 13\n5 Points Tavern\nNorman, OK\n\nSat 20\nHarbor Hall\nTulsa, OK", { "5 Points Tavern": one, "Harbor Hall": two });
+  safe("March 2027\n3 - Harbor Hall, Tulsa, OK\n9 Mile Grill, Norman, OK - date TBA\n27 - Rail Club, Wichita, KS", { "Harbor Hall": "2027-03-03", "Rail Club": three });
+  assert.deepEqual(wrong, []);
+  // Tidy lists are not asked about.
+  for (const text of ["March 13, 2027\nHarbor Hall\nTulsa, OK\n\nMarch 20, 2027\nMickey's\nNorman, OK", "Mickey's\nMarch 13, 2027\nDutch's\nMarch 20, 2027", "3/13/2027\tHarbor Hall\tTulsa, OK\n3/20/2027\tMickey's\tNorman, OK"]) {
+    assert.ok(read(text).length === 2 && read(text).every(([day, , asks]) => day && !asks), text);
+  }
+  assert.match(parse("March 13, 2027 - Harbor Hall, Tulsa, OK - moved to March 20").shows[0].flags.date, /another date/);
+});
+
+test("lists copied from posts, tables and notes are read", () => {
+  const two = [["2027-03-13", "Harbor Hall", "Tulsa"], ["2027-03-20", "Mickey's", "Norman"]];
+  for (const text of [
+    "Saturday March 13th, 2027: Harbor Hall, Tulsa OK\nSaturday March 20th, 2027: Mickey's, Norman OK",
+    "\u{1F33B} 3/13/2027 Harbor Hall, Tulsa OK\n\u{1F33B} 3/20/2027 Mickey's, Norman OK",
+    "MAR 13, 2027 \u2605 TULSA, OK \u2605 HARBOR HALL\nMAR 20, 2027 \u2605 NORMAN, OK \u2605 MICKEY'S",
+    "3/13/2027 .... Harbor Hall .... Tulsa, OK\n3/20/2027 .... Mickey's .... Norman, OK",
+    "2027-03-13 // Harbor Hall // Tulsa, OK\n2027-03-20 // Mickey's // Norman, OK",
+    "| Date | Venue | Location |\n|---|---|---|\n| 3/13/2027 | Harbor Hall | Tulsa, OK |\n| 3/20/2027 | Mickey's | Norman, OK |",
+    "Shows\nHarbor Hall in Tulsa OK on March 13, 2027\nMickey's in Norman OK on March 20, 2027",
+    "$12 / 8pm / 21+ - Mar 13, 2027 - Harbor Hall, Tulsa OK\n$15 / 9pm / 21+ - Mar 20, 2027 - Mickey's, Norman OK",
+    "March 13, 2027 @ Harbor Hall (Tulsa, OK) - costume party!\nMarch 20, 2027 @ Mickey's (Norman, OK) - late show"
+  ]) {
+    const found = parse(text);
+    assert.deepEqual(found.shows.map((show) => [show.day, found.venues[show.venue]?.name.replace(/HARBOR HALL/, "Harbor Hall").replace(/MICKEY'S/, "Mickey's"), found.venues[show.venue]?.city?.replace(/^(.)(.*)$/, (_, first, rest) => first + rest.toLowerCase())]), two, text);
+  }
+  assert.equal(parse("Shows\nMarch 13, 2027 - Harbor Hall, Tulsa, OK\nMarch 14, 2027 - day off").shows.length, 1);
+});
+
+test("a seat without a person and a label with an instrument word are not quiet members", () => {
+  const found = parse("Members\nAna Reed - vocals, guitar\nJoel Pike - bass\nDrums - TBA\nBass Player Wanted - Omaha\nLead Single - Dusty Road\nGuitar Tech - Rob Hale");
+  assert.deepEqual(found.people.filter((person) => !person.flag).map((person) => person.name), ["Ana Reed", "Joel Pike"]);
+  assert.ok(!found.people.some((person) => /TBA|Omaha/.test(person.name)));
+});
