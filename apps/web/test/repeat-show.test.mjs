@@ -4,6 +4,8 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 
 function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, globals } = {}) {
   const requests = [];
+  // Set while a show's own editor renders, so a test can run its effects with a picker on screen.
+  let onEffect = () => {};
   const opened = [];
   let mounted;
   const { OperationsClient } = loadWebModule("../src/app/(app)/operations/operations-client.tsx", {
@@ -28,7 +30,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       ].map(([file, name]) => [`./${file}`, { [name]: "div" }])),
       react: {
         useState: (initial) => mounted.useState(initial),
-        useEffect: () => {},
+        useEffect: (run) => onEffect(run),
         useTransition: () => [false, (run) => run()]
       }
     }
@@ -70,6 +72,41 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       mounted = mountComponent(node.type);
       try { return elements(mounted.render(node.props)); } finally { mounted = parent; }
     },
+    /** One of the two editors on a show, kept mounted so it can be filled in and saved. */
+    showEditor(name) {
+      const card = this.renderChild(render().find(({ type }) => type?.name === "EventCard"));
+      const node = card.find(({ type }) => type?.name === name);
+      assert.ok(node, `${name} is on the show`);
+      const editor = mountComponent(node.type);
+      const effects = [];
+      const nodes = () => {
+        const parent = mounted;
+        mounted = editor;
+        effects.length = 0;
+        onEffect = (run) => effects.push(run);
+        try { return elements(editor.render(node.props)); } finally { mounted = parent; onEffect = () => {}; }
+      };
+      const labelled = (label) => {
+        const found = nodes().find(({ props: attrs }) => attrs?.["aria-label"]?.startsWith(label));
+        assert.ok(found, `${label} is in ${name}`);
+        return found;
+      };
+      const zone = () => nodes().find(({ type, props: attrs }) => type === "select" && /timezone for/i.test(attrs["aria-label"]));
+      return {
+        zone,
+        zones: () => elements(zone()).filter(({ type }) => type === "option").map(({ props: attrs }) => attrs.value),
+        value: (label) => labelled(label).props.value,
+        fill: (label, value) => labelled(label).props.onChange({ target: { value } }),
+        pickZone: (value) => zone().props.onChange({ target: { value } }),
+        /** The browser reports the picker near the screen. */
+        comeOnScreen() {
+          zone().props.ref?.({});
+          nodes();
+          effects.forEach((run) => run());
+        },
+        submit: () => nodes().find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} })
+      };
+    },
     field,
     workspace,
     fill: (label, value) => field(label).props.onChange({ target: { value } }),
@@ -79,7 +116,14 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
   };
 }
 
-async function bandEventForm(artistId, timezone, calendarZone = null) {
+/** Reports every watched element as on screen at once. */
+class OnScreen {
+  constructor(report) { this.report = report; }
+  observe() { this.report([{ isIntersecting: true }]); }
+  disconnect() {}
+}
+
+async function bandEventForm(artistId, timezone, calendarZone = null, { events = [], role = "member" } = {}) {
   const { default: OperationsPage } = loadWebModule("../src/app/(app)/operations/page.tsx", {
     imports: {
       "@/components/booking-source": { bookingSource: async () => null },
@@ -87,8 +131,9 @@ async function bandEventForm(artistId, timezone, calendarZone = null) {
         serverApiFetch: async (path, options) => {
           if (path === "/auth/me") return {
             operator: { id: "op-1" }, currentArtistId: artistId,
-            memberships: [{ artistId: "other", role: "owner" }, { artistId, role: "member" }]
+            memberships: [{ artistId: "other", role: "owner" }, { artistId, role }]
           };
+          if (path === "/events") return events;
           if (path === "/manager/settings") return { timezone: options.artistId === artistId ? timezone : "UTC" };
           return [];
         },
@@ -102,7 +147,7 @@ async function bandEventForm(artistId, timezone, calendarZone = null) {
   });
   const page = await OperationsPage({ searchParams: Promise.resolve({ tab: "events" }) });
   const pageProps = elements(page).find(({ type }) => type === "operations-client").props;
-  return addEventForm({ pageProps });
+  return addEventForm({ pageProps, globals: { IntersectionObserver: OnScreen } });
 }
 
 for (const [artistId, timezone, expectedStart] of [
@@ -156,6 +201,71 @@ test("the new London show's confirmation and details selectors display its recor
     assert.equal(select.props.value, "Europe/London");
     assert.ok(elements(select).some(({ type, props }) => type === "option" && props.value === "Europe/London"), editor);
   }
+});
+
+const undated = { id: "tba", title: "Date to come", type: "gig", status: "draft", participants: [], startsAt: null, timezone: null };
+const editors = [["ShowPromotionNextStep", "Starts for"], ["EventDetailsEditor", "Event start for"]];
+
+for (const [editor, startLabel] of editors) {
+  test(`${editor}: a date filled in later is saved on the London band's own clock`, async () => {
+    const form = await bandEventForm("london-band", "Europe/London", null, { events: [undated] });
+    const show = form.showEditor(editor);
+    assert.equal(show.zone().props.value, "Europe/London");
+    show.fill(startLabel, "2027-10-02T20:00");
+    await show.submit();
+    const { path, init } = form.requests[0];
+    assert.deepEqual([init.method, path, init.json.timezone, init.json.startsAt],
+      ["PATCH", "/events/tba", "Europe/London", "2027-10-02T19:00:00.000Z"]);
+  });
+
+  test(`${editor}: a show saved on Central can be moved to any zone Add event offers`, async () => {
+    const central = { ...undated, startsAt: "2027-09-12T00:00:00.000Z", timezone: "America/Chicago" };
+    const form = await bandEventForm("new-band", null, null, { events: [central] });
+    const show = form.showEditor(editor);
+    assert.equal(show.zone().props.value, "America/Chicago");
+    show.comeOnScreen();
+    const offered = elements(form.field("Show timezone")).filter(({ type }) => type === "option").map(({ props }) => props.value);
+    assert.ok(offered.length > 400);
+    assert.deepEqual(show.zones(), offered);
+    show.pickZone("Asia/Tokyo");
+    await show.submit();
+    assert.equal(form.requests[0].init.json.timezone, "Asia/Tokyo");
+    assert.equal(form.requests[0].init.json.startsAt, "2027-09-11T10:00:00.000Z", "7 PM stays 7 PM, now in Tokyo");
+  });
+
+  test(`${editor}: a start recorded without a zone reads on the band's clock and does not move on save`, async () => {
+    const form = await bandEventForm("tokyo-band", "Asia/Tokyo", null, { events: [{ ...undated, startsAt: "2031-07-11T10:00:00.000Z" }] });
+    const show = form.showEditor(editor);
+    assert.equal(show.value(startLabel), "2031-07-11T19:00");
+    await show.submit();
+    assert.deepEqual([form.requests[0].init.json.timezone, form.requests[0].init.json.startsAt], ["Asia/Tokyo", "2031-07-11T10:00:00.000Z"]);
+  });
+
+  test(`${editor}: saving a show with no times records a zone only when someone picked one`, async () => {
+    const form = await bandEventForm("new-band", null, null, { events: [undated] });
+    const show = form.showEditor(editor);
+    await show.submit();
+    assert.equal(form.requests[0].init.json.timezone, null);
+    show.pickZone("Europe/London");
+    await show.submit();
+    assert.equal(form.requests[1].init.json.timezone, "Europe/London");
+  });
+}
+
+test("Add event keeps a zone picked for a show with no date yet, and leaves an untouched one unset", async () => {
+  const form = await bandEventForm("new-band", null);
+  form.fill("Title", "Date to come");
+  await form.submit();
+  assert.equal(form.requests[0].init.json.timezone, null);
+  form.fill("Title", "Date to come");
+  form.fill("Show timezone", "Europe/London");
+  await form.submit();
+  assert.deepEqual([form.requests[1].init.json.startsAt, form.requests[1].init.json.timezone], [null, "Europe/London"]);
+});
+
+test("a viewer sees an undated show on the band's clock", async () => {
+  const form = await bandEventForm("london-band", "Europe/London", null, { events: [undated], role: "viewer" });
+  assert.equal(form.showEditor("EventDetailsEditor").zone().props.value, "Europe/London");
 });
 
 test("Add event rejects a missing hour instead of moving a New York show", async () => {

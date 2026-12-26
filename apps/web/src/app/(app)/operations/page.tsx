@@ -132,7 +132,7 @@ export default async function OperationsPage({
     artistId ? serverApiFetch<MemberUnavailabilityRule[]>("/time-off/rules", readOptions) : null,
     artistId ? serverApiFetch<MerchItem[]>("/merch/items", readOptions) : Promise.resolve(null),
     artistId && tab === "events" ? serverApiFetch<FeedStatus>("/calendar-feed", readOptions) : Promise.resolve(null),
-    artistId && accessState === "manage" ? eventTimeZone(artistId) : null
+    artistId ? eventTimeZone(artistId) : null
   ]);
 
   if (eventRows.status === "fulfilled") {

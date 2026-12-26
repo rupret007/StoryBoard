@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { BAND_DEFAULT_TIME_ZONE, HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
 import { missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
@@ -150,6 +150,24 @@ function timeZoneOptions(savedZone: string, choices: string[] = []) {
   return Array.from(zones, (zone) => <option key={zone} value={zone}>{zoneLabels[zone] ?? zone}</option>);
 }
 
+/** The full list is about 420 names and every show has two pickers, so add it only when a picker comes near the screen. */
+function useZoneChoices(choices: string[]) {
+  const [picker, setPicker] = useState<HTMLSelectElement | null>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!picker || near) return;
+    const watch = new IntersectionObserver((seen) => { if (seen.some((entry) => entry.isIntersecting)) setNear(true); }, { rootMargin: "400px" });
+    watch.observe(picker);
+    return () => watch.disconnect();
+  }, [picker, near]);
+  return { setPicker, choices: near ? choices : [] };
+}
+
+/** With no times, an untouched default zone is not something anyone recorded. Leave it unset, so the show follows the band's zone. */
+function zoneToSave(zone: string, bandZone: string, known: boolean) {
+  return known || zone !== bandZone ? zone : null;
+}
+
 function Events({ eventsAvailable, accessState, eventTimeZones, events, readiness, members, contacts, venues, setlists, focusEventId, focusField, busy, create, openWorkspace }: { eventsAvailable: boolean; accessState: OperationsAccessState; eventTimeZones: EventTimeZones; events: BandEvent[]; readiness: ShowReadiness[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusEventId: string | null; focusField: OpsWorkspaceFocus | null; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [title, setTitle] = useState("");
   const [type, setType] = useState("gig");
@@ -192,7 +210,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     setTimeError("");
     try {
       const saved = await create("/events", {
-        type, title, startsAt: start.value, timezone: startsAt ? timezone : null, status: "draft", currency: "USD",
+        type, title, startsAt: start.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(startsAt)), status: "draft", currency: "USD",
         ...(allowDuplicate ? { allowDuplicate: true } : {})
       });
       const repeatId = repeatedEventId(saved);
@@ -242,11 +260,11 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
-    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
   </div>;
 }
 
-function EventCard({ accessState, children, event, readiness, members, everyoneInactive, contacts, venues, setlists, focusOpen, busy, create, openWorkspace }: { accessState: OperationsAccessState; children?: ReactNode; event: BandEvent; readiness: ShowReadiness | null; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusOpen: boolean; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
+function EventCard({ accessState, children, event, eventTimeZones, readiness, members, everyoneInactive, contacts, venues, setlists, focusOpen, busy, create, openWorkspace }: { accessState: OperationsAccessState; children?: ReactNode; event: BandEvent; eventTimeZones: EventTimeZones; readiness: ShowReadiness | null; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusOpen: boolean; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [detailsOpen, setDetailsOpen] = useState(focusOpen);
   useEffect(() => { if (focusOpen) setDetailsOpen(true); }, [focusOpen]);
   const available = members.filter((member) => event.participants.find((participant) => participant.bandMember.id === member.id)?.response === "available").length;
@@ -260,13 +278,13 @@ function EventCard({ accessState, children, event, readiness, members, everyoneI
       </a>
     ) : null}
     {event.type === "gig" && event.status !== "cancelled" && event.status !== "completed" ? (
-      <ShowPromotionNextStep event={event} venues={venues} busy={busy} create={create} />
+      <ShowPromotionNextStep event={event} eventTimeZones={eventTimeZones} venues={venues} busy={busy} create={create} />
     ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
     {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" data-testid={`event-next-action-${event.id}`}>Next: {lineupStepForAccess(next.code, accessState) ?? next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href="/band">{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
-    <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor accessState={accessState} event={event} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
+    <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor accessState={accessState} event={event} eventTimeZones={eventTimeZones} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;
 }
 
@@ -274,14 +292,15 @@ function gigVenueLabel(event: BandEvent) {
   return event.locationName?.trim() || event.venue?.name.trim() || "";
 }
 
-function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEvent; venues: Venue[]; busy: boolean; create: Mutate }) {
-  const zoneDefault = event.timezone?.trim() && isValidIanaTimeZone(event.timezone) ? event.timezone : "America/Chicago";
+function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: { event: BandEvent; eventTimeZones: EventTimeZones; venues: Venue[]; busy: boolean; create: Mutate }) {
+  const zoneDefault = event.timezone?.trim() && isValidIanaTimeZone(event.timezone) ? event.timezone : eventTimeZones.defaultZone;
   const [confirmed, setConfirmed] = useState(event.status === "confirmed");
   const [venueId, setVenueId] = useState(event.venueId ?? "");
   const [locationName, setLocationName] = useState(event.locationName ?? "");
   const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, zoneDefault));
   const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, zoneDefault));
   const [timezone, setTimezone] = useState(zoneDefault);
+  const zones = useZoneChoices(eventTimeZones.choices);
   const [timeError, setTimeError] = useState("");
   const [schedulingWarning, setSchedulingWarning] = useState("");
   const ready = event.status === "confirmed" && Boolean(event.startsAt && event.timezone && gigVenueLabel(event));
@@ -304,7 +323,7 @@ function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEve
         locationName: locationName.trim() || null,
         startsAt: start.value,
         endsAt: end.value,
-        timezone,
+        timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || startsAt || endsAt)),
         ...(schedulingWarning && { acknowledgeConflicts: true })
       }, "PATCH");
       setSchedulingWarning("");
@@ -320,7 +339,7 @@ function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEve
     <label><span className="sb-label">Venue name</span><input aria-label={`Venue name for ${event.title}`} className="sb-input mt-1.5 min-h-11" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Room, club, or festival stage" /></label>
     <label><span className="sb-label">Starts</span><input aria-label={`Starts for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(change) => { setStartsAt(change.target.value); setTimeError(""); }} /></label>
     <label><span className="sb-label">Ends</span><input aria-label={`Ends for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={endsAt} onChange={(change) => { setEndsAt(change.target.value); setTimeError(""); }} /></label>
-    <label><span className="sb-label">Show timezone</span><select aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault)}</select></label>
+    <label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault, zones.choices)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
     {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
     <button className="sb-btn-primary min-h-11" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
@@ -371,21 +390,24 @@ function convertEventTimes(values: EventDateTimeValues, timezone: string) {
   return { ok: true as const, value: converted };
 }
 
-function EventDetailsEditor({ accessState, event, members, everyoneInactive, contacts, venues, setlists, busy, create }: { accessState: OperationsAccessState; event: BandEvent; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; busy: boolean; create: Mutate }) {
+function EventDetailsEditor({ accessState, event, eventTimeZones, members, everyoneInactive, contacts, venues, setlists, busy, create }: { accessState: OperationsAccessState; event: BandEvent; eventTimeZones: EventTimeZones; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; busy: boolean; create: Mutate }) {
+  // A show with no recorded zone reads on the band's clock, so the times shown are the times saved.
+  const recordedZone = event.timezone?.trim() || eventTimeZones.defaultZone;
   const [status, setStatus] = useState(event.status);
   const [venueId, setVenueId] = useState(event.venueId ?? "");
   const [locationName, setLocationName] = useState(event.locationName ?? "");
   const [address, setAddress] = useState(event.address ?? "");
   const [contactId, setContactId] = useState(event.contactId ?? "");
   const [setlistId, setSetlistId] = useState(event.setlistId ?? "");
-  const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, event.timezone));
-  const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, event.timezone));
-  const [timezone, setTimezone] = useState(event.timezone ?? "America/Chicago");
-  const [loadInAt, setLoadInAt] = useState(localDateTime(event.loadInAt, event.timezone));
-  const [soundcheckAt, setSoundcheckAt] = useState(localDateTime(event.soundcheckAt, event.timezone));
-  const [doorsAt, setDoorsAt] = useState(localDateTime(event.doorsAt, event.timezone));
-  const [setAt, setSetAt] = useState(localDateTime(event.setAt, event.timezone));
-  const [curfewAt, setCurfewAt] = useState(localDateTime(event.curfewAt, event.timezone));
+  const [startsAt, setStartsAt] = useState(localDateTime(event.startsAt, recordedZone));
+  const [endsAt, setEndsAt] = useState(localDateTime(event.endsAt, recordedZone));
+  const [timezone, setTimezone] = useState(recordedZone);
+  const zones = useZoneChoices(eventTimeZones.choices);
+  const [loadInAt, setLoadInAt] = useState(localDateTime(event.loadInAt, recordedZone));
+  const [soundcheckAt, setSoundcheckAt] = useState(localDateTime(event.soundcheckAt, recordedZone));
+  const [doorsAt, setDoorsAt] = useState(localDateTime(event.doorsAt, recordedZone));
+  const [setAt, setSetAt] = useState(localDateTime(event.setAt, recordedZone));
+  const [curfewAt, setCurfewAt] = useState(localDateTime(event.curfewAt, recordedZone));
   const [timeError, setTimeError] = useState(() => initialEventTimeError(event));
   const [guarantee, setGuarantee] = useState(dollars(event.guaranteeMinor));
   const [deposit, setDeposit] = useState(dollars(event.depositMinor));
@@ -409,7 +431,7 @@ function EventDetailsEditor({ accessState, event, members, everyoneInactive, con
     try {
       const saved = await create(`/events/${event.id}`, {
         status, venueId: venueId || null, locationName: locationName || null, address: address || null,
-        contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: timezone.trim() || null,
+        contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || Object.values(times.value).some(Boolean))),
         guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null,
         stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null,
         ...(schedulingWarning && { acknowledgeConflicts: true })
@@ -438,7 +460,7 @@ function EventDetailsEditor({ accessState, event, members, everyoneInactive, con
     <form className="space-y-4" onSubmit={saveDetails} onChange={() => setSchedulingWarning("")}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Status</span><select aria-label={`Status for ${event.title}`} className="sb-select mt-1.5" value={status} onChange={(change) => setStatus(change.target.value)}>{["draft","hold","confirmed","completed","cancelled"].map((value) => <option key={value}>{value}</option>)}</select></label><label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label><label><span className="sb-label">Location name</span><input aria-label={`Location name for ${event.title}`} className="sb-input mt-1.5" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Client site, festival stage, or room" /></label><label><span className="sb-label">Address</span><input aria-label={`Address for ${event.title}`} className="sb-input mt-1.5" value={address} onChange={(change) => setAddress(change.target.value)} /></label><label><span className="sb-label">Day-of contact</span><select aria-label={`Day-of contact for ${event.title}`} className="sb-select mt-1.5" value={contactId} onChange={(change) => setContactId(change.target.value)}><option value="">No contact attached</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.fullName}{contact.role ? ` · ${contact.role}` : ""}</option>)}</select></label><label><span className="sb-label">Setlist</span><select id={`event-setlist-${event.id}`} aria-label={`Setlist for ${event.title}`} className="sb-select mt-1.5" value={setlistId} onChange={(change) => setSetlistId(change.target.value)}><option value="">No setlist attached</option>{setlists.map((setlist) => <option key={setlist.id} value={setlist.id}>{setlist.name} · {setlist.items.length} items · {catalogSourceLabel(setlist.sourceKey)}</option>)}</select></label></div>
       {timeError ? <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(event.timezone ?? BAND_DEFAULT_TIME_ZONE)}</select><span className="mt-1 block text-xs text-[var(--text-muted)]">Calendar and show times use this timezone even if your phone is set somewhere else.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(recordedZone, zones.choices)}</select><span className="mt-1 block text-xs text-[var(--text-muted)]">Calendar and show times use this timezone even if your phone is set somewhere else.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Guarantee (USD)</span><input aria-label={`Guarantee for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={guarantee} onChange={(change) => setGuarantee(change.target.value)} /></label><label><span className="sb-label">Deposit (USD)</span><input aria-label={`Deposit for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={deposit} onChange={(change) => setDeposit(change.target.value)} /></label></div>
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
