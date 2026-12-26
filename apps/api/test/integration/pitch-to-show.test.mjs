@@ -14,7 +14,7 @@ import rolesMod from "../../dist/auth/role-policy.service.js";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
-test("a venue yes on a pitch confirms one local show and prepares one draft kit, even on simultaneous taps", async (t) => {
+async function setup(t) {
   const client = prismaMod.createPrismaClient();
   const prisma = { client };
   const suffix = randomUUID();
@@ -36,9 +36,10 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
     resolveForArtist() { assert.fail("must not resolve providers"); }
   }, { enqueueApprovalNotify() { assert.fail("nothing should go out"); } });
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, null, approvals);
+  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit, approvals);
   const controller = new controllerMod.BookingCampaignsController(
     campaigns, null, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma),
-    new opportunitiesMod.BookingOpportunitiesService(prisma, audit, approvals)
+    opportunities
   );
   const campaign = await client.bookingCampaign.create({ data: {
     artistId, name: "Summer", subjectTemplate: "Shows", bodyTemplate: "Any dates?", status: "active"
@@ -49,13 +50,18 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
     prospect: { create: { artistId, status: "qualified", ...details } }
   } });
   const pitch = await createPitch({ kind: "venue", name: venue.name, city: venue.city, venueId: venue.id });
-  const sibling = await createPitch({ kind: "venue", name: venue.name, city: venue.city, venueId: venue.id });
   const show = { date: "2041-06-21", time: "21:30", timezone: "America/Los_Angeles",
     title: "River Room Summer Night", feeMinor: 35000, currency: "USD", notes: "Bring stands" };
   const yes = (details, id = pitch.id, who = member) => controller.patchRecipient(
     campaign.id, id, { status: "booked", ...(details && { show: details }) }, who, {}, artistId
   );
 
+  return { client, artistId, member, viewer, opportunities, campaigns, controller, campaign, venue, createPitch, pitch, show, yes, suffix };
+}
+
+test("a venue yes on a pitch confirms one local show and prepares one draft kit, even on simultaneous taps", async (t) => {
+  const { client, artistId, member, viewer, campaigns, controller, campaign, venue, createPitch, pitch, show, yes, suffix } = await setup(t);
+  const sibling = await createPitch({ kind: "venue", name: venue.name, city: venue.city, venueId: venue.id });
   await assert.rejects(yes(show, pitch.id, viewer), { status: 403 });
   await assert.rejects(yes(undefined), { status: 400 });
   for (const field of ["time", "date", "timezone", "title"]) {
@@ -144,3 +150,114 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
   assert.equal((await audits()).filter(row =>
     row.action === "event.confirmed_from_opportunity" && row.aggregateId === placeholder.id).length, 1);
 });
+
+for (const status of ["confirmed", "cancelled", "completed"]) {
+  test(`two campaigns sharing one prospect get separate shows when the first is ${status}`, async (t) => {
+    const { client, artistId, controller, member, venue, pitch, show, yes } = await setup(t);
+    const fall = await client.bookingCampaign.create({ data: {
+      artistId, name: "Fall", subjectTemplate: "Shows", bodyTemplate: "Any dates?", status: "active"
+    } });
+    const second = await client.bookingCampaignRecipient.create({ data: {
+      campaignId: fall.id, prospectId: pitch.prospectId, status: "replied", followUpDueAt: new Date()
+    } });
+    const first = await yes(show);
+    if (status !== "confirmed") await client.bandEvent.update({ where: { id: first.eventId }, data: { status } });
+    const october = () => controller.patchRecipient(fall.id, second.id, {
+      status: "booked", show: { ...show, date: "2041-10-03", title: "Fall show" }
+    }, member, {}, artistId);
+    const result = await october();
+    assert.notEqual(result.eventId, first.eventId);
+    assert.equal((await october()).eventId, result.eventId);
+    const events = await client.bandEvent.findMany({ where: { artistId }, orderBy: { startsAt: "asc" } });
+    assert.deepEqual(events.map(row => [row.id, row.status, row.venueId, row.startsAt.toISOString()]), [
+      [first.eventId, status, venue.id, "2041-06-22T04:30:00.000Z"],
+      [result.eventId, "confirmed", venue.id, "2041-10-04T04:30:00.000Z"]
+    ]);
+    for (const [index, recipient] of [pitch, second].entries()) {
+      const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipient.id } });
+      assert.equal(saved.status, "booked");
+      assert.equal(saved.followUpDueAt, null);
+      assert.equal(saved.opportunityId, events[index].opportunityId);
+      assert.equal(await client.approvalRequest.count({ where: {
+        artistId, eventId: events[index].id, actionType: "show_promotion_review"
+      } }), 1);
+      assert.equal(await client.auditEvent.count({ where: {
+        artistId, aggregateId: recipient.id, action: "booking_campaign.recipient_updated"
+      } }), 1);
+    }
+  });
+}
+
+test("a prior booking audit cannot turn a cancelled show into another successful yes", async (t) => {
+  const { client, artistId, pitch, show, yes } = await setup(t);
+  const first = await yes(show);
+  await client.bandEvent.update({ where: { id: first.eventId }, data: { status: "cancelled" } });
+  await assert.rejects(yes(show), { status: 409 });
+  assert.equal(await client.auditEvent.count({ where: {
+    artistId, aggregateId: pitch.id, action: "booking_campaign.recipient_updated"
+  } }), 1);
+});
+
+test("a pitch linked to a show confirmed in the pipeline can close without rebooking", async (t) => {
+  const { client, artistId, pitch, venue, show, yes, member, opportunities } = await setup(t);
+  const booking = await client.bookingOpportunity.create({ data: {
+    artistId, venueId: venue.id, title: show.title, stage: "hold"
+  } });
+  await client.bookingCampaignRecipient.update({ where: { id: pitch.id }, data: { opportunityId: booking.id } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "hold", venueId: venue.id,
+    startsAt: new Date("2041-06-22T04:30:00Z"), timezone: show.timezone
+  } });
+  await opportunities.updateStage(artistId, booking.id, {
+    stage: "confirmed", expectedUpdatedAt: booking.updatedAt.toISOString()
+  }, member.email, member.id);
+  await assert.rejects(yes({ ...show, time: "20:00" }), { status: 409 });
+  assert.equal((await yes(show)).eventId, event.id);
+  assert.equal((await yes(show)).eventId, event.id);
+  const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } });
+  assert.equal(saved.status, "booked");
+  assert.equal(saved.followUpDueAt, null);
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, actionType: "show_promotion_review" } }), 1);
+  assert.equal(await client.auditEvent.count({ where: {
+    artistId, aggregateId: pitch.id, action: "booking_campaign.recipient_updated"
+  } }), 1);
+});
+
+test("booking closes the linked pitch follow-up task", async (t) => {
+  const { client, artistId, pitch, show, yes } = await setup(t);
+  const task = await client.task.create({ data: { artistId, title: "Follow up with River Room", dueAt: new Date() } });
+  await client.bookingCampaignRecipient.update({ where: { id: pitch.id }, data: { followUpTaskId: task.id } });
+  await yes(show);
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: task.id } })).status, "done");
+});
+
+test("an unlinked venue pitch reuses the band's matching room", async (t) => {
+  const { client, artistId, venue, createPitch, show, yes } = await setup(t);
+  const unlinked = await createPitch({ kind: "venue", name: venue.name, city: venue.city });
+  const result = await yes(show, unlinked.id);
+  assert.equal(await client.venue.count({ where: { artistId, name: venue.name, city: venue.city } }), 1);
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: result.eventId } })).venueId, venue.id);
+});
+
+for (const source of ["opportunity", "event"]) {
+  test(`the campaign exposes the saved ${source} venue for a pitch with only a prospect link`, async (t) => {
+    const { client, artistId, venue, campaigns, campaign, createPitch, show, yes } = await setup(t);
+    const booking = await client.bookingOpportunity.create({ data: {
+      artistId, title: show.title, stage: "hold", venueId: source === "opportunity" ? venue.id : null
+    } });
+    if (source === "event") await client.bandEvent.create({ data: {
+      artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "hold", venueId: venue.id
+    } });
+    const unlinked = await createPitch({
+      kind: "venue", name: "The River Room", city: venue.city, opportunityId: booking.id
+    });
+    const row = (await campaigns.get(artistId, campaign.id)).recipients.find(r => r.id === unlinked.id);
+    const room = row.opportunity?.venue ?? row.prospect.venue;
+    assert.equal(room?.name, venue.name);
+    const result = await yes({ ...show, venueName: room.name, city: room.city }, unlinked.id);
+    const saved = await client.bandEvent.findUniqueOrThrow({ where: { id: result.eventId } });
+    assert.equal(saved.opportunityId, booking.id);
+    assert.equal(saved.venueId, venue.id);
+  });
+}
