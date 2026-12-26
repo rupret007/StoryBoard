@@ -185,7 +185,17 @@ export type BookingProspect = {
   opportunity?: BookingOpportunity | null;
 };
 
+export type CampaignFollowUpEvent = {
+  kind: "prepared" | "drafted" | "rejected" | "paused" | "resumed" | "rescheduled" | "replied" | "declined" | "booked" | "opted_out";
+  at: string;
+  step?: number;
+  dueAt?: string;
+  cancelled?: boolean;
+};
+
 export type BookingCampaignRecipient = {
+  followUpCount?: number;
+  followUpHistory?: CampaignFollowUpEvent[];
   id: string;
   status:
     | "needs_contact"
