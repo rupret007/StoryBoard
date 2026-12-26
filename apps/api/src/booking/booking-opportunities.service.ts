@@ -222,6 +222,8 @@ export class BookingOpportunitiesService {
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
       select: { id: true }
     });
+    // Pitch retries have already matched the live confirmed show. An old audit alone cannot confirm a pitch.
+    if (prior && input.pitch) throw new ConflictException("The linked show is no longer confirmed. Check it in Shows.");
     onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
     if (!prior) {
       const linked = await this.linkedEvent(tx, artistId, id);

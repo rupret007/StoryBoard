@@ -151,8 +151,8 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
     row.action === "event.confirmed_from_opportunity" && row.aggregateId === placeholder.id).length, 1);
 });
 
-for (const status of ["confirmed", "cancelled", "completed"]) {
-  test(`two campaigns sharing one prospect get separate shows when the first is ${status}`, async (t) => {
+for (const [status, sharedHold] of [["confirmed", false], ["cancelled", false], ["completed", false], ["confirmed", true]]) {
+  test(`two campaigns sharing one prospect${sharedHold ? " and hold" : ""} get separate shows when the first is ${status}`, async (t) => {
     const { client, artistId, controller, member, venue, pitch, show, yes } = await setup(t);
     const fall = await client.bookingCampaign.create({ data: {
       artistId, name: "Fall", subjectTemplate: "Shows", bodyTemplate: "Any dates?", status: "active"
@@ -160,6 +160,14 @@ for (const status of ["confirmed", "cancelled", "completed"]) {
     const second = await client.bookingCampaignRecipient.create({ data: {
       campaignId: fall.id, prospectId: pitch.prospectId, status: "replied", followUpDueAt: new Date()
     } });
+    if (sharedHold) {
+      const hold = await client.bookingOpportunity.create({ data: {
+        artistId, stage: "hold", venueId: venue.id, title: show.title
+      } });
+      await client.bookingProspect.update({ where: { id: pitch.prospectId }, data: { opportunityId: hold.id } });
+      // Adding a prospect to a campaign copies its current opportunity onto the recipient.
+      await client.bookingCampaignRecipient.updateMany({ where: { prospectId: pitch.prospectId }, data: { opportunityId: hold.id } });
+    }
     const first = await yes(show);
     if (status !== "confirmed") await client.bandEvent.update({ where: { id: first.eventId }, data: { status } });
     const october = () => controller.patchRecipient(fall.id, second.id, {
