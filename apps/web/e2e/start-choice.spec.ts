@@ -48,6 +48,19 @@ test.describe("Pitch campaign links on a phone", () => {
     await expect(page).toHaveURL(/\/booking\?tab=campaigns&from=first-run-template#first-pitch-template$/);
   });
 
+  test("a full page load opens the saved campaign named by a retry link", async ({ page }) => {
+    const artistId = await createBand(page);
+    const response = await page.request.post(`${api}/booking-campaigns`, {
+      headers: { origin: web, "x-artist-id": artistId },
+      data: { name: "Winter dates", subjectTemplate: "Open dates", bodyTemplate: "Hi {{contactName}}", deliveryMode: "draft_only" }
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    const { id } = await response.json();
+    // Approvals uses a plain anchor, so the page can arrive before its campaign list.
+    await page.goto(`/booking?tab=campaigns#campaign-${id}`);
+    await expect.poll(() => readableNow(page.getByRole("heading", { name: "Winter dates" }))).toBe(true);
+  });
+
   for (const saved of [false, true]) {
     test(`weekly draft step opens the ${saved ? "new campaign form" : "pitch templates"}`, async ({ page }) => {
       const artistId = await createBand(page);

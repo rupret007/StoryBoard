@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /** Run with the list after it renders, even when the tab streamed in after the page shell. */
-export function BookingRecordFocus({ prefix }: { prefix: "prospect-" | "campaign-recipient-" | "reply-" }) {
+export function BookingRecordFocus({ prefix }: { prefix: "prospect-" | "campaign-" | "reply-" }) {
   useEffect(() => {
     const id = window.location.hash.slice(1);
     if (!id.startsWith(prefix)) return;
