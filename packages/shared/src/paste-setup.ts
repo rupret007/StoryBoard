@@ -495,7 +495,7 @@ function readPlace(input: string, towns: Set<string>): Place {
     const kept: string[] = [];
     for (const name of names) {
       if (!/[\p{L}\d]/u.test(name) || NO_VENUE.test(name)) continue;
-      if (STREET.test(name) && (RE_ADDRESS.test(name) || /\b(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|hwy|highway|way|pkwy|suite)\b/i.test(name))) place.extra.push(`Address: ${name}`);
+      if (STREET.test(name) && (new RegExp(`\\b(?:${STREET_WORD}|suite)\\b`, "i").test(name))) place.extra.push(`Address: ${name}`);
       else kept.push(name);
     }
     if (!kept.length) return;
@@ -1320,12 +1320,15 @@ function bioFacts(pitch: string, out: PastedSetup, home: (value: string, source:
       fact("genres", found.slice(0, 6).map((row) => row.genre).join(", "), sentence(found[0]!.index), FROM_BIO);
     }
   }
-  const draw = /\b(?:draws?|drawing|draw of|brings?|bringing|pulls?|pulling)\b[^.\d]{0,30}\d[\d,]*(?:\s*(?:-|–|to)\s*\d[\d,]*)?\+?\s*(?:people|fans|heads|locally|a night|per show|at home)/i.exec(flat);
-  if (missing("typicalDraw") && draw) numberFact("draw", draw[0], sentence(draw.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
-  const set = /\b\d{2,3}(?:\s*(?:-|–|to)\s*\d{2,3})?[- ]min(?:ute)?s?\s+(?:\w+\s+)?sets?\b/i.exec(flat);
-  if (missing("setLengthMinutes") && set) numberFact("set", set[0], sentence(set.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
-  const capacity = /\b(?:rooms?|venues?|clubs?)\b[^.\d]{0,25}\d[\d,]*\s*(?:-|–|to|and)\s*\d[\d,]*(?:\s*(?:cap|people|seats))?|\b\d[\d,]*\s*(?:-|–|to)\s*\d[\d,]*[- ](?:cap(?:acity)?|seat|person)\b/i.exec(flat);
-  if (missing("targetCapacity") && capacity) numberFact("capacity", capacity[0], sentence(capacity.index), (key, value, source, flag) => fact(key, value, source, flag ?? FROM_BIO));
+  const numbers = [
+    ["draw", "typicalDraw", /\b(?:draws?|drawing|draw of|brings?|bringing|pulls?|pulling)\b[^.\d]{0,30}\d[\d,]*(?:\s*(?:-|–|to)\s*\d[\d,]*)?\+?\s*(?:people|fans|heads|locally|a night|per show|at home)/i],
+    ["set", "setLengthMinutes", /\b\d{2,3}(?:\s*(?:-|–|to)\s*\d{2,3})?[- ]min(?:ute)?s?\s+(?:\w+\s+)?sets?\b/i],
+    ["capacity", "targetCapacity", /\b(?:rooms?|venues?|clubs?)\b[^.\d]{0,25}\d[\d,]*\s*(?:-|–|to|and)\s*\d[\d,]*(?:\s*(?:cap|people|seats))?|\b\d[\d,]*\s*(?:-|–|to)\s*\d[\d,]*[- ](?:cap(?:acity)?|seat|person)\b/i]
+  ] as const;
+  for (const [kind, key, pattern] of numbers) {
+    const hit = missing(key) && pattern.exec(flat);
+    if (hit) numberFact(kind, hit[0], sentence(hit.index), (name, value, source, flag) => fact(name, value, source, flag ?? FROM_BIO));
+  }
 }
 
 function finishShow(out: PastedSetup, draft: Draft, today: string) {

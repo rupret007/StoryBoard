@@ -28,8 +28,6 @@ per-band isolation:
   Sibling details stay private. The warning does not send.
 - CSV import for venues, contacts, and songs, with preview and duplicate skips
   inside the open band.
-- Setup from a pasted bio and show list. The person checks every fact, then saves
-  once. The text is read in the browser and no web address in it is opened.
 - Owner-only per-band ZIP of CSV files, and owner-requested band deletion with a
   14-day grace period.
 - Monthly What Worked numbers for the open band, plus a draft anonymized proof
