@@ -30,6 +30,7 @@ import { BookingProfilesService } from "./booking-profiles.service";
 import { receiptDeliveries, recipientSendEvidence } from "./booking-send-evidence";
 import { campaignOpenDates } from "./open-dates";
 import { pitchFacts } from "./pitch-facts";
+import { bookedPitchCount, bookingForPitch } from "./pitch-booking";
 import { applyStageSignal } from "./stage-automation";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
@@ -127,20 +128,26 @@ function projectCampaign(campaign: CampaignRow) {
 // Read receipts only on the campaign views. Do not widen the recipient
 // mutation responses with approval payloads or provider identifiers.
 function campaignReadInclude(artistId: string) {
+  const venue = { where: { artistId }, select: { name: true, city: true } } as const;
+  const opportunity = {
+    where: { artistId },
+    include: {
+      _count: bookedPitchCount(artistId),
+      venue: { where: { artistId } },
+      event: { where: { artistId }, select: {
+        id: true, status: true, title: true, startsAt: true, timezone: true, locationName: true, venue,
+        approvals: { where: { artistId, actionType: "show_promotion_review", status: "pending" }, select: { id: true }, take: 1 }
+      } }
+    }
+  } satisfies Prisma.BookingCampaignRecipient$opportunityArgs;
   return {
     ...campaignInclude,
     recipients: {
       ...campaignInclude.recipients,
       include: {
         ...campaignInclude.recipients.include,
-        prospect: { include: { venue: { where: { artistId }, select: { name: true, city: true } } } },
-        opportunity: { where: { artistId }, include: {
-          venue: true,
-          event: { where: { artistId }, select: {
-            id: true, status: true, title: true, startsAt: true, timezone: true, locationName: true,
-            approvals: { where: { artistId, actionType: "show_promotion_review", status: "pending" }, select: { id: true }, take: 1 }
-          } }
-        } },
+        prospect: { include: { venue, opportunity } },
+        opportunity,
         deliveries: receiptDeliveries(artistId)
       }
     }
@@ -150,7 +157,12 @@ function campaignReadInclude(artistId: string) {
 type CampaignReadRow = Prisma.BookingCampaignGetPayload<{ include: ReturnType<typeof campaignReadInclude> }>;
 
 function projectCampaignRead(campaign: CampaignReadRow) {
-  const recipients = (campaign.recipients ?? []).map(row => recipientSendEvidence(row, campaign.artistId, campaign.id));
+  const recipients = (campaign.recipients ?? []).map(row => {
+    const { opportunity: inherited, ...prospect } = row.prospect;
+    const booking = bookingForPitch(row, row.opportunityId || row.status === "booked" ? row.opportunity : inherited);
+    const opportunity = booking && { ...booking, venue: booking.venue ?? prospect.venue ?? booking.event?.venue };
+    return recipientSendEvidence({ ...row, prospect, opportunity }, campaign.artistId, campaign.id);
+  });
   return { ...projectCampaign(campaign), recipients };
 }
 

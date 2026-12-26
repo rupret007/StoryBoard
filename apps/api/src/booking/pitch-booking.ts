@@ -11,9 +11,10 @@ export function bookedPitchCount(artistId: string) {
 export function bookingForPitch<T extends { id: string; _count: { campaignRecipients: number } }>(
   pitch: { status: string; prospect: { opportunityId: string | null } }, candidate: T | null
 ) {
-  if (candidate && pitch.status !== "booked" && candidate.id === pitch.prospect.opportunityId &&
-      candidate._count.campaignRecipients > 0) return null;
-  return candidate;
+  if (!candidate) return null;
+  const { _count, ...booking } = candidate;
+  if (pitch.status !== "booked" && booking.id === pitch.prospect.opportunityId && _count.campaignRecipients > 0) return null;
+  return booking;
 }
 
 /** Resolve the pitch inside the booking transaction. A prospect may not have reached the pipeline yet. */
@@ -33,7 +34,10 @@ export async function linkPitchForBooking(
   const linkedId = pitch.opportunityId ?? prospect.opportunityId;
   const candidate = linkedId ? await tx.bookingOpportunity.findFirst({
     where: { artistId, id: linkedId },
-    include: { _count: bookedPitchCount(artistId), event: { where: { artistId }, select: { id: true, venueId: true, status: true, startsAt: true, timezone: true } } }
+    include: {
+      _count: bookedPitchCount(artistId),
+      event: { where: { artistId }, select: { id: true, venueId: true, status: true, startsAt: true, timezone: true } }
+    }
   }) : null;
   if (linkedId && !candidate) throw new NotFoundException("Booking opportunity not found");
   const linked = bookingForPitch(pitch, candidate);
@@ -45,7 +49,7 @@ export async function linkPitchForBooking(
   }
   let venue = venueId ? await tx.venue.findFirst({ where: { id: venueId, artistId } }) : null;
   if (venueId && !venue) throw new NotFoundException("Venue not found");
-  if (venue && show.venueName && venue.name !== show.venueName) {
+  if (venue && show.venueName && venue.name.trim().toLowerCase() !== show.venueName.toLowerCase()) {
     throw new ConflictException("The venue changed. Refresh the campaign before confirming.");
   }
   if (linked?.event?.status === "confirmed") {
@@ -55,7 +59,14 @@ export async function linkPitchForBooking(
     const name = show.venueName ?? (prospect.kind === "venue" ? prospect.name.trim() : "");
     const city = show.city ?? prospect.city.trim();
     if (!name || !city) throw new BadRequestException("Enter the venue name and city.");
-    venue = await tx.venue.create({ data: {
+    const rooms = await tx.venue.findMany({
+      where: { artistId, name: { equals: name, mode: "insensitive" }, city: { equals: city, mode: "insensitive" } }
+    });
+    const matches = rooms.filter(room =>
+      (!room.region || !prospect.region || room.region.toLowerCase() === prospect.region.toLowerCase()) &&
+      (!room.country || !prospect.country || room.country.toLowerCase() === prospect.country.toLowerCase()));
+    if (matches.length > 1) throw new ConflictException("More than one saved venue matches. Link the right venue to the prospect first.");
+    venue = matches[0] ?? await tx.venue.create({ data: {
       artistId, name, city, region: prospect.region, country: prospect.country
     } });
   }

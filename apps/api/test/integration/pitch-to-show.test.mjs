@@ -153,7 +153,7 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
 
 for (const [status, sharedHold] of [["confirmed", false], ["cancelled", false], ["completed", false], ["confirmed", true]]) {
   test(`two campaigns sharing one prospect${sharedHold ? " and hold" : ""} get separate shows when the first is ${status}`, async (t) => {
-    const { client, artistId, controller, member, venue, pitch, show, yes } = await setup(t);
+    const { client, artistId, campaigns, controller, member, venue, pitch, show, yes } = await setup(t);
     const fall = await client.bookingCampaign.create({ data: {
       artistId, name: "Fall", subjectTemplate: "Shows", bodyTemplate: "Any dates?", status: "active"
     } });
@@ -170,6 +170,10 @@ for (const [status, sharedHold] of [["confirmed", false], ["cancelled", false], 
     }
     const first = await yes(show);
     if (status !== "confirmed") await client.bandEvent.update({ where: { id: first.eventId }, data: { status } });
+    const [open] = (await campaigns.get(artistId, fall.id)).recipients;
+    assert.equal(open.status, "replied");
+    assert.equal(open.opportunity, null);
+    assert.ok(open.followUpDueAt);
     const october = () => controller.patchRecipient(fall.id, second.id, {
       status: "booked", show: { ...show, date: "2041-10-03", title: "Fall show" }
     }, member, {}, artistId);
@@ -269,3 +273,22 @@ for (const source of ["opportunity", "event"]) {
     assert.equal(saved.venueId, venue.id);
   });
 }
+
+test("a pitch cannot guess between two saved rooms with the same name and city", async (t) => {
+  const { client, artistId, venue, createPitch, show, yes } = await setup(t);
+  await client.venue.create({ data: { artistId, name: venue.name, city: venue.city, region: "ME" } });
+  const unlinked = await createPitch({ kind: "venue", name: venue.name, city: venue.city });
+  await assert.rejects(yes(show, unlinked.id), { status: 409 });
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  assert.equal(await client.venue.count({ where: { artistId } }), 2);
+});
+
+test("an empty saved city needs an answer before the show or drafts are recorded", async (t) => {
+  const { client, artistId, venue, show, yes } = await setup(t);
+  await client.venue.update({ where: { id: venue.id }, data: { city: " " } });
+  await assert.rejects(yes(show), { status: 400 });
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  const result = await yes({ ...show, city: "Portland" });
+  assert.equal((await client.venue.findUniqueOrThrow({ where: { id: venue.id } })).city, "Portland");
+  assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: result.eventId } }), 1);
+});
