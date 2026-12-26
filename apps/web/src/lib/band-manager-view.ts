@@ -119,14 +119,29 @@ const STAGE_LABEL: Record<VenuePipelineStage, string> = {
   open: "Open"
 };
 
+/** Central, the same band-local fallback `BAND_SHOW_TIME_ZONE` uses in band-local-time.ts. */
+const HOME_COMMAND_ZONE = "America/Chicago";
+
+/**
+ * Home's command date is read in the band's zone, never the reader's device zone:
+ * the server and the phone must write the same day for the same instant, or React
+ * reports a hydration mismatch (error 418) for a member whose phone is elsewhere.
+ */
 export function commandDate(now: Date) {
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(now);
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short", month: "short", day: "numeric", timeZone: HOME_COMMAND_ZONE
+  }).format(now);
 }
 
 export function commandDateValue(now: Date) {
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: HOME_COMMAND_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(now);
+  const read = (type: string) => parts.find((part) => part.type === type)?.value;
+  const year = read("year");
+  const month = read("month");
+  const day = read("day");
+  return year && month && day ? `${year}-${month}-${day}` : "";
 }
 
 export function countTodayHolds(bands: readonly { artistId: string; items: readonly { kind: string }[] }[], artistId: string) {
