@@ -27,59 +27,81 @@ const event = {
   id: "night", title: "Harbor Night", type: "gig", status: "confirmed", currency: "USD",
   startsAt: "2099-04-12T01:00:00.000Z", timezone: "America/Chicago", participants: [], tasks: []
 };
-const inactive = {
-  code: "lineup_all_inactive", title: "Everyone is inactive", severity: "high",
-  nextAction: "Open Band profile and tap Reactivate for each person who plays."
-};
-const empty = {
-  code: "no_active_lineup", title: "No people recorded", severity: "high",
-  nextAction: "Open Band profile and add each person who plays."
-};
-const readiness = (gap) => ({
-  eventId: event.id, status: "blocked", score: 30, confidenceLabel: "low", categories: [], gaps: [gap], nextAction: gap.nextAction
-});
+const { deterministicShowReadiness } = loadWebModule("../../api/src/operations/event-readiness.ts");
+const { deterministicEventDayOf } = loadWebModule("../../api/src/operations/event-day-of.ts");
+const input = { ...event, startsAt: new Date(event.startsAt), schedule: [], deals: [], invoices: [] };
+const now = new Date("2099-04-11T18:00:00.000Z");
 
-function shows(accessState, gap) {
+function shows(accessState, members, readiness) {
   return renderToStaticMarkup(createElement(OperationsClient, {
     artistId: "band", accessState, eventsAvailable: true, readinessAvailable: true, bookingsAvailable: true,
     eventTimeZones: { defaultZone: event.timezone, choices: [] },
-    setlistsAvailable: true, initialEvents: [event], initialReadiness: [readiness(gap)], initialSetlists: [],
+    setlistsAvailable: true, initialEvents: [event], initialReadiness: [readiness], initialSetlists: [],
     initialBookings: [], initialInvoices: [], initialSettlements: [], contacts: [], venues: [],
-    members: gap === inactive ? [{ id: "alex", name: "Alex", active: false }] : [],
-    focusEventId: event.id, focusField: "details"
+    members, focusEventId: event.id, focusField: "details"
   }));
 }
 
-for (const gap of [inactive, empty]) {
-  test(`Shows asks a viewer to get lineup help for "${gap.title}"`, () => {
-    const html = shows("read_only", gap);
-    const next = html.match(/data-testid="ops-show-control-next">([^<]*)/u)?.[1];
-    assert.doesNotMatch(next, /tap Reactivate/i);
-    assert.match(next, /ask an owner or member/i);
-    assert.match(next, gap === inactive ? /reactivate/i : /add/i);
-    assert.match(html, /data-testid="event-next-action-night">Next: Ask an owner or member/i);
-    assert.match(html, /Recorded lineup availability.*Ask an owner or member/i);
-    assert.doesNotMatch(html, /tap Reactivate|Add member|Open Band profile and add|(?:Reactivate|Add people) on Band profile/i);
-  });
-}
-
-test("owners and members still get the Band profile action for their lineup", () => {
-  for (const gap of [inactive, empty]) {
-    const html = shows("manage", gap);
-    assert.ok(html.includes(gap.nextAction));
-    assert.match(html, gap === inactive ? /href="\/band">Reactivate on Band profile/ : /href="\/band">Add people on Band profile/);
-  }
-});
-
-test("the day-of lineup step also asks a viewer to get help", () => {
-  const html = renderToStaticMarkup(createElement(DayOfClient, {
-    artistId: "band", accessState: "read_only", showMerch: false,
+function dayOfView(accessState, readiness, dayOf) {
+  return renderToStaticMarkup(createElement(DayOfClient, {
+    artistId: "band", accessState, showMerch: false,
     initialData: {
-      event, activeMembers: [], readiness: readiness(inactive),
-      dayOf: { timeline: [], nextAction: inactive.nextAction, observedAt: event.startsAt },
+      event, activeMembers: [], readiness, dayOf,
       liveRun: { phase: "upcoming", set: { availability: "unassigned" }, wrapUp: { available: false } }
     }
   }));
-  assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), /tap Reactivate/i);
-  assert.match(html, /ask an owner or member/i);
-});
+}
+
+const managerInstructions = /tap Reactivate|Open Band profile|Reactivate for|Add member|(?:Reactivate|Add people) on Band profile/i;
+
+for (const { code, members, help } of [
+  { code: "lineup_all_inactive", members: [{ id: "alex", name: "Alex", active: false }], help: /ask an owner or member to reactivate/i },
+  { code: "no_active_lineup", members: [], help: /ask an owner or member to add/i }
+]) {
+  const readiness = deterministicShowReadiness(input, [], now, members.length);
+  const dayOf = deterministicEventDayOf(input, readiness, [], now);
+  const gap = readiness.gaps[0];
+
+  test(`Shows asks a viewer to get lineup help for ${code}`, () => {
+    assert.equal(gap.code, code);
+    const html = shows("read_only", members, readiness);
+    const next = html.match(/data-testid="ops-show-control-next">([^<]*)/u)?.[1];
+    assert.doesNotMatch(next, /tap Reactivate/i);
+    assert.match(next, help);
+    assert.match(html, /data-testid="event-next-action-night">Next: Ask an owner or member/i);
+    assert.match(html, /Recorded lineup availability.*Ask an owner or member/i);
+    assert.doesNotMatch(html, managerInstructions);
+    assert.doesNotMatch(html, /href="\/band"/);
+  });
+
+  test(`the day-of lineup step asks a viewer to get help for ${code}`, () => {
+    assert.equal(gap.code, code);
+    const html = dayOfView("read_only", readiness, dayOf);
+    assert.match(html, help);
+    assert.ok(html.includes(`Highest gap: ${gap.title} - ${gap.detail}`));
+    assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), managerInstructions);
+  });
+
+  test(`owners and members still get the Band profile action for ${code}`, () => {
+    const html = shows("manage", members, readiness);
+    assert.ok(html.includes(gap.nextAction));
+    assert.match(html, members.length ? /href="\/band">Reactivate on Band profile/ : /href="\/band">Add people on Band profile/);
+    assert.ok(dayOfView("manage", readiness, dayOf).includes(gap.nextAction));
+  });
+
+  test(`Shows asks to refresh when lineup access is unavailable for ${code}`, () => {
+    const html = shows("unavailable", members, readiness);
+    assert.doesNotMatch(html, /ask an owner or member/i);
+    assert.doesNotMatch(html, managerInstructions);
+    assert.doesNotMatch(html, /href="\/band"/);
+    assert.match(html, /data-testid="ops-show-control-next">Refresh/i);
+    assert.match(html, /data-testid="event-next-action-night">Next: Refresh/i);
+  });
+
+  test(`day-of asks to refresh when lineup access is unavailable for ${code}`, () => {
+    const html = dayOfView("unavailable", readiness, dayOf);
+    assert.doesNotMatch(html, /ask an owner or member/i);
+    assert.doesNotMatch(html, managerInstructions);
+    assert.match(html, /Refresh to check your access/i);
+  });
+}
