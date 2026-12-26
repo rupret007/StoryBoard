@@ -204,7 +204,12 @@ export type BookingCampaignRecipient = {
   followUpTaskId?: string | null;
   prospect: BookingProspect;
   contact?: Contact | null;
-  opportunity?: BookingOpportunity | null;
+  opportunity?: (BookingOpportunity & {
+    event?: {
+      id: string; status: string; title: string; startsAt: string | null; timezone: string | null;
+      locationName: string | null; approvals: { id: string }[];
+    } | null;
+  }) | null;
 };
 
 export type BookingCampaign = {
