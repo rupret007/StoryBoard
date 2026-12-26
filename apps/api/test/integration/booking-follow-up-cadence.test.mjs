@@ -1273,3 +1273,43 @@ test("reminder dates preserve both recipients when returning an unclaimed send b
   await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+async function scheduledFixture(t) {
+  const now = new Date("2030-05-14T16:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "River Room", { daysAgo: 7 });
+  const recipientId = venue.recipient.id;
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId } });
+  const checked = { deliveryId: delivery.id, subject: "May dates", inReplyTo: "<may@example.test>" };
+  const run = (at = now) => ctx.followUps.prepareScheduled(artistId, [checked, checked], at);
+  const patch = (data) => ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, recipientId, data, ctx.operator.email, ctx.operator.id);
+  const scheduled = () => client.approvalRequest.findMany({ where: { artistId, sourceKey: { startsWith: "campaign_follow_up_schedule:" } },
+    include: { campaignDeliveries: true } });
+  return { ctx, artistId, venue, recipientId, run, patch, scheduled, now };
+}
+
+test("scheduled pitch drafts survive an interrupted preparation and a lost response without duplicates", async t => {
+  const { ctx, artistId, run, scheduled, now } = await scheduledFixture(t);
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const create = ctx.approvals.createMany.bind(ctx.approvals);
+  const interruption = t.mock.method(ctx.approvals, "createMany", async (...args) => {
+    await create(...args);
+    throw new Error("interrupted before recording delivery");
+  });
+  await assert.rejects(run(), /interrupted/);
+  assert.deepEqual(await scheduled(), []);
+  interruption.mock.restore();
+  assert.equal((await run()).prepared, 1);
+  assert.equal((await run()).prepared, 0);
+  const rows = await scheduled();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].campaignDeliveries.length, 1);
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].actionType, "outbound_email_batch");
+  assert.equal(rows[0].payload.followUp.deliveryMode, "draft_only");
+  assert.equal(rows[0].payload.followUp.step, 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking_campaign.follow_up_prepared" } }), 1);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
