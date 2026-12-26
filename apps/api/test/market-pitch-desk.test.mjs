@@ -429,7 +429,10 @@ test("missing delivery timestamps stay undated instead of borrowing another pitc
 test("campaign list and detail return the same receipt label without exposing delivery data", async () => {
   const { BookingCampaignsService } = require("../dist/booking/booking-campaigns.service.js");
   const rows = [pitched(), pitched("test", "15", "mock"), pitched("unknown"), pitched("foreign")];
-  for (const row of rows) row.deliveries[0].artistId = "band-a";
+  for (const row of rows) {
+    row.prospect = prospect({ id: `prospect-${row.id}`, opportunityId: null });
+    row.deliveries[0].artistId = "band-a";
+  }
   rows[2].deliveries[0].providerMessageId = "mismatch";
   rows[3].deliveries[0].approval.artistId = "band-b";
   const campaign = { id: "push", artistId: "band-a", recipients: rows, approvalRequest: null };
@@ -445,6 +448,7 @@ test("campaign list and detail return the same receipt label without exposing de
   }
   assert.equal(reads.length, 2);
   for (const { args } of reads) {
+    assert.ok(args.include.recipients.include.prospect.include.opportunity);
     const deliveries = args.include.recipients.include.deliveries;
     assert.equal(deliveries.where.artistId, "band-a");
     assert.ok(deliveries.take > 0 && deliveries.take <= 8);
