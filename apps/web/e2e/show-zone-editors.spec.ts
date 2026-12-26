@@ -55,13 +55,37 @@ test("a show saved on Central can be moved to London on its card, and its detail
   await add.getByLabel("Title").fill("Pier Night");
   await add.getByLabel("Starts").fill("2042-05-09T20:00");
   await saveShow(page, "Add event");
+  await page.getByText("Manage readiness details").click();
+  await page.getByLabel("Load-in for Pier Night").fill("2042-05-09T16:00");
+  await saveShow(page, "Save event details");
 
   const zone = page.getByLabel("Timezone for Pier Night", { exact: true });
   await expect(zone).toHaveValue("America/Chicago");
   await zone.selectOption("Europe/London");
   expect(await saveShow(page, "Save show details")).toMatchObject({ startsAt: "2042-05-09T19:00:00.000Z", timezone: "Europe/London" });
 
-  await page.getByText("Manage readiness details").click();
   await expect(page.getByLabel("Event timezone for Pier Night")).toHaveValue("Europe/London");
-  expect(await saveShow(page, "Save event details")).toMatchObject({ startsAt: "2042-05-09T19:00:00.000Z", timezone: "Europe/London" });
+  await expect(page.getByLabel("Load-in for Pier Night")).toHaveValue("2042-05-09T16:00");
+  expect(await saveShow(page, "Save event details")).toMatchObject({
+    startsAt: "2042-05-09T19:00:00.000Z", loadInAt: "2042-05-09T15:00:00.000Z", timezone: "Europe/London"
+  });
+});
+
+test("a time corrected while the first save is still on its way stays", async ({ page }) => {
+  await openShows(page, "Slow Phone");
+  await page.locator("#ops-add-event").getByLabel("Title").fill("Late Fair");
+  await saveShow(page, "Add event");
+  await page.route("**/events/*", async (route) => {
+    if (route.request().method() === "PATCH") await new Promise((done) => setTimeout(done, 800));
+    await route.continue();
+  });
+  const start = page.getByLabel("Starts for Late Fair");
+  await start.fill("2042-05-09T20:00");
+  const first = saveShow(page, "Save show details");
+  await expect(page.getByRole("button", { name: "Save show details" })).toBeDisabled();
+  await start.fill("2042-05-09T20:30");
+  await first;
+  // The card's own date line shows that the reload with the first save has arrived.
+  await expect(page.locator("article").filter({ hasText: "Late Fair" }).getByText(/8:00\sPM/)).toBeVisible();
+  await expect(start).toHaveValue("2042-05-09T20:30");
 });

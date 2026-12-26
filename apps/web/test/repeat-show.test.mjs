@@ -271,17 +271,50 @@ for (const [editor, startLabel] of editors) {
   });
 }
 
-test("a zone corrected on the card leaves the load-in moment alone and keeps notes typed in details", async () => {
-  const show = { ...undated, startsAt: "2027-09-12T00:00:00.000Z", loadInAt: "2027-09-11T21:00:00.000Z", timezone: "America/Chicago" };
-  const form = await bandEventForm("new-band", null, null, { events: [show] });
-  const details = form.showEditor("EventDetailsEditor");
-  details.fill("Production notes for", "Two vocal mics");
-  details.reload({ startsAt: "2027-09-11T18:00:00.000Z", timezone: "Europe/London" });
-  await details.submit();
-  const { timezone, startsAt, loadInAt, productionNotes } = form.requests[0].init.json;
-  assert.deepEqual([timezone, startsAt, loadInAt, productionNotes],
-    ["Europe/London", "2027-09-11T18:00:00.000Z", "2027-09-11T21:00:00.000Z", "Two vocal mics"]);
+const planned = {
+  ...undated, timezone: "America/Chicago", startsAt: "2027-09-12T00:00:00.000Z", endsAt: null,
+  loadInAt: "2027-09-11T21:00:00.000Z", soundcheckAt: "2027-09-11T22:00:00.000Z", doorsAt: "2027-09-11T23:00:00.000Z",
+  setAt: "2027-09-12T00:30:00.000Z", curfewAt: "2027-09-12T04:00:00.000Z"
+};
+const plannedInLondon = {
+  timezone: "Europe/London", startsAt: "2027-09-11T18:00:00.000Z", endsAt: null,
+  loadInAt: "2027-09-11T15:00:00.000Z", soundcheckAt: "2027-09-11T16:00:00.000Z", doorsAt: "2027-09-11T17:00:00.000Z",
+  setAt: "2027-09-11T18:30:00.000Z", curfewAt: "2027-09-11T22:00:00.000Z"
+};
+
+for (const [editor] of editors) {
+  test(`${editor}: moving a show to another zone keeps every time of the day on the same hour`, async () => {
+    const form = await bandEventForm("new-band", null, null, { events: [planned] });
+    const show = form.showEditor(editor);
+    show.pickZone("Europe/London");
+    await show.submit();
+    const saved = form.requests[0].init.json;
+    assert.deepEqual(Object.fromEntries(Object.keys(plannedInLondon).map((name) => [name, saved[name]])), plannedInLondon);
+  });
+}
+
+test("the card leaves the other times out of a save that does not move the zone", async () => {
+  const form = await bandEventForm("new-band", null, null, { events: [planned] });
+  const show = form.showEditor("ShowPromotionNextStep");
+  show.fill("Venue name for", "The Example Room");
+  await show.submit();
+  assert.deepEqual(Object.keys(form.requests[0].init.json).filter((name) => /loadIn|soundcheck|doors|setAt|curfew/.test(name)), []);
 });
+
+for (const [editor, startLabel] of editors) {
+  test(`${editor}: what someone is typing stays when the show list reloads`, async () => {
+    const form = await bandEventForm("new-band", null, null, { events: [planned] });
+    const show = form.showEditor(editor);
+    show.fill(startLabel, "2027-09-11T20:00");
+    show.reload({ participants: [], locationName: "The Example Room" });
+    assert.equal(show.value(startLabel), "2027-09-11T20:00", "another fact was saved");
+    show.fill(startLabel, "2027-09-11T20:30");
+    show.reload({ startsAt: "2027-09-12T01:00:00.000Z" });
+    assert.equal(show.value(startLabel), "2027-09-11T20:30", "the 8:00 PM save landed after 8:30 was typed");
+    show.reload({ timezone: "Europe/London" });
+    assert.deepEqual([show.zone().props.value, show.value(startLabel)], ["Europe/London", "2027-09-11T20:30"]);
+  });
+}
 
 test("Add event keeps a zone picked for a show with no date yet, and leaves an untouched one unset", async () => {
   const form = await bandEventForm("new-band", null);

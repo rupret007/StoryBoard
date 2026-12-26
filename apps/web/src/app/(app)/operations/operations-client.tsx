@@ -163,10 +163,17 @@ function useZoneChoices(choices: string[]) {
   return { setPicker, choices: near ? choices : [] };
 }
 
-/** A show has two editors for the same facts. Follow what the other one saved, or the next save here puts the old value back. */
+/**
+ * A show has two editors for the same facts. Follow what the other one saved, or the next save here puts the old value
+ * back. A value someone has typed and not saved yet stays.
+ */
 function useRecorded<T extends string | boolean>(recorded: T) {
   const [value, setValue] = useState(recorded);
-  useEffect(() => { setValue(recorded); }, [recorded]);
+  const [last, setLast] = useState(recorded);
+  if (last !== recorded) {
+    setLast(recorded);
+    if (value === last) setValue(recorded);
+  }
   return [value, setValue] as const;
 }
 
@@ -314,22 +321,21 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
   if (ready) return null;
   async function saveNextStep(submit: FormEvent<HTMLFormElement>) {
     submit.preventDefault();
-    const start = startsAt ? dateTimeLocalToIso(startsAt, timezone) : { ok: true as const, value: null };
-    if (!start.ok) return setTimeError(`Event start: ${start.message}`);
-    const end = endsAt ? dateTimeLocalToIso(endsAt, timezone) : { ok: true as const, value: null };
-    if (!end.ok) return setTimeError(`Event end: ${end.message}`);
-    if (start.value && end.value && new Date(end.value) <= new Date(start.value)) {
-      return setTimeError("Event end must be after the event start.");
-    }
-    if (!isValidIanaTimeZone(timezone)) return setTimeError("Pick a timezone such as America/Chicago.");
+    // Moving the show to another zone keeps the hours of the whole day, as Manage readiness details does.
+    const moved = timezone !== zoneDefault;
+    const rest = (value?: string | null) => moved ? localDateTime(value, zoneDefault) : "";
+    const times = convertEventTimes({
+      startsAt, endsAt, loadInAt: rest(event.loadInAt), soundcheckAt: rest(event.soundcheckAt), doorsAt: rest(event.doorsAt),
+      setAt: rest(event.setAt), curfewAt: rest(event.curfewAt)
+    }, timezone);
+    if (!times.ok) return setTimeError(times.message);
     setTimeError("");
     try {
       await create(`/events/${event.id}`, {
         status: confirmed ? "confirmed" : event.status,
         venueId: venueId || null,
         locationName: locationName.trim() || null,
-        startsAt: start.value,
-        endsAt: end.value,
+        ...(moved ? times.value : { startsAt: times.value.startsAt, endsAt: times.value.endsAt }),
         timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || startsAt || endsAt)),
         ...(schedulingWarning && { acknowledgeConflicts: true })
       }, "PATCH");
