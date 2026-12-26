@@ -13,6 +13,7 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
 }) {
   const { prospect, opportunity } = recipient;
   const venue = opportunity?.venue ?? prospect.venue;
+  const savedCity = venue?.city.trim();
   const event = opportunity?.event;
   const start = event?.startsAt && event.timezone ? instantToDateTimeLocal(event.startsAt, event.timezone) : null;
   const [date, time] = start?.ok ? start.value.split("T") : [opportunity?.targetDate?.slice(0, 10), ""];
@@ -29,7 +30,7 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
     if (!fee.ok) return setError(fee.message);
     const parsed = pitchShowSchema.safeParse({
       title: form.get("title"), date: form.get("date"), time: form.get("time"), timezone: form.get("timezone"),
-      venueName: venue?.name ?? form.get("venueName"), city: venue?.city ?? form.get("city"),
+      venueName: venue?.name ?? form.get("venueName"), city: savedCity || form.get("city"),
       notes: form.get("notes") || undefined, ...(fee.amountMinor != null && { feeMinor: fee.amountMinor, currency }),
       ...(warning && { acknowledgeConflicts: true })
     });
@@ -61,15 +62,15 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
           <input className="sb-input mt-1 min-h-11" name="title" required maxLength={300}
             defaultValue={event?.title ?? opportunity?.title ?? prospect.name} />
         </label>
-        {venue ? <p className="self-center text-sm">{venue.name} · {venue.city}</p> : <>
+        {venue ? <p className="self-center text-sm">{venue.name}{savedCity && ` · ${savedCity}`}</p> :
           <label className="sb-label min-w-0">Venue name
             <input className="sb-input mt-1 min-h-11" name="venueName" required maxLength={300}
               defaultValue={prospect.kind === "venue" ? prospect.name : ""} />
           </label>
-          <label className="sb-label min-w-0">City
-            <input className="sb-input mt-1 min-h-11" name="city" required maxLength={200} defaultValue={prospect.city} />
-          </label>
-        </>}
+        }
+        {!savedCity && <label className="sb-label min-w-0">City
+          <input className="sb-input mt-1 min-h-11" name="city" required maxLength={200} defaultValue={venue ? "" : prospect.city} />
+        </label>}
         <label className="sb-label min-w-0">Show date
           <input className="sb-input mt-1 min-h-11" type="date" name="date" required defaultValue={date ?? ""} />
         </label>
