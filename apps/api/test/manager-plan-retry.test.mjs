@@ -1,11 +1,42 @@
-import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { compileFunction } from "node:vm";
 
 const require = createRequire(import.meta.url);
-const { ManagerService } = require("../dist/manager/manager.service.js");
-const { managerPlanTemplate } = require("../dist/manager/manager-plan.js");
+const { MANAGER_PLAN_TEMPLATE_VERSION, managerPlanTemplate } = require("../src/manager/manager-plan.ts");
+const ManagerService = loadManagerService();
+
+function loadManagerService() {
+  if (existsSync(new URL("../dist/manager/manager.service.js", import.meta.url))) {
+    require("reflect-metadata");
+    return require("../dist/manager/manager.service.js").ManagerService;
+  }
+
+  // A clean checkout has no Nest build or generated Prisma client. Run the
+  // two plan methods directly with the real template and conflict classifier.
+  const source = readFileSync(new URL("../src/manager/manager.service.ts", import.meta.url), "utf8");
+  const methods = source.match(/^  async (?:plan|ensurePlan)\([\s\S]*?^  }/gm);
+  assert.equal(methods?.length, 2, "expected both plan and ensurePlan in ManagerService");
+  const limit = source.match(/^const MANAGER_PLAN_MAX_ATTEMPTS = .*;$/m)?.[0] ?? "";
+  const body = stripTypeScriptTypes(`${limit}
+    class ManagerService {
+      constructor(prisma, audit) { this.prisma = prisma; this.audit = audit; }
+      ${methods.join("\n")}
+    }`);
+  return compileFunction(`${body}\nreturn ManagerService;`, [], {
+    filename: "manager.service.ts",
+    contextExtensions: [{
+      MANAGER_PLAN_TEMPLATE_VERSION,
+      managerPlanTemplate,
+      isAbortedSerialization: require("../src/lib/aborted-serialization.ts").isAbortedSerialization,
+      ManagerGoalStatus: { active: "active" },
+      ManagerInitiativeStatus: { active: "active" },
+      ConflictException: class extends Error { getStatus() { return 409; } }
+    }]
+  })();
+}
 
 const artistId = "artist-a";
 const conflict = () => Object.assign(new Error("Transaction failed due to a write conflict or a deadlock. Please retry your transaction"), { code: "P2034" });
@@ -79,7 +110,9 @@ test("a plan transaction that fails once with P2034 is retried and saves exactly
     tasks: template.goals.reduce((total, goal) => total + goal.initiative.tasks.length, 0)
   };
   const fixture = setup([conflict()]);
-  const plan = await fixture.ensure();
+  const save = fixture.ensure();
+  await assert.doesNotReject(save, "a single P2034 should not reach the bandleader");
+  const plan = await save;
 
   assert.equal(fixture.attempts(), 2);
   assert.equal(fixture.commits(), 1);
