@@ -484,7 +484,7 @@ export class OperationsService {
     const saved = await this.saveShowOnce(create, "The calendar changed while saving. Review the date and try again.");
     // The show is committed. A conflict in the step that follows can no longer add it a second time.
     if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
-      await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId, "The calendar changed while preparing promotion drafts. Try again.");
+      await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     }
     return saved;
   }
@@ -503,18 +503,15 @@ export class OperationsService {
       }
     }
   }
-  /**
-   * Runs the step that follows a committed show save. The committed save is never run again from
-   * here. A proven abort replays this step alone, so keep every write it makes inside one
-   * transaction, the same rule the save itself follows.
-   */
-  private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string, conflictMessage: string) {
+  // Promotion writes share their own transaction. If it keeps aborting, return
+  // the saved show so the member can use Promote this show without saving again.
+  private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId);
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException(conflictMessage);
+        if (attempt >= SHOW_SAVE_ATTEMPTS) return;
         await pauseBeforeReplay(attempt);
       }
     }
@@ -551,7 +548,7 @@ export class OperationsService {
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
     const saved = await this.saveShowOnce(patch, "The show changed while it was being saved. Try again.");
     // The save is committed. A conflict in the step that follows can no longer replay it.
-    await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId, "The show changed while preparing promotion drafts. Try again.");
+    await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     return saved;
   }
   async setLiveSetPosition(artistId: string, eventId: string, input: EventLiveSetPosition, actorLabel: string, actorOperatorId: string) {

@@ -60,9 +60,9 @@ function setup(failures) {
       assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       // Every attempt reads the committed row; nothing from an aborted attempt survives.
-      const row = { ...existing };
+      const row = { ...(commits.at(-1)?.row ?? existing) };
       const tx = {
-        audits: [], approvals: [],
+        row, audits: [], approvals: [],
         // The driver's raw statement is where pg raises the conflict under Serializable.
         $executeRawUnsafe: async () => { if (failures.length) throw failures.shift(); },
         bandEvent: {
@@ -87,13 +87,18 @@ function setup(failures) {
   return { service, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
 }
 
-// The step that prepares promotion drafts after a show save has committed. The real step keeps
-// its own failures to itself; here it stands in for that step so a test can make it meet a
-// proven pg serialization abort once the save is already durable.
-function promotionStep(service, failures) {
+// The real promotion helper catches its own failures. Inject a pg abort at the
+// service boundary after a bandmate renames the committed show. A replay would
+// overwrite that edit or miss the title/start repeat check and add a second show.
+function promotionStep({ service, commits }, failures) {
   const calls = [];
-  service.afterEventWrite = async () => {
-    calls.push(calls.length + 1);
+  service.afterEventWrite = async (_artistId, eventId) => {
+    if (!calls.length) {
+      assert.equal(commits.length, 1);
+      assert.equal(commits[0].row.id, eventId);
+      commits[0].row.title = "Bandmate's title";
+    }
+    calls.push(eventId);
     if (failures.length) throw failures.shift();
   };
   return calls;
@@ -110,11 +115,15 @@ function createSetup() {
       const tx = {
         audits: [],
         bandEvent: {
-          // The repeat check on title and start selects ids only; nothing is recorded yet.
-          findFirst: async ({ select }) => (select ? null : { ...existing, id: "show-2" }),
+          findFirst: async ({ where, select }) => {
+            if (!select) return tx.row ?? commits.find(({ row }) => row.id === where.id)?.row;
+            const match = commits.find(({ row }) => row.title === where.title && +row.startsAt === +where.startsAt);
+            return match ? { id: match.row.id } : null;
+          },
           create: async ({ data }) => {
             created++;
-            return { id: `show-${created + 1}`, ...data };
+            tx.row = { ...existing, ...data, id: `show-${created + 1}` };
+            return tx.row;
           }
         }
       };
@@ -218,24 +227,54 @@ test("a save that loses the race waits, then lands beside the winner", async () 
 
 test("a show change that went through is not saved again when promotion drafts hit a conflict", async () => {
   const f = setup([]);
-  const promotion = promotionStep(f.service, [aborted]);
+  const promotion = promotionStep(f, [aborted]);
   const saved = await f.patch();
-  assert.equal(f.attempts(), 1);
   assert.equal(f.commits.length, 1);
+  assert.equal(f.attempts(), 1);
   assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-1", "event.updated"]]);
   assert.deepEqual(f.commits[0].approvals.map((a) => [a.eventId, a.actionType]), [["show-1", "calendar_hold_batch"]]);
   assert.equal(promotion.length, 2);
   assert.equal(saved.title, "Test show renamed");
+  assert.equal(f.commits.at(-1).row.title, "Bandmate's title");
 });
 
 test("a show that was added is not added again when promotion drafts hit a conflict", async () => {
   const f = createSetup();
-  const promotion = promotionStep(f.service, [aborted]);
+  const promotion = promotionStep(f, [aborted]);
   const saved = await f.create();
-  assert.equal(f.attempts(), 1);
   assert.equal(f.commits.length, 1);
+  assert.equal(f.attempts(), 1);
   assert.equal(f.created(), 1);
   assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-2", "event.created"]]);
   assert.equal(promotion.length, 2);
   assert.equal(saved.id, "show-2");
+});
+
+test("a committed show change is returned even if promotion conflicts on all three attempts", async () => {
+  const f = setup([]);
+  const promotion = promotionStep(f, Array(10).fill(aborted));
+  const save = f.patch();
+  await assert.doesNotReject(save, "the show change already committed");
+  const saved = await save;
+  assert.equal(f.commits.length, 1);
+  assert.equal(saved.id, "show-1");
+  assert.equal(saved.title, patch.title);
+  assert.equal(promotion.length, 3);
+  assert.equal(f.attempts(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => a.action), ["event.updated"]);
+  assert.deepEqual(f.commits[0].approvals.map((a) => a.actionType), ["calendar_hold_batch"]);
+});
+
+test("a newly added show is returned even if promotion conflicts on all three attempts", async () => {
+  const f = createSetup();
+  const promotion = promotionStep(f, Array(10).fill(aborted));
+  const save = f.create();
+  await assert.doesNotReject(save, "the new show already committed");
+  const saved = await save;
+  assert.equal(f.commits.length, 1);
+  assert.equal(saved.id, "show-2");
+  assert.equal(promotion.length, 3);
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.created(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => a.action), ["event.created"]);
 });
