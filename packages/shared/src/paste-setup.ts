@@ -165,7 +165,13 @@ const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})
 const RE_DAY_MONTH = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})${ORDINAL}\\.?\\s+(?:of\\s+)?(${MONTH})\\b\\.?(?:,?\\s*${YEAR}\\b)?`, "i");
 const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3(\\d{4}|\\d{2})\\b`, "i");
 const RE_NUMERIC = new RegExp(`^${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
-const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]))`, "i");
+const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]|\\s\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|(?:&|and\\b)\\s*\\d{1,2}(?!\\w)))`, "i");
+const STREET_WORD = "(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|hwy|highway|way|pkwy|parkway|broadway)";
+/** What follows a number that is a clock time, a street, an age limit or a count, not a day of the month. */
+const RE_NOT_A_DAY = new RegExp(`^(?:\\s*:\\d|\\s*[ap]\\.?m\\b|\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|\\s+${STREET_WORD}\\b|\\s+(?:and|&)\\s+(?:up|over|older)\\b|\\s+(?:sets?|songs?|hours?|hrs?|min(?:ute)?s?|people|bands?|piece|dollars|bucks|years?|doors)\\b)`, "i");
+/** "12 Main Street": the street word ends the name, so "4th Street Pub" is not an address. */
+const RE_ADDRESS = new RegExp(`^\\d+\\s+(?:\\S+\\s+){0,4}?${STREET_WORD}\\b\\.?(?=\\s*(?:$|[,|#(]|(?:suite|ste|unit)\\b))`, "i");
+const RE_ADDRESS_TOWN = new RegExp(`^(\\d+\\s+(?:\\S+\\s+){1,4}?${STREET_WORD}\\b\\.?)\\s+(\\D+)$`, "i");
 const RE_MONTH_YEAR = new RegExp(`^(${MONTH})\\b\\.?,?\\s*((?:19|20)\\d\\d)\\b`, "i");
 const RE_WEEKDAY_ONLY = new RegExp(`^(?:(every)\\s+)?(${WEEKDAY}s?)\\b\\.?(?=\\s*[,:|]|\\s+${DASH}\\s)`, "i");
 const RE_EVERY = new RegExp(`^every\\s+(?:other\\s+)?${WEEKDAY}s?\\b`, "i");
@@ -207,7 +213,7 @@ function readDate(line: string, ctx: DateContext): DateRead | null {
     } else if ((hit = RE_NUMERIC.exec(line)) && (Number(hit[2]) <= 12 || ctx.dayFirst)) {
       weekdayText = hit[1]; [month, day] = order(Number(hit[2]), Number(hit[3]));
       if (month > 12) return null;
-    } else if (ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31) {
+    } else if (ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31 && !RE_NOT_A_DAY.test(line.slice(hit[0].length))) {
       weekdayText = hit[1]; month = ctx.month; day = Number(hit[2]);
     } else hit = null;
   }
@@ -270,7 +276,9 @@ function readDate(line: string, ctx: DateContext): DateRead | null {
 type TimeRead = { rest: string; time: string | null; notes: string[]; flag: string | null };
 const MERIDIEM = "(a\\.?m\\.?|p\\.?m\\.?)(?![a-z])";
 const RE_LABEL_TIME = new RegExp(`\\b(doors?|load[- ]?in|sound ?check|show ?time|show|music|starts?|on ?stage|set ?time|set|time)(?:\\s+(?:open|opens|at|is))*\\s*[:@=-]?\\s*(?:at\\s+)?(\\d{1,2})(?::([0-5]\\d))?(?!\\d|/|-?\\s*min|-?\\s*song|\\s*hours?)\\s*${MERIDIEM.replace("(?![a-z])", "")}?(?![a-z\\d$])`, "gi");
-const RE_CLOCK_RANGE = new RegExp(`\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)?\\s*(?:${DASH}|to|til|till|until)\\s*(?:(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)|(\\d{1,2}):([0-5]\\d)(?!\\d))`, "gi");
+/** "$10 - 8pm" is a price and a time, not ten to eight. */
+const NOT_PRICE = `(?<![$£€]\\s?(?:[\\d.,]{1,8}(?:${DASH}|/|\\s?to\\s?))?[\\d.,]{0,8})`;
+const RE_CLOCK_RANGE = new RegExp(`${NOT_PRICE}\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)?\\s*(?:${DASH}|to|til|till|until)\\s*(?:(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)|(\\d{1,2}):([0-5]\\d)(?!\\d))`, "gi");
 const RE_CLOCK = new RegExp(`\\b(\\d{1,2})(?::([0-5]\\d))?(?:\\s*${MERIDIEM}|([ap])\\b)|\\b([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)`, "gi");
 
 function clock(hourText: string, minuteText: string | undefined, half: string | undefined): { time: string; assumed: boolean } | null {
@@ -296,6 +304,7 @@ function readTimes(text: string): TimeRead {
   const notes: string[] = [];
   let show: { time: string; assumed: boolean } | null = null;
   let plain: { time: string; assumed: boolean } | null = null;
+  let unsure: string | null = null;
   // "doors 7 / show 8pm": a bare hour takes the half of day written beside it.
   text = text.replace(/\b(\d{1,2})\.([0-5]\d)(?=\s*[ap]\.?m)/gi, "$1:$2");
   const shared = new RegExp(`\\d\\s*${MERIDIEM}|\\d([ap])\\b`, "i").exec(text);
@@ -312,8 +321,11 @@ function readTimes(text: string): TimeRead {
     endHour: string | undefined, _endMinute: string | undefined, endHalf: string | undefined, endShort: string | undefined) => {
     const later = (endHalf ?? endShort)?.toLowerCase()[0];
     const first = own ?? ownShort ?? (later && Number(hour) % 12 > Number(endHour) % 12 ? later === "a" ? "p" : "a" : later);
-    const read = clock(hour, minute, first);
+    const bare = !minute && !own && !ownShort;
+    const read = bare && Number(hour) > 12 ? null : clock(hour, minute, first);
     if (!read) return whole;
+    // "Stage 2 - 8pm" may be a room and a start time.
+    if (!plain && bare && new RegExp(`^\\d+\\s+${DASH}`).test(whole)) unsure = `We read “${tidy(whole)}” as a start and an end. Check the start time.`;
     plain ??= read;
     notes.push(`Time on your list: ${tidy(whole)}`);
     return " | ";
@@ -339,7 +351,7 @@ function readTimes(text: string): TimeRead {
   const chosen = (show ?? plain) as { time: string; assumed: boolean } | null;
   return {
     rest, notes, time: chosen?.time ?? null,
-    flag: chosen?.assumed ? `Your list does not say AM or PM. We read ${clockLabel(chosen.time)}. Check it.` : null
+    flag: chosen?.assumed ? `Your list does not say AM or PM. We read ${clockLabel(chosen.time)}. Check it.` : chosen && chosen === plain ? unsure : null
   };
 }
 
@@ -374,6 +386,8 @@ function cityAndState(text: string, towns: Set<string>): { before: string; city:
   const cut = left.lastIndexOf(",");
   if (cut >= 0) return { before: tidy(left.slice(0, cut)), city: tidy(left.slice(cut + 1)), region };
   if (towns.has(townKey(left))) return { before: "", city: left, region };
+  const street = RE_ADDRESS_TOWN.exec(left);
+  if (street) return { before: street[1]!, city: street[2]!, region };
   const words = left.split(" ");
   for (let i = words.length - 1; i > 0; i--) {
     if (towns.has(townKey(words.slice(i).join(" "))) && i > 0 && VENUE_WORD.test(words.slice(0, i).join(" "))) {
@@ -446,7 +460,7 @@ function readPlace(input: string, towns: Set<string>): Place {
     const kept: string[] = [];
     for (const name of names) {
       if (!/[\p{L}\d]/u.test(name) || NO_VENUE.test(name)) continue;
-      if (STREET.test(name) && /\b(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|hwy|highway|way|pkwy|suite)\b/i.test(name)) place.extra.push(`Address: ${name}`);
+      if (STREET.test(name) && (RE_ADDRESS.test(name) || /\b(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|hwy|highway|way|pkwy|suite)\b/i.test(name))) place.extra.push(`Address: ${name}`);
       else kept.push(name);
     }
     if (!kept.length) return;
@@ -490,8 +504,9 @@ function readPlace(input: string, towns: Set<string>): Place {
       place.venue = pieces[1]!;
     } else {
       const last = pieces.at(-1)!;
-      const townLike = !/\d/.test(last) && wordCount(last) <= 3;
-      if (townLike) { place.city = last; place.guess = pieces.length > 2 || !VENUE_WORD.test(pieces[0]!); }
+      // "Harbor Hall, acoustic set": a town starts with a capital when the venue does.
+      const townLike = !/\d/.test(last) && wordCount(last) <= 3 && !(/^\p{Ll}/u.test(last) && /^\p{Lu}/u.test(pieces[0]!));
+      if (townLike) { place.city = last; place.guess = true; }
       settle(townLike ? pieces.slice(0, -1) : pieces);
     }
   } else if (parts.length) {
@@ -501,7 +516,7 @@ function readPlace(input: string, towns: Set<string>): Place {
     rooms.push(...parts.filter((_, index) => index !== townAt).map((part) => part.text));
     const nested = parts[venueAt]!.text.split(/,\s*/);
     if (nested.length === 2 && !place.city) {
-      place.venue = tidy(nested[0]!); place.city = tidy(nested[1]!);
+      place.venue = tidy(nested[0]!); place.city = tidy(nested[1]!); place.guess = !known(place.city);
       const names = parts.filter((_, index) => index !== venueAt).map((part) => part.text);
       place.title = names.shift() ?? null;
       place.extra.push(...names);
@@ -531,9 +546,9 @@ const SUPPORT = /(?:^|\s)(?:w\/|with\s|feat(?:uring|\.)?\s|ft\.?\s|supporting\s|
 const NOISE = /^(?:\(?\s*(?:buy |get |more )?(?:tickets?|tix|info|details|rsvp|directions|map|more|share|notify me|set reminder|on sale(?: now)?|free|link|website|facebook event|view all|load more|see all dates)\s*\)?[!.:]?)$/i;
 const NOISE_WORDS = /\b(?:buy tickets?|get tickets?|tickets? (?:here|at|on sale|link)|tickets|rsvp|more info|on sale now)\b:?/gi;
 
-type Draft = { lines: string[]; date: DateRead | null; time: string | null; timeFlag: string | null; place: Place; notes: string[]; off: string | null; stacked: boolean };
+type Draft = { lines: string[]; date: DateRead | null; time: string | null; timeFlag: string | null; place: Place; notes: string[]; off: string | null; stacked: boolean; /** Its date stood on a line of its own. */ alone: boolean };
 const emptyPlace = (): Place => ({ title: null, venue: null, city: null, region: null, guess: false, extra: [] });
-const newDraft = (): Draft => ({ lines: [], date: null, time: null, timeFlag: null, place: emptyPlace(), notes: [], off: null, stacked: false });
+const newDraft = (): Draft => ({ lines: [], date: null, time: null, timeFlag: null, place: emptyPlace(), notes: [], off: null, stacked: false, alone: false });
 
 /** Everything on a show line except its date. Returns the place text that is left. */
 function readShowText(draft: Draft, input: string): string {
@@ -567,7 +582,7 @@ function readShowText(draft: Draft, input: string): string {
   }
   draft.notes.push(...times.notes, ...bits, ...links.map((link) => `Link on your list: ${link}`));
   const left = tidy(text.replace(/\(\s*[|,\s]*\)/g, " ").replace(/\s*\|[\s|]*/g, " | ")
-    .replace(/(^|\|)\s*(?:at|on|from|@)\s*(?=\||$)/gi, "$1 ").replace(/\s(?:at|from|@)\s*(?=\||$)/gi, " "));
+    .replace(/(^|\|)\s*(?:at|on|from|to|@)\s*(?=\||$)/gi, "$1 ").replace(/\s(?:at|from|@)\s*(?=\||$)/gi, " "));
   return new RegExp(`^${WEEKDAY}$`, "i").test(left) ? "" : left;
 }
 
@@ -633,6 +648,10 @@ function numberIn(text: string): { value: string; range: boolean } | null {
 }
 const RANGE_FLAG = "Your text gives a range. We used the lower number. Check it.";
 
+/** "Joe van der Berg", not "Find us" or "Music". */
+const isName = (name: string) => !/^(?:music|merch|listen|find|follow|hear|book|bookings?|contact|watch|e-?mail|call|based|from|for|see|visit|write|more|tickets?|shows?|links?|website)\b/i.test(name) &&
+  name.split(/\s+/).every((word) => /^["“”'‘(]?(?:[\p{Lu}\d]|(?:de|da|del|della|der|den|di|dos|du|la|le|van|von|ter|bin|al|el|jr|sr|y)\b)/u.test(word));
+
 function peopleIn(text: string, source: string): { people: PastedPerson[]; loose: string[] } {
   const people: PastedPerson[] = [];
   const loose: string[] = [];
@@ -645,12 +664,16 @@ function peopleIn(text: string, source: string): { people: PastedPerson[]; loose
     let name = tidy(hit?.[1] ?? chunk);
     let instruments = list(hit?.[2] ?? hit?.[3] ?? "");
     if (hit && INSTRUMENT.test(name) && !INSTRUMENT.test(instruments.join(" "))) [name, instruments] = [instruments.join(" "), list(name)];
+    const plays = hit ? null : /^(\p{Lu}\S*(?:\s+\p{Lu}\S*){0,3})\s+(\p{Ll}.*)$/u.exec(name);
+    if (plays && INSTRUMENT.test(plays[2]!) && !INSTRUMENT.test(plays[1]!)) { name = plays[1]!; instruments = list(plays[2]!); }
+    // "Music on Spotify" is shaped like "Ana on drums".
+    const wrongVerb = hit?.[3] !== undefined && /\s(?:on|plays)\s/i.test(chunk) && wordCount(name) < 2 && !INSTRUMENT.test(instruments.join(" "));
     if (!hit && INSTRUMENT.test(name) && !/^[A-Z][\w.'’-]+ [A-Z]/.test(name)) {
       if (people.length) people.at(-1)!.instruments.push(...list(name));
       else loose.push(chunk);
       continue;
     }
-    if (!name || !/^\p{Lu}/u.test(name) || wordCount(name) > 5 || /[.!?]$/.test(name) && wordCount(name) > 2 || /\d/.test(name)) loose.push(chunk);
+    if (!name || wrongVerb || !/^\p{Lu}/u.test(name) || !isName(name) || wordCount(name) > 5 || /(?<!\b[js]r)[.!?]$/i.test(name) && wordCount(name) > 2 || /\d/.test(name)) loose.push(chunk);
     else people.push({ name, instruments, source, flag: null });
   }
   return { people, loose };
@@ -727,6 +750,27 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     }
     for (const chunk of found.loose) unused(chunk, PASTE_REASONS.unclear);
   };
+  /** Pages often follow the names with links, a contact or a town. Only names become people. */
+  const peopleLine = (text: string, bare: string, link: string | undefined, line: string) => {
+    const from = /^(?:[Ww]e(?:['’]re| are) )?(?:[Bb]ased (?:out )?(?:in|of)|[Hh]ailing from|[Ff]rom|[Oo]ut of)\s+(\p{Lu}.*)$/u.exec(bare);
+    if (from) { home(from[1]!, line, "We read this as your home town. Check it."); return; }
+    const contact = has(EMAIL_TEXT, text) || has(PHONE_TEXT, text);
+    if (link || contact) {
+      const found = peopleIn(bare, line);
+      if (!found.people.length || found.loose.length || !found.people.every((person) => INSTRUMENT.test(person.instruments.join(" ")))) {
+        unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.contact);
+        return;
+      }
+    }
+    people(bare, line);
+  };
+  /** Whether the lines around this one, up to a blank line, describe a show. */
+  const showLabelNear = (at: number) => {
+    for (const step of [-1, 1]) for (let i = at + step, seen = 0; lines[i] && seen < 6; i += step, seen++) {
+      if (["date", "venue", "event", "doors"].includes(labelOf(lines[i]!)?.kind ?? "")) return true;
+    }
+    return false;
+  };
   const home = (value: string, source: string, flag: string | null = null) => {
     const found = cityAndState(value, townSet);
     const city = tidy(found?.city ?? (found ? "" : value));
@@ -734,7 +778,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (fact("homeCity", city, source, flag) && found && !out.facts.some((row) => row.key === "homeRegion")) fact("homeRegion", found.region, source, flag);
   };
 
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     if (!line) { endRun(); if (bio.length) bioBreak = true; continue; }
     if (line.length > MAX_LINE) {
       if (section === "bio") addBio(line);
@@ -753,6 +797,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       out.headings.push(line);
       section = heading.section;
       if (heading.year !== null || heading.month === null) ctx.year = heading.year;
+      // "December 2026" and then "January": the list does not say which year January is in.
+      else if (ctx.month !== null && heading.month < ctx.month) ctx.year = null;
       ctx.month = heading.month;
       continue;
     }
@@ -761,6 +807,18 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     // "Location: Tulsa" is the band's home until a show has started.
     if (label?.kind === "location") label.kind = section === "shows" || draft ? "venue" : "home";
     const link = linksIn(text)[0];
+    // A fact sheet says "City: Tulsa, OK" about the band. A show says it next to a date or a venue.
+    if (label?.kind === "city" && !draft && section !== "shows" && !showLabelNear(at)) {
+      endRun();
+      home(label.value, line, "We read this as your home town. Check it.");
+      continue;
+    }
+    // "Music: 8pm" is a start time. "Music: https://..." is a link.
+    if (label?.name === "music" && section !== "bio" && !/\d/.test(label.value.replace(URL_TEXT, ""))) {
+      endRun();
+      if (label.value) unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear); else out.headings.push(line);
+      continue;
+    }
     if (label && !(section === "bio" && ["name", "event", "extra", "time", "doors", "date", "venue", "city", "shows"].includes(label.kind))) {
       const { kind, value } = label;
       const inShow = ["date", "venue", "city", "time", "doors", "extra", "event"].includes(kind);
@@ -831,7 +889,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       continue;
     }
     if (section === "bio") addBio(text);
-    else if (section === "people" && !isProse(text)) people(text, line);
+    else if (section === "people" && !isProse(text)) peopleLine(text, withoutLink, link, line);
     else if (section === "booking" && !isProse(text)) unused(line, has(EMAIL_TEXT, text) || has(PHONE_TEXT, text) ? PASTE_REASONS.contact : link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
     else run.push(text);
   }
@@ -839,7 +897,11 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   endShow();
 
   function handleShowLine(text: string, line: string) {
-    const read = readDate(text, ctx);
+    const open = draft;
+    // Under "March 2027 / Sat 13 / Harbor Hall", the line "12 Main Street, Tulsa, OK" is the address, not March 12.
+    const detail = open?.alone && /^\d{1,2}\s+\D/.test(text) &&
+      (RE_ADDRESS.test(text) || open.place.venue && !open.place.city && !VENUE_WORD.test(text) && cityAndState(text, townSet)?.city);
+    const read = readDate(text, detail ? { ...ctx, month: null } : ctx);
     // "More dates coming soon" says nothing about one show.
     const date = read && (read.day || read.monthDay || read.keep || !/^(?:more|new|additional|other|all)\b/i.test(text)) ? read : null;
     const rest = date ? cutOut(text, date) : text;
@@ -848,13 +910,13 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       return;
     }
     if (date) {
-      const open = draft;
       if (open && !open.date) {
         const probe = newDraft();
         // The place came first and its date is on the next line.
         if (!readShowText(probe, rest)) {
           open.lines.push(line);
           open.date = date;
+          open.alone = true;
           open.time ??= probe.time;
           open.timeFlag ??= probe.timeFlag;
           open.off ??= probe.off;
@@ -864,7 +926,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       }
       const current = startShow(line, date);
       const left = readShowText(current, rest);
-      current.stacked = !left;
+      current.stacked = current.alone = !left;
       addPlace(current, left, townSet);
       return;
     }
@@ -872,7 +934,6 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (NOISE.test(text)) { unused(line, PASTE_REASONS.button); return; }
     const probe = newDraft();
     const left = readShowText(probe, text);
-    const open = draft;
     if (open) {
       const place = left ? cityAndState(left, townSet) : null;
       const townLine = place ? !place.before || STREET.test(place.before) : townSet.has(townKey(left));

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  clockLabel, instantToDateTimeLocal, nextUpcomingDay, operatorActionErrorMessage, PASTE_MAX_CHARS, savedFactText, setupShowRecord,
+  clockLabel, instantToDateTimeLocal, nextUpcomingDay, operatorActionErrorMessage, PASTE_MAX_CHARS, PASTE_MAX_SHOWS, savedFactText, setupShowRecord,
   type PastedFactKey, type SetupImportCounts, type SetupImportCurrent, type SetupImportResult
 } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import { safeTimeZone } from "@/lib/band-local-time";
 import {
-  countsText, factState, hasTown, linkedVenue, planReview, reviewPaste, showFromLine, showPlace, showTitle, venueText,
+  countsText, factState, hasTown, linkedVenue, planReview, reviewPaste, showFromLine, showNotes, showPlace, showTitle, venueText,
   type FactRow, type PasteReview, type PersonRow, type ReviewKind, type ShowRow, type VenueRow
 } from "@/lib/paste-review";
 
@@ -46,6 +46,8 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
   const [allUnused, setAllUnused] = useState(false);
   const [fillTime, setFillTime] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The last save may or may not have arrived. Only the same facts may be sent until we know. */
+  const [unknown, setUnknown] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ saved: SetupImportCounts; already: number; undated: number } | null>(null);
   const sending = useRef(false);
@@ -109,6 +111,7 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
       return;
     }
     if (!plan.total) return;
+    if (plan.input.shows.length > PASTE_MAX_SHOWS) { setError(`Only ${PASTE_MAX_SHOWS} shows fit at once. Remove some, save, then paste the rest.`); return; }
     const facts = JSON.stringify(plan.input);
     if (attempt.current?.facts !== facts) attempt.current = { facts, key: crypto.randomUUID() };
     sending.current = true;
@@ -123,19 +126,28 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
         already: done.already.people + done.already.venues + done.already.shows,
         undated: plan.input.shows.filter((show) => !show.day || !show.time).length
       });
+      setUnknown(false);
       setStep("saved");
       setText("");
       setReadText("");
       setReview(null);
       attempt.current = null;
     } catch (cause) {
-      if (cause instanceof ApiHttpError && cause.status === 409) {
+      // No answer, or an answer from something in between, does not say whether the facts were saved.
+      // After that, a sign-in or "slow down" answer still does not. A refusal of the same facts does.
+      const status = cause instanceof ApiHttpError ? cause.status : 0;
+      const answered = unknown ? status === 400 || status === 409 : status >= 400 && status < 500;
+      setUnknown(!answered);
+      if (!answered) {
+        const reason = status >= 400 && status < 500 ? `${operatorActionErrorMessage(cause, "")} ` : "";
+        setError(`${reason}We could not tell whether this was saved. Tap “Save again” to finish. Nothing is saved twice.`.trim());
+      } else if (status === 409) {
         const fresh = await reload();
         setError(fresh
           ? "Someone changed your band details while you were checking. Nothing was saved. We updated this list. Check it again, then save."
           : "Someone changed your band details while you were checking. Nothing was saved. Refresh this page and paste again.");
       } else {
-        setError(operatorActionErrorMessage(cause, "We could not tell whether this was saved. Tap save again. Nothing is saved twice."));
+        setError(operatorActionErrorMessage(cause, "This was not saved. Try again."));
       }
     } finally {
       sending.current = false;
@@ -185,10 +197,12 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
     id, open: open.includes(id), problem: plan.problems[id], onToggle: () => toggle(id), ...removal(kind, id)
   });
   const found = review.facts.length + review.people.length + review.venues.length + review.shows.length;
+  const locked = busy || unknown;
   const active = review.shows.filter((show) => show.on && !plan.already.has(show.id));
   const yearless = active.filter((show) => !show.day && show.monthDay && nextUpcomingDay(show.monthDay, todayIn(timezone)));
   const timeless = active.filter((show) => !show.time);
   const daysOnly = timeless.filter((show) => show.day);
+  const has = (rows: ShowRow[]) => (show: ShowRow) => rows.some((row) => row.id === show.id);
   const unused = allUnused ? review.unused : review.unused.slice(0, FIRST_UNUSED);
 
   return (
@@ -200,10 +214,10 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
             ? <>We found {countsText({ profile: review.facts.length, people: review.people.length, venues: review.venues.length, shows: review.shows.length })}. <strong className="font-semibold text-[var(--text-primary)]">Nothing is saved yet.</strong> Fix or remove anything that is wrong, then save at the bottom.</>
             : "Try one show per line, with the date, the venue and the town. Nothing was saved."}
         </p>
-        <button type="button" className="sb-btn-secondary mt-3" disabled={busy} onClick={() => { setError(""); setStep("paste"); }}>Back to the text</button>
+        <button type="button" className="sb-btn-secondary mt-3" disabled={locked} onClick={() => { setError(""); setStep("paste"); }}>Back to the text</button>
       </SurfaceCard>
 
-      <fieldset disabled={busy} className="min-w-0 space-y-6">
+      <fieldset disabled={locked} className="min-w-0 space-y-6">
         {review.facts.length ? (
           <Section title="About the band">
             {review.facts.map((fact) => <FactItem key={fact.id} fact={fact} current={current} row={row("facts", fact.id)}
@@ -255,7 +269,7 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
                   <button type="button" className="sb-btn-secondary mt-2" onClick={() => {
                     const today = todayIn(timezone);
                     update((before) => ({ ...before, shows: before.shows.map((show) => {
-                      const day = show.on && !show.day && show.monthDay ? nextUpcomingDay(show.monthDay, today) : null;
+                      const day = has(yearless)(show) && show.monthDay ? nextUpcomingDay(show.monthDay, today) : null;
                       return day ? { ...show, day, flags: { ...show.flags, date: "We used the next time this date comes up. Check the year." } } : show;
                     }) }));
                   }}>Use the next upcoming dates</button>
@@ -269,7 +283,7 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
                   <div className="mt-2 flex flex-wrap items-end gap-3">
                     <label><span className="sb-label">Start time</span><input type="time" className="sb-input mt-1.5" value={fillTime} onChange={(event) => setFillTime(event.target.value)} /></label>
                     <button type="button" className="sb-btn-secondary" disabled={!fillTime} onClick={() => update((before) => ({
-                      ...before, shows: before.shows.map((show) => show.on && !show.time ? { ...show, time: fillTime, flags: { ...show.flags, time: null } } : show)
+                      ...before, shows: before.shows.map((show) => has(timeless)(show) ? { ...show, time: fillTime, flags: { ...show.flags, time: null } } : show)
                     }))}>Use for {plural(timeless.length, "show", "shows")}</button>
                   </div>
                 </div>
@@ -318,7 +332,7 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
           {errorText}
           {plan.total || Object.keys(plan.problems).length ? (
             <button type="button" className="sb-btn-primary mt-3 w-full sm:w-auto" disabled={busy} onClick={() => void save()}>
-              {busy ? "Saving…" : `Save ${plural(plan.total, "fact", "facts")}`}
+              {busy ? "Saving…" : unknown ? "Save again" : `Save ${plural(plan.total, "fact", "facts")}`}
             </button>
           ) : null}
         </SurfaceCard>
@@ -402,7 +416,7 @@ function ShowItem({ show, review, timezone, row, already, onChange }: {
   const { venue, saved } = linkedVenue(review, show);
   const place = showPlace(review, show);
   const title = showTitle(review, show);
-  const record = setupShowRecord({ day, time: show.time || null, notes: show.notes.trim() || null }, timezone);
+  const record = setupShowRecord({ day, time: show.time || null, notes: showNotes(show) }, timezone);
   return (
     <Item {...row} on={show.on} name={when} detail={<>{title === place || title === venue?.name.trim() ? null : <>{title}<br /></>}{place || "No venue"}</>}
       already={already ? "Already in your shows." : null} flags={[show.flags.date, show.flags.time, show.flags.venue]} source={show.source}

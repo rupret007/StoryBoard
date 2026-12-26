@@ -210,7 +210,7 @@ test("a show gets a calendar time only from both a date and a start time", () =>
   assert.deepEqual(setupShowRecord({ day: "2027-03-13", time: "20:00", notes: null }, "America/Chicago"), { ok: true, startsAt: "2027-03-14T02:00:00.000Z", notes: null });
   assert.deepEqual(setupShowRecord({ day: "2027-03-13", time: null, notes: "$10" }, "America/Chicago"),
     { ok: true, startsAt: null, notes: "Show date: Sat, Mar 13, 2027. Start time not recorded.\n$10" });
-  assert.deepEqual(setupShowRecord({ day: null, time: "20:00", notes: null }, "America/Chicago"), { ok: true, startsAt: null, notes: "Start time: 8:00 PM. Date not recorded." });
+  assert.deepEqual(setupShowRecord({ day: null, time: "20:00", notes: null }, "America/Chicago"), { ok: true, startsAt: null, notes: "Start time: 8:00 PM. Full date not recorded." });
   assert.deepEqual(setupShowRecord({ day: null, time: null, notes: null }, "America/Chicago"), { ok: true, startsAt: null, notes: null });
   assert.equal(setupShowRecord({ day: "2027-03-14", time: "02:30", notes: null }, "America/Chicago").ok, false);
   const show = { title: "Harbor Hall", startsAt: "2027-03-14T02:00:00.000Z", venue: { name: "Harbor Hall", city: "Tulsa" }, place: null, notes: null };
@@ -229,4 +229,81 @@ test("the save request refuses unknown fields, bad references and an empty save"
     { profile: { targetCapacityMin: 5 } }, { shows: [{ ...body.shows[0], day: "2027-02-30" }] }, { shows: [{ ...body.shows[0], guaranteeMinor: 1 }] }]) {
     assert.equal(setupImportSchema.safeParse({ ...body, ...change }).success, false, JSON.stringify(change));
   }
+});
+
+test("a price beside a start time stays a price", () => {
+  for (const [text, time, notes, flags] of [
+    ["$10 - 8pm", "20:00", "$10", 0], ["$5 - 8pm", "20:00", "$5", 0], ["$15 - 8pm", "20:00", "$15", 0], ["€10 - 8pm", "20:00", "€10", 0],
+    ["$10-15 - 8pm", "20:00", "$10-15", 0], ["$10 to 8pm", "20:00", "$10", 0], ["$10 - 7:30pm", "19:30", "$10", 0], ["$10 doors 7pm, show 8pm", "20:00", /\$10/, 0],
+    ["$10 - 8-11pm", "20:00", /\$10/, 0], ["8pm - $10", "20:00", "$10", 0], ["8 to 11pm", "20:00", "Time on your list: 8 to 11pm", 0]
+  ]) {
+    const show = one(`Mar 13, 2027 - Harbor Hall, Tulsa, OK - ${text}`);
+    assert.deepEqual([show.time, flagsOf(show).length, show.place?.name, show.place?.city, show.title], [time, flags, "Harbor Hall", "Tulsa", null], text);
+    if (typeof notes === "string") assert.equal(show.notes, notes, text);
+    else assert.match(show.notes, notes, text);
+  }
+  // "Stage 2 - 8pm" can be a room number or a start and an end, so the person is asked.
+  assert.match(one("Mar 13, 2027 - Harbor Hall Stage 2 - 8pm").flags.time, /Check/);
+});
+
+test("under a month heading, a street number, a clock time or an age limit is not another show", () => {
+  const rows = (text) => { const found = parse(text); return found.shows.map((show) => [show.day, show.time, show.venue === null ? null : found.venues[show.venue].name, show.venue === null ? null : found.venues[show.venue].city]); };
+  for (const [address, time] of [["12 Main Street, Tulsa, OK", "8:00 PM"], ["12 Main St, Tulsa, OK 74103", "8 PM"], ["4 Broadway, Tulsa, OK", "8 pm"], ["12 Main Street Tulsa OK", "8 - 11 PM"], ["21 and up\n9 Oak Ave.\nTulsa, OK", "8pm"]]) {
+    assert.deepEqual(rows(`March 2027\nSat 13\nHarbor Hall\n${address}\n${time}`), [["2027-03-13", "20:00", "Harbor Hall", "Tulsa"]], address);
+    assert.deepEqual(rows(`March 2027\nSat 13\nHarbor Hall\n${address}\n${time}\nSat 20\nCedar Room\n4 Oak Ave, Norman, OK\n9pm`),
+      [["2027-03-13", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-20", "21:00", "Cedar Room", "Norman"]], `${address}, twice`);
+  }
+  assert.deepEqual(rows("March 2027\n5 Harbor Hall, Tulsa, OK 8pm\n12 Cedar Room, Norman, OK\n19 - The Blue Door\n26: The Vault, Dallas, TX"), [
+    ["2027-03-05", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-12", null, "Cedar Room", "Norman"], ["2027-03-19", null, "The Blue Door", null], ["2027-03-26", null, "The Vault", "Dallas"]
+  ]);
+  assert.deepEqual(rows("March 2027\nSat 13 8pm\nHarbor Hall\n100 Main Street, Tulsa, OK\n$10\nSat 20 9pm\nCedar Room\n200 Oak Ave\nNorman, OK\n21+"),
+    [["2027-03-13", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-20", "21:00", "Cedar Room", "Norman"]]);
+  const pair = parse("March 2027\n20 & 21 - The Blue Door, Tulsa, OK").shows;
+  assert.deepEqual([pair.length, pair[0].day, pair[0].title], [1, null, null]);
+  assert.match(pair[0].flags.date, /more than one day/);
+  assert.deepEqual(rows("March 2027\n4th Street Pub, Tulsa, OK"), [[null, null, "4th Street Pub", "Tulsa"]]);
+});
+
+test("a month without a year keeps the heading's year only while the months move forward", () => {
+  assert.deepEqual(parse("October 2026\n2 Harbor Hall\nDecember\n28 Harbor Hall").shows.map((show) => show.day), ["2026-10-02", "2026-12-28"]);
+  const turned = parse("December 2026\n28 Harbor Hall\nJanuary\n9 Cedar Room\nFebruary\n6 The Blue Door");
+  assert.deepEqual(turned.shows.map((show) => [show.day, show.monthDay && [show.monthDay.month, show.monthDay.day], show.flags.date]), [
+    ["2026-12-28", null, null], [null, [1, 9], "No year on your list, so the date is blank."], [null, [2, 6], "No year on your list, so the date is blank."]
+  ]);
+});
+
+test("a fact sheet's town and music link are not shows, and a guessed town says so", () => {
+  const sheet = parse("City: Tulsa, OK\nGenre: indie rock\nMusic: https://harborlights.example");
+  assert.equal(sheet.shows.length, 0);
+  assert.deepEqual(sheet.facts.map(({ key, value, flag }) => [key, value, Boolean(flag)]), [["homeCity", "Tulsa", true], ["homeRegion", "OK", true], ["genres", "indie rock", false]]);
+  assert.deepEqual(sheet.unused, [{ line: "Music: https://harborlights.example", reason: PASTE_REASONS.web }]);
+  for (const text of ["City: Tulsa, OK\nVenue: Harbor Hall\nDate: March 14, 2027\nMusic: 8pm", "Date: March 14, 2027\nVenue: Harbor Hall\nCity: Tulsa, OK\nMusic: 8pm\nDoors: 7pm"]) {
+    const found = parse(text);
+    assert.deepEqual([found.facts.length, found.shows.length, found.shows[0].day, found.shows[0].time, found.venues[0].city], [0, 1, "2027-03-14", "20:00", "Tulsa"], text);
+  }
+  assert.match(one("Mar 13, 2027 - Harbor Hall, Bixby - 8pm").place.flag, /We read “Bixby” as the town/);
+  const set = one("Mar 13, 2027 - Harbor Hall, acoustic set - 8pm");
+  assert.deepEqual([set.place.name, set.place.city, set.notes], ["Harbor Hall", null, "acoustic"]);
+});
+
+test("only names under a members heading become people", () => {
+  const found = parse(`Members:
+Ana Reed - vocals, guitar
+Joe van der Berg (drums)
+Sam Ortiz Jr. lead guitar
+Kim Lee - bass https://kimlee.example
+Find us at https://harborlights.example/epk
+For booking visit https://harborlights.example/book
+Music on Spotify: https://music.example/harborlights
+Hear us on Bandcamp: https://harborlights.example/hear
+Merch at https://harborlights.example/shop
+Music on Spotify
+Follow the band
+Write to ana@example.com for dates
+Based in Duluth, MN`);
+  assert.deepEqual(found.people.map(({ name, instruments }) => [name, instruments]), [
+    ["Ana Reed", ["vocals", "guitar"]], ["Joe van der Berg", ["drums"]], ["Sam Ortiz Jr.", ["lead guitar"]], ["Kim Lee", ["bass"]]
+  ]);
+  assert.deepEqual(found.facts.map(({ key, value, flag }) => [key, value, Boolean(flag)]), [["homeCity", "Duluth", true], ["homeRegion", "MN", true]]);
+  assert.deepEqual(found.unused.map((row) => row.reason), [...Array(5).fill(PASTE_REASONS.web), PASTE_REASONS.unclear, PASTE_REASONS.unclear, PASTE_REASONS.contact]);
 });

@@ -76,6 +76,20 @@ test("a fact that cannot be saved says how to fix it", () => {
   assert.deepEqual([added.title, added.day, added.time, added.venue], [line.title, null, null, null]);
 });
 
+test("a date without a year is kept in the notes, so two such shows stay apart", () => {
+  const found = review("Shows\nSun, Mar 14 - Harbor Hall, Tulsa, OK - 8pm\nApr 11 - Harbor Hall, Tulsa, OK");
+  const { shows } = planReview(found, EMPTY_SETUP, zone).input;
+  assert.deepEqual(plain(shows.map(({ day, time, notes }) => [day, time, notes])), [
+    [null, "20:00", "Date on your list: Sun, Mar 14. Year not recorded."], [null, null, "Date on your list: Apr 11. Year not recorded."]
+  ]);
+  // Once the first one is saved, only the second is new.
+  const current = { ...EMPTY_SETUP, venues: [{ name: "Harbor Hall", city: "Tulsa", region: "OK" }], shows: [{ title: "Harbor Hall", startsAt: null, venue: { name: "Harbor Hall", city: "Tulsa" }, place: null,
+    notes: "Start time: 8:00 PM. Full date not recorded.\nDate on your list: Sun, Mar 14. Year not recorded." }] };
+  assert.deepEqual([...planReview(found, current, zone).already], ["venue-0", "show-0"]);
+  // A date the person picks replaces the note.
+  assert.equal(planReview(edit(found, "shows", 0, { day: "2027-03-14" }), EMPTY_SETUP, zone).input.shows[0].notes, null);
+});
+
 class ApiHttpError extends Error { constructor(status) { super("Example error"); this.status = status; } }
 
 function screen({ answer, saved = EMPTY_SETUP } = {}) {
@@ -102,7 +116,9 @@ function screen({ answer, saved = EMPTY_SETUP } = {}) {
   const words = (node) => typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(words).join("") : words(node?.props?.children ?? "");
   const button = (name) => nodes().find((node) => node.type === "button" && name.test(node.props["aria-label"] ?? words(node)));
   return {
-    requests, button, html: () => renderToStaticMarkup(tree()),
+    requests, button, fieldset: () => nodes().find(({ type }) => type === "fieldset"),
+    type(kind, value) { nodes().find(({ type, props }) => type === "input" && props.type === kind).props.onChange({ target: { value } }); },
+    html: () => renderToStaticMarkup(tree()),
     paste(value) {
       nodes().find(({ type }) => type === "textarea").props.onChange({ target: { value } });
       button(/Find the facts/).props.onClick();
@@ -131,18 +147,42 @@ test("nothing is sent before the save, and a double tap sends one request", asyn
   assert.match(page.html(), /Saved [^<]*2 shows/);
 });
 
-test("a retry reuses its key, and a correction makes a new one", async () => {
-  const page = screen({ answer: () => { throw new Error("Example network error"); } });
+test("while a save is unknown only the same facts can be sent again, and a correction after an answer gets a new key", async () => {
+  const answers = [new Error("Example network error"), new ApiHttpError(502), new ApiHttpError(429), new ApiHttpError(400), new ApiHttpError(400)];
+  const page = screen({ answer: () => { throw answers.shift(); } });
+  const save = async () => { page.button(/^Save/).props.onClick(); await settle(); };
+  const locked = () => [page.fieldset().props.disabled, page.button(/^Back to the text/).props.disabled];
   page.paste(text);
-  for (const before of [null, null, /^Remove Joe Park/]) {
-    if (before) page.button(before).props.onClick();
-    page.button(/^Save \d+ facts/).props.onClick();
-    await settle();
+  assert.deepEqual(locked(), [false, false]);
+  for (let tries = 0; tries < 3; tries++) {
+    await save();
+    // A correction now could leave two shows if the first save did arrive.
+    assert.deepEqual(locked(), [true, true]);
+    assert.match(page.html(), /could not tell whether this was saved/);
+    assert.match(page.html(), /Nothing is saved twice/);
   }
+  await save();
+  assert.deepEqual(locked(), [false, false]);
+  page.button(/^Remove Joe Park/).props.onClick();
+  await save();
   const keys = page.requests.map(([, , , body]) => body.requestKey);
-  assert.equal(keys[0], keys[1]);
-  assert.notEqual(keys[1], keys[2]);
-  assert.match(page.html(), /could not tell whether this was saved/);
+  assert.deepEqual(keys.slice(1, 4), [keys[0], keys[0], keys[0]]);
+  assert.notEqual(keys[4], keys[0]);
+});
+
+test("the buttons that fill many shows leave the ones the band already has alone", async () => {
+  const list = "Shows\nMar 14 - Harbor Hall, Tulsa, OK\nApr 11 - Cedar Room, Norman, OK\nMay 9, 2027 - The Blue Door, Tulsa, OK";
+  const notes = "Date on your list: Mar 14. Year not recorded.";
+  const page = screen({ answer: () => saved, saved: { ...EMPTY_SETUP, timezone: zone, shows: [{ title: "Harbor Hall", startsAt: null, venue: { name: "Harbor Hall", city: "Tulsa" }, place: null, notes }] } });
+  page.paste(list);
+  assert.match(page.html(), /Already in your shows/);
+  page.button(/^Use the next upcoming dates/).props.onClick();
+  page.type("time", "20:00");
+  page.button(/^Use for 2 shows/).props.onClick();
+  assert.match(page.html(), /Already in your shows/);
+  page.button(/^Save \d+ facts/).props.onClick();
+  await settle();
+  assert.deepEqual(page.requests[0][3].shows.map(({ title, time }) => [title, time]), [["Cedar Room", "20:00"], ["The Blue Door", "20:00"]]);
 });
 
 test("a change by someone else reloads the list and saves nothing", async () => {

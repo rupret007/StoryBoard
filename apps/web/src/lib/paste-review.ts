@@ -63,6 +63,13 @@ export function showTitle(review: PasteReview, show: ShowRow) {
   return show.title.trim() || venue?.name.trim() || show.place.trim() || "Show";
 }
 
+const monthDayText = ({ month, day, weekday }: PastedMonthDay) =>
+  `${weekday === null ? "" : `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday]}, `}${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]} ${day}`;
+/** What is saved as notes. A day without a year is kept here, so two such shows stay apart. */
+export const showNotes = (show: ShowRow) => [
+  !show.day && show.monthDay ? `Date on your list: ${monthDayText(show.monthDay)}. Year not recorded.` : "", show.notes.trim()
+].filter(Boolean).join("\n") || null;
+
 /** `saved`: the band already has it. `replaces`: the band has a different value. */
 export function factState(row: FactRow, current: SetupImportCurrent): "new" | "saved" | "replaces" {
   const before = savedFactText(row.key, current.profile);
@@ -142,7 +149,7 @@ export function planReview(review: PasteReview, current: SetupImportCurrent, tim
     const index = linked ? position.get(row.venue) ?? null : null;
     const show = {
       title: showTitle(review, row), day: row.day || null, time: row.time || null, venue: index,
-      place: index === null ? showPlace(review, row) || null : null, notes: row.notes.trim() || null
+      place: index === null ? showPlace(review, row) || null : null, notes: showNotes(row)
     };
     const checked = setupImportShowSchema.safeParse(show);
     const record = checked.success ? setupShowRecord(checked.data, timezone) : null;

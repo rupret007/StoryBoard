@@ -84,7 +84,7 @@ export function setupShowRecord(show: Pick<SetupImportShow, "day" | "time" | "no
     return local.ok ? { ok: true, startsAt: local.value, notes: show.notes } : { ok: false, message: local.message };
   }
   const known = show.day ? `Show date: ${longDay(show.day)}. Start time not recorded.`
-    : show.time ? `Start time: ${clockLabel(show.time)}. Date not recorded.` : null;
+    : show.time ? `Start time: ${clockLabel(show.time)}. Full date not recorded.` : null;
   return { ok: true, startsAt: null, notes: [known, show.notes].filter(Boolean).join("\n") || null };
 }
 
