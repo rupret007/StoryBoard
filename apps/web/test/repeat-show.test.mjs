@@ -36,6 +36,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
   const props = pageProps ?? {
     artistId: "example-band", currentOperatorId: "op-1", accessState: "manage", eventsAvailable: true, readinessAvailable: true,
     setlistsAvailable: true, songsAvailable: true, bookingsAvailable: true, projectsAvailable: true, dealsAvailable: true, invoicesAvailable: true,
+    eventTimeZones: { defaultZone: "America/Chicago", choices: [] },
     initialEvents: events, timeOffRows: [], timeOffRules: [], initialReadiness: [], initialSongs: [], initialSetlists: [],
     initialBookings: [], initialProjects: [], initialDeals: [], initialInvoices: [], initialExpenses: [],
     initialSettlements: [], initialTemplates: [], members: [], contacts: [], venues: [], isOwner: true, loadError: null
@@ -64,6 +65,11 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
     requests,
     opened,
     nodes: render,
+    renderChild(node) {
+      const parent = mounted;
+      mounted = mountComponent(node.type);
+      try { return elements(mounted.render(node.props)); } finally { mounted = parent; }
+    },
     field,
     workspace,
     fill: (label, value) => field(label).props.onChange({ target: { value } }),
@@ -136,6 +142,29 @@ test("Add event shows Central with no saved zone and lets the band choose London
   await form.submit();
   assert.equal(form.requests[0].init.json.timezone, "Europe/London");
   assert.equal(form.requests[0].init.json.startsAt, "2031-07-11T19:00:00.000Z");
+});
+
+test("the new London show's confirmation and details selectors display its recorded zone", () => {
+  const form = addEventForm({ events: [{
+    id: "london", title: "Night Market", type: "gig", status: "draft", participants: [],
+    timezone: "Europe/London", startsAt: "2031-07-11T19:00:00.000Z"
+  }] });
+  const card = form.renderChild(form.nodes().find(({ type }) => type?.name === "EventCard"));
+  for (const editor of ["ShowPromotionNextStep", "EventDetailsEditor"]) {
+    const fields = form.renderChild(card.find(({ type }) => type?.name === editor));
+    const select = fields.find(({ type, props }) => type === "select" && /timezone for/i.test(props["aria-label"]));
+    assert.equal(select.props.value, "Europe/London");
+    assert.ok(elements(select).some(({ type, props }) => type === "option" && props.value === "Europe/London"), editor);
+  }
+});
+
+test("Add event rejects a missing hour instead of moving a New York show", async () => {
+  const form = await bandEventForm("ny-band", "America/New_York");
+  form.fill("Title", "Late show");
+  form.fill("Starts", "2031-03-09T02:30");
+  await form.submit();
+  assert.equal(form.requests.length, 0);
+  assert.match(form.text(), /does not exist in America\/New_York/);
 });
 
 test("adding the same show twice says it is already there and opens the existing draft", async () => {
