@@ -126,7 +126,7 @@ export function OperationsShowControl({
           <BookingStatus booking={booking} canManage={canManage} placement="shows" />
         ) : <div className="flex flex-col gap-5 pl-1 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
+            <p className="sb-kicker">
               {next ? showControlActionContextLabel(next.code) : "Shows"}
             </p>
             <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
