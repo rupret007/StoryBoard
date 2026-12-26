@@ -126,7 +126,7 @@ const tidy = (text: string) => text.replace(/\s+/g, " ")
   .replace(/^["“”']([^"“”']*)["“”']$/, "$1").trim();
 const townKey = (text: string) => text.toLowerCase().replace(/[.'’]/g, "").replace(/^saint /, "st ").replace(/\s+/g, " ").trim();
 const monthNumber = (text: string) => MONTH_KEYS.indexOf(text.slice(0, 3).toLowerCase()) + 1;
-const weekdayNumber = (text: string) => WEEKDAY_NAMES.findIndex((name) => name.slice(0, 3).toLowerCase() === text.slice(0, 3).toLowerCase());
+const weekdayNumber = (text: string) => WEEKDAY_NAMES.findIndex((name) => name.toLowerCase().startsWith(text.slice(0, 3).toLowerCase()));
 
 export function weekdayOf(day: string) {
   return new Date(`${day}T00:00:00Z`).getUTCDay();
@@ -1021,7 +1021,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     const probe = newDraft();
     const left = readShowText(probe, text);
     if (open) {
-      const place = left ? cityAndState(left, townSet) : null;
+      const place = cityAndState(left, townSet);
       if (!place && RE_ADDRESS.test(left) && !left.split(",").slice(1).some((part) => VENUE_WORD.test(part))) {
         open.notes.push(`Address: ${left}`);
         join(open, probe, line);

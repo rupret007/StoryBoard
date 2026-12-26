@@ -366,8 +366,8 @@ test("a date goes to its own place, whichever of the two is written first", () =
   const days = (text) => { const found = parse(text); return found.shows.map((show) => [show.day, show.time, show.venue === null ? null : found.venues[show.venue].name]); };
   const three = [["2027-08-07", "20:00", "The Pier House"], ["2027-08-14", "21:00", "Fox Den"], ["2027-08-21", "20:00", "Bar None"]];
   const list = (gap) => ["The Pier House, Mobile, AL\nAugust 7, 2027\n8:00 PM", "Fox Den, Reno, NV\nAugust 14, 2027\n9:00 PM", "Bar None, Austin, TX\nAugust 21, 2027\n8:00 PM"].join(gap);
-  for (const before of ["", "Shows\n", bioFirst, membersFirst, "Harbor Lights\n", "Come see us:\n"]) {
-    for (const gap of ["\n", "\n\n"]) assert.deepEqual(days(before + list(gap)), three, before + gap.length);
+  for (const before of ["", "Shows\n", bioFirst, membersFirst, "Harbor Lights\n", "Come see us:\n"]) for (const gap of ["\n", "\n\n"]) {
+    assert.deepEqual(days(before + list(gap)), three, before + gap.length);
   }
   assert.deepEqual(days(`${list("\n")}\nSee you there!`), three);
   assert.deepEqual(days(list("\n").replaceAll("\n", "\n\n")), three);
@@ -403,13 +403,12 @@ test("a date goes to its own place, whichever of the two is written first", () =
 });
 
 test("the same shows are read the same way in every usual layout", () => {
-  const months = ["January", "February", "March", "April"];
   const sets = [
     [["2027-03-13", "20:00", "Harbor Hall", "Tulsa", "8pm", "12 Main Street", "Saturday"], ["2027-03-20", "21:00", "Cedar Room", "Norman", "9pm", "4 Oak Ave", "Saturday"], ["2027-04-09", "19:30", "The Blue Door", "Edmond", "7:30pm", "1200 Elm Street", "Friday"]],
     [["2027-03-13", "20:00", "The Vault", "Tulsa", "8pm", "21 Main Street", "Saturday"], ["2027-03-20", "21:00", "Fox & Hen", "Norman", "9pm", "4 Oak Ave", "Saturday"], ["2027-04-09", "19:30", "Lantern", "Edmond", "7:30pm", "9 Elm Street", "Friday"]]
   ];
   const number = (show) => Number(show[0].slice(8));
-  const month = (show) => months[Number(show[0].slice(5, 7)) - 1];
+  const month = (show) => show[0].startsWith("2027-03") ? "March" : "April";
   const dates = [(show) => `${show[6]}, ${month(show)} ${number(show)}, 2027`, (show) => `${Number(show[0].slice(5, 7))}/${number(show)}/2027`, (show) => `${number(show)} ${month(show)} 2027`, (show) => show[0]];
   const layouts = [
     "DATE - VENUE, TOWN, OK - TIME", "DATE | TIME | VENUE | TOWN, OK", "DATE - TOWN, OK - VENUE - TIME", "DATE - VENUE, TOWN, OK - $10 at the door - TIME",
