@@ -1216,74 +1216,6 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     return kinds[next] !== "text" || !names(next).town && !names(next).street;
   };
   const placeIn = (text: string) => { const left = details(text); return Boolean(cityAndState(left, towns)) || towns.has(townKey(tidy(left))) || VENUE_WORD.test(left); };
-  /** One group: a block between blank lines, or the whole list when blank lines do not separate shows. */
-  const arrange = (group: number[], near: number[], changes = false) => {
-    if (group.some((at) => kinds[at] === "label")) return;
-    // A line with its own date and place is a show by itself. A list that changes its style there is not certain.
-    const cut = group.findIndex((at) => kinds[at] === "whole" && !eventOnly(at));
-    if (cut >= 0) {
-      const rest = group.slice(cut + 1);
-      while (rest.length && (names(rest[0]!).town || names(rest[0]!).street || kinds[rest[0]!] === "detail")) rest.shift();
-      for (const part of [group.slice(0, cut), rest]) arrange(part, part, true);
-      return;
-    }
-    const dates = group.filter((at) => kinds[at] === "date" || kinds[at] === "whole");
-    if (!dates.length) return;
-    const between = (from: number | undefined, to: number | undefined) => group.filter((at) => kinds[at] === "text" && (from === undefined || at > from) && (to === undefined || at < to));
-    /** The lines above a date that belong to it, not to a show without a date before it. */
-    const own = (run: number[]) => {
-      let cut = run.length - 1;
-      while (cut > 0 && !group.some((at) => kinds[at] === "detail" && at > run[cut - 1]! && at < run[cut]!)) cut--;
-      const rest = run.slice(Math.max(cut, 0));
-      const ends = rest.map((at, index) => ({ index, ...names(at) })).filter((row) => row.full || row.town);
-      const [earlier, last] = ends.slice(-2);
-      return earlier && last && (!last.street || last.city !== earlier.city) ? rest.slice(earlier.index + 1) : rest;
-    };
-    const size = dates.length > 1 ? own(between(dates[0], dates[1])).length : 0;
-    const above = between(undefined, dates[0]);
-    const below = between(dates.at(-1), undefined);
-    if (!above.length) return;
-    if (changes) for (const at of dates) unsure.add(at);
-    const first = own(size ? above.slice(-size) : above.filter((at) => near.includes(at)).slice(-4));
-    const aboveNames = first.some((at) => names(at).any);
-    const belowNames = below.some((at) => names(at).any);
-    // Venue, date, town: the date stands inside its show.
-    const step = dates.length > 1 ? between(dates[0], dates[1]).length : 0;
-    const over = step - below.length;
-    if (below.length && above.length && over > 0 && dates.every((date, index) => { const next = between(date, dates[index + 1]); return next.length > 0 && (names(next[0]!).town || names(next[0]!).street); }) &&
-      below.every((at) => names(at).town || names(at).street)) {
-      const even = over <= above.length && dates.every((date, index) => between(date, dates[index + 1]).length === (index === dates.length - 1 ? below.length : step));
-      // Uneven groups: a show in between has no date of its own.
-      if (!even) for (const at of dates) unsure.add(at);
-      dates.forEach((date, index) => move(date, (index ? between(dates[index - 1], date) : above).slice(even ? -over : -1)[0]!));
-      return;
-    }
-    let placeFirst = aboveNames;
-    let clear = true;
-    if (dates.length === 1) {
-      const towns = [...above, ...below].filter((at) => names(at).town || names(at).full);
-      // "Harbor Hall, Tulsa" and then "12 Main Street, Tulsa" are one place.
-      const places = towns.filter((at, index) => !index || names(at).full && !names(at).street || names(at).city !== names(towns[index - 1]!).city || at > dates[0]! && towns[index - 1]! < dates[0]!);
-      const tba = (from: number, to: number) => group.some((at) => at > from && at < to && RE_TBA.test(texts[at]!));
-      placeFirst = !below.length || (aboveNames || !below.some((at) => VENUE_WORD.test(texts[at]!))) && !below.some((at) => names(at).full && !names(at).street);
-      if (places.length > 1) {
-        // Two places and one date. A "TBA" shows on which side of its place a date stands.
-        const top = tba(-1, places[0]!), end = tba(places.at(-1)!, Infinity);
-        placeFirst = !top && first.some((at) => names(at).full || names(at).town);
-        clear = top || end && placeFirst;
-      } else clear = !below.length || !aboveNames || placeFirst || !below.some((at) => names(at).full);
-    }
-    else if (!below.length) { placeFirst = true; clear = aboveNames || !between(dates[0], dates[1]).some((at) => names(at).any); }
-    else if (aboveNames === belowNames) { placeFirst = first.length === size && below.length !== size; clear = false; }
-    // A town right below the date may end a place that began above it.
-    if (!placeFirst && step && step !== below.length && names(between(dates[0], dates[1])[0]!).town) clear = false;
-    if (!clear) for (const at of dates) unsure.add(at);
-    if (!placeFirst) return;
-    dates.forEach((date, index) => {
-      const lead = index ? own(between(dates[index - 1], date)) : first;
-      if (lead.length) move(date, lead[0]!);
-    });
-  };
   type Unit = { at: number; any: boolean; full: boolean; city: string | null; town: boolean };
   type Token = Unit & { kind: "date" | "whole" | "place" | "town" | "tba"; block: number; street: boolean; titled: boolean };
   const tokensAt = (at: number, block: number): Token[] => {
@@ -1324,18 +1256,18 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     }
     return places;
   };
-  /** Which place each date belongs to when the lines follow one order from start to end. Null: they do not. */
-  const pairUp = (tokens: Token[]): { placeFirst: boolean; rows: { date: number; places: Unit[]; sure: boolean }[] } | null => {
+  /** Which place each date belongs to when the lines follow one order from start to end. Null: they do not, and `best` asks for the likeliest. */
+  const pairUp = (tokens: Token[], best = false): { placeFirst: boolean; rows: { date: number; places: Unit[]; sure: boolean }[] } | null => {
     const dates = tokens.flatMap((token, index) => token.kind === "date" ? [index] : []);
     const part = (from: number, to: number) => tokens.slice(from, to);
     const above = part(0, dates[0]!), below = part(dates.at(-1)! + 1, tokens.length);
-    if (above.length && below.length) {
+    if (above.length && below.length && !best) {
       // Venue, date, town.
       const inside = tokens.length === dates.length * 3 && dates.every((at, index) => at === index * 3 + 1 && tokens[at - 1]!.kind === "place" && !tokens[at - 1]!.full && tokens[at + 1]!.kind === "town") ||
         dates.length > 0 && dates.every((at, index) => tokens[at - 1]?.kind === "place" && !tokens[at - 1]!.full && tokens[at + 1]?.kind === "town" && placesIn(part(at + 1, index === dates.length - 1 ? tokens.length : dates[index + 1]! - 1)).length === 1) && dates[0] === 1;
       return inside ? { placeFirst: true, rows: dates.map((at) => ({ date: tokens[at]!.at, places: [tokens[at - 1]!], sure: true })) } : null;
     }
-    const placeFirst = above.length > 0;
+    const placeFirst = above.some((token) => token.any) || above.length > 0 && !below.some((token) => token.any);
     const groups = dates.map((at, index) => placesIn(placeFirst ? part(index ? dates[index - 1]! + 1 : 0, at) : part(at + 1, dates[index + 1] ?? tokens.length)));
     // An event and then its place, for every date.
     const events = groups.every((places) => places.length === 2 && !places[0]!.any && places[1]!.any) && groups.some((places) => EVENT_WORD.test(texts[places[0]!.at]!));
@@ -1352,10 +1284,25 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
   const settle = (tokens: Token[], lines: number[]) => {
     const dates = tokens.filter((token) => token.kind === "date" || token.kind === "whole" || token.kind === "tba");
     if (!dates.length) { if (tokens[0]) starts.add(tokens[0].at); return; }
-    const guess = () => { const group = lines.filter((at) => kinds[at] !== "wall" && kinds[at] !== "gap"); arrange(group, group); for (const token of dates) if (token.kind === "date") unsure.add(token.at); };
+    const labelled = lines.some((at) => kinds[at] === "label");
+    const place = (found: NonNullable<ReturnType<typeof pairUp>>, ask = false) => {
+      for (const row of found.rows) {
+        const sure = row.sure && !ask;
+        if (!sure) unsure.add(row.date);
+        // The other places beside this date are shows without a date.
+        if (!(row.places.length === 2 && row.sure)) for (const place of found.placeFirst ? row.places.slice(0, -1) : row.places.slice(1)) starts.add(place.at);
+        if (labelled) { if (!found.placeFirst) leads.add(row.date); continue; }
+        if (found.placeFirst && row.places.length) move(row.date, (row.places.length === 2 && row.sure ? row.places[0]! : row.places.at(-1)!).at);
+        leads.add(row.date);
+        starts.add(row.date);
+      }
+    };
+    /** The likeliest reading, with a question at every date. */
+    const guess = (run: Token[]) => { if (run.some((token) => token.kind === "date")) place(pairUp(run, true)!, true); };
     if (tokens.some((token) => token.kind === "whole")) {
       const known = tokens.filter((token) => token.kind !== "tba");
       let sure = known[0]!.kind !== "place" || known.at(-1)!.kind !== "whole" || known.at(-1)!.any;
+      const runs: Token[][] = [];
       const wholes = known.flatMap((token, index) => token.kind === "whole" ? [index] : []);
       for (const [index, from] of [-1, ...wholes].entries()) {
         const run = known.slice(from + 1, wholes[index] ?? known.length);
@@ -1368,25 +1315,16 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
         if (whole) for (const place of placesIn(next)) starts.add(place.at);
         const pairs = first > 0 ? null : pairUp(run);
         if (first >= 0 && (!pairs?.rows.every((row) => row.sure) || run.some((token) => token.titled) && run.length > 1)) sure = false;
+        runs.push(first >= 0 && next.length ? run.slice(next.length) : run);
       }
-      if (!sure) guess();
+      for (const run of runs) if (!sure) guess(run); else if (run.some((token) => token.kind === "date")) place(pairUp(run)!);
       return;
     }
     // "TBA" alone is a missing date where that makes the list regular.
     const readings = [tokens.map((token) => token.kind === "tba" ? { ...token, kind: "date" as const } : token), tokens.filter((token) => token.kind !== "tba")];
-    const pairs = readings.map(pairUp);
+    const pairs = readings.map((reading) => pairUp(reading));
     const found = pairs.find((pair) => pair?.rows.every((row) => row.sure)) ?? pairs[1];
-    if (!found) { guess(); return; }
-    const labelled = lines.some((at) => kinds[at] === "label");
-    for (const row of found.rows) {
-      if (!row.sure) unsure.add(row.date);
-      // The other places beside this date are shows without a date.
-      if (!(row.places.length === 2 && row.sure)) for (const place of found.placeFirst ? row.places.slice(0, -1) : row.places.slice(1)) starts.add(place.at);
-      if (labelled) { if (!found.placeFirst) leads.add(row.date); continue; }
-      if (found.placeFirst && row.places.length) move(row.date, (row.places.length === 2 && row.sure ? row.places[0]! : row.places.at(-1)!).at);
-      leads.add(row.date);
-      starts.add(row.date);
-    }
+    if (found) place(found); else guess(readings[1]!);
   };
   for (let from = 0; from < kinds.length;) {
     if (ends.has(from)) { from++; continue; }
