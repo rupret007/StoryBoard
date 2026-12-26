@@ -9,7 +9,7 @@ const input = {
     homeCity: "Example City", homeRegion: "Example Region", genres: ["Rock"], bookingPitch: "Example pitch",
     targetCapacityMin: 50, targetCapacityMax: 150
   }, bookingPreferences: { minFeeMinor: 0, blackoutDates: [] },
-  hasVenueOrLead: true, hasPitchTemplate: true, hasDraftCampaign: false, hasShow: false, hasPost: false
+  hasVenueOrLead: true, hasPitchTemplate: true, hasDraftCampaign: false, hasShow: false, hasShowAhead: false, hasPost: false
 };
 const status = { ...buildFirstRunChecklist(input), operatorId: "test-operator", role: "owner" };
 const ui = { PageHeader: ({ actions }) => actions, SurfaceCard: "section" };

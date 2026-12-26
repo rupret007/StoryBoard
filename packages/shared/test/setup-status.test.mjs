@@ -5,7 +5,7 @@ import { applyFirstRunPressKitReview, asksWhatFirst, buildFirstRunChecklist, fir
 const freshBand = {
   artistId: "test-band", bandName: "Test Band", bookingProfile: null,
   bookingPreferences: null, hasVenueOrLead: false, hasPitchTemplate: false, hasDraftCampaign: false,
-  hasShow: false, hasPost: false
+  hasShow: false, hasShowAhead: false, hasPost: false
 };
 const introduction = { ...freshBand, bookingProfile: { genres: [], bookingPitch: "Test Band plays original music." } };
 const market = {
@@ -50,14 +50,14 @@ test("missing region, minimum fee, or saved availability keeps booking profile o
 });
 
 test("the first question offers three jobs, and only the pitch job leads to booking", () => {
-  const choices = firstRunChoices({ hasShow: false });
+  const choices = firstRunChoices({ hasShowAhead: false });
   assert.deepEqual(choices.map(({ id, href }) => [id, href]), [
     ["promote", "/operations?tab=events#ops-add-event"],
     ["dates", "/booking?tab=campaigns&from=first-run#new-campaign"],
     ["active", "/social#social-composer"]
   ]);
   for (const { id, title, detail } of choices) if (id !== "dates") assert.doesNotMatch(`${title} ${detail}`, /pitch|booking|gmail/i);
-  assert.equal(firstRunChoices({ hasShow: true })[0].href, "/operations?tab=events#upcoming-shows");
+  assert.equal(firstRunChoices({ hasShowAhead: true })[0].href, "/operations?tab=events#upcoming-shows");
 });
 
 test("Home asks owners and managers what is first until a show, a post or a pitch exists", () => {

@@ -16,15 +16,15 @@ export type GmailStatus = {
   googleConnectBlocked?: "dev_login" | null;
 };
 
-// Screens where someone drafts, approves, reads or sets up band email.
-const GMAIL_PAGES = ["/booking", "/booking-agent", "/booking-campaigns", "/booking-inbox", "/booking-loop", "/approvals", "/network", "/notifications", "/settings", "/duder"];
+// Screens where someone drafts, reads or sets up band email. Approvals shows its own copy when an email is waiting.
+const GMAIL_PAGES = ["/booking", "/booking-agent", "/booking-campaigns", "/booking-inbox", "/booking-loop", "/network", "/notifications", "/settings", "/duder"];
 
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
-export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true }: {
-  artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean;
+export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true, emailWaiting = false }: {
+  artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean; emailWaiting?: boolean;
 }) {
   const pathname = usePathname();
-  const needsGmail = GMAIL_PAGES.some((page) => pathname === page || pathname?.startsWith(`${page}/`));
+  const needsGmail = emailWaiting || GMAIL_PAGES.some((page) => pathname === page || pathname?.startsWith(`${page}/`));
   // Home stays quiet for a band that never set up Gmail, and warns when a sender it did set up needs attention.
   const offPage = !needsGmail && pathname !== "/dashboard";
   const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);

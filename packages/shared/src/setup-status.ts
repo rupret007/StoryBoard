@@ -5,8 +5,10 @@ export type SetupStatus = {
   completed: number;
   total: number;
   nextStepId: SetupStepId | null;
-  /** A gig still ahead, or with no date yet, that is not finished or cancelled. */
+  /** Any show ever added, whatever became of it. */
   hasShow: boolean;
+  /** A show still ahead, or with no date yet, that is not finished or cancelled. */
+  hasShowAhead: boolean;
   /** Any post, drafted or sent. */
   hasPost: boolean;
   steps: {
@@ -24,10 +26,11 @@ export const FIRST_RUN_PITCH_HREF = "/booking?tab=campaigns&from=first-run#new-c
 export const BOOKING_SETUP_HREF = "/setup?goal=dates";
 const BOOKING_PREFERENCES_HREF = "/booking-agent?tab=settings&from=first-run#booking-preferences";
 
-function summarize(facts: Pick<SetupStatus, "artistId" | "hasShow" | "hasPost">, steps: SetupStatus["steps"]): SetupStatus {
+function summarize(facts: Pick<SetupStatus, "artistId" | "hasShow" | "hasShowAhead" | "hasPost">, steps: SetupStatus["steps"]): SetupStatus {
   return {
     artistId: facts.artistId,
     hasShow: facts.hasShow,
+    hasShowAhead: facts.hasShowAhead,
     hasPost: facts.hasPost,
     steps,
     total: steps.length,
@@ -52,6 +55,7 @@ export function buildFirstRunChecklist(input: {
   hasPitchTemplate: boolean;
   hasDraftCampaign: boolean;
   hasShow: boolean;
+  hasShowAhead: boolean;
   hasPost: boolean;
 }): SetupStatus {
   const { bookingProfile: profile, bookingPreferences: preferences } = input;
@@ -121,15 +125,15 @@ export function applyFirstRunPressKitReview(status: SetupStatus, reviewed: boole
 export type FirstRunChoice = { id: "promote" | "dates" | "active"; title: string; detail: string; href: string };
 
 /** What a band can do first. Each link opens the screen where that work starts. */
-export function firstRunChoices({ hasShow }: Pick<SetupStatus, "hasShow">): FirstRunChoice[] {
+export function firstRunChoices({ hasShowAhead }: Pick<SetupStatus, "hasShowAhead">): FirstRunChoice[] {
   return [
     {
       id: "promote",
       title: "Promote a show",
-      detail: hasShow
+      detail: hasShowAhead
         ? "Pick a show from your list. Confirming it with a start time and venue prepares promotion drafts."
         : "Add the show. Confirming it with a start time and venue prepares promotion drafts.",
-      href: hasShow ? "/operations?tab=events#upcoming-shows" : "/operations?tab=events#ops-add-event"
+      href: hasShowAhead ? "/operations?tab=events#upcoming-shows" : "/operations?tab=events#ops-add-event"
     },
     {
       id: "dates",

@@ -78,6 +78,10 @@ test("a new band says what it wants first and lands on that work", async ({ page
   await page.getByLabel("Note").fill("New rehearsal room, new songs on the way.");
   await page.getByRole("button", { name: "Draft captions" }).click();
   await expect(page.getByRole("heading", { name: "Per-platform preview" })).toBeVisible();
+  // Approving a post needs no Gmail, so the review it waits in does not ask for it.
+  await page.goto("/approvals");
+  await expect(page.locator("#main")).toContainText("New rehearsal room, new songs on the way.");
+  await noBookingPush(page);
   // Home stops asking once the band has started something. The card appears only after the page is live, so check the fact too.
   const setup = await (await page.request.get(`${api}/setup-status`, { headers: { "x-artist-id": artistId } })).json();
   expect(setup).toMatchObject({ artistId, hasPost: true, hasShow: false });

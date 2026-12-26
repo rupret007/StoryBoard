@@ -30,6 +30,7 @@ export class SetupService {
           },
           take: 1, select: { id: true }
         },
+        _count: { select: { events: { where: { type: "gig" } } } },
         socialPosts: { take: 1, select: { id: true } }
       }
     });
@@ -42,7 +43,8 @@ export class SetupService {
       hasVenueOrLead: Boolean(artist.venues.length || artist.bookingProspects.length),
       hasPitchTemplate: Boolean(artist.documentTemplates.length),
       hasDraftCampaign: Boolean(artist.bookingCampaigns.length),
-      hasShow: Boolean(artist.events.length),
+      hasShow: artist._count.events > 0,
+      hasShowAhead: Boolean(artist.events.length),
       hasPost: Boolean(artist.socialPosts.length)
     });
   }

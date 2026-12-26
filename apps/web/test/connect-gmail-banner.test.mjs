@@ -191,10 +191,10 @@ test("a comment review leaves Gmail setup and its extra read off the phone", asy
 
 test("only email screens show Gmail setup, and other screens do not even ask for its status", async () => {
   const absent = { googleConnection: { status: "absent", hasEncryptedSecrets: false }, googleOauthConfigured: true };
-  for (const path of ["/booking", "/booking-agent", "/booking-inbox", "/approvals", "/network", "/settings", "/duder"]) {
+  for (const path of ["/booking", "/booking-agent", "/booking-inbox", "/network", "/settings", "/duder"]) {
     assert.ok(fixture(absent, path).render({ ...props, initialStatus: absent }), path);
   }
-  for (const path of ["/setup", "/operations", "/operations/events/one", "/social", "/band", "/tasks", "/bookings-elsewhere"]) {
+  for (const path of ["/setup", "/operations", "/operations/events/one", "/social", "/band", "/tasks", "/approvals", "/approvals/quick", "/bookings-elsewhere"]) {
     let reads = 0;
     const f = fixture(() => { reads += 1; return absent; }, path);
     assert.equal(f.render(props), null, path);
@@ -216,4 +216,22 @@ test("Home is quiet without Gmail or with a working sender, and warns about a se
     { ...absent, personalGoogleConnection: mine({ status: "reconnect_required" }) },
     { ...absent, personalGoogleConnection: mine({ useForSending: false }) }
   ]) assert.ok(home(warn), JSON.stringify(warn));
+});
+
+test("Approvals shows Gmail setup only while an email is waiting, and never to a viewer", () => {
+  const { ApprovalGmailBanner } = loadWebModule("../src/components/approval-gmail-banner.tsx", {
+    imports: { "./connect-gmail-banner": { ConnectGmailBanner: "gmail-banner" } }
+  });
+  const access = { artistId: "example-band", artistName: "Example Band", canManage: true, isOwner: false };
+  const queue = (pending, ready = []) => ({ pendingDecision: pending.map((actionType) => ({ actionType })), readyToExecute: ready.map((actionType) => ({ actionType })) });
+  const quiet = [null, queue([]), queue(["show_promotion_review", "social_post_batch"], ["calendar_hold_batch"])];
+  for (const value of quiet) assert.equal(ApprovalGmailBanner({ access, queue: value }), null);
+  for (const value of [queue(["social_post_batch", "outbound_email_batch"]), queue([], ["outbound_email_send_batch"])]) {
+    const banner = ApprovalGmailBanner({ access, queue: value });
+    assert.equal(banner.type, "gmail-banner");
+    assert.deepEqual([banner.props.emailWaiting, banner.props.canConnectBand, banner.props.artistId], [true, false, "example-band"]);
+    assert.equal(ApprovalGmailBanner({ access: { ...access, canManage: false }, queue: value }), null);
+  }
+  const absent = { googleConnection: { status: "absent", hasEncryptedSecrets: false }, googleOauthConfigured: true };
+  assert.ok(fixture(absent, "/approvals").render({ ...props, initialStatus: absent, emailWaiting: true }));
 });
