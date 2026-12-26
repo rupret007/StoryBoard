@@ -13,13 +13,15 @@ export type DealSummaryCopyInput = {
 };
 
 /** A next step outside the booking card. Holds and new leads are reviewed on the card itself. */
-export function dealWorkspaceLink(stage: string) {
+export function dealWorkspaceLink(stage: string, eventId?: string) {
   switch (stage) {
     case "outreach":
     case "conversation":
     case "offer": return { href: "/booking?tab=replies", label: "Open replies" };
     case "nurture": return { href: "/venues", label: "Open venues" };
-    case "confirmed": return { href: "/operations", label: "Open Shows" };
+    case "confirmed": return eventId
+      ? { href: `/operations/events/${encodeURIComponent(eventId)}`, label: "Open show" }
+      : { href: "/operations", label: "Open Shows" };
     default: return null;
   }
 }

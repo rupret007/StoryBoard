@@ -160,3 +160,16 @@ test("a pitched booking points to replies by name", () => {
   assert.equal(next.props.href, "/booking?tab=replies");
   assert.equal(textOf(next), "Open replies");
 });
+
+test("a confirmed booking uses the checklist’s show link or opens the linked event directly", () => {
+  const { hooks, DealCardActions } = mount({});
+  const booked = deal({ stage: "confirmed", event: { id: "friday" } });
+  function nextLink(opportunity) {
+    const tree = hooks.render(DealCardActions, { opportunity, artistId: "band-a", canManage: true });
+    return elements(tree).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1");
+  }
+
+  assert.equal(nextLink({ ...booked, tasks: [{ id: "load-in" }] }), undefined);
+  assert.equal(nextLink({ ...booked, tasks: [] }).props.href, "/operations/events/friday");
+  assert.equal(nextLink({ ...booked, event: null }).props.href, "/operations");
+});

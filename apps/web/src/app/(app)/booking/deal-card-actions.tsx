@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { dealWorkspaceLink, formatDealSummaryCopyText, type DealSummaryCopyInput } from "@/lib/booking-deal-copy";
+import { dealWorkspaceLink, formatDealSummaryCopyText } from "@/lib/booking-deal-copy";
+import type { BookingOpportunity } from "@/lib/types";
 
 type CopyState = { mode: "copied" | "manual"; text: string };
 
@@ -11,7 +12,7 @@ export function DealCardActions({
   artistId,
   canManage
 }: {
-  opportunity: DealSummaryCopyInput & { id: string; stage: string; approvals?: { id: string }[] | null };
+  opportunity: BookingOpportunity;
   artistId: string | null;
   canManage: boolean;
 }) {
@@ -20,7 +21,8 @@ export function DealCardActions({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   artistRef.current = artistId;
-  const next = dealWorkspaceLink(opportunity.stage);
+  const checklistLinksShow = opportunity.stage === "confirmed" && opportunity.event && opportunity.tasks?.length;
+  const next = checklistLinksShow ? null : dealWorkspaceLink(opportunity.stage, opportunity.event?.id);
 
   function clearCopyTimer() {
     if (copyTimer.current != null) {

@@ -1,10 +1,11 @@
-import { bookingStageLabel, describeBookingTarget, type OpsShowControlBooking } from "@storyboard/shared";
+import { bookingStageLabel, describeBookingTarget } from "@storyboard/shared";
 import { ArrowRight, CalendarDays } from "lucide-react";
+import type { BookingOpportunity } from "@/lib/types";
 import { formatBandLocalDate } from "@/lib/band-local-time";
 import { dealNextStep, dealWorkspaceLink } from "@/lib/booking-deal-copy";
 
-function bookingLink({ id, stage }: OpsShowControlBooking, canManage: boolean) {
-  const destination = canManage ? dealWorkspaceLink(stage) : null;
+function bookingLink({ id, stage, event }: BookingOpportunity, canManage: boolean) {
+  const destination = canManage ? dealWorkspaceLink(stage, event?.id) : null;
   if (destination) return destination;
   const key = encodeURIComponent(id);
   return {
@@ -14,7 +15,7 @@ function bookingLink({ id, stage }: OpsShowControlBooking, canManage: boolean) {
 }
 
 export function BookingStatus({ booking, canManage, placement }: {
-  booking: OpsShowControlBooking;
+  booking: BookingOpportunity;
   canManage: boolean;
   placement: "booking" | "shows" | "summary";
 }) {
