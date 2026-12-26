@@ -1,0 +1,133 @@
+import "reflect-metadata";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { OperationsService } = require("../dist/operations/operations.service.js");
+
+const aborted = Object.assign(new Error("TransactionWriteConflict"), {
+  name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" }
+});
+const existing = {
+  id: "show-1", artistId: "band", type: "gig", status: "confirmed", title: "Test show",
+  timezone: "America/Chicago", startsAt: new Date("2040-06-10T18:00:00Z"), endsAt: new Date("2040-06-10T21:00:00Z"),
+  setlistId: null, opportunityId: null, approvals: [], venue: null, contact: null, schedule: [], tasks: [], deals: [],
+  invoices: [], expenses: [], settlement: null, participants: [], setlist: null, project: null
+};
+const patch = { title: "Test show renamed", locationName: "The Hall" };
+
+function setup(failures) {
+  const commits = [];
+  let attempts = 0;
+  const client = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      attempts++;
+      // Every attempt reads the committed row; nothing from an aborted attempt survives.
+      const row = { ...existing };
+      const tx = {
+        audits: [], approvals: [],
+        // The driver's raw statement is where pg raises the conflict under Serializable.
+        $executeRawUnsafe: async () => { if (failures.length) throw failures.shift(); },
+        bandEvent: {
+          findFirst: async () => row,
+          update: async ({ data }) => {
+            await tx.$executeRawUnsafe('UPDATE "BandEvent" SET "title" = $1 WHERE "id" = $2');
+            Object.assign(row, data);
+            return { ...row };
+          }
+        }
+      };
+      const result = await work(tx);
+      commits.push(tx);
+      return result;
+    }
+  };
+  const service = new OperationsService({ client }, {
+    log: async (entry, tx) => tx.audits.push(entry)
+  }, {
+    createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
+  });
+  return { patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+}
+
+test("saving a show retries a proven pg serialization abort and saves it once", async () => {
+  const f = setup([aborted]);
+  const saved = await f.patch();
+  assert.equal(f.attempts(), 2);
+  assert.equal(f.commits.length, 1);
+  const [tx] = f.commits;
+  assert.equal(saved.id, "show-1");
+  assert.equal(saved.title, "Test show renamed");
+  assert.equal(saved.locationName, "The Hall");
+  assert.deepEqual(tx.audits.map((a) => [a.aggregateId, a.action]), [["show-1", "event.updated"]]);
+  assert.deepEqual(tx.approvals.map((a) => [a.eventId, a.actionType]), [["show-1", "calendar_hold_batch"]]);
+});
+
+test("saving a show stops at three aborts and asks the band to try again", async () => {
+  const f = setup([aborted, aborted, aborted]);
+  await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message));
+  assert.equal(f.attempts(), 3);
+  assert.equal(f.commits.length, 0);
+});
+
+test("saving a show never replays an uncertain commit", async () => {
+  for (const error of [
+    new Error("connection closed"), { code: "P2002" },
+    { name: "DriverAdapterError", cause: { originalCode: "08006", kind: "TransactionWriteConflict" } },
+    { name: "DriverAdapterError", cause: { originalCode: "40001", kind: "Unknown" } }
+  ]) {
+    const uncertain = setup([error]);
+    await assert.rejects(uncertain.patch(), (e) => e === error);
+    assert.equal(uncertain.attempts(), 1);
+    assert.equal(uncertain.commits.length, 0);
+  }
+});
+
+test("a save that loses the race waits, then lands beside the winner", async () => {
+  // Both saves take their snapshot before either commits, so pg aborts the second at COMMIT.
+  // The loser waits before it reads again, so its replay sees the winner's commit.
+  const row = { ...existing };
+  let version = 0;
+  let attempts = 0;
+  const commits = [];
+  const client = {
+    $transaction: async (work) => {
+      attempts++;
+      const seen = version;
+      const tx = {
+        audits: [], approvals: [],
+        bandEvent: {
+          findFirst: async () => ({ ...row }),
+          update: async ({ data }) => {
+            await new Promise((resolve) => setImmediate(resolve));
+            Object.assign(row, data);
+            return { ...row };
+          }
+        }
+      };
+      const result = await work(tx);
+      if (version !== seen) throw aborted;
+      version++;
+      commits.push(tx);
+      return result;
+    }
+  };
+  const service = new OperationsService({ client }, {
+    log: async (entry, tx) => tx.audits.push(entry)
+  }, {
+    createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
+  });
+  const [left, right] = await Promise.all([
+    service.patchEvent("band", "show-1", { title: "Left title" }, "Owner", "op"),
+    service.patchEvent("band", "show-1", { title: "Right title" }, "Owner", "op")
+  ]);
+  assert.equal(attempts, 3);
+  assert.equal(commits.length, 2);
+  assert.equal(left.id, "show-1");
+  assert.equal(right.id, "show-1");
+  assert.equal([left.title, right.title].sort().join("|"), "Left title|Right title");
+  assert.deepEqual(commits.map((tx) => tx.audits.map((a) => a.action)), [["event.updated"], ["event.updated"]]);
+  assert.deepEqual(commits.map((tx) => tx.approvals.length), [1, 1]);
+});
