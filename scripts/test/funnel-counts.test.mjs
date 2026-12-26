@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { URL, fileURLToPath } from "node:url";
 import { STATUS_TABLES, STEPS, TOTAL_LABELS, assertCountsOnly, buildSql, connectionEnv, formatRows, runCounts } from "../funnel-counts.mjs";
 
 const URL_UNDER_TEST = "postgresql://counter:s3cret@db.example:6543/storyboard_copy";

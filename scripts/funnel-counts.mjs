@@ -14,7 +14,8 @@
  * command can never count a different database than the one it names.
  */
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import process from "node:process";
+import { URL, fileURLToPath } from "node:url";
 
 /**
  * One row of the funnel. `table` is counted per band (distinct artistId) and
