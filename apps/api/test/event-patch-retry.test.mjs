@@ -1,10 +1,45 @@
-import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { compileFunction } from "node:vm";
 
 const require = createRequire(import.meta.url);
-const { OperationsService } = require("../dist/operations/operations.service.js");
+const OperationsService = loadOperationsService();
+
+function loadOperationsService() {
+  if (existsSync(new URL("../dist/operations/operations.service.js", import.meta.url))) {
+    require("reflect-metadata");
+    return require("../dist/operations/operations.service.js").OperationsService;
+  }
+
+  // A clean checkout has no Nest build or Prisma client. Run the source with
+  // the same transaction, Calendar and retry logic, without the Nest decorator.
+  function load(file, start, names, dependencies) {
+    const source = readFileSync(new URL(`../src/operations/${file}.ts`, import.meta.url), "utf8");
+    const index = source.indexOf(start);
+    assert.notEqual(index, -1, `Missing ${start} in ${file}.ts`);
+    const body = source.slice(index).replace(/^export /gm, "").replace(/^@Injectable\(\)/m, "");
+    const js = stripTypeScriptTypes(body, { mode: "transform" });
+    return compileFunction(`${js}\nreturn { ${names} };`, [], {
+      filename: `${file}.ts`, contextExtensions: [dependencies]
+    })();
+  }
+
+  const dates = load("member-unavailability", "export const dateOnly", "eventLocalDate", {
+    instantToDateTimeLocal: require("../../../packages/shared/src/zoned-date-time.ts").instantToDateTimeLocal
+  });
+  const logistics = load("event-logistics", "export const EVENT_LOGISTICS_POLICY_VERSION",
+    "EVENT_LOGISTICS_POLICY_VERSION, eventLogisticsCalendarInclude, planEventLogisticsApprovals, assessEventLogistics", { createHash });
+  const calendar = load("calendar-approval", "export async function queueShowCalendarApproval", "queueShowCalendarApproval", logistics);
+  return load("operations.service", "const dateFields", "OperationsService", {
+    ...dates, ...logistics, ...calendar,
+    ...require("../src/lib/aborted-serialization.ts"),
+    ...require("../src/operations/prepare-show-promotion.ts"),
+    ConflictException: class extends Error { getStatus() { return 409; } }
+  }).OperationsService;
+}
 
 const aborted = Object.assign(new Error("TransactionWriteConflict"), {
   name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" }
