@@ -36,7 +36,10 @@ export async function linkPitchForBooking(
     where: { artistId, id: linkedId },
     include: {
       _count: bookedPitchCount(artistId),
-      event: { where: { artistId }, select: { id: true, venueId: true, status: true, startsAt: true, timezone: true } }
+      event: { where: { artistId }, select: {
+        id: true, venueId: true, status: true, title: true, startsAt: true, timezone: true,
+        guaranteeMinor: true, currency: true, productionNotes: true
+      } }
     }
   }) : null;
   if (linkedId && !candidate) throw new NotFoundException("Booking opportunity not found");

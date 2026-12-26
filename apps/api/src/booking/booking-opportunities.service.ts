@@ -173,10 +173,34 @@ export class BookingOpportunitiesService {
     const eventId = await this.stageTransaction(async (tx) => {
       const { pitch, opportunityId, confirmed } = await linkPitchForBooking(tx, artistId, campaignId, recipientId, show);
       if (confirmed) {
-        if (confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone) {
-          throw new ConflictException("A confirmed show is already linked. Check its details in Shows.");
+        if (confirmed.startsAt?.toISOString() !== start.value || confirmed.timezone !== show.timezone ||
+            confirmed.title.trim() !== show.title) {
+          throw new ConflictException("A confirmed show is already linked. Check its title, time and timezone in Shows.");
         }
-        if (pitch.status === "booked") return confirmed.id;
+        const { feeMinor, notes } = show;
+        const currency = show.currency ?? confirmed.currency;
+        const addFee = feeMinor !== undefined && confirmed.guaranteeMinor === null;
+        if (!addFee && ((feeMinor !== undefined && confirmed.guaranteeMinor !== feeMinor) || confirmed.currency !== currency)) {
+          throw new ConflictException("The fee or currency differs from the confirmed show. Check the fee in Shows.");
+        }
+        // A confirmation can append a note to the hold's production notes. Recognize it on retries.
+        const priorNotes = confirmed.productionNotes;
+        const addNotes = notes && priorNotes !== notes && !priorNotes?.endsWith(`\n${notes}`);
+        if (pitch.status === "booked") {
+          if (addFee || addNotes) throw new ConflictException("This pitch is already booked. Update its fee or notes in Shows.");
+          return confirmed.id;
+        }
+        if (addFee || addNotes) await tx.bandEvent.update({
+          where: { artistId, id: confirmed.id },
+          data: {
+            ...(addFee && { guaranteeMinor: feeMinor, currency }),
+            ...(addNotes && { productionNotes: [priorNotes, notes].filter(Boolean).join("\n") })
+          }
+        });
+        if (feeMinor !== undefined) await tx.bookingOpportunity.update({
+          where: { artistId, id: opportunityId },
+          data: { proposedFeeMinor: feeMinor, proposedCurrency: currency }
+        });
       }
       const event = confirmed ?? (await this.bookedWithin(tx, artistId, opportunityId, {
         date: start.value, feeMinor: show.feeMinor, currency: show.currency, notes: show.notes,
