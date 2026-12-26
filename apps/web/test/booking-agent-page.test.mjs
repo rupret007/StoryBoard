@@ -151,7 +151,7 @@ test("a new band sees what to set up first; a ready band, other tabs and failed 
   assert.match(fresh, /href="\/example\/booking_profile"[^>]*>Step booking_profile<\/a> - Detail booking_profile\./);
   assert.match(fresh, /href="\/example\/venues".*href="\/example\/templates"/);
   assert.doesNotMatch(fresh, /Step press_kit/); // not something the agent needs
-  assert.match(fresh, /href="\/setup"[^>]*>See all Get started steps/);
+  assert.match(fresh, /href="\/setup\?goal=dates"[^>]*>See all Get started steps/);
   assert.match(fresh, /Disengage kill switch/); // controls are still there
   const partial = { ...newBandSetup, steps: newBandSetup.steps.map((item) => item.id === "venues" ? item : { ...item, done: true }) };
   const some = (await render("owner", shared.defaultBookingAgentSettings, {}, {}, partial)).html;

@@ -174,6 +174,11 @@ export function SocialClient({
   const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[]>([]);
   const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
 
+  // Get started links here. The form can arrive after the browser tries to follow the fragment.
+  useEffect(() => {
+    if (window.location.hash === "#social-composer") document.getElementById("social-composer")?.scrollIntoView({ block: "start" });
+  }, []);
+
   // This week's plan feeds the composer. Picking an item only fills the note.
   useEffect(() => {
     if (!artistId || !canManage) return;
@@ -396,7 +401,7 @@ export function SocialClient({
         </p>
       </SurfaceCard>
 
-      <SurfaceCard data-testid="social-composer">
+      <SurfaceCard id="social-composer" className="scroll-mt-20" data-testid="social-composer">
         <div className="flex items-center gap-2">
           <Megaphone className="h-4 w-4 text-[var(--accent)]" />
           <h3 className="text-base font-semibold">Drop media and a note</h3>

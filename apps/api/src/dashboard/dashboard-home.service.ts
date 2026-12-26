@@ -89,7 +89,7 @@ export class DashboardHomeService {
           const { bookingHealth, priorityActions } = await this.intelligence.getInsights(artistId, attention);
           return { bookingHealth, priorityActions };
         }),
-        role === ArtistMembershipRole.owner ? section(() => this.setup.get(artistId)) : null,
+        section(() => this.setup.get(artistId)),
         week,
         section(async () => ({
           ...await this.manager.today(artistId, now, operatorId, attention),

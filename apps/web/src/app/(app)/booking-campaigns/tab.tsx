@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PageHeader, SurfaceCard } from "@storyboard/ui";
-import { parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues, type OutreachWorkspace } from "@storyboard/shared";
+import { BOOKING_SETUP_HREF, parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues, type OutreachWorkspace } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { OutreachPlanner } from "./outreach-planner";
@@ -143,7 +143,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
           ? "Review the example and save a template for future drafts."
           : "Check replies and review pitch drafts. Nothing is sent automatically."}
         actions={firstRunPitch || firstRunTemplate
-          ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link>
+          ? <Link href={BOOKING_SETUP_HREF} className="sb-btn-secondary">Back to Get started</Link>
           : canManage && !loadError ? <a href="#new-campaign" className="sb-btn-secondary">New campaign draft</a> : null}
       />
       {showCampaignTools && artistId && (

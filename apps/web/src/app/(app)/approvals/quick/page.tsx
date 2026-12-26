@@ -1,4 +1,5 @@
 import { PageHeader } from "@storyboard/ui";
+import { ApprovalGmailBanner } from "@/components/approval-gmail-banner";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { ApprovalReplyChecks } from "../approval-reply-checks";
@@ -17,6 +18,7 @@ export default async function QuickApprovalsPage() {
   }
   return (
     <div className="space-y-6">
+      <ApprovalGmailBanner access={access} queue={queue} />
       <PageHeader title="Quick approvals" description="What is waiting on you, sized for a phone." />
       {access?.role === "viewer" ? <ViewerAccessNote /> : null}
       <QuickQueue

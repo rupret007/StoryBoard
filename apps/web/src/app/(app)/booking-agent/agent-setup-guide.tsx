@@ -1,4 +1,4 @@
-import type { SetupStatus, SetupStepId } from "@storyboard/shared";
+import { BOOKING_SETUP_HREF, type SetupStatus, type SetupStepId } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 
@@ -20,6 +20,6 @@ export function AgentSetupGuide({ status }: { status: SetupStatus | null }) {
         <Link href={step.href} className="underline inline-flex min-h-11 items-center">{step.title}</Link> - {step.detail}
       </li>)}
     </ul>
-    <p><Link href="/setup" className="underline inline-flex min-h-11 items-center">See all Get started steps</Link></p>
+    <p><Link href={BOOKING_SETUP_HREF} className="underline inline-flex min-h-11 items-center">See all Get started steps</Link></p>
   </SurfaceCard></div>;
 }

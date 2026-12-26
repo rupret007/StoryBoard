@@ -1,5 +1,5 @@
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { bookingAgentReasonLabel, defaultBookingAgentSettings, formatBookingOpenDate, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
+import { BOOKING_SETUP_HREF, bookingAgentReasonLabel, defaultBookingAgentSettings, formatBookingOpenDate, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { AgentSetupGuide } from "./agent-setup-guide";
@@ -81,7 +81,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
     const settings = await read<BookingAgentSettings>("settings");
     return <div className="max-w-2xl space-y-4">
       <PageHeader title="Booking preferences"
-        actions={<Link href="/setup" className="sb-btn-secondary">Back to Get started</Link>} />
+        actions={<Link href={BOOKING_SETUP_HREF} className="sb-btn-secondary">Back to Get started</Link>} />
       <BookingAgentClient key={access.artistId} {...access} settings={settings} optOuts={null} firstRun />
     </div>;
   }

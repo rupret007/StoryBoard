@@ -158,7 +158,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   assert.deepEqual(emptyPlan.steps.map(({ count }) => count), Array(10).fill(0));
   assert.equal(emptyPlan.steps.find(({ id }) => id === "draft").href, "/booking-campaigns#first-pitch-template");
   assert.equal(emptyPlan.nextStepId, null);
-  assert.equal(emptyPlan.firstRun.href, "/setup");
+  assert.equal(emptyPlan.firstRun.href, "/setup?goal=dates");
   assert.ok(reads.length > 0 && reads.every((artistId) => artistId === empty));
 });
 

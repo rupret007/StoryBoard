@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ApprovalReplyChecks } from "./approval-reply-checks";
 import { ApprovalsClient } from "./approvals-client";
 import { ViewerAccessNote } from "./viewer-access-note";
+import { ApprovalGmailBanner } from "@/components/approval-gmail-banner";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
 
@@ -30,6 +31,7 @@ export default async function ApprovalsPage({ searchParams }: {
 
   return (
     <div className="space-y-8">
+      <ApprovalGmailBanner access={access} queue={queue} />
       <PageHeader
         title="Approvals"
         description="Review requests, approve what should go ahead, and check the results."

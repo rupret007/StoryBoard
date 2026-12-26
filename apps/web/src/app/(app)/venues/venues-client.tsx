@@ -5,7 +5,7 @@ import { Building2, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { APP_NAV_LABELS, formatVenueGenres, isSafeHttpUrl, operatorActionErrorMessage, parseVenueGenres, type VenueResearch } from "@storyboard/shared";
+import { APP_NAV_LABELS, BOOKING_SETUP_HREF, formatVenueGenres, isSafeHttpUrl, operatorActionErrorMessage, parseVenueGenres, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueDoNotContact } from "./venue-do-not-contact";
@@ -311,7 +311,7 @@ export function VenuesClient({
             <button type="submit" disabled={busy} className="sb-btn-primary">
               Create venue
             </button>
-            {firstRun ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
+            {firstRun ? <Link href={BOOKING_SETUP_HREF} className="sb-btn-secondary">Back to Get started</Link> : null}
           </div>
         </form>
       </SurfaceCard>

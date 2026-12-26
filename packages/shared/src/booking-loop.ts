@@ -1,3 +1,5 @@
+import { BOOKING_SETUP_HREF } from "./setup-status";
+
 export const BOOKING_LOOP_FOLLOW_UP_DAYS = 7;
 export const BOOKING_LOOP_TARGET_LIMIT = 10;
 export const BOOKING_LOOP_ITEM_LIMIT = 5;
@@ -129,7 +131,7 @@ export function buildBookingLoop(input: {
     firstRun: nextStepId === null && !input.hasPitchTemplate
       ? {
           message: "Ready to start booking? Set up your booking profile, venues, and first pitch.",
-          href: "/setup"
+          href: BOOKING_SETUP_HREF
         }
       : null
   };

@@ -24,6 +24,11 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
     expect(result.ok(), await result.text()).toBe(true);
     return result.json();
   };
+  // A band with nothing started is asked what it wants first. The question goes once it has a show.
+  await page.goto("/");
+  const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
+  await expect(dismiss).toBeVisible();
+  expect((await dismiss.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const member = await post("/manager/members", { name: "Test Away Member" });
   const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const show = await post("/events", {
@@ -55,9 +60,7 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
   expect(third!.x).toBe(first!.x);
   expect(third!.y).toBeGreaterThan(first!.y);
 
-  const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
-  await expect(dismiss).toBeVisible();
-  expect((await dismiss.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(dismiss).toHaveCount(0);
   const quickLinks = page.getByRole("heading", { name: "Quick links" }).locator("..").getByRole("link");
   await expect(quickLinks).toHaveCount(4);
   const fullSummary = page.getByRole("link", { name: "Full summary", exact: true });
