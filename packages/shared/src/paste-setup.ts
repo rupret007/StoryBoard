@@ -1001,6 +1001,17 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       return;
     }
     if (date) {
+      if (open && !open.date && !ordered.leads.has(now)) {
+        const probe = newDraft();
+        // The place came first and its date is on the next line.
+        if (!readShowText(probe, rest)) {
+          open.date = date;
+          open.alone = true;
+          if (date.keep) open.notes.push(tidy(date.keep));
+          join(open, probe, line);
+          return;
+        }
+      }
       const current = startShow(line, date);
       const left = readShowText(current, rest);
       current.stacked = current.alone = !left;

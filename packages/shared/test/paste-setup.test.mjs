@@ -383,6 +383,7 @@ test("a date goes to its own place, whichever of the two is written first", () =
   }
   assert.deepEqual(days("The Pier House, Mobile, AL\nTBA\n\nFox Den, Reno, NV\nAug 14, 2027"), [[null, null, "The Pier House"], ["2027-08-14", null, "Fox Den"]]);
   assert.deepEqual(days(list("\n\n").replace(/^(?=Aug)/gm, "Date: ").replace(/^(?=\d)/gm, "Time: ")), three);
+  for (const first of ["", "Event: Spring Jam\n"]) assert.deepEqual(days(list("\n\n").replace(/^(.+?), (.+, [A-Z]{2})$/gm, `${first}Venue: $1\nCity: $2`)), three);
   // One date is missing in the middle.
   assert.deepEqual(days(list("\n").replace("August 14, 2027\n", "")), [three[0], [null, "21:00", "Fox Den"], three[2]]);
   assert.deepEqual(days(list("\n").replace("August 14, 2027\n", "").replace(/\n\d:00 PM/g, "")), [["2027-08-07", null, "The Pier House"], [null, null, "Fox Den"], ["2027-08-21", null, "Bar None"]]);
