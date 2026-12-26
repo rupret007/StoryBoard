@@ -404,7 +404,7 @@ function ShowItem({ show, review, timezone, row, already, onChange }: {
   const title = showTitle(review, show);
   const record = setupShowRecord({ day, time: show.time || null, notes: show.notes.trim() || null }, timezone);
   return (
-    <Item {...row} on={show.on} name={when} detail={<>{title === place ? null : <>{title}<br /></>}{place || "No venue"}</>}
+    <Item {...row} on={show.on} name={when} detail={<>{title === place || title === venue?.name.trim() ? null : <>{title}<br /></>}{place || "No venue"}</>}
       already={already ? "Already in your shows." : null} flags={[show.flags.date, show.flags.time, show.flags.venue]} source={show.source}
       off={show.leftOut ? `${show.leftOut} Not saved.` : undefined} restore={show.leftOut ? "Add it anyway" : undefined}
       note={record.ok && record.notes ? <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]">Notes: {record.notes}</p> : null}>

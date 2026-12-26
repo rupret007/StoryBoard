@@ -89,7 +89,7 @@ test("a band pastes a bio and show list, checks every fact and saves once", asyn
   expect(seen.filter(({ url, body: sent }) => /harborlights|something with dave/i.test(url + sent))).toEqual([]);
 
   await page.getByRole("link", { name: "See your shows" }).click();
-  await expect(page.locator("#upcoming-shows")).toContainText("Harbor Hall");
-  await expect(page.locator("main")).toContainText("Cedar Room");
+  await expect(page.locator("#upcoming-shows")).toBeInViewport();
+  for (const show of ["Harbor Hall", "The Blue Door", "Cedar Room"]) await expect(page.locator("main")).toContainText(show);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/paste-setup-shows.png" });
 });
