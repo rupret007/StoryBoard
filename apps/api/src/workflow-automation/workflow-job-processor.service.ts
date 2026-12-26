@@ -97,6 +97,8 @@ export class WorkflowJobProcessorService {
   /** Parent scans only select IDs. No band work or provider calls here. */
   async scanTargets(name: ScanName, now: Date): Promise<string[]> {
     const ids = await this.collectScanTargets(name, now);
+    // Match dispatch: pausing background work does not extend the deletion grace period.
+    if (name === "band.deletion.execute") return ids;
     const paused = await pausedJobArtistIds(this.prisma, ids);
     return paused.size ? ids.filter((artistId) => !paused.has(artistId)) : ids;
   }
