@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { showPromotionTaskKey } from "@storyboard/shared";
 import workMod from "../dist/manager-today/manager-today-show-work.js";
+import readinessMod from "../dist/operations/event-readiness.js";
 
 const { todayAdvanceCandidates, todayPromotionCandidates } = workMod;
+const { deterministicShowReadiness } = readinessMod;
 const now = new Date("2030-06-16T02:00:00Z");
 const venueZone = "America/Chicago";
 
@@ -48,4 +50,24 @@ test("promotion uses the venue's day boundary and skips reminders for past shows
     "/operations/events/show-a/promotion?step=day-of#day-of",
     "/operations/events/show-b/promotion?step=thank#thank"
   ]);
+});
+
+test("Today's step for a dated gig on a band with nobody recorded opens Band profile, not the show", () => {
+  const show = {
+    id: "show-empty", title: "Harbor Night", startsAt: new Date("2030-06-16T03:00:00Z"),
+    participants: [], tasks: [], deals: [], invoices: []
+  };
+  const nobody = deterministicShowReadiness(show, [], now);
+  const [candidate] = todayAdvanceCandidates([{ ...nobody, timezone: venueZone }], "UTC", now);
+  assert.equal(candidate.key, "advance_due:show-empty:no_active_lineup");
+  assert.equal(candidate.href, "/band#band-members");
+  assert.doesNotMatch(candidate.href, /\/operations/);
+  assert.match(candidate.detail, /Open Band profile and add each person who plays/);
+
+  // The same band after its people were all deactivated is told to reactivate, and still lands on Band profile.
+  const everyoneInactive = deterministicShowReadiness(show, [], now, 2);
+  const [reactivate] = todayAdvanceCandidates([{ ...everyoneInactive, timezone: venueZone }], "UTC", now);
+  assert.equal(reactivate.key, "advance_due:show-empty:lineup_all_inactive");
+  assert.equal(reactivate.href, "/band#band-members");
+  assert.match(reactivate.detail, /tap Reactivate/);
 });

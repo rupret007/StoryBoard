@@ -32,6 +32,7 @@ import {
   type ManagerRecommendationDraft
 } from "./manager-intelligence";
 import { calibrateManagerChatResult, deterministicManagerEvidenceHealth, managerEvidenceAreaForQuestion } from "./manager-evidence-health";
+import { managerQuestionNeedsRecordedLineupAnswer } from "./manager-lineup-guidance";
 import { MANAGER_PROMPT_VERSION, runManagerEvaluation } from "./manager-evaluation";
 import { MANAGER_PLAN_TEMPLATE_VERSION, buildManagerWeeklyPlan, managerPlanTemplate } from "./manager-plan";
 import { deterministicShowReadiness } from "../operations/event-readiness";
@@ -1229,6 +1230,7 @@ export class ManagerService {
       moneyRecord: { finalizedSettlementCount, unsettled },
       profile,
       members,
+      inactivePeople,
       goals,
       goalMeasurements,
       initiatives,
@@ -1283,6 +1285,7 @@ export class ManagerService {
       artist: facts.artist,
       profile: facts.profile ? { id: facts.profile.id, bandMode: facts.profile.bandMode, careerStage: facts.profile.careerStage, homeCity: facts.profile.homeCity, homeRegion: facts.profile.homeRegion, homeCountry: facts.profile.homeCountry, genres: facts.profile.genres, currentAssets: facts.profile.currentAssets, revenueSources: facts.profile.revenueSources, constraints: facts.profile.constraints, educationTopics: facts.profile.educationTopics, availabilityExpectations: facts.profile.availabilityExpectations, budgetToleranceMinor: facts.profile.budgetToleranceMinor, currency: facts.profile.currency, twelveMonthAmbition: facts.profile.twelveMonthAmbition, communicationCadence: facts.profile.communicationCadence, decisionStyle: facts.profile.decisionStyle, intakeCompletedAt: facts.profile.intakeCompletedAt } : null,
       members: facts.members.map((member) => ({ id: member.id, name: member.name, roles: member.roles, instruments: member.instruments })),
+      inactivePeople: facts.inactivePeople,
       goals: facts.goals,
       goalMeasurements: facts.goalMeasurements,
       initiatives: facts.initiatives,
@@ -1326,6 +1329,7 @@ export class ManagerService {
         ...event, approvals: (approvals ?? []).map((approval) => ({ ...approval, payload: undefined }))
       })),
       members: facts.members.map((member) => ({ id: member.id, name: member.name, roles: member.roles, instruments: member.instruments })),
+      inactivePeople: facts.inactivePeople,
       teamLoad: facts.teamLoad ? { ...facts.teamLoad, members: facts.teamLoad.members.map((member) => Object.fromEntries(Object.entries(member).filter(([key]) => key !== "availabilityNote"))) } : facts.teamLoad,
       memoryFacts,
       followThrough,
@@ -2483,7 +2487,7 @@ export class ManagerService {
     const workSequenceRoute = managerQuestionAsksAboutWorkSequence(input.message);
     const goalPathRoute = managerQuestionAsksAboutGoalPath(input.message);
     const planHealthRoute = managerQuestionAsksAboutPlanHealth(input.message);
-    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message);
+    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message) || managerQuestionNeedsRecordedLineupAnswer(input.message, facts);
     const followThroughRoute = managerQuestionAsksAboutFollowThrough(input.message);
     const continuityRoute = continuity.status !== "not_follow_up";
     const subjectRoute = subjectReference.status !== "not_requested";

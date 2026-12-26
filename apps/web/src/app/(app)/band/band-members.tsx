@@ -77,11 +77,12 @@ export function BandMembers({
   }
 
   return (
-    <SurfaceCard>
+    <SurfaceCard id="band-members" className="scroll-mt-24">
+      <BandMembersLanding />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Band members</h2>
         {artistId && members && !editing ? (
-          <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => openEditor("new")}>
+          <button id="band-members-add" type="button" className="sb-btn-primary" disabled={busy} onClick={() => openEditor("new")}>
             Add member
           </button>
         ) : null}
@@ -142,6 +143,19 @@ export function BandMembers({
       ) : null}
     </SurfaceCard>
   );
+}
+
+/**
+ * Opened from a lineup next step (Shows, Today): land on this card, with Add
+ * member in reach, instead of on the booking facts at the top of Band profile.
+ */
+function BandMembersLanding() {
+  useEffect(() => {
+    if (window.location.hash !== "#band-members") return;
+    document.getElementById("band-members")?.scrollIntoView({ block: "start" });
+    document.getElementById("band-members-add")?.focus({ preventScroll: true });
+  }, []);
+  return null;
 }
 
 function MemberForm({

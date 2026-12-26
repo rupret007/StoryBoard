@@ -59,7 +59,8 @@ test("a missing lineup sends the band to Band profile to add people", () => {
   const empty = shared.eventReadinessNextAction("event-a", [
     { code: "no_active_lineup", nextAction: "Open Band profile and add each person who plays. Then come back to Shows to record who is available." }
   ]);
-  assert.equal(empty?.href, "/band");
+  assert.equal(empty?.href, shared.BAND_MEMBERS_HREF);
+  assert.equal(shared.BAND_MEMBERS_HREF, "/band#band-members");
   assert.equal(empty?.tab, undefined);
   assert.doesNotMatch(empty?.nextAction ?? "", /lineup in Manager/i);
   assert.match(empty?.nextAction ?? "", /Band profile/);
@@ -69,7 +70,7 @@ test("an all-inactive lineup also opens Band profile and offers to reactivate", 
   const gap = shared.eventReadinessNextAction("event-a", [
     { code: "lineup_all_inactive", nextAction: "Open Band profile and tap Reactivate for each person who plays." }
   ]);
-  assert.equal(gap?.href, "/band");
+  assert.equal(gap?.href, shared.BAND_MEMBERS_HREF);
   assert.equal(shared.showControlActionLabel("lineup_all_inactive"), "Reactivate on Band profile");
 });
 

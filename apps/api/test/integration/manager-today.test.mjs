@@ -320,6 +320,12 @@ test("Today links to the missing advance, exact offer and due promotion step", a
     artistId, status: "proposed", title: "Example offer", expiresAt: new Date("2030-06-16T02:00:00Z")
   } });
   await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  // Nobody is recorded yet, so the advance step is the lineup gap and opens Band profile, not the show.
+  const lineupAdvance = (await ctx.today.candidates(artistId, now)).find(({ kind }) => kind === "advance_due");
+  assert.equal(lineupAdvance.key, `advance_due:${show.id}:no_active_lineup`);
+  assert.equal(lineupAdvance.href, "/band#band-members");
+  // Once someone plays in the band, the advance step is a show step again and opens the show.
+  await client.bandMember.create({ data: { artistId, name: "Example Player" } });
   const candidates = await ctx.today.candidates(artistId, now);
   const advance = candidates.find(({ kind }) => kind === "advance_due");
   assert.equal(advance.dueOn, "2030-06-15", "the show day is the venue's calendar day");

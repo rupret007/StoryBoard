@@ -2,6 +2,13 @@ import { NO_AUTO_PITCH_COPY } from "./operator-copy";
 
 export const OPS_NEXT_ACTION_POLICY_VERSION = "ops_next_action_v1" as const;
 
+/**
+ * Band profile, opened on the Band members card. That card is where Add member
+ * and Reactivate live, so a lineup step lands on the control instead of the
+ * booking facts at the top of the page.
+ */
+export const BAND_MEMBERS_HREF = "/band#band-members";
+
 export type OpsWorkspaceTab = "events" | "music" | "projects" | "deals";
 export type OpsWorkspaceFocus = "setlist" | "details" | "money";
 
@@ -127,7 +134,7 @@ export function eventReadinessNextAction(
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: top.code,
       nextAction: top.nextAction,
-      href: "/band"
+      href: BAND_MEMBERS_HREF
     };
   }
   return {

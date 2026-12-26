@@ -32,6 +32,7 @@ import { EVENT_LOGISTICS_POLICY_VERSION, type EventLogisticsAssessment, type Pre
 import { applyManagerResponseAdaptation, managerResponseAdaptationPolicy, type ManagerResponseAdaptationPolicy } from "./manager-response-quality";
 import { resolveManagerWriteClaim } from "./manager-write-claim";
 import type { ManagerFollowThrough } from "./manager-follow-through";
+import { managerLineupGuidance, managerQuestionAsksWhoIsAvailable } from "./manager-lineup-guidance";
 import { managerPilotQuestion, recordedPilotDesk } from "./manager-pilot-desk";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -106,6 +107,8 @@ export type ManagerFacts = {
     genres?: string[];
   } | null;
   members: { id: string; name: string; roles?: string[]; instruments?: string[] }[];
+  /** Recorded people who are deactivated. Only read when nobody is active, to tell "nobody recorded" from "everyone inactive". */
+  inactivePeople?: number;
   goals: { id: string; title: string; workstream: ManagerWorkstream; status: string; deadline: Date | null; currentValue: number | null; targetValue: number | null; targetUnit?: string | null; targetDirection?: ManagerGoalTargetDirection; measurementKind?: string; createdAt?: Date; updatedAt?: Date }[];
   goalMeasurements: ManagerGoalMeasurement[];
   initiatives: { id: string; goalId: string | null; title: string; status: string; dueAt: Date | null }[];
@@ -1494,6 +1497,10 @@ function deterministicManagerChatBase(
     const market = [profile?.homeCity, profile?.homeRegion, profile?.homeCountry].map((value) => value?.trim()).filter(Boolean).join(", ");
     const genres = profile?.genres?.map((genre) => genre.trim()).filter(Boolean).join(", ");
     const lineup = facts.members.slice(0, responsePolicy.itemLimit).map((member) => member.name).join(", ");
+    const lineupGap = managerLineupGuidance(facts);
+    const lineupLine = lineup
+      ? `Recorded lineup: ${lineup}${facts.members.length > responsePolicy.itemLimit ? " (partial list)" : ""}.`
+      : lineupGap ? `${lineupGap.reason} ${lineupGap.nextStep}` : "";
     const goals = facts.goals.filter((goal) => goal.status === "active" && goal.workstream === "live").slice(0, responsePolicy.itemLimit);
     const contacts = pack?.contacts.map((contact) => [contact.fullName, contact.email, contact.phone].filter(Boolean).join(" · "));
     const links = [pack?.pressKitUrl ? `Press kit: ${pack.pressKitUrl}` : null, pack?.liveVideoUrl ? `Live video: ${pack.liveVideoUrl}` : null].filter(Boolean);
@@ -1503,7 +1510,7 @@ function deterministicManagerChatBase(
         ...(pack?.market ? [`Venue market: ${pack.market}.`] : []),
         market ? `Home market: ${market}.` : "Add your home market in Manager → Band context.",
         genres ? `Genres: ${genres}.` : "Add your genres in Manager → Band context.",
-        lineup ? `Recorded lineup: ${lineup}${facts.members.length > responsePolicy.itemLimit ? " (partial list)" : ""}.` : "Add your lineup in Manager → Band context.",
+        lineupLine,
         ...(goals.length ? [`Active live goals: ${goals.map((goal) => goal.title).join(" · ")}`] : []),
         contacts?.length ? `Recorded venue contacts: ${contacts.join(" / ")}.` : "Add or confirm the venue's booking contact in CRM.",
         links.length ? links.join("\n") : "Add your press kit or live video to the Booking profile.",
@@ -1531,6 +1538,12 @@ function deterministicManagerChatBase(
       recommendation: recommendation?.proposedAction ? recommendation : null
     };
   }
+
+  // Nobody is active: an availability or lineup question is answered from Band
+  // profile, before any live-calendar, booking, or provider answer can send
+  // the bandleader to a Manager lineup instead.
+  const lineupGap = managerQuestionAsksWhoIsAvailable(question) ? managerLineupGuidance(facts) : null;
+  if (lineupGap) return { answer: `${lineupGap.reason} ${lineupGap.nextStep}`, citations: [], recommendation: null };
 
   const pilotDesk = recordedPilotDesk(facts, question, now);
   if (pilotDesk) return pilotDesk;
@@ -1935,6 +1948,8 @@ function deterministicManagerChatBase(
   }
 
   if (teamQuestion) {
+    const lineupGap = managerLineupGuidance(facts);
+    if (lineupGap) return { answer: `${lineupGap.reason} ${lineupGap.nextStep}`, citations: [], recommendation: null };
     const conflicts = facts.events.filter((event) => event.participants.some((participant) => participant.response === "unavailable"));
     return {
       answer: `${facts.members.length ? `The active lineup is ${facts.members.map((member) => member.name).join(", ")}.` : "No active band members are recorded yet."} ${conflicts.length ? `${conflicts.length} upcoming event${conflicts.length === 1 ? " has" : "s have"} a recorded availability conflict.` : "I do not see a recorded unavailable response on an upcoming event."}\n\n${facts.members.length ? "For a reliable answer on any specific date, make sure every member has a response on that event." : "Add the lineup before using BandDuder for availability decisions."}`,

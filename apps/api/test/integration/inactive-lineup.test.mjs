@@ -7,6 +7,7 @@ import prismaMod from "../../dist/lib/prisma.js";
 import auditMod from "../../dist/audit/audit.service.js";
 import operationsMod from "../../dist/operations/operations.service.js";
 import askMod from "../../dist/manager/ask-storyboard.service.js";
+import managerMod from "../../dist/manager/manager.service.js";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
@@ -68,4 +69,106 @@ test("a band whose recorded people are all inactive is told to reactivate them, 
   await client.bandMember.updateMany({ where: { artistId: artist.id, name: "Alex Player" }, data: { active: true } });
   const back = await operations.eventReadiness(artist.id, event.id, now);
   assert.equal(back.gaps.find((row) => row.category === "people")?.code, "availability_unresolved");
+});
+
+test("Manager tells a band whose recorded people are all inactive to reactivate them on Band profile", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const prisma = { client };
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `inactive-lineup-manager-${suffix}` } });
+  const actor = await client.operator.create({ data: { email: `inactive-lineup-manager-${suffix}@example.test` } });
+  t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: artist.id } });
+    await client.artist.delete({ where: { id: artist.id } });
+    await client.operator.delete({ where: { id: actor.id } });
+    await client.$disconnect();
+  });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: actor.id, role: "owner" } });
+  // Manager AI is on, so these answers have to come from records because the question is routed there.
+  await client.managerSettings.create({ data: { artistId: artist.id, aiEnabled: true, timezone: "America/Chicago" } });
+  await client.bandMember.create({ data: { artistId: artist.id, name: "Alex Player", active: true } });
+  await client.bandMember.create({ data: { artistId: artist.id, name: "Sam Player", active: true } });
+  await client.bandEvent.create({
+    data: {
+      artistId: artist.id, type: "gig", status: "confirmed", title: "Harbor Night",
+      startsAt: new Date("2031-04-12T01:00:00.000Z"), timezone: "America/Chicago", currency: "USD"
+    }
+  });
+  await client.bookingOpportunity.create({ data: { artistId: artist.id, title: "Harbor Hall", stage: "hold" } });
+  const audit = new auditMod.AuditService(prisma);
+  const manager = new managerMod.ManagerService(prisma, audit, {
+    get: (key) => key === "OPENAI_ENABLED" ? true : undefined,
+    getOrThrow: () => { throw new Error("No provider permitted in this test"); }
+  });
+  const ask = (question) => manager.chat(artist.id, { message: question }, actor.email, actor.id, true);
+
+  const before = (await ask("Who is in the lineup?")).message.content;
+  assert.match(before, /Alex Player/);
+  assert.match(before, /Sam Player/);
+
+  // Every recorded person is deactivated.
+  await client.bandMember.updateMany({ where: { artistId: artist.id }, data: { active: false } });
+
+  for (const question of ["Who is available?", "Who is in the lineup?", "Package Harbor Hall"]) {
+    const answer = (await ask(question)).message.content;
+    assert.match(answer, /inactive/i, question);
+    assert.match(answer, /Open Band profile and tap Reactivate for each person who plays/, question);
+    assert.doesNotMatch(answer, /add (?:the|your) lineup|add performers|add the real performers|add each person who plays|no active lineup is recorded/i, question);
+    const run = await client.managerRun.findFirst({ where: { artistId: artist.id }, orderBy: { createdAt: "desc" } });
+    assert.equal(run.trace.recordedDesk.providerBypassed, true, question);
+    assert.equal(run.trace.providerContext.attempted, false, question);
+  }
+
+  // A question about a venue contact and its dates is not a question about who plays,
+  // so it is not answered with the lineup gap and never bypasses the provider.
+  const venueAnswer = (await ask("Who is the contact at Harbor Hall, and which dates are available?")).message.content;
+  assert.doesNotMatch(venueAnswer, /Open Band profile/);
+  const venueRun = await client.managerRun.findFirst({ where: { artistId: artist.id }, orderBy: { createdAt: "desc" } });
+  assert.equal(venueRun.trace.recordedDesk.providerBypassed, false);
+});
+
+test("Manager still reaches the provider for an availability question when people are active", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const prisma = { client };
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `active-lineup-manager-${suffix}` } });
+  const actor = await client.operator.create({ data: { email: `active-lineup-manager-${suffix}@example.test` } });
+  t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId: artist.id } });
+    await client.artist.delete({ where: { id: artist.id } });
+    await client.operator.delete({ where: { id: actor.id } });
+    await client.$disconnect();
+  });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: actor.id, role: "owner" } });
+  // Manager AI is on, and the provider can read each recorded response for the show.
+  await client.managerSettings.create({ data: { artistId: artist.id, aiEnabled: true, timezone: "America/Chicago" } });
+  const alex = await client.bandMember.create({ data: { artistId: artist.id, name: "Alex Player", active: true } });
+  const sam = await client.bandMember.create({ data: { artistId: artist.id, name: "Sam Player", active: true } });
+  const show = await client.bandEvent.create({
+    data: {
+      artistId: artist.id, type: "gig", status: "confirmed", title: "Harbor Night",
+      startsAt: new Date("2031-04-12T01:00:00.000Z"), timezone: "America/Chicago", currency: "USD"
+    }
+  });
+  await client.eventParticipant.create({ data: { eventId: show.id, bandMemberId: alex.id, response: "available" } });
+  await client.eventParticipant.create({ data: { eventId: show.id, bandMemberId: sam.id, response: "tentative" } });
+  const audit = new auditMod.AuditService(prisma);
+  const manager = new managerMod.ManagerService(prisma, audit, {
+    get: (key) => key === "OPENAI_ENABLED" ? true : undefined,
+    getOrThrow: () => { throw new Error("No provider permitted in this test"); }
+  });
+  const ask = (question) => manager.chat(artist.id, { message: question }, actor.email, actor.id, true);
+  const lastRun = () => client.managerRun.findFirst({ where: { artistId: artist.id }, orderBy: { createdAt: "desc" } });
+
+  // With no show named, nothing routes the question to records: the provider is asked.
+  const open = (await ask("Who is available?")).message.content;
+  assert.doesNotMatch(open, /Open Band profile/);
+  const run = await lastRun();
+  assert.equal(run.trace.recordedDesk.providerBypassed, false);
+  assert.equal(run.trace.providerContext.attempted, true);
+
+  // Naming the show is answered by the existing show-subject route, not by the recorded desk.
+  const named = (await ask("Who is available for Harbor Night?")).message.content;
+  assert.doesNotMatch(named, /Open Band profile/);
+  assert.equal((await lastRun()).trace.recordedDesk.providerBypassed, false);
 });

@@ -158,7 +158,7 @@ test("recorded Manager answers stay with the active band's profile, lineup, goal
   const noData = { ...empty, artist: { id: "empty-band", name: "" } };
   const recordedTarget = { ...noData, opportunities: [{ id: "op", title: "Example Hall", stage: "target", targetDate: null }] };
   for (const [facts, question, wording] of [
-    [recordedTarget, "Package Example Hall", /your band[\s\S]*add your home market[\s\S]*add your genres[\s\S]*add your lineup/i],
+    [recordedTarget, "Package Example Hall", /your band[\s\S]*add your home market[\s\S]*add your genres[\s\S]*add each person who plays/i],
     [noData, "Package Example Hall", /name a single recorded booking opportunity or venue/i],
     [noData, "What songs are recorded?", /no songs or setlists are recorded for your band/i],
     [noData, "What is Example Performer waiting on?", /no matching active performer is recorded/i],
