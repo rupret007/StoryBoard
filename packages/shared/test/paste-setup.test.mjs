@@ -402,6 +402,49 @@ test("a date goes to its own place, whichever of the two is written first", () =
   assert.deepEqual(days("April 2027\n9 - Lantern, 9 Elm Street, Edmond, OK - 7:30pm"), [["2027-04-09", "19:30", "Lantern"]]);
 });
 
+test("an extra line or a missing date never moves a date to another place", () => {
+  const read = (text) => { const found = parse(text); return found.shows.map((show) => { const venue = found.venues[show.venue]; return [show.day, show.time, venue?.name ?? null, venue?.city ?? null]; }); };
+  const which = (show) => /which place/.test(show.flags.date ?? "");
+  const harbor = ["2027-03-13", "20:00", "Harbor Hall", "Tulsa"], cedar = ["2027-03-20", "21:00", "Cedar Room", "Norman"];
+  const two = "Upcoming shows\nHarbor Hall, Tulsa, OK\nMarch 13, 2027 8pm\nCedar Room, Norman, OK\nMarch 20, 2027 9pm";
+  for (const end of ["", "\nMore dates coming soon!", "\nMore dates TBA", "\nTour dates coming soon", "\n\nNew shows to be announced"]) assert.deepEqual(read(two + end), [harbor, cedar], end);
+  for (const [at, title] of [[/8pm/, "8pm - Album release"], [/9pm/, "9pm - Album release"]]) {
+    const text = two.replace(at, title);
+    assert.deepEqual(read(text), [harbor, cedar], text);
+    assert.deepEqual(parse(text).shows.map((show) => show.title).filter(Boolean), ["Album release"]);
+  }
+  assert.deepEqual(read(two.replace("8pm", "8pm - Spring Jam").replace("9pm", "9pm - Album release")), [harbor, cedar]);
+  assert.deepEqual(read("March 13, 2027 8pm - Spring Jam\nHarbor Hall, Tulsa, OK\nMarch 20, 2027 9pm\nCedar Room, Norman, OK"), [harbor, cedar]);
+  // Only one date is known.
+  const one = "Upcoming shows\nHarbor Hall, Tulsa, OK\nMarch 13, 2027 8pm\nCedar Room, Norman, OK";
+  for (const end of ["", "\nTBA"]) {
+    assert.deepEqual(read(one + end), [harbor, [null, null, "Cedar Room", "Norman"]], end);
+    assert.equal(parse(one + end).shows[1].flags.date, "No date on your list, so it is blank.");
+    assert.equal(which(parse(one + end).shows[0]), !end);
+  }
+  assert.deepEqual(read("Harbor Hall, Tulsa, OK\nMarch 13, 2027 8pm\nCedar Room, Norman, OK\nTBA\nThe Blue Door, Edmond, OK\nTBA"), [harbor, [null, null, "Cedar Room", "Norman"], [null, null, "The Blue Door", "Edmond"]]);
+  // The first date is missing and each place takes several lines.
+  for (const [first, then] of [["Tulsa, OK", "Norman, OK"], ["Tulsa, OK", "Tulsa, OK"], ["12 Main Street, Tulsa, OK", "4 Oak Ave, Norman, OK"]]) {
+    const text = `Harbor Hall\n${first}\n8pm\nMarch 20, 2027\nCedar Room\n${then}\n9pm`;
+    assert.ok(parse(text).shows.every((show) => !show.day || which(show)), text);
+    assert.deepEqual(read(`TBA\n${text}`).map(([day, , name]) => [day, name]), [[null, "Harbor Hall"], ["2027-03-20", "Cedar Room"]], text);
+    assert.ok(!parse(`TBA\n${text}`).shows.some(which), text);
+  }
+  // The street stands below the date, the venue above it.
+  const street = ["Harbor Hall\nMarch 13, 2027\n12 Main Street, Tulsa, OK\n8pm", "Cedar Room\nMarch 20, 2027\n4 Oak Ave, Norman, OK\n9pm"];
+  assert.deepEqual(read(`Upcoming shows\n${street[0]}`), [harbor]);
+  for (const gap of ["\n", "\n\n"]) for (const cut of [", ", "\n"]) {
+    const text = street.join(gap).replace(/(Street|Ave), /g, `$1${cut}`);
+    assert.deepEqual(read(text), [harbor, cedar], text);
+    assert.ok(parse(text).shows.every((show) => !show.flags.date), text);
+  }
+  // A list that changes its style halfway says so.
+  const mixed = parse("Harbor Hall, Tulsa, OK\nMarch 13, 2027 8pm\nMarch 20, 2027 9pm - Cedar Room, Norman, OK").shows;
+  assert.deepEqual(mixed.map((show) => show.day), ["2027-03-13", "2027-03-20"]);
+  assert.ok(which(mixed[0]) && !which(mixed[1]));
+  assert.deepEqual(read("March 2027\nSat 13\nHarbor Hall\n12 Market Square, Tulsa, OK\n8pm"), [harbor]);
+});
+
 test("the same shows are read the same way in every usual layout", () => {
   const sets = [
     [["2027-03-13", "20:00", "Harbor Hall", "Tulsa", "8pm", "12 Main Street", "Saturday"], ["2027-03-20", "21:00", "Cedar Room", "Norman", "9pm", "4 Oak Ave", "Saturday"], ["2027-04-09", "19:30", "The Blue Door", "Edmond", "7:30pm", "1200 Elm Street", "Friday"]],

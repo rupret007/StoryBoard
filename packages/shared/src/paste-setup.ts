@@ -10,6 +10,8 @@ export const PASTE_MAX_CHARS = 20_000;
 export const PASTE_MAX_SHOWS = 100;
 export const PASTE_MAX_PEOPLE = 20;
 
+export const PASTE_WHICH_PLACE = "We could not tell which place this date belongs to. Check it.";
+
 export type PastedFactKey =
   | "bookingPitch" | "homeCity" | "homeRegion" | "genres" | "typicalDraw"
   | "setLengthMinutes" | "targetCapacity" | "pressKitUrl" | "liveVideoUrl";
@@ -192,6 +194,9 @@ const RE_MONTH_YEAR = new RegExp(`^(${MONTH})\\b\\.?,?\\s*((?:19|20)\\d\\d)\\b`,
 const RE_WEEKDAY_ONLY = new RegExp(`^(?:(every)\\s+)?(${WEEKDAY}s?)\\b\\.?(?=\\s*[,:|]|\\s+${DASH}\\s)`, "i");
 const RE_EVERY = new RegExp(`^every\\s+(?:other\\s+)?${WEEKDAY}s?\\b`, "i");
 const RE_TRAILING_DAY = new RegExp(`^\\s*[,(]?\\s*(${WEEKDAY})\\b\\.?\\)?`, "i");
+/** "More dates coming soon" says nothing about one show. */
+const RE_MORE_SHOWS = /^(?:more|new|additional|other|all)\b.*\b(?:dates?|shows?)\b|^(?:\S+\s+){0,3}dates\b/i;
+const RE_TBA = /^(?:tba|tbd|tbc)$/i;
 const RE_NO_DATE = /\b(?:date|dates|day)\s*(?:is\s*)?(?:tba|tbd|tbc|to be (?:announced|confirmed|determined)|coming soon|unknown|\?+)|^(?:tba|tbd|tbc|to be (?:announced|confirmed|determined))\b/i;
 /** A second day right after the first: "14-16", "14 & 15", "14 to Apr 2". A clock time is not a second day. */
 const RE_RANGE_TAIL = new RegExp(
@@ -791,7 +796,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     endShow();
     draft = newDraft();
     draft.lines.push(line);
-    if (date && ordered.unsure.has(now)) date = { ...date, flag: [date.flag, "We could not tell which place this date belongs to. Check it."].filter(Boolean).join(" ") };
+    if (date && ordered.unsure.has(now)) date = { ...date, flag: [date.flag, PASTE_WHICH_PLACE].filter(Boolean).join(" ") };
     draft.date = date;
     if (date?.keep) draft.notes.push(tidy(date.keep));
     return draft;
@@ -973,6 +978,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (RE_CLOCK_LINE.test(text) && open && !open.time) return true;
     const place = cityAndState(text, townSet);
     if (RE_ADDRESS.test(text) || place && RE_ADDRESS.test(place.before)) return true;
+    if (ctx.weekdays && place?.city && open?.place.venue && !open.place.city) return true;
     if (VENUE_WORD.test(text)) return false;
     if (ctx.weekdays) return true;
     // "13 Harbor Hall" and then "12 Elm, Tulsa, OK": days do not run backwards, so this is where Harbor Hall is.
@@ -991,8 +997,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     const open = draft;
     const read = readDate(text, ctx, !isDetail(text, open));
     if (read && ctx.month && RE_STARTS_WEEKDAY.test(text)) ctx.weekdays = true;
-    // "More dates coming soon" says nothing about one show.
-    const date = read && (read.day || read.monthDay || read.keep || !/^(?:more|new|additional|other|all)\b/i.test(text)) ? read : null;
+    if (open && RE_TBA.test(text)) { open.lines.push(line); return; }
+    const date = read && (read.day || read.monthDay || read.keep || !RE_MORE_SHOWS.test(text)) ? read : null;
     const rest = date ? cutOut(text, date) : text;
     if (date ? datedSentence(rest) : isProse(text)) {
       if (!date && !bio.length && wordCount(text) >= 20) { endShow(); addBio(text); } else unused(line, PASTE_REASONS.unclear);
@@ -1012,11 +1018,13 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       }
       const current = startShow(line, date);
       const left = readShowText(current, rest);
-      current.stacked = current.alone = !left;
-      addPlace(current, left, townSet);
+      const titled = ordered.titled.has(now);
+      current.stacked = current.alone = !left || titled;
+      if (titled) current.place.title = tidy(left.replace(/^[\s|,]+|[\s|,]+$/g, "")) || null;
+      else addPlace(current, left, townSet);
       return;
     }
-    if (/^(?:more|new|additional|other|all)\b.*\b(?:dates?|shows?)\b/i.test(text)) { unused(line, PASTE_REASONS.unclear); return; }
+    if (RE_MORE_SHOWS.test(text)) { unused(line, PASTE_REASONS.unclear); return; }
     if (NOISE.test(text)) { unused(line, PASTE_REASONS.button); return; }
     const probe = newDraft();
     const left = readShowText(probe, text);
@@ -1046,7 +1054,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         else { open.place.title = before; open.place.venue = null; addPlace(open, left, townSet); }
         return;
       }
-      if (!left || !open.place.city && townLine || !open.place.venue && !open.place.title) {
+      if (!left || !open.place.city && townLine || !open.place.venue && (!open.place.title || open.stacked)) {
         join(open, probe, line);
         addPlace(open, left, townSet);
         return;
@@ -1088,10 +1096,10 @@ function joinSplitDates(lines: string[]) {
   return out;
 }
 
-/** `unsure`: the list can be read both ways. `leads`: the place of this date follows it. Both by line. */
-type Ordered = { lines: string[]; unsure: Set<number>; leads: Set<number> };
-/** What a line of a list is, before it is known which show it belongs to. A wall ends the list. */
-type LineKind = "gap" | "date" | "detail" | "text" | "mixed" | "wall";
+/** By line. `unsure`: the list can be read both ways. `leads`: the place of this date follows it. `titled`: an event, not a place, stands beside the date. */
+type Ordered = { lines: string[]; unsure: Set<number>; leads: Set<number>; titled: Set<number> };
+/** What a line of a list is, before it is known which show it belongs to. "whole" has a date and more. A wall ends the list. */
+type LineKind = "gap" | "date" | "detail" | "text" | "whole" | "label" | "wall";
 
 /** Line by line, a date below its place looks like the next show. So each date first moves to the top of its show. */
 function datesFirst(lines: string[], start: DateContext, towns: Set<string>, bandName?: string): Ordered {
@@ -1101,7 +1109,8 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     const left = details(texts[at]!);
     const place = cityAndState(left, towns);
     const town = place ? !place.before : towns.has(townKey(left));
-    return { full: Boolean(place?.before && place.city), town, street: Boolean(place && STREET.test(place.before)), city: townKey(place?.city ?? left), any: Boolean(place) || town || VENUE_WORD.test(left) };
+    const street = place ? STREET.test(place.before) : RE_ADDRESS.test(left);
+    return { full: Boolean(place?.before && place.city), town, street, city: townKey(place?.city ?? left), any: Boolean(place) || town || VENUE_WORD.test(left) };
   };
   let month: number | null = null;
   const kinds: LineKind[] = [];
@@ -1122,14 +1131,17 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     if (label) {
       const labelled = label.kind === "date" ? dateIn(label.value) : null;
       if (labelled && !details(cutOut(label.value, labelled))) kinds.push("date");
-      else kinds.push(["time", "doors", "extra"].includes(label.kind) ? "detail" : ["date", "venue", "event", "city", "location"].includes(label.kind) ? "mixed" : "wall");
+      else kinds.push(["time", "doors", "extra"].includes(label.kind) ? "detail" : ["date", "venue", "event", "city", "location"].includes(label.kind) ? "label" : "wall");
       continue;
     }
     if (linksIn(text).length && wordCount(text) < 3) { kinds.push("detail"); continue; }
-    // "TBA" alone stands for the date only where its block has no other date.
+    // "TBA" alone stands for the date only where its block has no other date, or below a place that is complete.
     const datedNear = (step: number) => { for (let i = at + step; lines[i]; i += step) if (dateIn(texts[i]!)) return true; return false; };
-    const date = /^(?:tba|tbd|tbc)$/i.test(text) && (datedNear(-1) || datedNear(1)) ? null : dateIn(text);
-    if (date) kinds.push(details(cutOut(text, date)) ? datedSentence(cutOut(text, date)) || isProse(text) ? "wall" : "mixed" : "date");
+    const tba = RE_TBA.test(text) && (datedNear(-1) || datedNear(1));
+    if (tba && kinds[at - 1] === "text" && (names(at - 1).full || names(at - 1).town)) { kinds.push("detail"); continue; }
+    const date = tba ? null : dateIn(text);
+    if (RE_MORE_SHOWS.test(text) && !(date?.day || date?.monthDay || date?.keep)) { kinds.push("wall"); continue; }
+    if (date) kinds.push(details(cutOut(text, date)) ? datedSentence(cutOut(text, date)) || isProse(text) ? "wall" : "whole" : "date");
     else kinds.push(isProse(text) ? "wall" : details(text) ? "text" : "detail");
   }
 
@@ -1140,10 +1152,27 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     order.splice(order.indexOf(from), 1);
     order.splice(order.indexOf(before), 0, from);
   };
+  /** "April 9, 2027 - Album release": what stands beside the date is not where it is. */
+  const eventOnly = (at: number) => {
+    const date = dateIn(texts[at]!);
+    if (!date?.day && !date?.monthDay || placeIn(cutOut(texts[at]!, date))) return false;
+    const next = kinds[at + 1] === "detail" ? at + 2 : at + 1;
+    return kinds[next] !== "text" || !names(next).town && !names(next).street;
+  };
+  const placeIn = (text: string) => { const left = details(text); return Boolean(cityAndState(left, towns)) || towns.has(townKey(tidy(left))) || VENUE_WORD.test(left); };
   /** One group: a block between blank lines, or the whole list when blank lines do not separate shows. */
-  const arrange = (group: number[], near: number[]) => {
-    const dates = group.filter((at) => kinds[at] === "date");
-    if (!dates.length || group.some((at) => kinds[at] === "mixed")) return;
+  const arrange = (group: number[], near: number[], changes = false) => {
+    if (group.some((at) => kinds[at] === "label")) return;
+    // A line with its own date and place is a show by itself. A list that changes its style there is not certain.
+    const cut = group.findIndex((at) => kinds[at] === "whole" && !eventOnly(at));
+    if (cut >= 0) {
+      const rest = group.slice(cut + 1);
+      while (rest.length && (names(rest[0]!).town || names(rest[0]!).street || kinds[rest[0]!] === "detail")) rest.shift();
+      for (const part of [group.slice(0, cut), rest]) arrange(part, part, true);
+      return;
+    }
+    const dates = group.filter((at) => kinds[at] === "date" || kinds[at] === "whole");
+    if (!dates.length) return;
     const between = (from: number | undefined, to: number | undefined) => group.filter((at) => kinds[at] === "text" && (from === undefined || at > from) && (to === undefined || at < to));
     /** The lines above a date that belong to it, not to a show without a date before it. */
     const own = (run: number[]) => {
@@ -1158,14 +1187,15 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     const above = between(undefined, dates[0]);
     const below = between(dates.at(-1), undefined);
     if (!above.length) return;
+    if (changes) for (const at of dates) unsure.add(at);
     const first = own(size ? above.slice(-size) : above.filter((at) => near.includes(at)).slice(-4));
     const aboveNames = first.some((at) => names(at).any);
     const belowNames = below.some((at) => names(at).any);
     // Venue, date, town: the date stands inside its show.
     const step = dates.length > 1 ? between(dates[0], dates[1]).length : 0;
     const over = step - below.length;
-    if (below.length && above.length && over > 0 && dates.every((date, index) => { const next = between(date, dates[index + 1]); return next.length > 0 && names(next[0]!).town; }) &&
-      below.every((at) => names(at).town)) {
+    if (below.length && above.length && over > 0 && dates.every((date, index) => { const next = between(date, dates[index + 1]); return next.length > 0 && (names(next[0]!).town || names(next[0]!).street); }) &&
+      below.every((at) => names(at).town || names(at).street)) {
       const even = over <= above.length && dates.every((date, index) => between(date, dates[index + 1]).length === (index === dates.length - 1 ? below.length : step));
       // Uneven groups: a show in between has no date of its own.
       if (!even) for (const at of dates) unsure.add(at);
@@ -1174,7 +1204,19 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     }
     let placeFirst = aboveNames;
     let clear = true;
-    if (dates.length === 1) placeFirst = !below.length || !below.some((at) => names(at).full) && (aboveNames || !below.some((at) => VENUE_WORD.test(texts[at]!)));
+    if (dates.length === 1) {
+      const towns = [...above, ...below].filter((at) => names(at).town || names(at).full);
+      // "Harbor Hall, Tulsa" and then "12 Main Street, Tulsa" are one place.
+      const places = towns.filter((at, index) => !index || names(at).full && !names(at).street || names(at).city !== names(towns[index - 1]!).city || at > dates[0]! && towns[index - 1]! < dates[0]!);
+      const tba = (from: number, to: number) => group.some((at) => at > from && at < to && RE_TBA.test(texts[at]!));
+      placeFirst = !below.length || (aboveNames || !below.some((at) => VENUE_WORD.test(texts[at]!))) && !below.some((at) => names(at).full && !names(at).street);
+      if (places.length > 1) {
+        // Two places and one date. A "TBA" shows on which side of its place a date stands.
+        const top = tba(-1, places[0]!), end = tba(places.at(-1)!, Infinity);
+        placeFirst = !top && first.some((at) => names(at).full || names(at).town);
+        clear = top || end && placeFirst;
+      } else clear = !below.length || !aboveNames || placeFirst || !below.some((at) => names(at).full);
+    }
     else if (!below.length) { placeFirst = true; clear = aboveNames || !between(dates[0], dates[1]).some((at) => names(at).any); }
     else if (aboveNames === belowNames) { placeFirst = first.length === size && below.length !== size; clear = false; }
     // A town right below the date may end a place that began above it.
@@ -1202,6 +1244,10 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
   const where = (test: (at: number, index: number) => boolean) => new Set(order.flatMap((at, index) => test(at, index) ? [index] : []));
   return {
     lines: order.map((at) => lines[at]!), unsure: where((at) => unsure.has(at)),
+    titled: where((at, index) => {
+      const next = order.slice(index + 1).find((later) => kinds[later] !== "detail");
+      return kinds[at] === "whole" && next !== undefined && kinds[next] === "text" && names(next).full && !names(next).street && eventOnly(at);
+    }),
     leads: where((at, index) => kinds[at] === "date" && kinds[order.slice(index + 1).find((next) => !["gap", "detail"].includes(kinds[next]!)) ?? -1] === "text")
   };
 }

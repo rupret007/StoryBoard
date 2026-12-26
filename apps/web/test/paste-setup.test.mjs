@@ -185,6 +185,15 @@ test("the buttons that fill many shows leave the ones the band already has alone
   assert.deepEqual(page.requests[0][3].shows.map(({ title, time }) => [title, time]), [["Cedar Room", "20:00"], ["The Blue Door", "20:00"]]);
 });
 
+test("filling in the year keeps the warning that a date may belong to another place", () => {
+  const page = screen({ answer: () => saved });
+  page.paste("Shows\nHarbor Hall, Tulsa, OK\nMar 14\nCedar Room, Norman, OK");
+  assert.match(page.html(), /which place this date belongs to/);
+  page.button(/^Use the next upcoming dates/).props.onClick();
+  assert.match(page.html(), /Check the year/);
+  assert.match(page.html(), /which place this date belongs to/);
+});
+
 test("a change by someone else reloads the list and saves nothing", async () => {
   const page = screen({ answer: (request) => {
     if (request.method === "POST") throw new ApiHttpError(409);
