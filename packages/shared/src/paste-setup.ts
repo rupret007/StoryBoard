@@ -119,7 +119,6 @@ const MAX_LINE = 600;
 const pad = (value: number) => String(value).padStart(2, "0");
 const has = (pattern: RegExp, text: string) => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text);
 const hasContact = (text: string) => has(EMAIL_TEXT, text) || has(PHONE_TEXT, text);
-/** Everything that leads away from the text: addresses, links and numbers. */
 const REACH = new RegExp([EMAIL_TEXT, URL_TEXT, PHONE_TEXT].map((pattern) => pattern.source).join("|"), "gi");
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const tidy = (text: string) => text.replace(/\s+/g, " ")
@@ -489,8 +488,7 @@ function readPlace(input: string, towns: Set<string>): Place {
   const parts: Part[] = text.split(new RegExp(`\\s+(?:${DASH}+|/)\\s+|\\s*[|•·~;\\t]+\\s*|:\\s+`)).map(tidy).filter(Boolean)
     .filter((part) => !NO_VENUE.test(part) && !FILLER_TITLE.test(part))
     .map((part) => ({ text: part, found: cityAndState(part, towns), town: known(part), room: VENUE_WORD.test(part) }));
-  const rooms: string[] = [];
-  const located = parts.findIndex((part) => part.found);
+    const located = parts.findIndex((part) => part.found);
   const townOnly = located < 0 ? parts.findIndex((part) => part.town) : -1;
 
   /** Names, streets and extras left once the town is known. The venue word, or the name nearest the town, wins. */
@@ -551,7 +549,7 @@ function readPlace(input: string, towns: Set<string>): Place {
     const room = parts.findIndex((part) => part.room);
     const venueAt = room >= 0 ? room : 0;
     const townAt = place.city ? -1 : parts.findIndex((part, index) => index !== venueAt && !part.room && wordCount(part.text) <= 3 && !/\d/.test(part.text));
-    rooms.push(...parts.filter((_, index) => index !== townAt).map((part) => part.text));
+    const rooms = parts.filter((_, index) => index !== townAt).map((part) => part.text);
     const nested = parts[venueAt]!.text.split(/,\s*/);
     if (nested.length === 2 && !place.city) {
       place.venue = tidy(nested[0]!); place.city = tidy(nested[1]!); place.guess = !known(place.city);
@@ -1095,7 +1093,7 @@ type Ordered = { lines: string[]; unsure: Set<number>; leads: Set<number> };
 /** What a line of a list is, before it is known which show it belongs to. A wall ends the list. */
 type LineKind = "gap" | "date" | "detail" | "text" | "mixed" | "wall";
 
-/** Line by line, a date below its place looks like the start of the next show. So each date is moved to the top of its show first. */
+/** Line by line, a date below its place looks like the next show. So each date first moves to the top of its show. */
 function datesFirst(lines: string[], start: DateContext, towns: Set<string>, bandName?: string): Ordered {
   const texts = lines.map((line) => line.length > MAX_LINE ? "" : bulletless(line));
   const details = (text: string) => NOISE.test(text) ? "" : readShowText(newDraft(), text);
@@ -1147,7 +1145,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     const dates = group.filter((at) => kinds[at] === "date");
     if (!dates.length || group.some((at) => kinds[at] === "mixed")) return;
     const between = (from: number | undefined, to: number | undefined) => group.filter((at) => kinds[at] === "text" && (from === undefined || at > from) && (to === undefined || at < to));
-    /** The lines above a date that belong to it. A time or a whole place before them belongs to a show without a date. */
+    /** The lines above a date that belong to it, not to a show without a date before it. */
     const own = (run: number[]) => {
       let cut = run.length - 1;
       while (cut > 0 && !group.some((at) => kinds[at] === "detail" && at > run[cut - 1]! && at < run[cut]!)) cut--;
@@ -1208,7 +1206,7 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
   };
 }
 
-/** The block under a members heading. Beside a line with an instrument, a line without one may be a person. Names alone end at the first gap. */
+/** The block under a members heading. A line without an instrument counts only beside one that has it. Names alone end at a gap. */
 function readMembers(lines: string[], from: number): Map<number, MemberLine> {
   type Row = MemberLine & { at: number; block: number; plays: boolean };
   const rows: Row[] = [];
