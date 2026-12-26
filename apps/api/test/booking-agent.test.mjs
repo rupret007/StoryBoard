@@ -42,6 +42,7 @@ function fixture() {
       },
       update: async ({ where: { artistId }, data }) => Object.assign(settings.get(artistId), data)
     },
+    bookingCampaignRecipient: { findMany: async () => [] },
     bookingOptOut: {
       findMany: async ({ where }) => optOuts.filter((row) => matching(row, where)),
       findFirst: async ({ where }) => optOuts.find((row) => matching(row, where)),

@@ -29,8 +29,9 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { SCHEDULED_SOURCE_PREFIX } from "./cancel-follow-ups";
 import { currentReminder, noReminderDates, reminderDates, type ReminderDates } from "./follow-up-calendar";
-import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalFollowUpTarget, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
+import { lockBookingRecipients, campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalFollowUpTarget, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
 import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
 import { bookingSendEvidence, verifiedPitchForMetrics } from "./booking-send-evidence";
@@ -40,7 +41,6 @@ import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
 const OPEN_APPROVAL_STATUSES = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
-const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
@@ -191,6 +191,10 @@ export class BookingFollowUpsService {
       unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
     }, now);
+    // An existing approval is held while its date is cleared or deferred.
+    if (!decision.due && decision.reason === "approval_pending" && (!row.followUpDueAt || row.followUpDueAt > now)) {
+      return { due: false as const, reason: "not_due" as const };
+    }
     const original = row.deliveries.findLast((delivery) =>
       (delivery.status === BookingCampaignDeliveryStatus.sent || delivery.status === BookingCampaignDeliveryStatus.drafted) &&
       !isFollowUpPayload(delivery.approval.payload));
@@ -508,7 +512,9 @@ export class BookingFollowUpsService {
       const calendars = await reminderDates(tx, artistId, now, available.map(item => item.row));
       const eligible = available.filter(item => !noReminderDates(item.row.campaign, calendars));
       const approvals = [];
-      for (const { row, step, pitch, address, threadId, sentAt, sourceKey } of eligible.slice(0, limit)) {
+      const selected = eligible.slice(0, limit);
+      if (selected.length) await lockBookingRecipients(tx, artistId, selected.map(({ row }) => row.id));
+      for (const { row, step, pitch, address, threadId, sentAt, sourceKey } of selected) {
         const { campaign, prospect, contact } = row;
         const subject = /^re:/i.test(pitch.subject.trim()) ? pitch.subject.trim() : `Re: ${pitch.subject.trim()}`;
         const greeting = contact?.fullName.trim() ? `Hi ${contact.fullName.trim()},` : "Hi,";

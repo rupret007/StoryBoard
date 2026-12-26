@@ -1273,3 +1273,122 @@ test("reminder dates preserve both recipients when returning an unclaimed send b
   await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+async function scheduledFixture(t) {
+  const now = new Date("2030-05-14T16:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "River Room", { daysAgo: 7 });
+  const recipientId = venue.recipient.id;
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId } });
+  const checked = { deliveryId: delivery.id, subject: "May dates", inReplyTo: "<may@example.test>" };
+  const run = (at = now) => ctx.followUps.prepareScheduled(artistId, [checked, checked], at);
+  const patch = (data) => ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, recipientId, data, ctx.operator.email, ctx.operator.id);
+  const scheduled = () => client.approvalRequest.findMany({ where: { artistId, sourceKey: { startsWith: "campaign_follow_up_schedule:" } },
+    include: { campaignDeliveries: true } });
+  return { ctx, artistId, venue, recipientId, run, patch, scheduled, now };
+}
+
+test("scheduled pitch drafts survive an interrupted preparation and a lost response without duplicates", async t => {
+  const { ctx, artistId, run, scheduled, now } = await scheduledFixture(t);
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const create = ctx.approvals.createMany.bind(ctx.approvals);
+  const interruption = t.mock.method(ctx.approvals, "createMany", async (...args) => {
+    await create(...args);
+    throw new Error("interrupted before recording delivery");
+  });
+  await assert.rejects(run(), /interrupted/);
+  assert.deepEqual(await scheduled(), []);
+  interruption.mock.restore();
+  assert.equal((await run()).prepared, 1);
+  assert.equal((await run()).prepared, 0);
+  const rows = await scheduled();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].campaignDeliveries.length, 1);
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].actionType, "outbound_email_batch");
+  assert.equal(rows[0].payload.followUp.deliveryMode, "draft_only");
+  assert.equal(rows[0].payload.followUp.step, 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking_campaign.follow_up_prepared" } }), 1);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+for (const outcome of ["replied", "declined", "opted_out", "logged_reply"]) {
+  test("scheduled pitch cancellation on " + outcome + " closes the waiting draft and reminder", async t => {
+    const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+    const actor = { actorLabel: ctx.operator.email, actorOperatorId: ctx.operator.id };
+    assert.equal((await run()).prepared, 1);
+    if (outcome === "opted_out") {
+      const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+      const agent = new BookingAgentService(prisma, audit);
+      await agent.addOptOut(artistId, ctx.operator, { kind: "domain", value: "example.com" });
+    } else if (outcome === "logged_reply") {
+      const { LoggedRepliesService } = await load("booking/logged-replies.service.js");
+      await new LoggedRepliesService(prisma, audit).log(artistId, { recipientId, channel: "phone", text: "Which dates?" }, actor);
+    } else {
+      if (outcome === "declined") {
+        await afterReview(ctx.approvals).approve(artistId, (await scheduled())[0].id, ctx.operator.email, ctx.operator.id);
+      }
+      await patch({ status: outcome });
+    }
+    const [draft] = await scheduled();
+    assert.equal(draft.status, "expired");
+    assert.equal(draft.executionAttemptedAt, null);
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } })).followUpDueAt, null);
+    assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+    assert.equal((await run(new Date(now.getTime() + 21 * DAY))).prepared, 0);
+    assert.equal((await scheduled()).length, 1);
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}
+
+test("a manager can pause and resume a scheduled pitch and read its history after a stop", async t => {
+  const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+  const read = async () => {
+    const [campaign] = await ctx.campaigns.list(artistId, { followUpHistory: true });
+    return campaign.recipients.find(row => row.id === recipientId);
+  };
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  const paused = await read();
+  assert.equal(paused.followUpHistory?.at(-1)?.kind, "paused");
+  assert.equal(paused.followUpHistory.at(-1).dueAt, now.toISOString());
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).dueAt, null);
+  await patch({ followUpDueAt: paused.followUpHistory.at(-1).dueAt });
+  assert.equal((await run()).prepared, 1);
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  assert.equal((await ctx.followUps.list(artistId, now, ctx.operator.id, true))[0].preview, undefined);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.equal((await run()).prepared, 0);
+  await patch({ status: "declined" });
+  const stopped = await read();
+  assert.deepEqual(stopped.followUpHistory.map(event => event.kind), ["paused", "resumed", "prepared", "paused", "resumed", "declined"]);
+  assert.equal(stopped.followUpHistory[2].step, 1);
+  assert.equal(stopped.followUpHistory.at(-1).cancelled, true);
+  assert.doesNotMatch(JSON.stringify(stopped.followUpHistory), /@|approvalId|threadId|payload/);
+  assert.equal((await scheduled()).length, 1);
+  await assert.rejects(patch({ followUpDueAt: now.toISOString() }), /stopped/);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+test("scheduled pitch drafts stop before the due date and stay scoped to the opted-out band", async t => {
+  const { ctx, artistId, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+  t.mock.timers.setTime(now.getTime() - DAY);
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const agent = new BookingAgentService(prisma, audit);
+  const other = await setup();
+  const optOut = { kind: "email", value: "river-room+tour@example.com" };
+  await agent.addOptOut(other.artist.id, other.operator, optOut);
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+  assert.equal(recipient.followUpDueAt.toISOString(), now.toISOString());
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const entry = await agent.addOptOut(artistId, ctx.operator, optOut);
+  assert.equal((await run()).prepared, 0);
+  await agent.removeOptOut(artistId, ctx.operator, entry.id);
+  assert.equal((await run(new Date(now.getTime() + 14 * DAY))).prepared, 0);
+  await assert.rejects(patch({ followUpDueAt: now.toISOString() }), /stopped/);
+  assert.deepEqual(await scheduled(), []);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});

@@ -92,3 +92,35 @@ test("the dashboard directs the operator to review saved approval results", asyn
   const guidance = tree.find((node) => node.type === "p" && text(node).includes("will not retry"));
   assertRecovery(text(guidance), /Open Approvals to check what happened before preparing a new request/);
 });
+
+test("campaign recipients show follow-up history and only managers can pause or resume", async () => {
+  const calls = [];
+  const dueAt = "2030-05-14T16:00:00.000Z";
+  const prepared = { kind: "prepared", step: 1, at: dueAt };
+  const paused = { kind: "paused", dueAt, at: dueAt };
+  function row(followUpDueAt, followUpHistory, accessState = "manage") {
+    const render = campaignClient(async (path, init) => calls.push([path, init.method, init.json.followUpDueAt]));
+    const recipient = { id: "r", status: "sent", prospect: { id: "p", name: "River Hall" }, followUpDueAt, followUpHistory };
+    const campaign = { id: "c", status: "active", name: "Spring", recipients: [recipient] };
+    const card = elements(render({ initialCampaigns: [campaign], accessState })).find(node => node.type?.name === "CampaignCard");
+    const item = elements(card.type(card.props)).find(node => node.type?.name === "RecipientRow");
+    return elements(item.type(item.props));
+  }
+  const button = (nodes, label) => nodes.find(node => node.type === "button" && text(node).includes(label));
+  const active = row(dueAt, [prepared]);
+  assert.ok(button(active, "Pause follow-ups"));
+  button(active, "Pause follow-ups").props.onClick();
+  const held = row(null, [prepared, paused]);
+  assert.match(held.map(text).join(" "), /Follow-up history/);
+  assert.match(held.map(text).join(" "), /Draft prepared/);
+  button(held, "Resume follow-ups").props.onClick();
+  assert.deepEqual(calls, [null, dueAt].map(value => ["/booking-campaigns/c/recipients/r", "PATCH", value]));
+  const viewer = row(null, [prepared, paused], "read_only");
+  assert.match(viewer.map(text).join(" "), /Follow-up history/);
+  assert.equal(button(viewer, "Resume follow-ups"), undefined);
+  const stopped = row(null, [prepared, { kind: "opted_out", cancelled: true, at: dueAt }]);
+  assert.match(stopped.map(text).join(" "), /Opted out/);
+  assert.match(stopped.map(text).join(" "), /Draft cancelled/);
+  assert.equal(button(stopped, "Resume follow-ups"), undefined);
+  assert.equal(stopped.find(node => node.type === "input" && node.props.type === "date"), undefined);
+});

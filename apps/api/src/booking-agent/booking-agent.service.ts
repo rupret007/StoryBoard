@@ -1,3 +1,4 @@
+import { cancelCampaignFollowUps } from "../booking/cancel-follow-ups";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
@@ -487,6 +488,8 @@ export class BookingAgentService {
         where: { artistId_kind_value: entry },
         create: { ...entry, source }, update: { source }
       });
+      await cancelCampaignFollowUps(tx, artistId, { optOut: entry, reason: "opted_out" },
+        { actorLabel: actor?.email ?? "Booking agent", actorOperatorId: actor?.id ?? null });
       await this.log(tx, artistId, actor, suppression.id, "opt_out_added", { source, kind: entry.kind, value: entry.value, replyId: reply.id });
       if (bounce) {
         await tx.bookingAgentAction.update({
@@ -860,6 +863,8 @@ export class BookingAgentService {
         data: { ...entry, reason: entry.reason ?? null, artistId, source: "manual" }, skipDuplicates: true
       });
       if (!row) throw new ConflictException("This address or domain is already suppressed.");
+      await cancelCampaignFollowUps(tx, artistId, { optOut: entry, reason: "opted_out" },
+        { actorLabel: actor.email, actorOperatorId: actor.id });
       await this.log(tx, artistId, actor, row.id, "opt_out_added", { kind: row.kind, value: row.value });
       return row;
     });
