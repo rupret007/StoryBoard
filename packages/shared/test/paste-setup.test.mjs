@@ -130,6 +130,8 @@ test("entries spread over several lines, tables and labels are one show each", (
     assert.deepEqual([found.shows[0].day, found.shows[0].time, found.venues[0].name, found.venues[0].city, found.venues[0].region],
       ["2027-03-14", "20:00", "Harbor Hall", "Tulsa", "OK"], text);
   }
+  const vault = parse("Sat, Mar 13, 2027\nThe Vault\n1200 Main Street\nTulsa, OK\n8pm");
+  assert.deepEqual([vault.shows.length, vault.shows[0].time, vault.shows[0].notes, vault.venues[0].name, vault.venues[0].city], [1, "20:00", "Address: 1200 Main Street", "The Vault", "Tulsa"]);
   const event = parse("Mar 14, 2027\nSongwriter Night\nThe Blue Door\nOklahoma City, OK");
   assert.deepEqual([event.shows[0].title, event.venues[0].name, event.venues[0].city], ["Songwriter Night", "The Blue Door", "Oklahoma City"]);
 });
@@ -235,6 +237,7 @@ test("a price beside a start time stays a price", () => {
   for (const [text, time, notes, flags] of [
     ["$10 - 8pm", "20:00", "$10", 0], ["$5 - 8pm", "20:00", "$5", 0], ["$15 - 8pm", "20:00", "$15", 0], ["€10 - 8pm", "20:00", "€10", 0],
     ["$10-15 - 8pm", "20:00", "$10-15", 0], ["$10 to 8pm", "20:00", "$10", 0], ["$10 - 7:30pm", "19:30", "$10", 0], ["$10 doors 7pm, show 8pm", "20:00", /\$10/, 0],
+    ["$10 at the door - 8pm", "20:00", "$10 at the door", 0], ["$10 adv / $12 door - 8pm", "20:00", "$10 adv / $12 door", 0], ["$10, doors - 7pm, show 8pm", "20:00", /Doors 7:00 PM/, 0],
     ["$10 - 8-11pm", "20:00", /\$10/, 0], ["8pm - $10", "20:00", "$10", 0], ["8 to 11pm", "20:00", "Time on your list: 8 to 11pm", 0]
   ]) {
     const show = one(`Mar 13, 2027 - Harbor Hall, Tulsa, OK - ${text}`);
@@ -258,6 +261,14 @@ test("under a month heading, a street number, a clock time or an age limit is no
   ]);
   assert.deepEqual(rows("March 2027\nSat 13 8pm\nHarbor Hall\n100 Main Street, Tulsa, OK\n$10\nSat 20 9pm\nCedar Room\n200 Oak Ave\nNorman, OK\n21+"),
     [["2027-03-13", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-20", "21:00", "Cedar Room", "Norman"]]);
+  // The venue on the date line, a time before the venue, and days without weekdays.
+  const both = [["2027-03-13", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-20", "21:00", "Cedar Room", "Norman"]];
+  for (const text of [
+    "Sat 13 - Harbor Hall\n12 Main Street, Tulsa, OK\n8:00 PM\nSat 20 - Cedar Room\n14 Oak Ave, Norman, OK\n9pm", "Sat 13 Harbor Hall, Tulsa, OK\n12 Main Street\n8 PM\nSat 20 Cedar Room, Norman, OK\n14 Oak Ave\n9 PM",
+    "Sat 13 - Harbor Hall\n12 Elm, Tulsa, OK\n8 - 11 PM\nSat 20 - Cedar Room\n25 Oak, Norman, OK\n9 - 11 PM", "Sat 13 - 8pm - Harbor Hall, Tulsa, OK\nSat 20 - 9pm - Cedar Room, Norman, OK",
+    "13 - 8pm - Harbor Hall, Tulsa, OK\n20 - 9pm - Cedar Room, Norman, OK", "13 - Harbor Hall\n12 Main Street, Tulsa, OK\n8:00 PM\n20 - Cedar Room\n4 Elm, Norman, OK\n9pm"
+  ]) assert.deepEqual(rows(`March 2027\n${text}`), both, text);
+  assert.deepEqual(rows("March 2027\nSat 6 - 8pm - Harbor Hall, Tulsa, OK\n12 Cedar Room, Norman, OK"), [["2027-03-06", "20:00", "Harbor Hall", "Tulsa"], ["2027-03-12", null, "Cedar Room", "Norman"]]);
   const pair = parse("March 2027\n20 & 21 - The Blue Door, Tulsa, OK").shows;
   assert.deepEqual([pair.length, pair[0].day, pair[0].title], [1, null, null]);
   assert.match(pair[0].flags.date, /more than one day/);
@@ -270,6 +281,13 @@ test("a month without a year keeps the heading's year only while the months move
   assert.deepEqual(turned.shows.map((show) => [show.day, show.monthDay && [show.monthDay.month, show.monthDay.day], show.flags.date]), [
     ["2026-12-28", null, null], [null, [1, 9], "No year on your list, so the date is blank."], [null, [2, 6], "No year on your list, so the date is blank."]
   ]);
+  assert.deepEqual(parse("December 2026\nDec 28 - Harbor Hall\nJan 9 - Cedar Room").shows.map((show) => [show.day, show.leftOut]), [["2026-12-28", null], [null, null]]);
+  for (const [text, days] of [
+    ["Shows 2026\nOct 3 - Harbor Hall\nDec 28 - Harbor Hall\nJan 9 - Cedar Room\nFeb 6 - The Blue Door", ["2026-10-03", "2026-12-28", null, null]],
+    ["Shows 2026\nDec 28 - Harbor Hall\nJan 9, 2027 - Cedar Room\nFeb 6 - The Blue Door", ["2026-12-28", "2027-01-09", null]],
+    ["2025\nDec 5 - Harbor Hall\nOct 2 - Cedar Room\nMar 3 - The Blue Door", ["2025-12-05", "2025-10-02", "2025-03-03"]],
+    ["Shows 2027\nMar 5 - Harbor Hall\nMay 7 - Cedar Room\nApr 9 - The Blue Door", ["2027-03-05", "2027-05-07", "2027-04-09"]]
+  ]) assert.deepEqual(parse(text).shows.map((show) => show.day), days, text);
 });
 
 test("a fact sheet's town and music link are not shows, and a guessed town says so", () => {
@@ -304,6 +322,10 @@ Based in Duluth, MN`);
   assert.deepEqual(found.people.map(({ name, instruments }) => [name, instruments]), [
     ["Ana Reed", ["vocals", "guitar"]], ["Joe van der Berg", ["drums"]], ["Sam Ortiz Jr.", ["lead guitar"]], ["Kim Lee", ["bass"]]
   ]);
+  assert.deepEqual(found.people.map(({ flag }) => flag), [null, null, null, null]);
+  // A title under the names looks like a name. Without an instrument beside it, the person is asked.
+  assert.deepEqual(parse("Members:\nAna Reed - vocals\nLatest News").people.map(({ name, flag }) => [name, Boolean(flag)]), [["Ana Reed", false], ["Latest News", true]]);
+  assert.deepEqual(parse("Members: Ana Reed, Joe Park").people.map(({ flag }) => flag), [null, null]);
   assert.deepEqual(found.facts.map(({ key, value, flag }) => [key, value, Boolean(flag)]), [["homeCity", "Duluth", true], ["homeRegion", "MN", true]]);
   assert.deepEqual(found.unused.map((row) => row.reason), [...Array(5).fill(PASTE_REASONS.web), PASTE_REASONS.unclear, PASTE_REASONS.unclear, PASTE_REASONS.contact]);
 });

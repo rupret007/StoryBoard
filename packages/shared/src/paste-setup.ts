@@ -158,7 +158,15 @@ type DateRead = {
   index: number; length: number; day: string | null; monthDay: PastedMonthDay | null;
   flag: string | null; keep: string | null;
 };
-type DateContext = { dayFirst: boolean; year: number | null; month: number | null };
+type DateContext = {
+  dayFirst: boolean;
+  /** From the heading above. */
+  year: number | null; month: number | null;
+  /** The last month read under this heading, and whether the list runs from new to old. */
+  last: number | null; newestFirst: boolean;
+  /** This month's days are written "Sat 13", so a plain number is not a day. */
+  weekdays: boolean;
+};
 
 const RE_ISO = new RegExp(`${LEAD_DAY}\\b(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})\\b`, "i");
 const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?![\\d:])\\b(?:,?\\s*${YEAR}\\b)?`, "i");
@@ -167,10 +175,15 @@ const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3
 const RE_NUMERIC = new RegExp(`^${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
 const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]|\\s\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|(?:&|and\\b)\\s*\\d{1,2}(?!\\w)))`, "i");
 const STREET_WORD = "(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|hwy|highway|way|pkwy|parkway|broadway)";
-/** What follows a number that is a clock time, a street, an age limit or a count, not a day of the month. */
-const RE_NOT_A_DAY = new RegExp(`^(?:\\s*:\\d|\\s*[ap]\\.?m\\b|\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|\\s+${STREET_WORD}\\b|\\s+(?:and|&)\\s+(?:up|over|older)\\b|\\s+(?:sets?|songs?|hours?|hrs?|min(?:ute)?s?|people|bands?|piece|dollars|bucks|years?|doors)\\b)`, "i");
+/** "8 PM", "8:30": a clock time, not a day of the month, whatever stands before it. */
+const RE_CLOCK_AFTER = /^(?:\s*:\d|\s*[ap]\.?m\b)/i;
+/** "4th Street Pub", "21 and up", "2 sets": the number belongs to the words after it. */
+const RE_NOT_A_DAY = new RegExp(`^\\s+(?:${STREET_WORD}\\b|(?:and|&)\\s+(?:up|over|older)\\b|(?:sets?|songs?|hours?|hrs?|min(?:ute)?s?|people|bands?|piece|dollars|bucks|years?|doors)\\b)`, "i");
+/** "8 - 11 PM" on a line of its own. */
+const RE_CLOCK_LINE = new RegExp(`^(?:[1-9]|1[0-2])\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\.?$`, "i");
 /** "12 Main Street": the street word ends the name, so "4th Street Pub" is not an address. */
 const RE_ADDRESS = new RegExp(`^\\d+\\s+(?:\\S+\\s+){0,4}?${STREET_WORD}\\b\\.?(?=\\s*(?:$|[,|#(]|(?:suite|ste|unit)\\b))`, "i");
+const RE_STARTS_WEEKDAY = new RegExp(`^${WEEKDAY}\\b`, "i");
 const RE_ADDRESS_TOWN = new RegExp(`^(\\d+\\s+(?:\\S+\\s+){1,4}?${STREET_WORD}\\b\\.?)\\s+(\\D+)$`, "i");
 const RE_MONTH_YEAR = new RegExp(`^(${MONTH})\\b\\.?,?\\s*((?:19|20)\\d\\d)\\b`, "i");
 const RE_WEEKDAY_ONLY = new RegExp(`^(?:(every)\\s+)?(${WEEKDAY}s?)\\b\\.?(?=\\s*[,:|]|\\s+${DASH}\\s)`, "i");
@@ -189,7 +202,22 @@ const RE_DAY_LIST = new RegExp(`^${ORDINAL}\\s*,\\s*\\d{1,2}${ORDINAL}(?:\\s*,?\
 const toYear = (text: string | undefined) => !text ? null
   : /^['’]?\d\d$/.test(text) ? 2000 + Number(text.slice(-2)) : Number(text);
 
-function readDate(line: string, ctx: DateContext): DateRead | null {
+/**
+ * The heading's year, while the list still runs inside it. "Dec 28" and then "Jan 9" under "Shows 2026"
+ * has reached a year the list does not name. A list that runs from new to old stays in its year.
+ */
+function headingYear(ctx: DateContext, month: number, written: number | null) {
+  if (written !== null) { if (written !== ctx.year) ctx.year = null; }
+  else if (ctx.last !== null && month < ctx.last) {
+    if (ctx.month !== null || ctx.last >= 9 && month <= 4 && !ctx.newestFirst) ctx.year = null;
+    else ctx.newestFirst = true;
+  }
+  ctx.last = month;
+  return written ?? ctx.year;
+}
+
+/** `plain` false: a number at the start of this line is known not to be a day. */
+function readDate(line: string, ctx: DateContext, plain = true): DateRead | null {
   let year: number | null = null;
   let month = 0;
   let day = 0;
@@ -213,7 +241,8 @@ function readDate(line: string, ctx: DateContext): DateRead | null {
     } else if ((hit = RE_NUMERIC.exec(line)) && (Number(hit[2]) <= 12 || ctx.dayFirst)) {
       weekdayText = hit[1]; [month, day] = order(Number(hit[2]), Number(hit[3]));
       if (month > 12) return null;
-    } else if (ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31 && !RE_NOT_A_DAY.test(line.slice(hit[0].length))) {
+    } else if (plain && ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31 &&
+      !RE_CLOCK_AFTER.test(line.slice(hit[0].length)) && (hit[1] || !RE_NOT_A_DAY.test(line.slice(hit[0].length)))) {
       weekdayText = hit[1]; month = ctx.month; day = Number(hit[2]);
     } else hit = null;
   }
@@ -257,7 +286,7 @@ function readDate(line: string, ctx: DateContext): DateRead | null {
     if (after && (/^\s*[,(]/.test(after[0]) || /day$/i.test(after[1]!))) { weekdayText = after[1]; end += after[0].length; }
   }
   const weekday = weekdayText ? weekdayNumber(weekdayText) : null;
-  year ??= ctx.year;
+  year = headingYear(ctx, month, year);
   const base = { index: hit.index, length: end - hit.index, keep: null };
   if (!realDay(year ?? 2028, month, day)) {
     return { ...base, day: null, monthDay: null, keep: `Date on your list: ${tidy(hit[0])}`, flag: "That date does not exist, so it is blank." };
@@ -542,6 +571,9 @@ const EXTRA_BITS: readonly RegExp[] = [
   /(?:[$£€]\s?\d+(?:[.,]\d{2})?(?:\s*(?:-|\/|to)\s*[$£€]?\s?\d+(?:[.,]\d{2})?)*(?:\s*(?:adv(?:ance)?|dos|day of show|doors?|at the door|cover|guarantee|presale))?(?:\s*\/\s*[$£€]?\s?\d+(?:[.,]\d{2})?\s*(?:adv(?:ance)?|dos|day of show|doors?|at the door))?)/gi,
   /\b(?:free (?:show|entry|admission|event)|no cover)\b/gi
 ];
+/** "$12 at the door - 8pm" and "$12 door - 8pm" say what it costs at the door, not when doors open. */
+const PRICE = `[$£€]\\s?\\d+(?:[.,]\\d{2})?(?:\\s?(?:${DASH}|/|to)\\s?[$£€]?\\d+(?:[.,]\\d{2})?)?`;
+const RE_DOOR_PRICE = new RegExp(`(?:${PRICE}\\s*(?:adv(?:ance)?|presale)?\\s*[,/&]?\\s*)?(?:${PRICE}|\\b(?:pay|cash|tickets?))\\s*(?:(?:at|@)\\s+(?:the\\s+)?doors?\\b|door\\b(?=\\s*(?:$|[,;|/()]|${DASH})))`, "gi");
 const SUPPORT = /(?:^|\s)(?:w\/|with\s|feat(?:uring|\.)?\s|ft\.?\s|supporting\s|opening for\s|support(?:\s+from|:)\s)\s*.+$/i;
 const NOISE = /^(?:\(?\s*(?:buy |get |more )?(?:tickets?|tix|info|details|rsvp|directions|map|more|share|notify me|set reminder|on sale(?: now)?|free|link|website|facebook event|view all|load more|see all dates)\s*\)?[!.:]?)$/i;
 const NOISE_WORDS = /\b(?:buy tickets?|get tickets?|tickets? (?:here|at|on sale|link)|tickets|rsvp|more info|on sale now)\b:?/gi;
@@ -565,11 +597,12 @@ function readShowText(draft: Draft, input: string): string {
     draft.off = /^post/i.test(off[1]!) ? "Your list says this show is postponed." : "Your list says this show is cancelled.";
     text = text.replace(STATUS_OFF, " ");
   }
+  const bits: string[] = [];
+  text = text.replace(RE_DOOR_PRICE, (whole) => { bits.push(tidy(whole)); return " | "; });
   const times = readTimes(text);
   text = times.rest;
   if (times.time && !draft.time) { draft.time = times.time; draft.timeFlag = times.flag; }
   else if (times.time) draft.notes.push(clockLabel(times.time));
-  const bits: string[] = [];
   for (const pattern of EXTRA_BITS) text = text.replace(pattern, (whole) => { bits.push(tidy(whole)); return " | "; });
   const support = SUPPORT.exec(text);
   if (support) {
@@ -693,7 +726,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   const numeric = [...input.matchAll(/\b(\d{1,2})[/.](\d{1,2})[/.](?:\d{4}|\d{2})\b/g)].map((hit) => [Number(hit[1]), Number(hit[2])] as const);
   const ctx: DateContext = {
     dayFirst: numeric.some(([first, second]) => first > 12 && second <= 12) && !numeric.some(([first, second]) => first <= 12 && second > 12),
-    year: null, month: null
+    year: null, month: null, last: null, newestFirst: false, weekdays: false
   };
 
   let section: Section = "none";
@@ -741,12 +774,12 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (date?.keep) draft.notes.push(tidy(date.keep));
     return draft;
   };
-  const people = (text: string, source: string) => {
+  const people = (text: string, source: string, unsure: string | null = null) => {
     const found = peopleIn(text, source);
     for (const person of found.people) {
       if (out.people.some((row) => townKey(row.name) === townKey(person.name))) unused(source, PASTE_REASONS.repeat);
       else if (out.people.length >= PASTE_MAX_PEOPLE) unused(source, PASTE_REASONS.tooManyPeople);
-      else out.people.push(person);
+      else out.people.push({ ...person, flag: person.instruments.length ? null : unsure });
     }
     for (const chunk of found.loose) unused(chunk, PASTE_REASONS.unclear);
   };
@@ -762,7 +795,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         return;
       }
     }
-    people(bare, line);
+    people(bare, line, "This line gives no instrument. Is it a person? Check it.");
   };
   /** Whether the lines around this one, up to a blank line, describe a show. */
   const showLabelNear = (at: number) => {
@@ -800,6 +833,8 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       // "December 2026" and then "January": the list does not say which year January is in.
       else if (ctx.month !== null && heading.month < ctx.month) ctx.year = null;
       ctx.month = heading.month;
+      ctx.last = heading.month;
+      ctx.newestFirst = ctx.weekdays = false;
       continue;
     }
 
@@ -896,12 +931,23 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   endRun();
   endShow();
 
+  /** Under a month heading, a number can start a day or a detail of the show above: its address or its hours. */
+  function isDetail(text: string, open: Draft | null) {
+    const day = /^(\d{1,2})(?:st|nd|rd|th)?(?!\w)/i.exec(text);
+    if (!ctx.month || !day) return false;
+    if (RE_CLOCK_LINE.test(text) && open && !open.time) return true;
+    const place = cityAndState(text, townSet);
+    if (RE_ADDRESS.test(text) || place && RE_ADDRESS.test(place.before)) return true;
+    if (VENUE_WORD.test(text)) return false;
+    if (ctx.weekdays) return true;
+    // "13 Harbor Hall" and then "12 Elm, Tulsa, OK": days do not run backwards, so this is where Harbor Hall is.
+    return Boolean(open?.place.venue && !open.place.city && place?.city && (open.alone || Number(day[1]) <= Number(open.date?.day?.slice(8) ?? open.date?.monthDay?.day ?? 0)));
+  }
+
   function handleShowLine(text: string, line: string) {
     const open = draft;
-    // Under "March 2027 / Sat 13 / Harbor Hall", the line "12 Main Street, Tulsa, OK" is the address, not March 12.
-    const detail = open?.alone && /^\d{1,2}\s+\D/.test(text) &&
-      (RE_ADDRESS.test(text) || open.place.venue && !open.place.city && !VENUE_WORD.test(text) && cityAndState(text, townSet)?.city);
-    const read = readDate(text, detail ? { ...ctx, month: null } : ctx);
+    const read = readDate(text, ctx, !isDetail(text, open));
+    if (read && ctx.month && RE_STARTS_WEEKDAY.test(text)) ctx.weekdays = true;
     // "More dates coming soon" says nothing about one show.
     const date = read && (read.day || read.monthDay || read.keep || !/^(?:more|new|additional|other|all)\b/i.test(text)) ? read : null;
     const rest = date ? cutOut(text, date) : text;
@@ -936,6 +982,12 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     const left = readShowText(probe, text);
     if (open) {
       const place = left ? cityAndState(left, townSet) : null;
+      if (!place && RE_ADDRESS.test(left) && !left.split(",").slice(1).some((part) => VENUE_WORD.test(part))) {
+        open.lines.push(line);
+        open.notes.push(`Address: ${left}`, ...probe.notes);
+        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
+        return;
+      }
       const townLine = place ? !place.before || STREET.test(place.before) : townSet.has(townKey(left));
       if (open.stacked && open.place.venue && !open.place.title && !open.place.city && left && !place && !townLine && wordCount(left) <= 6 && !/\?/.test(left)) {
         // Date, event, venue, town: one per line.
