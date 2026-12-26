@@ -5,7 +5,7 @@
 // It never connects to the database the dump came from. See docs/backup-restore.md.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,11 +91,13 @@ export function compareCounts(restored, dumped) {
 export function parseArguments(argv) {
   const allowed = new Set(["--backups", "--target", "--confirm-disposable", "--receipt", "--admin", "--api-port", "--skip-app"]);
   const options = {};
-  for (let i = 0; i < argv.length; i += 2) {
-    if (!allowed.has(argv[i]) || options[argv[i]] !== undefined || !argv[i + 1] || argv[i + 1].startsWith("--")) {
+  // `pnpm run` forwards a "--" separator to the script; accept it so the habit cannot break the drill.
+  const tokens = argv.filter((token) => token !== "--");
+  for (let i = 0; i < tokens.length; i += 2) {
+    if (!allowed.has(tokens[i]) || options[tokens[i]] !== undefined || !tokens[i + 1] || tokens[i + 1].startsWith("--")) {
       throw new Error("Invalid or repeated option. See docs/backup-restore.md; never pass connection URLs or passwords on the command line.");
     }
-    options[argv[i]] = argv[i + 1];
+    options[tokens[i]] = tokens[i + 1];
   }
   if (!options["--backups"] || !options["--target"] || !options["--receipt"]) {
     throw new Error("--backups, --target and --receipt are required.");
@@ -135,21 +137,109 @@ async function waitForPort(port, timeoutMs) {
   throw new Error("Throwaway Redis did not accept connections in time.");
 }
 
-async function waitForHealth(port, child, timeoutMs) {
+function portInUse(port) {
+  return new Promise((done) => {
+    const socket = connect(port, "127.0.0.1");
+    socket.once("connect", () => { socket.destroy(); done(true); });
+    socket.once("error", () => done(false));
+  });
+}
+
+// Listening socket inodes on a port that can answer 127.0.0.1, read from Linux /proc.
+function loopbackListeners(port) {
+  const inodes = [];
+  for (const [table, v6] of [["/proc/net/tcp", false], ["/proc/net/tcp6", true]]) {
+    let text;
+    try { text = readFileSync(table, "utf8"); } catch { continue; }
+    for (const line of text.split("\n").slice(1)) {
+      const fields = line.trim().split(/\s+/);
+      if (fields.length < 10 || fields[3] !== "0A") continue; // 0A is TCP_LISTEN
+      const [address, hexPort] = fields[1].split(":");
+      if (Number.parseInt(hexPort, 16) !== port) continue;
+      // Any address (0000…, ::) and loopback (0100007F, ::ffff:127.0.0.1); ::1 cannot answer 127.0.0.1.
+      const any = /^0+$/.test(address);
+      const loopback = v6 ? address.endsWith("01000000") : address === "0100007F";
+      if (any || loopback) inodes.push(fields[9]);
+    }
+  }
+  return inodes;
+}
+
+function socketInodesOf(pid) {
+  const inodes = new Set();
+  let fds;
+  try { fds = readdirSync(`/proc/${pid}/fd`); } catch { return inodes; }
+  for (const fd of fds) {
+    try {
+      const match = /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`));
+      if (match) inodes.add(match[1]);
+    } catch { /* the descriptor closed meanwhile */ }
+  }
+  return inodes;
+}
+
+// True only when every socket answering 127.0.0.1:port is held by pid. Anything
+// else (another server, or a host without /proc to tell) fails the drill.
+export function portBelongsTo(port, pid) {
+  const listeners = loopbackListeners(Number(port));
+  if (listeners.length === 0) return false;
+  const owned = socketInodesOf(pid);
+  return listeners.every((inode) => owned.has(inode));
+}
+
+// Only these two fields of the health response reach the receipt.
+export function healthSummary(body) {
+  if (!body || typeof body !== "object" || body.name !== "storyboard-api" || body.status !== "ok") {
+    throw new Error("The API port answered /health without the StoryBoard API's healthy response.");
+  }
+  return { name: body.name, status: body.status };
+}
+
+export async function waitForHealth(port, child, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error("API exited before answering /health; inspect its log locally.");
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`);
-      if (response.ok) return await response.json();
-    } catch { /* not listening yet */ }
+    let response = null;
+    try { response = await fetch(`http://127.0.0.1:${port}/health`); } catch { /* not listening yet */ }
+    if (response?.ok) {
+      // A server that already held this port would answer the same URL; only the drill's own child counts.
+      if (!portBelongsTo(port, child.pid)) throw new Error("Another process is answering on the API port; refusing to count it as the drill's app.");
+      return healthSummary(await response.json().catch(() => null));
+    }
     await new Promise((done) => setTimeout(done, 500));
   }
   throw new Error("API did not answer /health in time.");
 }
 
+// Removes the throwaway container and proves it is gone. A failed or
+// unconfirmable removal is reported, never ignored.
+export function removeThrowawayContainer(name, runner = spawnSync) {
+  const removed = runner("docker", ["rm", "-f", name], { stdio: "ignore" });
+  if (removed.error || removed.status !== 0) return { ok: false, error: "docker rm of the throwaway Redis failed; remove it by hand." };
+  const remaining = runner("docker", ["ps", "-a", "--filter", `name=^${name}$`, "--format", "{{.Names}}"], { encoding: "utf8" });
+  if (remaining.error || remaining.status !== 0 || (remaining.stdout ?? "").trim() !== "") {
+    return { ok: false, error: "The throwaway Redis container could not be shown to be gone; remove it by hand." };
+  }
+  return { ok: true };
+}
+
+// The drill never writes over anything: a receipt or API log pointed at a dump,
+// or at a hard link or symlink to one, would replace the backup.
+export function assertFreshPath(path, what) {
+  let parent;
+  try { parent = statSync(dirname(resolve(path))); } catch { throw new Error(`The directory for the ${what} does not exist; create it first.`); }
+  if (!parent.isDirectory()) throw new Error(`The directory for the ${what} is not a directory.`);
+  try { lstatSync(path); } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw new Error(`The ${what} path cannot be inspected; refusing to write it.`);
+  }
+  throw new Error(`The ${what} path already exists (file, directory or link); refusing to overwrite it. Choose a new path.`);
+}
+
 export async function runDrill(options, { log = console.log } = {}) {
   const adminPrefix = options["--admin"] ?? "sudo -u postgres";
+  // Before any tool runs or any database is created: nothing may be written over.
+  assertFreshPath(options["--receipt"], "receipt");
   const steps = [];
   const started = Date.now();
   const step = async (name, action) => {
@@ -176,6 +266,7 @@ export async function runDrill(options, { log = console.log } = {}) {
   const targetEnv = { ...process.env, PGHOST: "127.0.0.1", PGPORT: "5432", PGUSER: role, PGPASSWORD: password };
   const databaseUrl = `postgresql://${role}:${password}@127.0.0.1:5432/${target}`;
   const appLog = resolve(dirname(options["--receipt"]), `${target}.api.log`);
+  assertFreshPath(appLog, "API log");
   let databaseCreated = false, roleCreated = false, redisStarted = false, app = null, logFd;
 
   try {
@@ -227,10 +318,12 @@ export async function runDrill(options, { log = console.log } = {}) {
       await step("start the app against the restored copy", async () => {
         // Host networking: published bridge ports are not available on every drill host.
         const redisPort = await freePort();
-        run("docker", ["run", "-d", "--rm", "--name", redisName, "--network", "host", "redis:7", "--port", String(redisPort)]);
+        // No --rm: the container stays until the drill removes it and confirms that.
+        run("docker", ["run", "-d", "--name", redisName, "--network", "host", "redis:7", "--port", String(redisPort)]);
         redisStarted = true;
         await waitForPort(redisPort, 30_000);
-        logFd = openSync(appLog, "w", 0o600);
+        if (await portInUse(port)) throw new Error("The API port is already in use by another process; pass a free --api-port.");
+        logFd = openSync(appLog, "wx", 0o600);
         app = spawn("node", ["dist/main.js"], {
           cwd: join(repositoryRoot, "apps/api"),
           stdio: ["ignore", logFd, logFd],
@@ -249,8 +342,12 @@ export async function runDrill(options, { log = console.log } = {}) {
     // Always remove what the drill created, whatever happened above.
     if (app) { app.kill("SIGTERM"); await new Promise((done) => setTimeout(done, 1500)); if (app.exitCode === null) app.kill("SIGKILL"); }
     if (logFd !== undefined) closeSync(logFd);
-    if (redisStarted) spawnSync("docker", ["rm", "-f", redisName], { stdio: "ignore" });
     const cleanup = [];
+    if (redisStarted) {
+      const removed = removeThrowawayContainer(redisName);
+      cleanup.push({ step: "remove throwaway Redis", ...removed });
+      if (removed.ok) redisStarted = false;
+    }
     if (databaseCreated) {
       const dropped = spawnSync(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "dropdb", target], { encoding: "utf8" });
       cleanup.push({ step: "drop throwaway database", ok: dropped.status === 0, error: dropped.status === 0 ? undefined : "dropdb failed; inspect locally." });
@@ -262,8 +359,8 @@ export async function runDrill(options, { log = console.log } = {}) {
       if (dropped.status === 0) roleCreated = false;
     }
     for (const entry of cleanup) steps.push(entry);
-    if (databaseCreated || roleCreated) {
-      throw new Error("Throwaway database or role could not be removed; remove it by hand before retrying.");
+    if (databaseCreated || roleCreated || redisStarted) {
+      throw new Error("Throwaway database, role or Redis could not be removed; remove it by hand before retrying.");
     }
   }
 
@@ -275,7 +372,8 @@ export async function runDrill(options, { log = console.log } = {}) {
     liveDatabaseTouched: false,
     steps
   };
-  writeFileSync(options["--receipt"], `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
+  // "wx": still refuse if something appeared at this path while the drill ran.
+  writeFileSync(options["--receipt"], `${JSON.stringify(receipt, null, 2)}\n`, { flag: "wx", mode: 0o600 });
   log(`Drill passed in ${receipt.totalSeconds}s. Receipt: ${options["--receipt"]}`);
   return receipt;
 }
