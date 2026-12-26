@@ -1,7 +1,7 @@
 import { bookingSource } from "@/components/booking-source";
-import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
+import { APP_NAV_LABELS, bandTimeZone, isValidIanaTimeZone, NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
-import { serverApiFetch } from "@/lib/api-server";
+import { serverApiFetch, serverBandZone } from "@/lib/api-server";
 import type {
   ArtistProject,
   BandEvent,
@@ -12,6 +12,7 @@ import type {
   DocumentTemplate,
   Expense,
   Invoice,
+  ManagerSettings,
   MemberUnavailability,
   MemberUnavailabilityRule,
   Setlist,
@@ -25,6 +26,15 @@ import { OperationsClient } from "./operations-client";
 import { MerchInventory, type MerchItem } from "./merch-cards";
 
 type OperationsAccessState = "manage" | "read_only" | "unavailable";
+
+async function eventTimeZone(artistId: string) {
+  // Use the same clock as Manager event capture, then the band's calendar setting.
+  const settings = await serverApiFetch<Pick<ManagerSettings, "timezone">>("/manager/settings", {
+    artistId, cache: "no-store"
+  }).catch(() => null);
+  const zone = settings?.timezone?.trim();
+  return zone && isValidIanaTimeZone(zone) ? zone : serverBandZone(artistId);
+}
 
 export default async function OperationsPage({
   searchParams
@@ -101,7 +111,8 @@ export default async function OperationsPage({
     timeOffRows,
     timeOffRuleRows,
     merchRows,
-    calendarFeedRows
+    calendarFeedRows,
+    zoneResult
   ] = await Promise.allSettled([
     serverApiFetch<BandEvent[]>("/events", readOptions),
     serverApiFetch<ShowReadiness[]>("/events/readiness?days=120", readOptions),
@@ -120,7 +131,8 @@ export default async function OperationsPage({
     artistId ? serverApiFetch<MemberUnavailability[]>(`/members/unavailability?from=${new Date().toISOString().slice(0, 10)}`, readOptions) : null,
     artistId ? serverApiFetch<MemberUnavailabilityRule[]>("/time-off/rules", readOptions) : null,
     artistId ? serverApiFetch<MerchItem[]>("/merch/items", readOptions) : Promise.resolve(null),
-    artistId && tab === "events" ? serverApiFetch<FeedStatus>("/calendar-feed", readOptions) : Promise.resolve(null)
+    artistId && tab === "events" ? serverApiFetch<FeedStatus>("/calendar-feed", readOptions) : Promise.resolve(null),
+    artistId && accessState === "manage" ? eventTimeZone(artistId) : null
   ]);
 
   if (eventRows.status === "fulfilled") {
@@ -202,6 +214,10 @@ export default async function OperationsPage({
       <OperationsClient
         artistId={artistId}
         currentOperatorId={currentOperatorId}
+        eventTimeZones={{
+          defaultZone: bandTimeZone(zoneResult.status === "fulfilled" ? zoneResult.value : null),
+          choices: Intl.supportedValuesOf("timeZone")
+        }}
         initialTab={tab}
         focusEventId={params.event?.trim() || null}
         focusField={parseOpsWorkspaceFocus(params.focus)}
