@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  clockLabel, instantToDateTimeLocal, nextUpcomingDay, operatorActionErrorMessage, PASTE_MAX_CHARS, PASTE_MAX_SHOWS, savedFactText, setupShowRecord,
+  clockLabel, instantToDateTimeLocal, nextUpcomingDay, operatorActionErrorMessage, PASTE_MAX_CHARS, PASTE_MAX_SHOWS, PASTE_WHICH_PLACE, savedFactText, setupShowRecord,
   type PastedFactKey, type SetupImportCounts, type SetupImportCurrent, type SetupImportResult
 } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
@@ -270,7 +270,8 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
                     const today = todayIn(timezone);
                     update((before) => ({ ...before, shows: before.shows.map((show) => {
                       const day = has(yearless)(show) && show.monthDay ? nextUpcomingDay(show.monthDay, today) : null;
-                      return day ? { ...show, day, flags: { ...show.flags, date: "We used the next time this date comes up. Check the year." } } : show;
+                      const place = show.flags.date?.includes(PASTE_WHICH_PLACE) ? ` ${PASTE_WHICH_PLACE}` : "";
+                      return day ? { ...show, day, flags: { ...show.flags, date: `We used the next time this date comes up. Check the year.${place}` } } : show;
                     }) }));
                   }}>Use the next upcoming dates</button>
                 </div>
