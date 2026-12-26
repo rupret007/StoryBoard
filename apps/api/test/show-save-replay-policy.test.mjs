@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+// Runs straight from source, so the replay policy is checked without a build.
+const require = createRequire(import.meta.url);
+const policy = require("../src/lib/aborted-serialization.ts");
+
+const aborted = Object.assign(new Error("TransactionWriteConflict"), {
+  name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" }
+});
+
+test("a show save replays at most three attempts, and only after a proven abort", () => {
+  assert.equal(policy.SHOW_SAVE_ATTEMPTS, 3);
+  assert.equal(policy.isAbortedSerialization(aborted), true);
+  assert.equal(policy.isAbortedSerialization({ code: "P2034" }), true);
+  for (const error of [new Error("connection closed"), { code: "P2002" }, { name: "DriverAdapterError", cause: { originalCode: "08006", kind: "TransactionWriteConflict" } }]) {
+    assert.equal(policy.isAbortedSerialization(error), false);
+  }
+});
+
+test("a replay waits, and waits longer each time, so two saves stop colliding", async () => {
+  assert.equal(typeof policy.replayPauseMs, "function");
+  assert.equal(typeof policy.pauseBeforeReplay, "function");
+  for (const attempt of [1, 2]) {
+    for (let i = 0; i < 20; i++) {
+      const pause = policy.replayPauseMs(attempt);
+      assert.ok(pause >= 20 * attempt && pause < 20 * attempt + 30, `attempt ${attempt} pause ${pause}`);
+    }
+  }
+  const started = Date.now();
+  await policy.pauseBeforeReplay(1);
+  assert.ok(Date.now() - started >= 19);
+});

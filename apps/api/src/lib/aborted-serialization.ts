@@ -10,3 +10,19 @@ export function isAbortedSerialization(error: unknown): boolean {
     "originalCode" in cause && cause.originalCode === "40001" &&
     "kind" in cause && cause.kind === "TransactionWriteConflict");
 }
+
+/** A show save runs at most this many times, counting the first attempt. */
+export const SHOW_SAVE_ATTEMPTS = 3;
+
+/**
+ * Milliseconds to wait before replaying a show save after attempt `attempt` aborted.
+ * A replay that starts at once can meet the other save again; the pause grows and is
+ * uneven so the two saves stop colliding and the later one reads the earlier commit.
+ */
+export function replayPauseMs(attempt: number): number {
+  return 20 * attempt + Math.floor(Math.random() * 30);
+}
+
+export function pauseBeforeReplay(attempt: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, replayPauseMs(attempt)));
+}
