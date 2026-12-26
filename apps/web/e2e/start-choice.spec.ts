@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createRequire } from "node:module";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -59,6 +60,41 @@ test.describe("Pitch campaign links on a phone", () => {
     // Approvals uses a plain anchor, so the page can arrive before its campaign list.
     await page.goto(`/booking?tab=campaigns#campaign-${id}`);
     await expect.poll(() => readableNow(page.getByRole("heading", { name: "Winter dates" }))).toBe(true);
+  });
+
+  test("weekly draft step opens the top of Pitch campaigns for a viewer with a saved template", async ({ page }) => {
+    const artistId = await createBand(page);
+    const headers = { origin: web, "x-artist-id": artistId };
+    const saved = await page.request.post(`${api}/document-templates/starter-pitches`, { headers, data: {} });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    const venue = await page.request.post(`${api}/venues`, { headers, data: { name: "Winter Hall", city: "Austin" } });
+    expect(venue.ok(), await venue.text()).toBe(true);
+
+    const { operator } = await (await page.request.get(`${api}/auth/me`)).json();
+    const fixture = createRequire(__filename);
+    const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
+    const { Client } = fixture("pg");
+    const db = new Client({ connectionString: requireTestDatabaseUrl() });
+    await db.connect();
+    const setRole = (from: string, to: string) => db.query(
+      'UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3 AND role=$4',
+      [to, artistId, operator.id, from]);
+    try {
+      expect((await setRole("owner", "viewer")).rowCount).toBe(1);
+      await page.goto("/booking?tab=weekly-loop");
+      const draft = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Draft this week’s batch" }) });
+      const link = draft.getByRole("link", { name: "Open Pitch campaigns" });
+      const href = await link.getAttribute("href");
+      await link.tap();
+      const heading = page.getByRole("heading", { name: "Pitch campaigns", exact: true });
+      await expect(heading).toBeVisible();
+      await expect(page.locator("#new-campaign")).toHaveCount(0);
+      expect(href).toBe("/booking?tab=campaigns");
+      await expect.poll(() => readableNow(heading)).toBe(true);
+    } finally {
+      await setRole("viewer", "owner");
+      await db.end();
+    }
   });
 
   for (const saved of [false, true]) {
