@@ -67,15 +67,16 @@ export class ArtistExportService {
     const memberNames = namesById("BandMember", "name");
 
     for (const child of ARTIST_EXPORT_CHILD_TABLES) {
-      const delegate = db[artistExportDelegate(child.model)];
-      if (!delegate?.findMany) throw new Error(`Export table ${child.model} is unavailable`);
       const parentIds = new Set((rowsByModel[child.parent] ?? []).map((row) => String(row.id)));
-      const rows = parentIds.size
-        ? await delegate.findMany({
+      let rows: Record<string, unknown>[] = [];
+      if (parentIds.size) {
+        const delegate = db[artistExportDelegate(child.model)];
+        if (!delegate?.findMany) throw new Error(`Export table ${child.model} is unavailable`);
+        rows = await delegate.findMany({
           where: { [child.foreignKey]: { in: [...parentIds] } },
           orderBy: child.orderBy
-        })
-        : [];
+        });
+      }
       const scoped = rows
         .filter((row) => parentIds.has(String(row[child.foreignKey])))
         .sort((a, b) => {
