@@ -211,7 +211,7 @@ test("the new London show's confirmation and details selectors display its recor
 });
 
 const undated = { id: "tba", title: "Date to come", type: "gig", status: "draft", participants: [], startsAt: null, timezone: null };
-const editors = [["ShowPromotionNextStep", "Starts for"], ["EventDetailsEditor", "Event start for"]];
+const editors = [["ShowPromotionNextStep", "Starts for", "Venue name for"], ["EventDetailsEditor", "Event start for", "Location name for"]];
 
 for (const [editor, startLabel] of editors) {
   test(`${editor}: a date filled in later is saved on the London band's own clock`, async () => {
@@ -300,6 +300,28 @@ test("the card leaves the other times out of a save that does not move the zone"
   await show.submit();
   assert.deepEqual(Object.keys(form.requests[0].init.json).filter((name) => /loadIn|soundcheck|doors|setAt|curfew/.test(name)), []);
 });
+
+test("the card never clears a time it does not have yet", async () => {
+  const form = await bandEventForm("new-band", null, null, { events: [{ ...planned, loadInAt: null }] });
+  const show = form.showEditor("ShowPromotionNextStep");
+  show.pickZone("Europe/London");
+  await show.submit();
+  const saved = form.requests[0].init.json;
+  assert.deepEqual(["loadInAt" in saved, saved.setAt, saved.endsAt], [false, plannedInLondon.setAt, null]);
+});
+
+for (const [editor, , venueLabel] of editors) {
+  test(`${editor}: a venue name saved with a trailing space still follows the other editor`, async () => {
+    const form = await bandEventForm("new-band", null, null, { events: [planned] });
+    const show = form.showEditor(editor);
+    show.fill(venueLabel, "The Example Room ");
+    await show.submit();
+    assert.equal(form.requests[0].init.json.locationName, "The Example Room");
+    show.reload({ locationName: "The Example Room" });
+    show.reload({ locationName: "Other Hall" });
+    assert.equal(show.value(venueLabel), "Other Hall");
+  });
+}
 
 for (const [editor, startLabel] of editors) {
   test(`${editor}: what someone is typing stays when the show list reloads`, async () => {

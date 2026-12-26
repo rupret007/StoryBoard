@@ -51,6 +51,11 @@ test("a London show dated after it was added stays on London time in both editor
 
 test("a show saved on Central can be moved to London on its card, and its details keep that", async ({ page }) => {
   await openShows(page, "Zone Corrected");
+  // A slow phone: the page shows a save a moment after the save itself is answered.
+  await page.route((url) => url.pathname === "/operations", async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
   const add = page.locator("#ops-add-event");
   await add.getByLabel("Title").fill("Pier Night");
   await add.getByLabel("Starts").fill("2042-05-09T20:00");

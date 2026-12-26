@@ -85,7 +85,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
-      refreshWorkspace();
+      startWorkspaceRefresh(refreshWorkspace);
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
@@ -120,7 +120,8 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}
-      {tab === "events" ? <Events accessState={showAccess} key={artistId} eventTimeZones={eventTimeZones} eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals artistId={artistId} canManage={canManage} dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
+      {/* Two editors save the same show, so the next save waits until the last one is on the page. */}
+      {tab === "events" ? <Events accessState={showAccess} key={artistId} eventTimeZones={eventTimeZones} eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy || refreshingWorkspace} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals artistId={artistId} canManage={canManage} dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
       {musicVisited ? <div hidden={tab !== "music"}>
         <MusicWorkspace key={musicArtistId ?? "unverified-band"} artistId={musicArtistId}
           available={Boolean(artistId) && eventsAvailable && readinessAvailable && songsAvailable && setlistsAvailable}
@@ -330,12 +331,16 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
     }, timezone);
     if (!times.ok) return setTimeError(times.message);
     setTimeError("");
+    setLocationName(locationName.trim());
     try {
       await create(`/events/${event.id}`, {
         status: confirmed ? "confirmed" : event.status,
         venueId: venueId || null,
         locationName: locationName.trim() || null,
-        ...(moved ? times.value : { startsAt: times.value.startsAt, endsAt: times.value.endsAt }),
+        // A time this card does not have is left out, never cleared.
+        ...(moved && Object.fromEntries(Object.entries(times.value).filter(([, time]) => time))),
+        startsAt: times.value.startsAt,
+        endsAt: times.value.endsAt,
         timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || startsAt || endsAt)),
         ...(schedulingWarning && { acknowledgeConflicts: true })
       }, "PATCH");
@@ -441,9 +446,10 @@ function EventDetailsEditor({ accessState, event, eventTimeZones, members, every
     const depositParsed = parseCurrencyToMinor(deposit);
     if (!depositParsed.ok) return setTimeError(depositParsed.message);
     setTimeError("");
+    setLocationName(locationName.trim());
     try {
       const saved = await create(`/events/${event.id}`, {
-        status, venueId: venueId || null, locationName: locationName || null, address: address || null,
+        status, venueId: venueId || null, locationName: locationName.trim() || null, address: address || null,
         contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || Object.values(times.value).some(Boolean))),
         guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null,
         stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null,
