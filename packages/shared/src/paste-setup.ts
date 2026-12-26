@@ -62,7 +62,6 @@ export const PASTE_REASONS = {
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
 const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ORDINAL = "(?:st|nd|rd|th)?";
 const YEAR = "((?:19|20)\\d\\d|['’]\\d\\d)";
@@ -125,7 +124,7 @@ const tidy = (text: string) => text.replace(/\s+/g, " ")
   .replace(/^["“”']([^"“”']*)["“”']$/, "$1").trim();
 const townKey = (text: string) => text.toLowerCase().replace(/[.'’]/g, "").replace(/^saint /, "st ").replace(/\s+/g, " ").trim();
 const monthNumber = (text: string) => MONTH_KEYS.indexOf(text.slice(0, 3).toLowerCase()) + 1;
-const weekdayNumber = (text: string) => WEEKDAY_KEYS.indexOf(text.slice(0, 3).toLowerCase());
+const weekdayNumber = (text: string) => WEEKDAY_NAMES.findIndex((name) => name.slice(0, 3).toLowerCase() === text.slice(0, 3).toLowerCase());
 
 export function weekdayOf(day: string) {
   return new Date(`${day}T00:00:00Z`).getUTCDay();
@@ -978,6 +977,14 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     return Boolean(open?.place.venue && !open.place.city && place?.city && (open.alone || Number(day[1]) <= Number(open.date?.day?.slice(8) ?? open.date?.monthDay?.day ?? 0)));
   }
 
+  /** Adds what another line says about the open show. */
+  function join(open: Draft, more: Draft, line: string) {
+    open.lines.push(line);
+    if (!open.time && more.time) { open.time = more.time; open.timeFlag = more.timeFlag; }
+    open.off ??= more.off;
+    open.notes.push(...more.notes);
+  }
+
   function handleShowLine(text: string, line: string) {
     const open = draft;
     const read = readDate(text, ctx, !isDetail(text, open));
@@ -994,13 +1001,10 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         const probe = newDraft();
         // The place came first and its date is on the next line.
         if (!readShowText(probe, rest)) {
-          open.lines.push(line);
           open.date = date;
           open.alone = true;
-          open.time ??= probe.time;
-          open.timeFlag ??= probe.timeFlag;
-          open.off ??= probe.off;
-          open.notes.push(...(date.keep ? [tidy(date.keep)] : []), ...probe.notes);
+          if (date.keep) open.notes.push(tidy(date.keep));
+          join(open, probe, line);
           return;
         }
       }
@@ -1017,18 +1021,14 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (open) {
       const place = left ? cityAndState(left, townSet) : null;
       if (!place && RE_ADDRESS.test(left) && !left.split(",").slice(1).some((part) => VENUE_WORD.test(part))) {
-        open.lines.push(line);
-        open.notes.push(`Address: ${left}`, ...probe.notes);
-        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
+        open.notes.push(`Address: ${left}`);
+        join(open, probe, line);
         return;
       }
       if (open.stacked && open.place.venue && !open.place.title && !open.place.city && place?.before && place.city && !STREET.test(place.before) && (lines[now - 1] || !VENUE_WORD.test(open.place.venue))) {
         // Date, event, then the whole place on one line.
         open.stacked = false;
-        open.lines.push(line);
-        open.notes.push(...probe.notes);
-        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
-        open.off ??= probe.off;
+        join(open, probe, line);
         open.place.title = open.place.venue;
         open.place.venue = null;
         addPlace(open, left, townSet);
@@ -1039,17 +1039,13 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         // Date, event, venue, town: one per line.
         const before = open.place.venue;
         open.stacked = false;
-        open.lines.push(line);
-        open.notes.push(...probe.notes);
+        join(open, probe, line);
         if (VENUE_WORD.test(before) && !VENUE_WORD.test(left)) open.notes.push(left);
         else { open.place.title = before; open.place.venue = null; addPlace(open, left, townSet); }
         return;
       }
       if (!left || !open.place.city && townLine || !open.place.venue && !open.place.title) {
-        open.lines.push(line);
-        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
-        open.off ??= probe.off;
-        open.notes.push(...probe.notes);
+        join(open, probe, line);
         addPlace(open, left, townSet);
         return;
       }
@@ -1132,9 +1128,8 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     }
     if (linksIn(text).length && wordCount(text) < 3) { kinds.push("detail"); continue; }
     // "TBA" alone stands for the date only where its block has no other date.
-    let near = at;
-    while (near > 0 && lines[near - 1]) near--;
-    const date = /^(?:tba|tbd|tbc)$/i.test(text) && lines.slice(near, lines.indexOf("", at) < 0 ? undefined : lines.indexOf("", at)).some((_, i) => near + i !== at && dateIn(texts[near + i]!)) ? null : dateIn(text);
+    const datedNear = (step: number) => { for (let i = at + step; lines[i]; i += step) if (dateIn(texts[i]!)) return true; return false; };
+    const date = /^(?:tba|tbd|tbc)$/i.test(text) && (datedNear(-1) || datedNear(1)) ? null : dateIn(text);
     if (date) kinds.push(details(cutOut(text, date)) ? datedSentence(cutOut(text, date)) || isProse(text) ? "wall" : "mixed" : "date");
     else kinds.push(isProse(text) ? "wall" : details(text) ? "text" : "detail");
   }

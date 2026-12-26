@@ -408,13 +408,11 @@ test("the same shows are read the same way in every usual layout", () => {
   const month = (show) => months[Number(show[0].slice(5, 7)) - 1];
   const dates = [(show) => `${show[6]}, ${month(show)} ${number(show)}, 2027`, (show) => `${Number(show[0].slice(5, 7))}/${number(show)}/2027`, (show) => `${number(show)} ${month(show)} 2027`, (show) => show[0]];
   const layouts = [
-    ([, , venue, town, time], date) => `${date} - ${venue}, ${town}, OK - ${time}`, ([, , venue, town, time], date) => `${date} | ${time} | ${venue} | ${town}, OK`, ([, , venue, town, time], date) => `${date} - ${town}, OK - ${venue} - ${time}`,
-    ([, , venue, town, time], date) => `${date} - ${venue}, ${town}, OK - $10 at the door - ${time}`, ([, , venue, town, time, street], date) => `${date} - ${venue}, ${street}, ${town}, OK - ${time}`,
-    ([, , venue, town, time], date) => `${date}\n${venue}\n${town}, OK\n${time}`, ([, , venue, town, time, street], date) => `${date}\n${venue}\n${street}\n${town}, OK\n${time}`, ([, , venue, town, time, street], date) => `${date} - ${venue}\n${street}, ${town}, OK\n${time}`,
-    ([, , venue, town, time], date) => `${venue}, ${town}, OK\n${date}\n${time}`, ([, , venue, town, time], date) => `${venue}, ${town}, OK\n${date} ${time}\n$10`, ([, , venue, town, time], date) => `${venue}\n${town}, OK\n${date}\n${time}`,
-    ([, , venue, town, time], date) => `${venue}\n${date} @ ${time}\n${town}, OK`, ([, , venue, town, time], date) => `Spring Jam\n${venue}, ${town}, OK\n${date}\n${time}`, ([, , venue, town, time], date) => `${date}\nSpring Jam\n${venue}, ${town}, OK\n${time}`,
-    ([, , venue, town, time, street], date) => `${venue}\n${street}, ${town}, OK\n${date} at ${time}`, ([, , venue, town, time, street], date) => `${venue}\n${street}\n${town}, OK\n${date}\n${time}`
-  ];
+    "DATE - VENUE, TOWN, OK - TIME", "DATE | TIME | VENUE | TOWN, OK", "DATE - TOWN, OK - VENUE - TIME", "DATE - VENUE, TOWN, OK - $10 at the door - TIME",
+    "DATE - VENUE, STREET, TOWN, OK - TIME", "DATE\nVENUE\nTOWN, OK\nTIME", "DATE\nVENUE\nSTREET\nTOWN, OK\nTIME", "DATE - VENUE\nSTREET, TOWN, OK\nTIME",
+    "VENUE, TOWN, OK\nDATE\nTIME", "VENUE, TOWN, OK\nDATE TIME\n$10", "VENUE\nTOWN, OK\nDATE\nTIME", "VENUE\nDATE @ TIME\nTOWN, OK",
+    "Spring Jam\nVENUE, TOWN, OK\nDATE\nTIME", "DATE\nSpring Jam\nVENUE, TOWN, OK\nTIME", "VENUE\nSTREET, TOWN, OK\nDATE at TIME", "VENUE\nSTREET\nTOWN, OK\nDATE\nTIME"
+  ].map((text) => ([, , venue, town, time, street], date) => text.replace("DATE", date).replace("VENUE", venue).replace("STREET", street).replace("TOWN", town).replace("TIME", time));
   const fronts = ["", "Upcoming shows\n", "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n", "Members:\nAna Reed - vocals\nJoe Park - bass\n\n"];
   const wrong = [];
   // With one date missing, its place stays without a date and no other place takes a wrong one quietly.
