@@ -6,7 +6,7 @@ import { loadWebModule } from "./component-harness.mjs";
 
 const hold = { id: "hold", title: "Example Hall — Friday", stage: "hold", targetDate: "2099-06-01T00:00:00Z" };
 const target = { id: "lead", title: "Club pitch", stage: "target", targetDate: null };
-const ui = { Badge: "span", SurfaceCard: "section", PageHeader: ({ description }) => description };
+const ui = { Badge: "span", SurfaceCard: ({ children }) => createElement("section", null, children), PageHeader: ({ description }) => description };
 const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
   imports: { "@storyboard/ui": ui }, globals: { URL }
 });
@@ -40,6 +40,7 @@ test("when booking comes first, Shows names the hold once and opens that exact r
 });
 
 test("Booking leads with the same hold before follow-ups and respects an explicit pitch link", async () => {
+  let phoneStage;
   const { default: BookingPage } = loadWebModule("../src/app/(app)/booking/page.tsx", {
     imports: {
       "@storyboard/ui": ui, "next/link": { default: "a" },
@@ -47,7 +48,7 @@ test("Booking leads with the same hold before follow-ups and respects an explici
       "@/components/booking-source": { bookingSource: async () => null },
       "./booking-tabs": { BookingTabs: () => null },
       "./follow-up-today": { FollowUpToday: () => "Follow up today" },
-      "./booking-client": { BookingClient: () => null },
+      "./booking-client": { BookingClient: ({ initialStage }) => { phoneStage = initialStage; return null; } },
       "./holds-panel": { HoldsPanel: () => null },
       "@/lib/api-server": { serverApiFetch: async (path) => {
         if (path === "/auth/me") return { currentArtistId: "band", memberships: [{ artistId: "band", role: "member" }] };
@@ -58,10 +59,12 @@ test("Booking leads with the same hold before follow-ups and respects an explici
       } }
     }
   });
-  const lead = async (params) => renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve(params) }))
-    .split("Follow up today")[0];
-  checkBooking(await lead({}));
-  const linked = await lead({ opportunity: target.id });
-  assert.match(linked, /Club pitch.*Want to play/s);
+  const render = async (params) => renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve(params) }));
+  const first = await render({});
+  checkBooking(first.split("Follow up today")[0]);
+  assert.equal(phoneStage, "hold", "the phone stage matches the featured booking");
+  const linked = await render({ opportunity: target.id });
+  assert.equal(phoneStage, "target");
+  assert.match(linked, /Club pitch.*Want to play.*Date not set/s);
   assert.doesNotMatch(linked, /Jun 1|Example Hall/);
 });

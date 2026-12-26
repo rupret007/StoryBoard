@@ -1,8 +1,7 @@
 "use client";
 
-import { bookingStageNextAction } from "@storyboard/shared";
 import { useEffect, useRef, useState } from "react";
-import { formatDealSummaryCopyText, type DealSummaryCopyInput } from "@/lib/booking-deal-copy";
+import { dealWorkspaceLink, formatDealSummaryCopyText, type DealSummaryCopyInput } from "@/lib/booking-deal-copy";
 
 type CopyState = { mode: "copied" | "manual"; text: string };
 
@@ -21,7 +20,7 @@ export function DealCardActions({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   artistRef.current = artistId;
-  const next = bookingStageNextAction(opportunity.stage);
+  const next = dealWorkspaceLink(opportunity.stage);
 
   function clearCopyTimer() {
     if (copyTimer.current != null) {
@@ -75,8 +74,8 @@ export function DealCardActions({
       <textarea aria-label="Deal summary" data-testid={`copy-deal-fallback-${opportunity.id}`} className="sb-input box-border mt-1.5 min-h-11 w-full min-w-0 max-w-full" readOnly value={copy.text} rows={6} />
       <button type="button" className="sb-btn-secondary mt-2 min-h-11 max-w-full whitespace-normal" data-testid={`copy-deal-dismiss-${opportunity.id}`} onClick={() => { clearCopyTimer(); setCopy(null); }}>Dismiss</button>
     </div> : null}
-    {opportunity.stage !== "hold" ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-open-next-${opportunity.id}`} href={next.href}>
-      Open next workspace
+    {next ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-open-next-${opportunity.id}`} href={next.href}>
+      {next.label}
     </a> : null}
     {opportunity.approvals?.[0] ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-review-result-${opportunity.id}`} href={`/approvals#approval-${encodeURIComponent(opportunity.approvals[0].id)}`}>
       Review Grok Bot result

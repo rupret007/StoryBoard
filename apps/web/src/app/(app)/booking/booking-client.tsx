@@ -1,6 +1,6 @@
 "use client";
 
-import { bookingStages, describeBookingTarget, describeTaskDueDate, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
+import { bookingStages, describeBookingTarget, describeTaskDueDate } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -35,6 +35,7 @@ const stageStyle: Record<string, "accent" | "violet" | "neutral" | "success" | "
 
 export function BookingClient({
   initialOpportunities,
+  initialStage,
   focusedOpportunityId,
   venues,
   opportunityRisks = {},
@@ -45,6 +46,7 @@ export function BookingClient({
   insightsLoadError = false
 }: {
   initialOpportunities: BookingOpportunity[];
+  initialStage: string | null;
   focusedOpportunityId?: string | null;
   venues: Venue[];
   artistId: string | null;
@@ -105,7 +107,7 @@ export function BookingClient({
     }
     return m;
   }, [opportunities]);
-  const visibleStage = chosenStage ?? STAGES.find((stage) => byStage[stage].some((row) => row.id === focusedOpportunityId)) ??
+  const visibleStage = chosenStage ?? STAGES.find((stage) => stage === initialStage) ??
     STAGES.find((stage) => byStage[stage].length > 0) ?? "target";
 
   async function createOpp(e: React.FormEvent) {
@@ -148,16 +150,7 @@ export function BookingClient({
         </div>
       ) : null}
       {canManage ? <SurfaceCard>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              New booking
-            </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              {NO_AUTO_PITCH_COPY}.
-            </p>
-          </div>
-        </div>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">New booking</h2>
         <form
           className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={(ev) => void createOpp(ev)}
@@ -219,7 +212,7 @@ export function BookingClient({
         {loadError ? null : opportunities.length === 0 ? (
           <EmptyState
             title="No bookings yet"
-            description={canManage ? "Add your first booking above. Cards group by where each room stands." : `An owner or member can record the first booking. ${NO_AUTO_PITCH_COPY}.`}
+            description={canManage ? "Add your first booking above. Cards group by where each room stands." : "An owner or member can add the first booking."}
             icon={<Kanban className="h-6 w-6" />}
           />
         ) : (
@@ -324,9 +317,8 @@ function OppCard({
         ) : null}
       </div>
       <p className="mt-1 text-xs text-[var(--text-muted)]">
-        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStageLabel(o.stage)}
+        {bookingStageLabel(o.stage)}{o.venue && ` · ${o.venue.name} · ${o.venue.city}`}
       </p>
-      <ProvenanceBadge provenance={opportunityProvenance(o, artistSlug)} />
       <p
         className={`mt-1 text-xs ${
           target.timing === "past"
@@ -340,6 +332,8 @@ function OppCard({
         {target.label}
         {target.note ? ` - ${target.note}` : ""}
       </p>
+      <p className="mt-2 text-sm" data-testid={`booking-next-action-${o.id}`}>{nextStep}</p>
+      <ProvenanceBadge provenance={opportunityProvenance(o, artistSlug)} />
       {dateConflicts && dateConflicts.date === o.targetDate?.slice(0, 10) ? <BookingConflictWarning data={dateConflicts} /> : null}
       {canManage && artistId ? <BookingTargetEditor opportunity={o} artistId={artistId}
         onSaved={(saved) => onSaved(saved, `${saved.title}: target date updated.`)} /> : null}
@@ -348,9 +342,6 @@ function OppCard({
           Fee on record: {o.proposedCurrency ?? "USD"} {(o.proposedFeeMinor / 100).toFixed(2)}
         </p>
       ) : null}
-      <p className="mt-2 text-xs text-[var(--text-secondary)]" data-testid={`booking-next-action-${o.id}`}>
-        Next step: {nextStep}
-      </p>
       <div className="mt-3 flex flex-col gap-2">
         {canManage && artistId && !["confirmed", "closed", "played", "declined"].includes(o.stage)
           ? <BookedForm key={reviewHold ? "review-hold" : "booking"} opportunity={o} artistId={artistId} onSaved={onSaved} defaultOpen={reviewHold} /> : null}

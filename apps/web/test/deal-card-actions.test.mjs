@@ -152,3 +152,11 @@ test("deal copy is a 44px read and the workspace links are tap targets", async (
   assert.equal(elements(held).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1"), undefined);
   assert.equal(elements(held).find(({ props }) => props?.["data-testid"] === "booking-review-result-deal-1"), undefined);
 });
+
+test("a pitched booking points to replies by name", () => {
+  const { hooks, DealCardActions } = mount({});
+  const tree = hooks.render(DealCardActions, { opportunity: deal({ stage: "outreach" }), artistId: "band-a", canManage: true });
+  const next = elements(tree).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1");
+  assert.equal(next.props.href, "/booking?tab=replies");
+  assert.equal(textOf(next), "Open replies");
+});

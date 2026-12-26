@@ -1,4 +1,4 @@
-import { bookingStageNextAction, describeBookingTarget, scrubCopiedField } from "@storyboard/shared";
+import { describeBookingTarget, scrubCopiedField } from "@storyboard/shared";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
 /** Fields already on a booking card. Ids, emails, and phone numbers stay off the clipboard. */
@@ -12,14 +12,35 @@ export type DealSummaryCopyInput = {
   venue?: { name?: string | null; city?: string | null } | null;
 };
 
-/** The next step shown on the card. Hold cards use the confirm-here sentence. */
+/** A next step outside the booking card. Holds and new leads are reviewed on the card itself. */
+export function dealWorkspaceLink(stage: string) {
+  switch (stage) {
+    case "outreach":
+    case "conversation":
+    case "offer": return { href: "/booking?tab=replies", label: "Open replies" };
+    case "nurture": return { href: "/venues", label: "Open venues" };
+    case "confirmed": return { href: "/operations", label: "Open Shows" };
+    default: return null;
+  }
+}
+
 export function dealNextStep(stage: string | null | undefined, canManage: boolean): string {
   if (stage === "hold") {
     return canManage
-      ? "Once the venue agrees to the date and terms, record the confirmed show here."
+      ? "Once the venue agrees to the date and terms, record the confirmed show."
       : "An owner or member can record the show once the venue agrees to the date and terms.";
   }
-  return bookingStageNextAction(stage ?? "").nextAction;
+  switch (stage) {
+    case "outreach": return "Check for a reply from the venue.";
+    case "conversation": return "Read the venue’s latest reply.";
+    case "nurture": return "Follow up on the date the venue suggested.";
+    case "offer": return "Review terms with the band before you answer the offer.";
+    case "confirmed": return "Check the show details in Shows.";
+    case "closed": return "No follow-up needed.";
+    default: return canManage
+      ? "Once you contact the venue, mark this as pitched."
+      : "An owner or member can mark this as pitched after contacting the venue.";
+  }
 }
 
 function termsLine(fee: number | null | undefined, currency: string | null | undefined): string | null {
