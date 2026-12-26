@@ -6,6 +6,7 @@ export const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 
 export const FOLLOW_UP_STOPPED = "booking_campaign.follow_up_stopped";
 
+type Actor = { actorLabel: string | null; actorOperatorId: string | null };
 type Stop = { recipientId: string; reason: "replied" | "declined" | "booked" | "opted_out" } |
   { optOut: BookingOptOut; reason: "opted_out" };
 
@@ -13,7 +14,7 @@ type Stop = { recipientId: string; reason: "replied" | "declined" | "booked" | "
  * drafts can be retired here. Never change a claimed or completed approval. */
 export async function cancelCampaignFollowUps(
   tx: Prisma.TransactionClient, artistId: string, stop: Stop,
-  actor: { actorLabel: string | null; actorOperatorId: string | null }
+  actor: Actor
 ) {
   const scope = { campaign: { artistId }, prospect: { artistId } };
   const matches = "recipientId" in stop
@@ -27,6 +28,16 @@ export async function cancelCampaignFollowUps(
   await tx.bookingCampaignRecipient.updateMany({
     where: { id: { in: ids }, campaign: { artistId } }, data: { followUpDueAt: null }
   });
+  await retireCampaignFollowUps(tx, artistId, matches, stop.reason, actor);
+}
+
+/** The caller has locked these recipients and cleared their due dates in this transaction. */
+export async function retireCampaignFollowUps(
+  tx: Prisma.TransactionClient, artistId: string, matches: { id: string; campaignId: string }[],
+  reason: Stop["reason"], actor: Actor
+) {
+  if (!matches.length) return;
+  const ids = matches.map(row => row.id);
   const expired = await tx.approvalRequest.updateManyAndReturn({
     where: {
       artistId, sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX }, actionType: "outbound_email_batch",
@@ -42,7 +53,7 @@ export async function cancelCampaignFollowUps(
   await tx.auditEvent.createMany({ data: matches.map(row => ({
     artistId, aggregateType: "BookingCampaignRecipient", aggregateId: row.id,
     action: FOLLOW_UP_STOPPED, actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-    metadata: { campaignId: row.campaignId, reason: stop.reason,
+    metadata: { campaignId: row.campaignId, reason,
       cancelled: expired.filter(item => item.sourceKey?.startsWith(SCHEDULED_SOURCE_PREFIX + row.id + ":")).map(item => item.id) }
   })) });
 }

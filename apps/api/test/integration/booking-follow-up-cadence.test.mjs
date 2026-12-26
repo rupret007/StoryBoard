@@ -1430,3 +1430,25 @@ for (const outcome of ["opted_out", "paused", "replied", "declined"]) {
     }
   });
 }
+
+test("Booked it retires the scheduled pitch and records one booking stop on repeat confirmation", async t => {
+  const { ctx, artistId, venue, recipientId, run, scheduled, now } = await scheduledFixture(t);
+  const { BookingOpportunitiesService } = await load("booking/booking-opportunities.service.js");
+  const opportunities = new BookingOpportunitiesService(prisma, audit, ctx.approvals);
+  const book = () => opportunities.booked(artistId, venue.opportunity.id, { date: "2030-07-12" }, ctx.operator.email, ctx.operator.id);
+  assert.equal((await run()).prepared, 1);
+  assert.equal((await book()).opportunity.stage, "confirmed");
+  await book();
+  const [draft] = await scheduled();
+  assert.equal(draft.status, "expired");
+  assert.equal(draft.executionAttemptedAt, null);
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+  const [campaign] = await ctx.campaigns.list(artistId, { followUpHistory: true });
+  const recipient = campaign.recipients.find(row => row.id === recipientId);
+  assert.equal(recipient.status, "booked");
+  assert.equal(recipient.followUpDueAt, null);
+  assert.deepEqual(recipient.followUpHistory.map(event => event.kind), ["prepared", "booked"]);
+  assert.equal(recipient.followUpHistory.at(-1).cancelled, true);
+  assert.equal((await run(new Date(now.getTime() + 14 * DAY))).prepared, 0);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
