@@ -120,7 +120,7 @@ const STAGE_LABEL: Record<VenuePipelineStage, string> = {
 };
 
 /** Central, the same band-local fallback `BAND_SHOW_TIME_ZONE` uses in band-local-time.ts. */
-const HOME_COMMAND_ZONE = "America/Chicago";
+export const HOME_COMMAND_ZONE = "America/Chicago";
 
 /**
  * Home's command date is read in the band's zone, never the reader's device zone:
