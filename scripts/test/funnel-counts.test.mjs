@@ -3,13 +3,13 @@ import test from "node:test";
 import { STEPS, assertCountsOnly, buildSql, formatRows, runCounts } from "../funnel-counts.mjs";
 
 test("the report asks the database for counts and fixed labels only", () => {
-  const sql = buildSql();
+  const sql = buildSql().join("\n");
   // Columns that hold a person's or a band's private content.
   const privateColumns = ["email", "name", "title", "subject", "body", "phone", "snippet", "actorLabel", "metadata", "notes", "city", "address", "Minor", "fromEmail", "fromName", "recipientName", "slug"];
   for (const column of privateColumns) {
     assert.equal(new RegExp(`"[^"]*${column}[^"]*"|\\b${column}\\b`, "i").test(sql), false, `SQL must not touch ${column}`);
   }
-  assert.match(sql, /^SET default_transaction_read_only = on;/);
+  assert.equal(buildSql()[0], "SET default_transaction_read_only = on");
   assert.equal(STEPS.length >= 15, true);
 });
 

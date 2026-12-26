@@ -72,19 +72,20 @@ export function buildSql() {
   parts.push(`SELECT 'total', 'audit_events', count(DISTINCT "artistId"), count(*), count(DISTINCT "actorOperatorId") FROM "AuditEvent"`);
   for (const step of STEPS) parts.push(stepCount(step));
   for (const [label, table, column] of STATUS_TABLES) {
-    parts.push(`SELECT '${label}', t."${column}", count(DISTINCT t."artistId"), count(*), 0 FROM "${table}" t WHERE t.${NOT_DEMO} GROUP BY t."${column}"`);
+    parts.push(`SELECT '${label}', t."${column}"::text, count(DISTINCT t."artistId"), count(*), 0 FROM "${table}" t WHERE t.${NOT_DEMO} GROUP BY t."${column}"`);
   }
-  const bandSteps = STEPS.map((s) => `(SELECT count(*) FROM "${s.table}" t WHERE t."${s.column ?? "artistId"}" = a.id${s.where ? ` AND t.${s.where}` : ""})`).join(", ");
+  const bandSteps = STEPS.map((s) => `(SELECT count(*) FROM "${s.table}" t WHERE t."${s.column ?? "artistId"}" = b.id${s.where ? ` AND t.${s.where}` : ""})`).join(", ");
   parts.push(
     `SELECT 'band', b.n::text, (b.demo)::int, (SELECT count(*) FROM "ArtistMembership" m WHERE m."artistId" = b.id), (SELECT count(*) FROM "ArtistMembership" m WHERE m."artistId" = b.id AND m.role = 'owner'), ${bandSteps}, (SELECT count(*) FROM "AuditEvent" e WHERE e."artistId" = b.id)
-     FROM (SELECT a.id, row_number() OVER (ORDER BY a."createdAt", a.id) AS n, (a.id IN ${DEMO}) AS demo FROM "Artist" a) b ORDER BY b.n`
+     FROM (SELECT a.id, row_number() OVER (ORDER BY a."createdAt", a.id) AS n, (a.id IN ${DEMO}) AS demo FROM "Artist" a) b`
   );
   parts.push(
     `SELECT 'person', p.n::text, 0, (SELECT count(*) FROM "ArtistMembership" m WHERE m."operatorId" = p.id), (SELECT count(*) FROM "AuditEvent" e WHERE e."actorOperatorId" = p.id), (SELECT count(DISTINCT date_trunc('day', e."createdAt")) FROM "AuditEvent" e WHERE e."actorOperatorId" = p.id)
-     FROM (SELECT o.id, row_number() OVER (ORDER BY o."createdAt", o.id) AS n FROM "Operator" o) p ORDER BY p.n`
+     FROM (SELECT o.id, row_number() OVER (ORDER BY o."createdAt", o.id) AS n FROM "Operator" o) p`
   );
-  parts.push(`SELECT 'audit_day', to_char(e."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD'), count(DISTINCT e."artistId"), count(*), count(DISTINCT e."actorOperatorId") FROM "AuditEvent" e GROUP BY 2 ORDER BY 2`);
-  return `SET default_transaction_read_only = on;\n${parts.join("\nUNION ALL\n")};`;
+  parts.push(`SELECT 'audit_day', to_char(e."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD'), count(DISTINCT e."artistId"), count(*), count(DISTINCT e."actorOperatorId") FROM "AuditEvent" e GROUP BY 2`);
+  // One statement per section: the band and person rows have different widths.
+  return ["SET default_transaction_read_only = on", ...parts.map((part) => `SELECT * FROM (${part}) x`)];
 }
 
 const SECTIONS = new Set(["total", "step", ...STATUS_TABLES.map(([label]) => label), "band", "person", "audit_day"]);
@@ -106,7 +107,9 @@ export function assertCountsOnly(cells) {
 
 /** Runs psql with the given runner and returns checked rows. */
 export function runCounts({ exec = spawnSync } = {}) {
-  const result = exec("psql", ["-X", "-q", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-c", buildSql()], {
+  const args = ["-X", "-q", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=1"];
+  for (const statement of buildSql()) args.push("-c", statement);
+  const result = exec("psql", args, {
     encoding: "utf8",
     env: { ...process.env, PGOPTIONS: "-c default_transaction_read_only=on" }
   });
@@ -120,7 +123,8 @@ export function runCounts({ exec = spawnSync } = {}) {
 export function formatRows(rows) {
   const bandHeader = ["band", "n", "demo", "members", "owners", ...STEPS.map((s) => s.step), "audit_events"];
   const personHeader = ["person", "n", "demo", "memberships", "audit_events", "active_days"];
-  return rows.map((cells) => `${cells.join("\t")}${cells[0] === "band" && cells[1] === "1" ? `\n# ${bandHeader.join("\t")}` : ""}${cells[0] === "person" && cells[1] === "1" ? `\n# ${personHeader.join("\t")}` : ""}`).join("\n");
+  const ordered = [...rows].sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : 0));
+  return ordered.map((cells) => `${cells.join("\t")}${cells[0] === "band" && cells[1] === "1" ? `\n# ${bandHeader.join("\t")}` : ""}${cells[0] === "person" && cells[1] === "1" ? `\n# ${personHeader.join("\t")}` : ""}`).join("\n");
 }
 
 const invokedDirectly = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
