@@ -76,6 +76,30 @@ test("a show saved on Central can be moved to London on its card, and its detail
   });
 });
 
+test("a load-in saved just before the leader changes tabs is still in the form when they come back", async ({ page }) => {
+  await openShows(page, "Tab Change");
+  // The same slow phone: the page reloads a second after the save is answered.
+  await page.route((url) => url.pathname === "/operations", async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.locator("#ops-add-event").getByLabel("Title").fill("Dock Night");
+  await saveShow(page, "Add event");
+  await page.getByText("Manage readiness details").click();
+  await page.getByLabel("Load-in for Dock Night").fill("2042-05-09T16:00");
+  // The reload the save starts is held for a second, so both taps land while it is still on its way.
+  const reloading = page.waitForRequest((request) => new URL(request.url()).pathname === "/operations");
+  expect(await saveShow(page, "Save event details")).toMatchObject({ loadInAt: "2042-05-09T21:00:00.000Z" });
+  await reloading;
+
+  await page.getByRole("tab", { name: "Deals" }).click();
+  await page.getByRole("tab", { name: "Shows" }).click();
+  await page.getByText("Manage readiness details").click();
+  await expect(page.getByLabel("Load-in for Dock Night")).toHaveValue("2042-05-09T16:00");
+  // The harm a dropped reload would cause: a second save putting the old, empty load-in back.
+  expect(await saveShow(page, "Save event details")).toMatchObject({ loadInAt: "2042-05-09T21:00:00.000Z" });
+});
+
 test("a time corrected while the first save is still on its way stays", async ({ page }) => {
   await openShows(page, "Slow Phone");
   await page.locator("#ops-add-event").getByLabel("Title").fill("Late Fair");
