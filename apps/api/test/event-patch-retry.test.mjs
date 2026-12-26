@@ -84,3 +84,50 @@ test("saving a show never replays an uncertain commit", async () => {
     assert.equal(uncertain.commits.length, 0);
   }
 });
+
+test("a save that loses the race waits, then lands beside the winner", async () => {
+  // Both saves take their snapshot before either commits, so pg aborts the second at COMMIT.
+  // The loser waits before it reads again, so its replay sees the winner's commit.
+  const row = { ...existing };
+  let version = 0;
+  let attempts = 0;
+  const commits = [];
+  const client = {
+    $transaction: async (work) => {
+      attempts++;
+      const seen = version;
+      const tx = {
+        audits: [], approvals: [],
+        bandEvent: {
+          findFirst: async () => ({ ...row }),
+          update: async ({ data }) => {
+            await new Promise((resolve) => setImmediate(resolve));
+            Object.assign(row, data);
+            return { ...row };
+          }
+        }
+      };
+      const result = await work(tx);
+      if (version !== seen) throw aborted;
+      version++;
+      commits.push(tx);
+      return result;
+    }
+  };
+  const service = new OperationsService({ client }, {
+    log: async (entry, tx) => tx.audits.push(entry)
+  }, {
+    createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
+  });
+  const [left, right] = await Promise.all([
+    service.patchEvent("band", "show-1", { title: "Left title" }, "Owner", "op"),
+    service.patchEvent("band", "show-1", { title: "Right title" }, "Owner", "op")
+  ]);
+  assert.equal(attempts, 3);
+  assert.equal(commits.length, 2);
+  assert.equal(left.id, "show-1");
+  assert.equal(right.id, "show-1");
+  assert.equal([left.title, right.title].sort().join("|"), "Left title|Right title");
+  assert.deepEqual(commits.map((tx) => tx.audits.map((a) => a.action)), [["event.updated"], ["event.updated"]]);
+  assert.deepEqual(commits.map((tx) => tx.approvals.length), [1, 1]);
+});

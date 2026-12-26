@@ -7,7 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus }
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
-import { isAbortedSerialization } from "../lib/aborted-serialization";
+import { isAbortedSerialization, pauseBeforeReplay, SHOW_SAVE_ATTEMPTS } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -490,7 +490,8 @@ export class OperationsService {
         return saved;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= 3) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+        await pauseBeforeReplay(attempt);
       }
     }
   }
@@ -534,7 +535,8 @@ export class OperationsService {
         return saved;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= 3) throw new ConflictException("The show changed while it was being saved. Try again.");
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The show changed while it was being saved. Try again.");
+        await pauseBeforeReplay(attempt);
       }
     }
   }
