@@ -167,11 +167,16 @@ bring StoryBoard back, run the drill from a checkout that has a built API
 (`apps/api/dist`):
 
 ```bash
-pnpm db:restore:nightly -- --backups /absolute/private/bandduder \
+pnpm db:restore:nightly --backups /absolute/private/bandduder \
   --target storyboard_restore_test_nightly \
   --confirm-disposable storyboard_restore_test_nightly \
   --receipt /absolute/private/bandduder/restore-drill-$(date -u +%Y%m%d).json
 ```
+
+Do not put `--` before the options: the pinned pnpm forwards that separator to
+the script. The drill accepts it anyway. Use a receipt path that does not exist
+yet; it never writes over an existing file, so a second run on the same day
+needs a new name.
 
 It picks the newest dump with a sidecar, checks the checksum, refuses any target
 that is not an explicitly confirmed `storyboard_restore_test_<label>` or that is
@@ -179,10 +184,15 @@ the database the dump came from, then creates a throwaway role and database on
 the local PostgreSQL, restores with `--single-transaction --exit-on-error
 --no-owner --no-privileges`, and compares the row count of every table with the
 COPY rows in the archive. It then starts the API against the copy with a
-throwaway Redis and waits for `/health`. Whatever happens, it stops the API and
-Redis and drops the throwaway database and role; it fails if that cleanup does
-not succeed. The throwaway password is generated per run and stays in child
+throwaway Redis and waits for `/health`. That wait counts only the drill's own
+API process: it reads Linux `/proc` to confirm the process answering the port is
+the child it started, so a server that already held the port cannot pass the
+step. Whatever happens, it stops the API, removes the Redis container (and
+confirms with `docker ps -a` that it is gone) and drops the throwaway database
+and role; it fails if any of that cleanup does not succeed. The throwaway password is generated per run and stays in child
 environments, never in command arguments. The receipt records steps, seconds
-and counts only; no row data, URLs or passwords. It never connects to the
+and counts only, and only the API's `name` and `status` from `/health`; no row
+data, URLs, passwords or foreign response bodies. It never connects to the
 source database. Unit coverage for the fencing, checksum, archive-count and
-comparison logic is `scripts/test/restore-drill.test.mjs`.
+comparison logic, plus the receipt guard, the port-owner check and the Redis
+removal check, is `scripts/test/restore-drill.test.mjs`.
