@@ -65,10 +65,8 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   assert.match(shared.BOOKING_TERMS_APPLIED_COPY, /when you are ready/i);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /No recorded action right now/);
-  assert.match(
-    showControl,
-    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
-  );
+  assert.match(showControl, /No next step for this show/);
+  assert.match(showControl, /next\?\.nextAction \?\? control\.show\.title/);
+  assert.doesNotMatch(showControl, /what(?:'|&apos;)s recorded|will not invent work|evidence, not extra action choices/i);
   assert.match(showControl, />\s*Add an event\s*</);
 });

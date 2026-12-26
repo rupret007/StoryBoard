@@ -73,7 +73,7 @@ test("S06 welcome accepts an invite URL or token and Team roles carry six-word h
   assert.match(team, /TEAM_ROLE_HINTS/);
 });
 
-test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pinned", () => {
+test("S07 keep the no-auto-pitch warning off summaries and preserve Add an event and Add booking", () => {
   assert.equal(
     shared.NO_AUTO_PITCH_COPY,
     "BandDuder will not send a pitch; a person still books"
@@ -82,20 +82,20 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
   assert.equal(shared.showControlActionLabel("record_gig"), "Add an event");
 
   const opsPage = source("apps/web/src/app/(app)/operations/page.tsx");
-  assert.match(opsPage, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(opsPage, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
   assert.doesNotMatch(opsPage, /Travis still books|Travis books/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(showControl, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
   assert.doesNotMatch(showControl, /Travis books/);
   assert.match(showControl, /Add an event/);
 
   const bookingPage = source("apps/web/src/app/(app)/booking/page.tsx");
-  assert.match(bookingPage, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingPage, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
   assert.doesNotMatch(bookingPage, /Travis books/);
 
   const bookingClient = source("apps/web/src/app/(app)/booking/booking-client.tsx");
-  assert.match(bookingClient, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingClient, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
   assert.match(bookingClient, /Add booking/);
   assert.doesNotMatch(bookingClient, /Travis books/);
 
@@ -131,10 +131,8 @@ test("S08 booking next-action and stage review name no individual", () => {
   assert.doesNotMatch(inbox, /Travis/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /No recorded action right now/);
-  assert.match(
-    showControl,
-    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
-  );
+  assert.match(showControl, /No next step for this show/);
+  assert.match(showControl, /next\?\.nextAction \?\? control\.show\.title/);
+  assert.doesNotMatch(showControl, /what(?:'|&apos;)s recorded|will not invent work|evidence, not extra action choices/i);
   assert.match(showControl, /Add an event/);
 });

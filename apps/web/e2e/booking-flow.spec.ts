@@ -1413,7 +1413,7 @@ test("confirmed event logistics move through approvals before provider execution
   const primaryAction = showControl.getByTestId("ops-show-control-action");
   const recordedPosture = showControl.getByTestId("ops-show-control-posture");
   await expect(showControl).toBeVisible();
-  await expect(showControl).toContainText(/BandDuder will not send a pitch; a person still books/i);
+  await expect(showControl).not.toContainText(/will not send a pitch|a person still books|what.s recorded|evidence, not extra action choices/i);
   await expect(primaryAction).toBeVisible();
   await expect(primaryAction.getByTestId("ops-show-control-primary")).toHaveCount(1);
   await expect(recordedPosture.locator("a, button")).toHaveCount(0);
