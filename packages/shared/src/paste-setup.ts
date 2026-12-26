@@ -174,10 +174,10 @@ type DateContext = {
 };
 
 const RE_ISO = new RegExp(`${LEAD_DAY}\\b(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})\\b`, "i");
-const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?![\\d:])\\b(?:,?\\s*${YEAR}\\b)?`, "i");
+const RE_MONTH_DAY = new RegExp(`${LEAD_DAY}\\b(${MONTH})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?!\\d|:\\d)\\b(?:,?\\s*${YEAR}\\b)?`, "i");
 const RE_DAY_MONTH = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})${ORDINAL}\\.?\\s+(?:of\\s+)?(${MONTH})\\b\\.?(?:,?\\s*${YEAR}\\b)?`, "i");
 const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3(\\d{4}|\\d{2})\\b`, "i");
-const RE_NUMERIC = new RegExp(`^${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
+const RE_NUMERIC = new RegExp(`(?:^|(?<=\\S\\s${DASH}\\s)(?=[^/]*/\\d{1,2}\\s*(?:$|[(,|]|${DASH})))${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
 const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]|\\s\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|(?:&|and\\b)\\s*\\d{1,2}(?!\\w)))`, "i");
 /** "Harbor Hall, Tulsa, OK - Sat 13 - 8pm" under a month heading. */
 const RE_LATER_DAY = new RegExp(`(?<=(?:\\s${DASH}|[,|(])\\s*)(${WEEKDAY})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,|@)]|${DASH}\\s|\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b))`, "i");
@@ -302,7 +302,7 @@ function readDate(line: string, ctx: DateContext, plain = true): DateRead | null
   if (!weekdayText) {
     const after = RE_TRAILING_DAY.exec(line.slice(end));
     // "Mar 14 Sun Room" names a room, so an unmarked weekday after the date needs its full name or brackets.
-    if (after && (/^\s*[,(]/.test(after[0]) || /day$/i.test(after[1]!))) { weekdayText = after[1]; end += after[0].length; }
+    if (after && (/^\s*[,(]/.test(after[0]) || new RegExp(`^\\s+${DASH}\\s`).test(line.slice(end + after[0].length)) || /day$/i.test(after[1]!))) { weekdayText = after[1]; end += after[0].length; }
   }
   const weekday = weekdayText ? weekdayNumber(weekdayText) : null;
   year = headingYear(ctx, month, year);
@@ -1474,7 +1474,7 @@ function townOnly(text: string, towns: Set<string>) {
 
 /** "Harbor Hall, Tulsa, OK - March 13, 2027": only a place stands before the date, not a sentence. */
 function placeBefore(text: string, towns: Set<string>) {
-  const place = tidy(text);
+  const place = tidy(text).replace(/\s(?:on|at)$/i, "");
   return wordCount(place) <= 12 && place.split(/[\s,]+/).every((word) => /^(?:[\p{Lu}\d&|@/(\u2010-\u2015-]|(?:of|the|and|at|on|in|de|la|el)$)/u.test(word)) &&
     (Boolean(cityAndState(place, towns)) || towns.has(townKey(place)) || VENUE_WORD.test(place));
 }
