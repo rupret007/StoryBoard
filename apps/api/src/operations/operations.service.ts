@@ -481,22 +481,43 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // Repeat the date review on a fresh snapshot only after a proven abort.
+    const saved = await this.saveShowOnce(create, "The calendar changed while saving. Review the date and try again.");
+    // The show is committed. A conflict in the step that follows can no longer add it a second time.
+    if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
+      await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId, "The calendar changed while preparing promotion drafts. Try again.");
+    }
+    return saved;
+  }
+  private async afterEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
+  }
+  /** Runs one show write. Only a proven abort, which left nothing behind, replays it on a fresh snapshot. */
+  private async saveShowOnce<T>(write: (tx: Prisma.TransactionClient) => Promise<T>, conflictMessage: string): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        const saved = await this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
-        if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
-          await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
-        }
-        return saved;
+        return await this.prisma.client.$transaction(write, { isolationLevel: "Serializable" });
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException(conflictMessage);
         await pauseBeforeReplay(attempt);
       }
     }
   }
-  private async afterEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
-    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
+  /**
+   * Runs the step that follows a committed show save. The committed save is never run again from
+   * here. A proven abort replays this step alone, so keep every write it makes inside one
+   * transaction, the same rule the save itself follows.
+   */
+  private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string, conflictMessage: string) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId);
+      } catch (error) {
+        if (!isAbortedSerialization(error)) throw error;
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException(conflictMessage);
+        await pauseBeforeReplay(attempt);
+      }
+    }
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
@@ -528,17 +549,10 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const saved = await this.prisma.client.$transaction(patch, { isolationLevel: "Serializable" });
-        await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
-        return saved;
-      } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The show changed while it was being saved. Try again.");
-        await pauseBeforeReplay(attempt);
-      }
-    }
+    const saved = await this.saveShowOnce(patch, "The show changed while it was being saved. Try again.");
+    // The save is committed. A conflict in the step that follows can no longer replay it.
+    await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId, "The show changed while preparing promotion drafts. Try again.");
+    return saved;
   }
   async setLiveSetPosition(artistId: string, eventId: string, input: EventLiveSetPosition, actorLabel: string, actorOperatorId: string) {
     const event = await this.prisma.client.bandEvent.findFirst({

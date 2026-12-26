@@ -49,7 +49,56 @@ function setup(failures) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+  return { service, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+}
+
+// The step that prepares promotion drafts after a show save has committed. The real step keeps
+// its own failures to itself; here it stands in for that step so a test can make it meet a
+// proven pg serialization abort once the save is already durable.
+function promotionStep(service, failures) {
+  const calls = [];
+  service.afterEventWrite = async () => {
+    calls.push(calls.length + 1);
+    if (failures.length) throw failures.shift();
+  };
+  return calls;
+}
+
+function createSetup() {
+  const commits = [];
+  let attempts = 0;
+  let created = 0;
+  const client = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      attempts++;
+      const tx = {
+        audits: [],
+        bandEvent: {
+          // The repeat check on title and start selects ids only; nothing is recorded yet.
+          findFirst: async ({ select }) => (select ? null : { ...existing, id: "show-2" }),
+          create: async ({ data }) => {
+            created++;
+            return { id: `show-${created + 1}`, ...data };
+          }
+        }
+      };
+      const result = await work(tx);
+      commits.push(tx);
+      return result;
+    }
+  };
+  const service = new OperationsService({ client }, {
+    log: async (entry, tx) => tx.audits.push(entry)
+  }, {
+    createMany: async () => { throw new Error("a draft show queues no calendar approval"); }
+  });
+  const input = { type: "gig", status: "draft", title: "Test show", timezone: "America/Chicago", startsAt: "2040-06-10T18:00:00Z", endsAt: "2040-06-10T21:00:00Z" };
+  return {
+    service,
+    create: () => service.createEvent("band", input, "Owner", "op"),
+    attempts: () => attempts, commits, created: () => created
+  };
 }
 
 test("saving a show retries a proven pg serialization abort and saves it once", async () => {
@@ -130,4 +179,28 @@ test("a save that loses the race waits, then lands beside the winner", async () 
   assert.equal([left.title, right.title].sort().join("|"), "Left title|Right title");
   assert.deepEqual(commits.map((tx) => tx.audits.map((a) => a.action)), [["event.updated"], ["event.updated"]]);
   assert.deepEqual(commits.map((tx) => tx.approvals.length), [1, 1]);
+});
+
+test("a show change that went through is not saved again when promotion drafts hit a conflict", async () => {
+  const f = setup([]);
+  const promotion = promotionStep(f.service, [aborted]);
+  const saved = await f.patch();
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.commits.length, 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-1", "event.updated"]]);
+  assert.deepEqual(f.commits[0].approvals.map((a) => [a.eventId, a.actionType]), [["show-1", "calendar_hold_batch"]]);
+  assert.equal(promotion.length, 2);
+  assert.equal(saved.title, "Test show renamed");
+});
+
+test("a show that was added is not added again when promotion drafts hit a conflict", async () => {
+  const f = createSetup();
+  const promotion = promotionStep(f.service, [aborted]);
+  const saved = await f.create();
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.commits.length, 1);
+  assert.equal(f.created(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-2", "event.created"]]);
+  assert.equal(promotion.length, 2);
+  assert.equal(saved.id, "show-2");
 });
