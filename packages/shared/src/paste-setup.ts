@@ -79,7 +79,7 @@ const COUNTRIES = /^(?:canada|mexico|uk|u\.k\.|united kingdom|england|scotland|w
 const GENRES = ["singer-songwriter", "alternative rock", "alternative country", "classic rock", "southern rock", "country rock", "indie rock", "indie folk", "indie pop", "folk rock", "garage rock", "psychedelic rock", "progressive rock", "post-punk", "post-rock", "pop punk", "pop rock", "punk rock", "hard rock", "blues rock", "soft rock", "yacht rock", "surf rock", "math rock", "red dirt", "honky tonk", "western swing", "power pop", "dream pop", "synth-pop", "synthpop", "heavy metal", "death metal", "black metal", "doom metal", "metalcore", "hip-hop", "hip hop", "r&b", "americana", "bluegrass", "alt-country", "alt-rock", "shoegaze", "electronic", "hardcore", "reggae", "country", "grunge", "gospel", "techno", "mariachi", "tejano", "cumbia", "latin", "blues", "house", "metal", "disco", "indie", "rock", "folk", "jazz", "soul", "funk", "punk", "emo", "ska", "rap", "pop"];
 const INSTRUMENT = /\b(?:vocals?|vox|voice|sing(?:er|s|ing)|guitar(?:s|ist)?|bass(?:ist)?|drum(?:s|mer)?|percussion(?:ist)?|keys|keyboards?(?:ist)?|piano|pianist|organ|synths?|sax(?:ophone|ophonist)?|trumpet(?:er)?|trombone|horns?|fiddle|violin(?:ist)?|viola|cello|cellist|banjo|mandolin|harmonica|accordion|pedal steel|lap steel|steel|ukulele|flute|clarinet|dj|turntables|harmon(?:y|ies)|lead|rhythm|backing|electronics|samples)\b/i;
 
-type Section = "none" | "bio" | "shows" | "people" | "booking";
+type Section = "none" | "bio" | "shows" | "people" | "booking" | "other";
 type LabelKind =
   | "genres" | "home" | "people" | "draw" | "set" | "capacity" | "press" | "video" | "site" | "contact"
   | "social" | "bio" | "name" | "date" | "venue" | "location" | "city" | "time" | "doors" | "extra" | "event" | "shows";
@@ -174,6 +174,8 @@ const RE_DAY_MONTH = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})${ORDINAL}\\.?\\s+(?:of
 const RE_NUMERIC_YEAR = new RegExp(`${LEAD_DAY}\\b(\\d{1,2})([/.-])(\\d{1,2})\\3(\\d{4}|\\d{2})\\b`, "i");
 const RE_NUMERIC = new RegExp(`^${LEAD_DAY}(\\d{1,2})/(\\d{1,2})(?![\\d/])`, "i");
 const RE_BARE_DAY = new RegExp(`^${LEAD_DAY}(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,:|@]|${DASH}\\s|\\s[A-Z]|\\s\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b|(?:&|and\\b)\\s*\\d{1,2}(?!\\w)))`, "i");
+/** "Harbor Hall, Tulsa, OK - Sat 13 - 8pm" under a month heading. */
+const RE_LATER_DAY = new RegExp(`(?<=(?:\\s${DASH}|[,|(])\\s*)(${WEEKDAY})\\b\\.?,?\\s*(\\d{1,2})${ORDINAL}(?=\\s*(?:$|[,|@)]|${DASH}\\s|\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b))`, "i");
 const STREET_WORD = "(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|hwy|highway|way|pkwy|parkway|broadway)";
 /** "8 PM", "8:30": a clock time, not a day of the month, whatever stands before it. */
 const RE_CLOCK_AFTER = /^(?:\s*:\d|\s*[ap]\.?m\b)/i;
@@ -182,7 +184,7 @@ const RE_NOT_A_DAY = new RegExp(`^\\s+(?:${STREET_WORD}\\b|(?:and|&)\\s+(?:up|ov
 /** "8 - 11 PM" on a line of its own. */
 const RE_CLOCK_LINE = new RegExp(`^(?:[1-9]|1[0-2])\\s*${DASH}\\s*\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\.?$`, "i");
 /** "12 Main Street": the street word ends the name, so "4th Street Pub" is not an address. */
-const RE_ADDRESS = new RegExp(`^\\d+\\s+(?:\\S+\\s+){0,4}?${STREET_WORD}\\b\\.?(?=\\s*(?:$|[,|#(]|(?:suite|ste|unit)\\b))`, "i");
+const RE_ADDRESS = new RegExp(`^\\d+\\s+(?:[^\\s,|\\u2010-\\u2015-][^\\s,|]*\\s+){0,4}?${STREET_WORD}\\b\\.?(?=\\s*(?:$|[,|#(]|(?:suite|ste|unit)\\b))`, "i");
 const RE_STARTS_WEEKDAY = new RegExp(`^${WEEKDAY}\\b`, "i");
 const RE_ADDRESS_TOWN = new RegExp(`^(\\d+\\s+(?:\\S+\\s+){1,4}?${STREET_WORD}\\b\\.?)\\s+(\\D+)$`, "i");
 const RE_MONTH_YEAR = new RegExp(`^(${MONTH})\\b\\.?,?\\s*((?:19|20)\\d\\d)\\b`, "i");
@@ -243,6 +245,8 @@ function readDate(line: string, ctx: DateContext, plain = true): DateRead | null
       if (month > 12) return null;
     } else if (plain && ctx.month && (hit = RE_BARE_DAY.exec(line)) && Number(hit[2]) <= 31 &&
       !RE_CLOCK_AFTER.test(line.slice(hit[0].length)) && (hit[1] || !RE_NOT_A_DAY.test(line.slice(hit[0].length)))) {
+      weekdayText = hit[1]; month = ctx.month; day = Number(hit[2]);
+    } else if (ctx.month && (hit = RE_LATER_DAY.exec(line)) && Number(hit[2]) <= 31) {
       weekdayText = hit[1]; month = ctx.month; day = Number(hit[2]);
     } else hit = null;
   }
@@ -305,6 +309,7 @@ function readDate(line: string, ctx: DateContext, plain = true): DateRead | null
 type TimeRead = { rest: string; time: string | null; notes: string[]; flag: string | null };
 const MERIDIEM = "(a\\.?m\\.?|p\\.?m\\.?)(?![a-z])";
 const RE_LABEL_TIME = new RegExp(`\\b(doors?|load[- ]?in|sound ?check|show ?time|show|music|starts?|on ?stage|set ?time|set|time)(?:\\s+(?:open|opens|at|is))*\\s*[:@=-]?\\s*(?:at\\s+)?(\\d{1,2})(?::([0-5]\\d))?(?!\\d|/|-?\\s*min|-?\\s*song|\\s*hours?)\\s*${MERIDIEM.replace("(?![a-z])", "")}?(?![a-z\\d$])`, "gi");
+const RE_THEN_DASH = new RegExp(`^\\s*(?:${DASH}|@|at\\b)`);
 /** "$10 - 8pm" is a price and a time, not ten to eight. */
 const NOT_PRICE = `(?<![$£€]\\s?(?:[\\d.,]{1,8}(?:${DASH}|/|\\s?to\\s?))?[\\d.,]{0,8})`;
 const RE_CLOCK_RANGE = new RegExp(`${NOT_PRICE}\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)?\\s*(?:${DASH}|to|til|till|until)\\s*(?:(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${MERIDIEM}|([ap])\\b)|(\\d{1,2}):([0-5]\\d)(?!\\d))`, "gi");
@@ -338,9 +343,11 @@ function readTimes(text: string): TimeRead {
   text = text.replace(/\b(\d{1,2})\.([0-5]\d)(?=\s*[ap]\.?m)/gi, "$1:$2");
   const shared = new RegExp(`\\d\\s*${MERIDIEM}|\\d([ap])\\b`, "i").exec(text);
   const half = shared?.[1] ?? shared?.[2];
-  let rest = text.replace(RE_LABEL_TIME, (whole, label: string, hour: string, minute?: string, own?: string) => {
+  let rest = text.replace(RE_LABEL_TIME, (whole: string, label: string, hour: string, minute: string | undefined, own: string | undefined, at: number, all: string) => {
     const read = clock(hour, minute, own ?? half);
     if (!read || !own && !minute && Number(hour) > 12) return whole;
+    // "The Blue Door - 7:30pm": the last word of a name, not a label.
+    if (/^(?:Door|Show|Music|Set|Time)$/.test(label) && /\p{Lu}[\p{L}'’&]*\s+$/u.test(all.slice(0, at)) && RE_THEN_DASH.test(whole.slice(label.length))) return whole;
     if (/^(?:door|load|sound)/i.test(label)) {
       notes.push(`${/^door/i.test(label) ? "Doors" : /^load/i.test(label) ? "Load-in" : "Soundcheck"} ${clockLabel(read.time)}`);
     } else show ??= read;
@@ -638,13 +645,17 @@ function addPlace(draft: Draft, text: string, towns: Set<string>) {
 const HEADING = /^(?:(?:our|the|all|my)\s+)?(?:(?:upcoming|past|previous|recent|live|tour|full|current|next|future|20\d\d|spring|summer|fall|autumn|winter)\s+)*(?:shows?|gigs?|tour(?:\s+dates?)?|dates|concerts?|performances?|show list|gig list|show dates|gig dates|schedule|calendar|upcoming|where to see us)(?:\s+20\d\d)?$/i;
 const RE_PERIOD = new RegExp(`^(?:(${MONTH})\\.?)?\\s*((?:19|20)\\d\\d)?$`, "i");
 
+/** Titles that close the list of members. What follows is about records, press or gear. */
+const ENDS_MEMBERS = /^(?:(?:our|the|selected|recent|latest|past|former|previous|full|official|special|musical)\s+)*(?:discography|releases?|albums?|eps?|singles?|songs?|set ?lists?|covers|repertoire|press|press quotes?|quotes?|reviews?|praise|testimonials?|what people say|influences?|sounds? like|for fans of|riyl|similar (?:artists|bands)|achievements?|awards?|accolades|highlights?|credits|label|gear|equipment|backline|(?:tech(?:nical)? )?rider|stage plot|input list|merch(?:andise)?|photos?|links?|news|history|crew|management|sponsors?|endorsements?|thanks|shared (?:the )?stages? with|played with|(?:past|former|previous) (?:members?|lineups?)|guests?|guest musicians?)$/i;
+const titleText = (text: string) => text.replace(/^#+\s*/, "").replace(/^[*_=\s~-]+|[*_=\s~:-]+$/g, "").trim();
+
 function isProse(text: string) {
   const words = wordCount(text);
   return words >= 22 || words >= 7 && /[.!?]["”')]?$/.test(text);
 }
 
 function headingOf(line: string, bandName?: string): { section: Section; year: number | null; month: number | null } | null {
-  const text = line.replace(/^#+\s*/, "").replace(/^[*_=\s~-]+|[*_=\s~:-]+$/g, "").trim();
+  const text = titleText(line);
   if (!text || text.length > 60) return null;
   if (bandName && text.toLowerCase().startsWith(`${bandName.trim().toLowerCase()} `)) return headingOf(text.slice(bandName.trim().length).replace(/^['’]s?\s/, ""));
   const year = /\b((?:19|20)\d\d)\b/.exec(text);
@@ -660,6 +671,8 @@ function headingOf(line: string, bandName?: string): { section: Section; year: n
   if (label === "contact" || label === "social" || label === "site") return { section: "booking", year: null, month: null };
   return null;
 }
+
+const bulletless = (line: string) => line.replace(/^(?:[-*•·▪►»>–—]+\s+)*(?:\d{1,2}[.)](?=\s+\D|\s+\d{1,4}[-/.])\s+)?/, "").replace(/\*\*|__/g, "").trim();
 
 function labelOf(line: string): { kind: LabelKind; value: string; name: string } | null {
   const hit = new RegExp(`^([A-Za-z][A-Za-z '’/-]{0,28}?)\\s*(?::|=|\\s${DASH}(?=\\s))\\s*(.*)$`).exec(line);
@@ -715,7 +728,7 @@ function peopleIn(text: string, source: string): { people: PastedPerson[]; loose
 export function parsePastedSetup(input: string, options: { today: string; bandName?: string; homeCity?: string | null }): PastedSetup {
   const out: PastedSetup = { facts: [], people: [], venues: [], shows: [], unused: [], headings: [] };
   const raw = input.replace(/\r\n?/g, "\n").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/[\u200b-\u200f\u2060\ufeff]/g, "").split("\n");
-  const lines = joinSplitDates(raw.map((line) => line.trim().replace(/\s*\t+\s*/g, " | ")));
+  let lines = joinSplitDates(raw.map((line) => line.trim().replace(/\s*\t+\s*/g, " | ")));
   const towns = new Set(TOWNS);
   if (options.homeCity) towns.add(townKey(options.homeCity));
   // A town written with its state anywhere in the text is known everywhere in it.
@@ -729,7 +742,14 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     year: null, month: null, last: null, newestFirst: false, weekdays: false
   };
 
+  const ordered = datesFirst(lines, ctx, townSet, options.bandName);
+  lines = ordered.lines;
+  /** The line being read. */
+  let now = 0;
+
   let section: Section = "none";
+  /** Lines under the members heading that name people, and whether to ask about them. */
+  let members = new Map<number, MemberLine>();
   let draft: Draft | null = null;
   const bio: string[] = [];
   let bioBreak = false;
@@ -770,6 +790,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     endShow();
     draft = newDraft();
     draft.lines.push(line);
+    if (date && ordered.unsure.has(now)) date = { ...date, flag: [date.flag, "We could not tell which place this date belongs to. Check it."].filter(Boolean).join(" ") };
     draft.date = date;
     if (date?.keep) draft.notes.push(tidy(date.keep));
     return draft;
@@ -779,12 +800,12 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     for (const person of found.people) {
       if (out.people.some((row) => townKey(row.name) === townKey(person.name))) unused(source, PASTE_REASONS.repeat);
       else if (out.people.length >= PASTE_MAX_PEOPLE) unused(source, PASTE_REASONS.tooManyPeople);
-      else out.people.push({ ...person, flag: person.instruments.length ? null : unsure });
+      else out.people.push({ ...person, flag: INSTRUMENT.test(person.instruments.join(" ")) ? null : unsure });
     }
     for (const chunk of found.loose) unused(chunk, PASTE_REASONS.unclear);
   };
   /** Pages often follow the names with links, a contact or a town. Only names become people. */
-  const peopleLine = (text: string, bare: string, link: string | undefined, line: string) => {
+  const peopleLine = (text: string, bare: string, link: string | undefined, line: string, at: number) => {
     const from = /^(?:[Ww]e(?:['’]re| are) )?(?:[Bb]ased (?:out )?(?:in|of)|[Hh]ailing from|[Ff]rom|[Oo]ut of)\s+(\p{Lu}.*)$/u.exec(bare);
     if (from) { home(from[1]!, line, "We read this as your home town. Check it."); return; }
     const contact = has(EMAIL_TEXT, text) || has(PHONE_TEXT, text);
@@ -795,7 +816,11 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         return;
       }
     }
-    people(bare, line, "This line gives no instrument. Is it a person? Check it.");
+    const member = members.get(at);
+    if (!member) { unused(line, PASTE_REASONS.unclear); return; }
+    if (!member.text) return;
+    people(member.text, member.source, "We do not know this instrument, or your list gives none. Is this a person? Check it.");
+    if (member.rest) unused(member.rest, PASTE_REASONS.unclear);
   };
   /** Whether the lines around this one, up to a blank line, describe a show. */
   const showLabelNear = (at: number) => {
@@ -812,6 +837,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   };
 
   for (const [at, line] of lines.entries()) {
+    now = at;
     if (!line) { endRun(); if (bio.length) bioBreak = true; continue; }
     if (line.length > MAX_LINE) {
       if (section === "bio") addBio(line);
@@ -820,7 +846,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       else unused(line, PASTE_REASONS.unclear);
       continue;
     }
-    const text = line.replace(/^(?:[-*•·▪►»>–—]+\s+)*(?:\d{1,2}[.)](?=\s+\D|\s+\d{1,4}[-/.])\s+)?/, "").replace(/\*\*|__/g, "").trim();
+    const text = bulletless(line);
     if (!text) { out.headings.push(line); continue; }
 
     const heading = headingOf(text, options.bandName);
@@ -829,12 +855,19 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       endRun(); endShow();
       out.headings.push(line);
       section = heading.section;
+      if (section === "people") members = readMembers(lines, at + 1);
       if (heading.year !== null || heading.month === null) ctx.year = heading.year;
       // "December 2026" and then "January": the list does not say which year January is in.
       else if (ctx.month !== null && heading.month < ctx.month) ctx.year = null;
       ctx.month = heading.month;
       ctx.last = heading.month;
       ctx.newestFirst = ctx.weekdays = false;
+      continue;
+    }
+
+    if (section === "people" && (ENDS_MEMBERS.test(titleText(text)) || ENDS_MEMBERS.test(text.split(":")[0]!.trim()) && !labelOf(text))) {
+      section = "other";
+      if (/:\s*\S/.test(text)) unused(line, PASTE_REASONS.unclear); else out.headings.push(line);
       continue;
     }
 
@@ -863,7 +896,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         if (kind === "date") {
           const date = readDate(value, ctx);
           const open = draft as Draft | null;
-          const current: Draft = open && !open.date ? open : startShow(line, null);
+          const current: Draft = open && !open.date && !ordered.leads.has(now) ? open : startShow(line, null);
           if (current.lines.at(-1) !== line) current.lines.push(line);
           current.date = date ?? { index: 0, length: 0, day: null, monthDay: null, keep: value ? `Date on your list: ${value}` : null, flag: "We could not read this date, so it is blank." };
           if (current.date.keep) current.notes.push(tidy(current.date.keep));
@@ -891,7 +924,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         endRun(); endShow();
         if (kind === "genres") { if (!fact("genres", value.split(/\s*(?:[,/;|]|\band\b|\s&\s)\s*/i).map(tidy).filter(Boolean).join(", "), line)) unused(line, PASTE_REASONS.unclear); }
         else if (kind === "home") home(value, line);
-        else if (kind === "people") { section = value ? section : "people"; if (value) people(value, line); else out.headings.push(line); }
+        else if (kind === "people") { if (value) people(value, line); else { section = "people"; members = readMembers(lines, at + 1); out.headings.push(line); } }
         else if (kind === "draw" || kind === "set" || kind === "capacity") { if (!numberFact(kind, value, line, fact)) unused(line, PASTE_REASONS.unclear); }
         else if (kind === "press" && link) fact("pressKitUrl", webAddress(link), line);
         else if (kind === "video" && link) fact("liveVideoUrl", webAddress(link), line);
@@ -917,14 +950,15 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
 
     if (section === "shows") { handleShowLine(text, line); continue; }
     const date = readDate(text, ctx);
-    if (date && date.index === 0 && !datedSentence(cutOut(text, date))) {
+    if (date && (date.index === 0 || (date.day || date.monthDay) && placeBefore(text.slice(0, date.index), townSet)) && !datedSentence(cutOut(text, date))) {
       endRun();
       section = "shows";
       handleShowLine(text, line);
       continue;
     }
     if (section === "bio") addBio(text);
-    else if (section === "people" && !isProse(text)) peopleLine(text, withoutLink, link, line);
+    else if (section === "people" && (members.has(at) || !isProse(text))) peopleLine(text, withoutLink, link, line, at);
+    else if (section === "other") { if (!bio.length && wordCount(text) >= 20) addBio(text); else unused(line, PASTE_REASONS.unclear); }
     else if (section === "booking" && !isProse(text)) unused(line, has(EMAIL_TEXT, text) || has(PHONE_TEXT, text) ? PASTE_REASONS.contact : link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
     else run.push(text);
   }
@@ -956,7 +990,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       return;
     }
     if (date) {
-      if (open && !open.date) {
+      if (open && !open.date && !ordered.leads.has(now)) {
         const probe = newDraft();
         // The place came first and its date is on the next line.
         if (!readShowText(probe, rest)) {
@@ -986,6 +1020,18 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         open.lines.push(line);
         open.notes.push(`Address: ${left}`, ...probe.notes);
         if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
+        return;
+      }
+      if (open.stacked && open.place.venue && !open.place.title && !open.place.city && place?.before && place.city && !STREET.test(place.before) && (lines[now - 1] || !VENUE_WORD.test(open.place.venue))) {
+        // Date, event, then the whole place on one line.
+        open.stacked = false;
+        open.lines.push(line);
+        open.notes.push(...probe.notes);
+        if (!open.time && probe.time) { open.time = probe.time; open.timeFlag = probe.timeFlag; }
+        open.off ??= probe.off;
+        open.place.title = open.place.venue;
+        open.place.venue = null;
+        addPlace(open, left, townSet);
         return;
       }
       const townLine = place ? !place.before || STREET.test(place.before) : townSet.has(townKey(left));
@@ -1042,6 +1088,188 @@ function joinSplitDates(lines: string[]) {
     out.push(line);
   }
   return out;
+}
+
+/** `unsure`: the list can be read both ways. `leads`: the place of this date follows it. Both by line. */
+type Ordered = { lines: string[]; unsure: Set<number>; leads: Set<number> };
+/** What a line of a list is, before it is known which show it belongs to. A wall ends the list. */
+type LineKind = "gap" | "date" | "detail" | "text" | "mixed" | "wall";
+
+/**
+ * Lists write the date above or below its place. Reading line by line, a date below its place looks like the
+ * start of the next show. So the whole list is looked at first, and each date is moved to the top of its show.
+ */
+function datesFirst(lines: string[], start: DateContext, towns: Set<string>, bandName?: string): Ordered {
+  const texts = lines.map((line) => line.length > MAX_LINE ? "" : bulletless(line));
+  const details = (text: string) => NOISE.test(text) ? "" : readShowText(newDraft(), text);
+  const names = (at: number) => {
+    const left = details(texts[at]!);
+    const place = cityAndState(left, towns);
+    const town = place ? !place.before : towns.has(townKey(left));
+    return { full: Boolean(place?.before && place.city), town, street: Boolean(place && STREET.test(place.before)), city: townKey(place?.city ?? left), any: Boolean(place) || town || VENUE_WORD.test(left) };
+  };
+  let month: number | null = null;
+  const kinds: LineKind[] = [];
+  /** Under this month heading, days carry their weekday. */
+  let weekdays = false;
+  const dateIn = (text: string) => readDate(text, { ...start, month, last: null, newestFirst: false },
+    !(RE_ADDRESS.test(text) || RE_CLOCK_LINE.test(text) || weekdays && !RE_STARTS_WEEKDAY.test(text)));
+  for (const [at, text] of texts.entries()) {
+    if (!lines[at]) { kinds.push("gap"); continue; }
+    const heading = text ? headingOf(text, bandName) : null;
+    if (heading) {
+      month = heading.month;
+      weekdays = false;
+      if (month) for (let i = at + 1; i < texts.length && !(texts[i] && headingOf(texts[i]!, bandName)); i++) if (RE_STARTS_WEEKDAY.test(texts[i]!) && dateIn(texts[i]!)) { weekdays = true; break; }
+    }
+    if (!text || heading || /:$/.test(text) || bandName && townKey(text) === townKey(bandName)) { kinds.push("wall"); continue; }
+    const label = labelOf(text)?.kind;
+    if (label) {
+      const labelled = label === "date" ? dateIn(labelOf(text)!.value) : null;
+      if (labelled && !details(cutOut(labelOf(text)!.value, labelled))) kinds.push("date");
+      else kinds.push(["time", "doors", "extra"].includes(label) ? "detail" : ["date", "venue", "event", "city", "location"].includes(label) ? "mixed" : "wall");
+      continue;
+    }
+    if (linksIn(text).length && wordCount(text) < 3) { kinds.push("detail"); continue; }
+    // "TBA" alone stands for the date only where its block has no other date.
+    let near = at;
+    while (near > 0 && lines[near - 1]) near--;
+    const date = /^(?:tba|tbd|tbc)$/i.test(text) && lines.slice(near, lines.indexOf("", at) < 0 ? undefined : lines.indexOf("", at)).some((_, i) => near + i !== at && dateIn(texts[near + i]!)) ? null : dateIn(text);
+    if (date) kinds.push(details(cutOut(text, date)) ? datedSentence(cutOut(text, date)) || isProse(text) ? "wall" : "mixed" : "date");
+    else kinds.push(isProse(text) ? "wall" : details(text) ? "text" : "detail");
+  }
+
+  const order = lines.map((_, at) => at);
+  const unsure = new Set<number>();
+  const move = (from: number, before: number) => {
+    if (from === before) return;
+    order.splice(order.indexOf(from), 1);
+    order.splice(order.indexOf(before), 0, from);
+  };
+  /** One group: a block between blank lines, or the whole list when blank lines do not separate shows. */
+  const arrange = (group: number[], near: number[]) => {
+    const dates = group.filter((at) => kinds[at] === "date");
+    if (!dates.length || group.some((at) => kinds[at] === "mixed")) return;
+    const between = (from: number | undefined, to: number | undefined) => group.filter((at) => kinds[at] === "text" && (from === undefined || at > from) && (to === undefined || at < to));
+    /** The lines above a date that belong to it. A time or a whole place before them belongs to a show without a date. */
+    const own = (run: number[]) => {
+      let cut = run.length - 1;
+      while (cut > 0 && !group.some((at) => kinds[at] === "detail" && at > run[cut - 1]! && at < run[cut]!)) cut--;
+      const rest = run.slice(Math.max(cut, 0));
+      const ends = rest.map((at, index) => ({ index, ...names(at) })).filter((row) => row.full || row.town);
+      const [earlier, last] = ends.slice(-2);
+      return earlier && last && (!last.street || last.city !== earlier.city) ? rest.slice(earlier.index + 1) : rest;
+    };
+    const size = dates.length > 1 ? own(between(dates[0], dates[1])).length : 0;
+    const above = between(undefined, dates[0]);
+    const below = between(dates.at(-1), undefined);
+    if (!above.length) return;
+    const first = own(size ? above.slice(-size) : above.filter((at) => near.includes(at)).slice(-4));
+    const aboveNames = first.some((at) => names(at).any);
+    const belowNames = below.some((at) => names(at).any);
+    // Venue, date, town: the date stands inside its show.
+    const step = dates.length > 1 ? between(dates[0], dates[1]).length : 0;
+    const over = step - below.length;
+    if (below.length && above.length && over > 0 && dates.every((date, index) => { const next = between(date, dates[index + 1]); return next.length > 0 && names(next[0]!).town; }) &&
+      below.every((at) => names(at).town)) {
+      const even = over <= above.length && dates.every((date, index) => between(date, dates[index + 1]).length === (index === dates.length - 1 ? below.length : step));
+      // Uneven groups: a show in between has no date of its own.
+      if (!even) for (const at of dates) unsure.add(at);
+      dates.forEach((date, index) => move(date, (index ? between(dates[index - 1], date) : above).slice(even ? -over : -1)[0]!));
+      return;
+    }
+    let placeFirst: boolean;
+    let clear = true;
+    if (dates.length === 1) placeFirst = !below.length || !below.some((at) => names(at).full) && (aboveNames || !below.some((at) => VENUE_WORD.test(texts[at]!)));
+    else if (!below.length) { placeFirst = true; clear = aboveNames || !between(dates[0], dates[1]).some((at) => names(at).any); }
+    else if (aboveNames !== belowNames) placeFirst = aboveNames;
+    else { placeFirst = first.length === size && below.length !== size; clear = false; }
+    // A town right below the date may end a place that began above it.
+    if (!placeFirst && step && step !== below.length && names(between(dates[0], dates[1])[0]!).town) clear = false;
+    if (!clear) for (const at of dates) unsure.add(at);
+    if (!placeFirst) return;
+    dates.forEach((date, index) => {
+      const lead = index ? own(between(dates[index - 1], date)) : first;
+      if (lead.length) move(date, lead[0]!);
+    });
+  };
+  for (let from = 0; from < kinds.length;) {
+    if (kinds[from] === "wall") { from++; continue; }
+    let to = from;
+    while (to < kinds.length && kinds[to] !== "wall") to++;
+    const blocks: number[][] = [[]];
+    for (let at = from; at < to; at++) if (kinds[at] === "gap") blocks.push([]); else blocks.at(-1)!.push(at);
+    const filled = blocks.filter((block) => block.length);
+    const dated = filled.filter((block) => block.some((at) => kinds[at] === "date"));
+    if (dated.length && dated.every((block) => !block.some((at) => kinds[at] === "text"))) {
+      arrange(filled.flat(), filled[filled.indexOf(dated[0]!) - 1] ?? []);
+    } else for (const block of filled) arrange(block, block);
+    from = to;
+  }
+  const leads = order.map((at, index) => kinds[at] === "date" && kinds[order.slice(index + 1).find((next) => !["gap", "detail"].includes(kinds[next]!)) ?? -1] === "text");
+  return { lines: order.map((at) => lines[at]!), unsure: new Set(order.flatMap((at, index) => unsure.has(at) ? [index] : [])), leads: new Set(leads.flatMap((yes, index) => yes ? [index] : [])) };
+}
+
+/**
+ * The lines under a members heading, read as one block. Once a line there names an instrument, a line without one
+ * is a person only beside such a line, and then with a question. A list of names alone ends at its first gap.
+ */
+function readMembers(lines: string[], from: number): Map<number, MemberLine> {
+  type Row = MemberLine & { at: number; block: number; plays: boolean };
+  const rows: Row[] = [];
+  const keep = new Map<number, MemberLine>();
+  let block = 0;
+  for (let at = from; at < lines.length; at++) {
+    const source = lines[at]!;
+    const whole = source.length > MAX_LINE ? "" : bulletless(source);
+    if (!source) { block++; continue; }
+    if (!whole || headingOf(whole) || ENDS_MEMBERS.test(titleText(whole)) || ENDS_MEMBERS.test(whole.split(":")[0]!.trim())) break;
+    if (labelOf(whole)) continue;
+    const plain = tidy(whole.replace(EMAIL_TEXT, "").replace(URL_TEXT, "").replace(PHONE_TEXT, "")).replace(/(?<!\b[JS]r)\.$/, "");
+    const reads = (text: string) => {
+      const found = peopleIn(text, source);
+      const known = found.people.filter((person) => INSTRUMENT.test(person.instruments.join(" "))).length;
+      return { known, all: known > 0 && known === found.people.length && !found.loose.length, bareName: found.people.length === 1 && !found.people[0]!.instruments.length && !found.loose.length };
+    };
+    // "Ana Reed - vocals. Ana started singing in church": the story after the instrument is not part of it.
+    const story = /^([^.]{3,80})\.\s+(\p{Lu}.*)$/u.exec(plain);
+    const cut = story && reads(story[1]!).all ? story : null;
+    const text = cut ? cut[1]! : plain;
+    const read = reads(text);
+    const quoted = /^["“”'‘]\S+\s+\S+\s/.test(text);
+    if (isProse(whole) && (quoted || !read.all)) continue;
+    const above = rows.at(-1);
+    // "Ana Reed" and then "Vocals, guitar".
+    if (above && !above.plays && onlyInstruments(text) && reads(above.text).bareName && (above.block === block || above.block === block - 1)) {
+      Object.assign(above, { text: `${above.text} (${text})`, source: `${above.source} / ${source}`, plays: true, block });
+      keep.set(at, { text: "", source, rest: "" });
+      continue;
+    }
+    rows.push({ at, block, text, source, rest: cut ? cut[2]! : "", plays: read.known > 0 && !quoted });
+  }
+  if (!rows.some((row) => row.plays)) {
+    const single = new Set(rows.map((row) => row.block)).size === rows.length;
+    for (const row of rows) if (single || row.block === rows[0]!.block) keep.set(row.at, row);
+    return keep;
+  }
+  rows.forEach((row, index) => {
+    const before = rows[index - 1];
+    // "Kim Lee - theremin" right below a player, or a name between two players.
+    if (row.plays || rows.slice(index + 1).some((later) => later.plays && later.block === row.block) ||
+      before && before.block === row.block && keep.has(before.at) && !/\d/.test(row.text) && RE_OTHER_ROLE.test(row.text)) keep.set(row.at, row);
+  });
+  return keep;
+}
+type MemberLine = { text: string; source: string; /** Left over after the instrument. */ rest: string };
+const RE_OTHER_ROLE = new RegExp(`^\\S+\\s+\\S.*?(?:\\s${DASH}\\s|\\().*\\p{Ll}`, "u");
+const onlyInstruments = (text: string) => INSTRUMENT.test(text) &&
+  !/[\p{L}\d]/u.test(text.replace(new RegExp(INSTRUMENT.source, "gi"), " ").replace(/\b(?:and|electric|acoustic|upright|double|slide|classical|all|other)\b/gi, " "));
+
+/** "Harbor Hall, Tulsa, OK - March 13, 2027": only a place stands before the date, not a sentence. */
+function placeBefore(text: string, towns: Set<string>) {
+  const place = tidy(text);
+  return wordCount(place) <= 12 && place.split(/[\s,]+/).every((word) => /^(?:[\p{Lu}\d&|@/(\u2010-\u2015-]|(?:of|the|and|at|on|de|la|el)$)/u.test(word)) &&
+    (Boolean(cityAndState(place, towns)) || towns.has(townKey(place)) || VENUE_WORD.test(place));
 }
 
 const cutOut = (text: string, date: DateRead) => `${text.slice(0, date.index)} | ${text.slice(date.index + date.length)}`;
@@ -1132,7 +1360,7 @@ function finishShow(out: PastedSetup, draft: Draft, today: string) {
   out.shows.push({
     title: place.title, day, monthDay: date?.monthDay ?? null, time: draft.time, venue,
     city: venue === null ? [place.city, place.region].filter(Boolean).join(", ") || null : null,
-    notes: [...new Set(draft.notes.map((note) => note.trim()).filter(Boolean))].join("\n"),
+    notes: [...new Set(draft.notes.map((note) => note.trim()).filter((note) => /[\p{L}\d]/u.test(note)))].join("\n"),
     source,
     flags: {
       date: date ? date.flag : "No date on your list, so it is blank.",

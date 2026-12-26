@@ -323,9 +323,123 @@ Based in Duluth, MN`);
     ["Ana Reed", ["vocals", "guitar"]], ["Joe van der Berg", ["drums"]], ["Sam Ortiz Jr.", ["lead guitar"]], ["Kim Lee", ["bass"]]
   ]);
   assert.deepEqual(found.people.map(({ flag }) => flag), [null, null, null, null]);
-  // A title under the names looks like a name. Without an instrument beside it, the person is asked.
-  assert.deepEqual(parse("Members:\nAna Reed - vocals\nLatest News").people.map(({ name, flag }) => [name, Boolean(flag)]), [["Ana Reed", false], ["Latest News", true]]);
+  // A title under the names looks like a name, but it names no instrument.
+  assert.deepEqual(parse("Members:\nAna Reed - vocals\nLatest News").people.map(({ name, flag }) => [name, Boolean(flag)]), [["Ana Reed", false]]);
   assert.deepEqual(parse("Members: Ana Reed, Joe Park").people.map(({ flag }) => flag), [null, null]);
   assert.deepEqual(found.facts.map(({ key, value, flag }) => [key, value, Boolean(flag)]), [["homeCity", "Duluth", true], ["homeRegion", "MN", true]]);
   assert.deepEqual(found.unused.map((row) => row.reason), [...Array(5).fill(PASTE_REASONS.web), PASTE_REASONS.unclear, PASTE_REASONS.unclear, PASTE_REASONS.contact]);
+});
+
+test("sections after the members are not people", () => {
+  const who = (text) => parse(text).people.map(({ name, flag }) => [name, Boolean(flag)]);
+  const names = "Members:\nAna Reed - vocals\nJoe Park - bass";
+  const two = [["Ana Reed", false], ["Joe Park", false]];
+  const after = [
+    "Discography\nSlow Boats (2022)\nLow Tide EP (2024)", "Press\n\"Loud and lovely.\" - The Mobile Post\n\"A must see live.\" - Kay Moss, Gulf Weekly", "Influences\nWilco, Big Thief, The Band",
+    "Influences: Wilco, Big Thief", "Achievements\nBest New Band 2024", "Label: Tin Roof Records", "Tour Manager: Kay Moss", "Sounds Like\nWilco, Big Thief", "Former Members\nKay Moss - drums",
+    "Our Rig\nFender Twin\nBlue Van", "Reviews\n\"Killer guitar work\" - Kay Moss", "Words From Friends\n\"Killer guitar work\" - Kay Moss"
+  ];
+  for (const text of after) for (const gap of ["\n", "\n\n"]) {
+    const found = parse(`${names}${gap}${text}\n\nShows\nAug 7, 2027 - The Pier House, Mobile, AL - 8pm`);
+    assert.deepEqual(found.people.map(({ name, flag }) => [name, Boolean(flag)]), two, `${gap.length} ${text}`);
+    assert.equal(found.shows.length, 1, text);
+    // Nothing disappears: each line left out is under "Not used".
+    for (const line of text.split("\n").slice(1)) assert.ok(found.unused.some((row) => line.includes(row.line) || row.line.includes(line)), line);
+  }
+  // Someone without an instrument between two players, and a rare instrument, are asked about.
+  assert.deepEqual(who("Members:\nAna Reed\nJoe Park - bass\nKim Lee - theremin\n\nLatest News"), [["Ana Reed", true], ["Joe Park", false], ["Kim Lee", true]]);
+  // The instrument on the line below the name, and a story after the instrument.
+  for (const gap of ["\n", "\n\n"]) assert.deepEqual(parse(["Members\nAna Reed\nLead Vocals, guitar", "Joe Park\nBass", "Kim Lee\nDrums"].join(gap)).people.map(({ name, instruments, flag }) => [name, instruments, flag]),
+    [["Ana Reed", ["Lead Vocals", "guitar"], null], ["Joe Park", ["Bass"], null], ["Kim Lee", ["Drums"], null]]);
+  const story = parse("Members:\nAna Reed - vocals. Ana started singing in church and has never stopped since then.\nJoe Park - bass. Joe joined in 2019.");
+  assert.deepEqual([story.people.map(({ name, instruments }) => [name, instruments]), story.facts.length, story.unused.length], [[["Ana Reed", ["vocals"]], ["Joe Park", ["bass"]]], 0, 2]);
+  // Names only: the first block is the band, and each name says "Check it".
+  assert.deepEqual(who("Members:\nAna Reed\nJoe Park\n\nSlow Boats\nLow Tide"), [["Ana Reed", true], ["Joe Park", true]]);
+  assert.deepEqual(who("Members\n\nAna Reed\n\nJoe Park\n\nDiscography\n\nSlow Boats"), [["Ana Reed", true], ["Joe Park", true]]);
+  assert.deepEqual(who("Members\nAna Reed - vocals, Joe Park - bass and Kim Lee - drums."), [["Ana Reed", false], ["Joe Park", false], ["Kim Lee", false]]);
+});
+
+test("a date goes to its own place, whichever of the two is written first", () => {
+  const days = (text) => { const found = parse(text); return found.shows.map((show) => [show.day, show.time, show.venue === null ? null : found.venues[show.venue].name]); };
+  const three = [["2027-08-07", "20:00", "The Pier House"], ["2027-08-14", "21:00", "Fox Den"], ["2027-08-21", "20:00", "Bar None"]];
+  const list = (gap) => ["The Pier House, Mobile, AL\nAugust 7, 2027\n8:00 PM", "Fox Den, Reno, NV\nAugust 14, 2027\n9:00 PM", "Bar None, Austin, TX\nAugust 21, 2027\n8:00 PM"].join(gap);
+  for (const before of ["", "Shows\n", "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n", "Members:\nAna Reed - vocals\nJoe Park - bass\n\n", "Harbor Lights\n", "Come see us:\n"]) {
+    for (const gap of ["\n", "\n\n"]) assert.deepEqual(days(before + list(gap)), three, before + gap.length);
+  }
+  assert.deepEqual(days(`${list("\n")}\nSee you there!`), three);
+  assert.deepEqual(days(list("\n").replaceAll("\n", "\n\n")), three);
+  // An event above the place, the date between the venue and the town, and a place whose date is not set.
+  for (const text of ["Summer Jam\nThe Pier House, Mobile, AL\nAug 7, 2027 8pm\n\nFall Ball\nFox Den, Reno, NV\nOct 14, 2027 9pm", "Aug 7, 2027 8pm\nSummer Jam\nThe Pier House, Mobile, AL\nOct 14, 2027 9pm\nFall Ball\nFox Den, Reno, NV"]) {
+    assert.deepEqual(days(text), [["2027-08-07", "20:00", "The Pier House"], ["2027-10-14", "21:00", "Fox Den"]], text);
+    assert.deepEqual(parse(text).shows.map((show) => show.title), ["Summer Jam", "Fall Ball"]);
+  }
+  for (const gap of ["\n", "\n\n"]) {
+    const between = parse(["Lantern\nAug 7, 2027 @ 8:00 PM\nMobile, AL", "Fox Den\nAug 14, 2027 @ 9:00 PM\nReno, NV", "Bar None\nAug 21, 2027 @ 8:00 PM\nAustin, TX"].join(gap));
+    assert.deepEqual(between.shows.map((show) => [show.day, between.venues[show.venue]?.name, between.venues[show.venue]?.city, show.flags.date]),
+      [["2027-08-07", "Lantern", "Mobile", null], ["2027-08-14", "Fox Den", "Reno", null], ["2027-08-21", "Bar None", "Austin", null]]);
+  }
+  assert.deepEqual(days("The Pier House, Mobile, AL\nTBA\n\nFox Den, Reno, NV\nAug 14, 2027"), [[null, null, "The Pier House"], ["2027-08-14", null, "Fox Den"]]);
+  assert.deepEqual(days("The Pier House, Mobile, AL\nDate: Aug 7, 2027\nTime: 8pm\n\nFox Den, Reno, NV\nDate: Aug 14, 2027\nTime: 9pm"), three.slice(0, 2));
+  // One date is missing in the middle.
+  assert.deepEqual(days("The Pier House, Mobile, AL\nAugust 7, 2027\n8:00 PM\nFox Den, Reno, NV\n9:00 PM\nBar None, Austin, TX\nAugust 21, 2027\n8:00 PM"), [three[0], [null, "21:00", "Fox Den"], three[2]]);
+  assert.deepEqual(days("The Pier House, Mobile, AL\nAugust 7, 2027\nFox Den, Reno, NV\nBar None, Austin, TX\nAugust 21, 2027"), [["2027-08-07", null, "The Pier House"], [null, null, "Fox Den"], ["2027-08-21", null, "Bar None"]]);
+  // Names without a venue word or a state still keep their own date.
+  assert.deepEqual(days("Lantern\nMarch 13, 2027 8pm\nFox & Hen\nMarch 20, 2027 9pm"), [["2027-03-13", "20:00", "Lantern"], ["2027-03-20", "21:00", "Fox & Hen"]]);
+  assert.deepEqual(days("Lantern\nMarch 13, 2027\nTulsa, OK"), [["2027-03-13", null, "Lantern"]]);
+  // An opening line is not a place.
+  assert.deepEqual(days("Come see us live\nMarch 13, 2027\nHarbor Hall, Tulsa, OK\nMarch 20, 2027\nCedar Room, Norman, OK"), [["2027-03-13", null, "Harbor Hall"], ["2027-03-20", null, "Cedar Room"]]);
+  // Two readings stay possible, so every date says "Check it".
+  const unsure = parse("Live at Harbor Hall\nMarch 13, 2027\nCedar Room, Norman, OK\nMarch 20, 2027\nThe Blue Door, Tulsa, OK").shows;
+  assert.ok(unsure.length >= 2 && unsure.filter((show) => show.day).every((show) => /which place/.test(show.flags.date ?? "")));
+  assert.deepEqual(days("Harbor Hall, Tulsa, OK - March 13, 2027 - 8pm\nCedar Room, Norman, OK - March 20, 2027 - 9pm"), [["2027-03-13", "20:00", "Harbor Hall"], ["2027-03-20", "21:00", "Cedar Room"]]);
+  assert.deepEqual(days("March 2027\nLantern, Tulsa, OK - Sat 13 - 8pm\nCedar Room, Norman, OK (Sat 20) 9pm"), [["2027-03-13", "20:00", "Lantern"], ["2027-03-20", "21:00", "Cedar Room"]]);
+  assert.equal(parse("We played Harbor Hall in Tulsa, OK on March 13, 2019").shows.length, 0);
+  assert.deepEqual(days("April 9, 2027 - Edmond, OK - The Blue Door - 7:30pm"), [["2027-04-09", "19:30", "The Blue Door"]]);
+  assert.deepEqual(days("April 2027\n9 - Lantern, 9 Elm Street, Edmond, OK - 7:30pm"), [["2027-04-09", "19:30", "Lantern"]]);
+});
+
+test("the same shows are read the same way in every usual layout", () => {
+  const months = ["January", "February", "March", "April"];
+  const sets = [
+    [["2027-03-13", "20:00", "Harbor Hall", "Tulsa", "8pm", "12 Main Street", "Saturday"], ["2027-03-20", "21:00", "Cedar Room", "Norman", "9pm", "4 Oak Ave", "Saturday"], ["2027-04-09", "19:30", "The Blue Door", "Edmond", "7:30pm", "1200 Elm Street", "Friday"]],
+    [["2027-03-13", "20:00", "The Vault", "Tulsa", "8pm", "21 Main Street", "Saturday"], ["2027-03-20", "21:00", "Fox & Hen", "Norman", "9pm", "4 Oak Ave", "Saturday"], ["2027-04-09", "19:30", "Lantern", "Edmond", "7:30pm", "9 Elm Street", "Friday"]]
+  ];
+  const number = (show) => Number(show[0].slice(8));
+  const month = (show) => months[Number(show[0].slice(5, 7)) - 1];
+  const dates = [(show) => `${show[6]}, ${month(show)} ${number(show)}, 2027`, (show) => `${Number(show[0].slice(5, 7))}/${number(show)}/2027`, (show) => `${number(show)} ${month(show)} 2027`, (show) => show[0]];
+  const layouts = [
+    ([, , venue, town, time], date) => `${date} - ${venue}, ${town}, OK - ${time}`, ([, , venue, town, time], date) => `${date} | ${time} | ${venue} | ${town}, OK`, ([, , venue, town, time], date) => `${date} - ${town}, OK - ${venue} - ${time}`,
+    ([, , venue, town, time], date) => `${date} - ${venue}, ${town}, OK - $10 at the door - ${time}`, ([, , venue, town, time, street], date) => `${date} - ${venue}, ${street}, ${town}, OK - ${time}`,
+    ([, , venue, town, time], date) => `${date}\n${venue}\n${town}, OK\n${time}`, ([, , venue, town, time, street], date) => `${date}\n${venue}\n${street}\n${town}, OK\n${time}`, ([, , venue, town, time, street], date) => `${date} - ${venue}\n${street}, ${town}, OK\n${time}`,
+    ([, , venue, town, time], date) => `${venue}, ${town}, OK\n${date}\n${time}`, ([, , venue, town, time], date) => `${venue}, ${town}, OK\n${date} ${time}\n$10`, ([, , venue, town, time], date) => `${venue}\n${town}, OK\n${date}\n${time}`,
+    ([, , venue, town, time], date) => `${venue}\n${date} @ ${time}\n${town}, OK`, ([, , venue, town, time], date) => `Spring Jam\n${venue}, ${town}, OK\n${date}\n${time}`, ([, , venue, town, time], date) => `${date}\nSpring Jam\n${venue}, ${town}, OK\n${time}`,
+    ([, , venue, town, time, street], date) => `${venue}\n${street}, ${town}, OK\n${date} at ${time}`, ([, , venue, town, time, street], date) => `${venue}\n${street}\n${town}, OK\n${date}\n${time}`
+  ];
+  const fronts = ["", "Upcoming shows\n", "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n", "Members:\nAna Reed - vocals\nJoe Park - bass\n\n"];
+  const wrong = [];
+  // With one date missing, its place stays without a date and no other place takes a wrong one quietly.
+  const checkMissing = (text, set, missing) => {
+    const found = parse(text);
+    for (const show of found.shows.filter((row) => row.day)) {
+      const name = found.venues[show.venue]?.name;
+      const right = set.some((row, index) => index !== missing && row[0] === show.day && row[2] === name && (!show.time || row[1] === show.time));
+      if (!right && !show.flags.date && !show.flags.venue) wrong.push(`missing date ${missing}: ${text}\n=> ${show.day} ${show.time} ${name}`);
+    }
+  };
+  const check = (text, set, front) => {
+    const found = parse(text);
+    const read = found.shows.map((show) => [show.day, show.time, found.venues[show.venue]?.name, found.venues[show.venue]?.city]);
+    if (JSON.stringify(read) !== JSON.stringify(set.map((show) => show.slice(0, 4))) || found.people.length !== (front.startsWith("Members") ? 2 : 0)) wrong.push(`${text}\n=> ${JSON.stringify(read)}`);
+  };
+  for (const set of sets) for (const layout of layouts) for (const gap of ["\n", "\n\n"]) for (const front of fronts) {
+    for (const date of dates) check(front + set.map((show) => layout(show, date(show))).join(gap), set, front);
+    for (const missing of [0, 1, 2]) {
+      const texts = set.map((show, index) => index === missing ? layout(show, "@@").split("\n").filter((line) => !/^@@/.test(line) || line.length > 14).join("\n").replace(/@@(?: [-|@] )?/, "") : layout(show, dates[0](show)));
+      checkMissing(front + texts.join(gap), set, missing);
+    }
+    for (const day of [(show) => `${show[6].slice(0, 3)} ${number(show)}`, (show) => String(number(show))]) {
+      check(`${front}March 2027\n${set.slice(0, 2).map((show) => layout(show, day(show))).join(gap)}${gap}April 2027\n${layout(set[2], day(set[2]))}`, set, front);
+    }
+  }
+  assert.equal(wrong.length, 0, `${wrong.length} misread. First:\n${wrong[0]}`);
 });
