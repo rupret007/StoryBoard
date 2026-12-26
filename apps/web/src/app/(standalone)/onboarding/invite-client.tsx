@@ -1,6 +1,6 @@
 "use client";
 
-import { parseInviteInput, TEAM_ROLE_HINTS, type TeamInviteRole } from "@storyboard/shared";
+import { parseInviteInput, TEAM_ROLE_HINTS, TEAM_ROLE_PRODUCT_NAMES, type TeamInviteRole } from "@storyboard/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -103,7 +103,7 @@ export function InviteClient({ email }: { email: string }) {
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
         Signed in as {email}.{" "}
         {details && role
-          ? `You'll join as ${role.label} - ${role.hint} This link expires ${new Date(details.expiresAt).toLocaleDateString(undefined, { dateStyle: "long" })}.`
+          ? `You'll join as ${TEAM_ROLE_PRODUCT_NAMES[details.role]} - ${role.hint} This link expires ${new Date(details.expiresAt).toLocaleDateString(undefined, { dateStyle: "long" })}.`
           : "Choose Join band to accept the invitation for this email."}
       </p>
       <button type="button" disabled={busy} className="mt-3 min-h-11 text-sm underline" onClick={() => void changeAccount()}>Use another account</button>

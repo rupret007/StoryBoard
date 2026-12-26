@@ -35,7 +35,7 @@ async function repeatHarborNight(page: Page) {
   expect(await (await saved).json()).toMatchObject({ title: shows[1]!.title, alreadyRecorded: true });
 }
 
-test("a repeated show says so, with Add another, where the phone lands", async ({ page }) => {
+async function openShows(page: Page, existing = shows) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -44,7 +44,7 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
-  for (const show of shows) {
+  for (const show of existing) {
     const saved = await page.request.post(`${api}/events`, {
       headers: { origin: web, "x-artist-id": artistId },
       data: { title: show.title, type: "gig", status: "draft", startsAt: `${show.starts}:00.000Z` }
@@ -52,6 +52,11 @@ test("a repeated show says so, with Add another, where the phone lands", async (
     expect(saved.ok(), await saved.text()).toBe(true);
   }
   await page.goto("/operations?tab=events");
+  return artistId as string;
+}
+
+test("a repeated show says so, with Add another, where the phone lands", async ({ page }) => {
+  await openShows(page);
   const harborNights = page.locator("article").filter({ hasText: "Harbor Night" });
   await expect(harborNights).toHaveCount(1);
   const notice = page.getByText("This show is already on the list.");
@@ -77,3 +82,128 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   await expect(notice).toHaveCount(0);
   expect(await readableNow(harborNights.first().getByText("Harbor Night", { exact: true }).first()), "the copy is on screen without scrolling").toBe(true);
 });
+
+test("adding a show lands on its next readiness step without scrolling", async ({ page }) => {
+  await openShows(page, []);
+  const add = page.locator("#ops-add-event");
+  await add.getByLabel("Title").fill("Park stage");
+  const day = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  await add.getByLabel("Starts").fill(`${day}T19:30`);
+  const saved = page.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/events");
+  await add.getByRole("button", { name: "Add event" }).click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const { id } = await response.json();
+  const next = page.getByTestId(`event-next-action-${id}`);
+  await expect(next).toHaveText(/^Next: .+/);
+  await expect.poll(() => readableNow(next), "the saved show's next step is on screen").toBe(true);
+});
+
+for (const action of ["Add event", "Save show details", "Save event details"]) {
+  test(`with three shows a failed ${action} stays on screen with a retry`, async ({ page }) => {
+    await openShows(page);
+    const cards = page.locator("article[id^=event-]");
+    await expect(cards).toHaveCount(3);
+    const adding = action === "Add event";
+    const form = adding ? page.locator("#ops-add-event") : cards.last();
+    if (action === "Save event details") await form.getByText("Manage readiness details").click();
+    const input = form.getByLabel(adding ? "Title" : action === "Save show details" ? /Venue name for/ : /Production notes for/);
+    await input.fill("Park stage");
+    const save = form.getByRole("button", { name: action, exact: true });
+    const path = adding ? "/events" : "/events/" + (await form.getAttribute("id"))!.slice("event-".length);
+    await page.route(api + path, route => route.fulfill({ status: 503, json: { message: "Show service unavailable." } }), { times: 1 });
+    await save.click();
+    const alert = page.getByRole("alert").filter({ hasText: "Show service unavailable." });
+    await expect(alert).toBeVisible();
+    await expect.poll(() => readableNow(alert), "the failure is readable without scrolling").toBe(true);
+    await expect(alert).toContainText(/not saved|couldn.t save/i);
+    await expect(alert).toContainText(/try again/i);
+    expect(await readableNow(save), "the retry button is also on screen").toBe(true);
+    await expect(input).toHaveValue("Park stage");
+    const retry = page.waitForResponse(response =>
+      response.url() === api + path && response.request().method() === (adding ? "POST" : "PATCH"));
+    await save.click();
+    expect((await retry).ok()).toBe(true);
+    await expect(alert).toHaveCount(0);
+  });
+}
+
+function showDay(days: number) {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10) + "T19:00";
+}
+
+const tabSaves = {
+  "Create project": { tab: "Projects", field: "Project name", path: "/projects" },
+  "Record offer": { tab: "Deals", field: "Show or deal", path: "/deals" },
+  "Create setlist": { tab: "Music & setlists", field: "Friday headline set", path: "/setlists" }
+};
+
+for (const action of ["Save after-show facts", "Generate advance checklist", "Availability", ...Object.keys(tabSaves)]) {
+  test(`Shows keeps a failed ${action} visible on a phone`, async ({ page }) => {
+    const artistId = await openShows(page, [
+      { title: "Last night", starts: showDay(-2) },
+      { title: "Next month", starts: showDay(45) },
+      shows[2]!
+    ]);
+    const headers = { origin: web, "x-artist-id": artistId };
+    if (action === "Availability") {
+      const member = await page.request.post(api + "/manager/members", { headers, data: { name: "Alex" } });
+      expect(member.ok(), await member.text()).toBe(true);
+      await page.reload();
+    }
+    const cards = page.locator("article[id^=event-]");
+    await expect(cards).toHaveCount(3);
+    const card = cards.filter({ hasText: action === "Save after-show facts" ? "Last night" : "Next month" });
+    let control = card.getByRole("button", { name: action, exact: true });
+    let path = "/events/" + (await card.getAttribute("id"))!.slice("event-".length);
+    const form = tabSaves[action as keyof typeof tabSaves];
+    if (form) {
+      await page.getByRole("tab", { name: form.tab }).click();
+      await page.getByPlaceholder(form.field).fill("River night");
+      control = page.getByRole("button", { name: action, exact: true });
+      path = form.path;
+    } else if (action === "Generate advance checklist") {
+      path += "/generate-advance";
+    } else {
+      await card.getByText("Manage readiness details").click();
+      if (action === "Availability") {
+        control = card.getByLabel("Availability for Alex at Next month");
+        path += "/participants";
+      } else {
+        await card.getByLabel("Attendance for Last night").fill("202");
+        path += "/after-show";
+      }
+    }
+    const submit = () => action === "Availability" ? control.selectOption("available") : control.click();
+    await page.route(api + path, route => route.abort("failed"), { times: 1 });
+    await submit();
+    const alert = page.getByRole("alert").filter({ hasText: /failed to fetch|couldn.t save|not saved/i });
+    await expect(alert).toBeVisible();
+    await expect.poll(() => readableNow(alert), "the error is on screen without scrolling").toBe(true);
+    await expect(alert).toContainText(/try again/i);
+    expect(await readableNow(control), "retry is on screen").toBe(true);
+    if (form) await expect(page.getByPlaceholder(form.field)).toHaveValue("River night");
+    if (action === "Save after-show facts") {
+      // Someone else records attendance while this phone still has the old version.
+      const event = await (await page.request.get(api + path.replace("/after-show", ""), { headers })).json();
+      const other = await page.request.post(api + path, { headers, data: {
+        expectedUpdatedAt: event.updatedAt, attendance: 101, grossRevenueMinor: null, postShowNotes: null, relationshipOutcome: null
+      } });
+      expect(other.ok(), await other.text()).toBe(true);
+    }
+    const retried = page.waitForResponse(res => res.url() === api + path && res.request().method() === "POST");
+    await submit();
+    const response = await retried;
+    if (action === "Save after-show facts") {
+      expect(response.status()).toBe(409);
+      const conflict = page.getByRole("alert").filter({ hasText: "changed since you opened" });
+      await expect.poll(() => readableNow(conflict), "the stale save explains how to recover").toBe(true);
+      await expect(conflict).toContainText(/refresh/i);
+      await expect(card.getByLabel("Attendance for Last night")).toHaveValue("202");
+    } else {
+      expect(response.ok(), await response.text()).toBe(true);
+      await expect(alert).toHaveCount(0);
+    }
+  });
+}

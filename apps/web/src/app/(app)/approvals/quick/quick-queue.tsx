@@ -77,13 +77,13 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
 
   return (
     <section aria-labelledby="quick-heading" data-testid="quick-queue" className="mx-auto max-w-xl space-y-3">
-      <h2 id="quick-heading" className="text-lg font-semibold">{pending.length ? `${pending.length} waiting on you` : "Nothing waiting on you"}</h2>
+      <h2 id="quick-heading" className="text-lg font-semibold">{pending.length ? `${pending.length} waiting${canDecide ? " on you" : ""}` : "Nothing waiting on you"}</h2>
       <p className="text-sm text-[var(--text-secondary)]">
-        {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
+        {!canDecide ? "You can read this list. Open Approvals to review the details."
+          : sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
       </p>
       {sendResults}
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
-      {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
         <GuardrailResult.Provider value={publish}>
         {pending.map((approval) => {
