@@ -134,7 +134,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
   </div>;
 }
 
-function Events({ canManage, eventsAvailable, events, readiness, members, contacts, venues, setlists, focusEventId, focusField, busy, create, openWorkspace }: { canManage: boolean; eventsAvailable: boolean; events: BandEvent[]; readiness: ShowReadiness[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusEventId: string | null; focusField: OpsWorkspaceFocus | null; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
+function Events({ eventsAvailable, canManage, events, readiness, members, contacts, venues, setlists, focusEventId, focusField, busy, create, openWorkspace }: { eventsAvailable: boolean; canManage: boolean; events: BandEvent[]; readiness: ShowReadiness[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusEventId: string | null; focusField: OpsWorkspaceFocus | null; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [title, setTitle] = useState("");
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
