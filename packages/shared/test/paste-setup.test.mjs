@@ -330,9 +330,12 @@ Based in Duluth, MN`);
   assert.deepEqual(found.unused.map((row) => row.reason), [...Array(5).fill(PASTE_REASONS.web), PASTE_REASONS.unclear, PASTE_REASONS.unclear, PASTE_REASONS.contact]);
 });
 
+const bioFirst = "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n";
+const membersFirst = "Members:\nAna Reed - vocals\nJoe Park - bass\n\n";
+
 test("sections after the members are not people", () => {
   const who = (text) => parse(text).people.map(({ name, flag }) => [name, Boolean(flag)]);
-  const names = "Members:\nAna Reed - vocals\nJoe Park - bass";
+  const names = membersFirst.trim();
   const two = [["Ana Reed", false], ["Joe Park", false]];
   const after = [
     "Discography\nSlow Boats (2022)\nLow Tide EP (2024)", "Press\n\"Loud and lovely.\" - The Mobile Post\n\"A must see live.\" - Kay Moss, Gulf Weekly", "Influences\nWilco, Big Thief, The Band",
@@ -363,7 +366,7 @@ test("a date goes to its own place, whichever of the two is written first", () =
   const days = (text) => { const found = parse(text); return found.shows.map((show) => [show.day, show.time, show.venue === null ? null : found.venues[show.venue].name]); };
   const three = [["2027-08-07", "20:00", "The Pier House"], ["2027-08-14", "21:00", "Fox Den"], ["2027-08-21", "20:00", "Bar None"]];
   const list = (gap) => ["The Pier House, Mobile, AL\nAugust 7, 2027\n8:00 PM", "Fox Den, Reno, NV\nAugust 14, 2027\n9:00 PM", "Bar None, Austin, TX\nAugust 21, 2027\n8:00 PM"].join(gap);
-  for (const before of ["", "Shows\n", "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n", "Members:\nAna Reed - vocals\nJoe Park - bass\n\n", "Harbor Lights\n", "Come see us:\n"]) {
+  for (const before of ["", "Shows\n", bioFirst, membersFirst, "Harbor Lights\n", "Come see us:\n"]) {
     for (const gap of ["\n", "\n\n"]) assert.deepEqual(days(before + list(gap)), three, before + gap.length);
   }
   assert.deepEqual(days(`${list("\n")}\nSee you there!`), three);
@@ -379,10 +382,10 @@ test("a date goes to its own place, whichever of the two is written first", () =
       [["2027-08-07", "Lantern", "Mobile", null], ["2027-08-14", "Fox Den", "Reno", null], ["2027-08-21", "Bar None", "Austin", null]]);
   }
   assert.deepEqual(days("The Pier House, Mobile, AL\nTBA\n\nFox Den, Reno, NV\nAug 14, 2027"), [[null, null, "The Pier House"], ["2027-08-14", null, "Fox Den"]]);
-  assert.deepEqual(days("The Pier House, Mobile, AL\nDate: Aug 7, 2027\nTime: 8pm\n\nFox Den, Reno, NV\nDate: Aug 14, 2027\nTime: 9pm"), three.slice(0, 2));
+  assert.deepEqual(days(list("\n\n").replace(/^(?=Aug)/gm, "Date: ").replace(/^(?=\d)/gm, "Time: ")), three);
   // One date is missing in the middle.
-  assert.deepEqual(days("The Pier House, Mobile, AL\nAugust 7, 2027\n8:00 PM\nFox Den, Reno, NV\n9:00 PM\nBar None, Austin, TX\nAugust 21, 2027\n8:00 PM"), [three[0], [null, "21:00", "Fox Den"], three[2]]);
-  assert.deepEqual(days("The Pier House, Mobile, AL\nAugust 7, 2027\nFox Den, Reno, NV\nBar None, Austin, TX\nAugust 21, 2027"), [["2027-08-07", null, "The Pier House"], [null, null, "Fox Den"], ["2027-08-21", null, "Bar None"]]);
+  assert.deepEqual(days(list("\n").replace("August 14, 2027\n", "")), [three[0], [null, "21:00", "Fox Den"], three[2]]);
+  assert.deepEqual(days(list("\n").replace("August 14, 2027\n", "").replace(/\n\d:00 PM/g, "")), [["2027-08-07", null, "The Pier House"], [null, null, "Fox Den"], ["2027-08-21", null, "Bar None"]]);
   // Names without a venue word or a state still keep their own date.
   assert.deepEqual(days("Lantern\nMarch 13, 2027 8pm\nFox & Hen\nMarch 20, 2027 9pm"), [["2027-03-13", "20:00", "Lantern"], ["2027-03-20", "21:00", "Fox & Hen"]]);
   assert.deepEqual(days("Lantern\nMarch 13, 2027\nTulsa, OK"), [["2027-03-13", null, "Lantern"]]);
@@ -413,7 +416,7 @@ test("the same shows are read the same way in every usual layout", () => {
     "VENUE, TOWN, OK\nDATE\nTIME", "VENUE, TOWN, OK\nDATE TIME\n$10", "VENUE\nTOWN, OK\nDATE\nTIME", "VENUE\nDATE @ TIME\nTOWN, OK",
     "Spring Jam\nVENUE, TOWN, OK\nDATE\nTIME", "DATE\nSpring Jam\nVENUE, TOWN, OK\nTIME", "VENUE\nSTREET, TOWN, OK\nDATE at TIME", "VENUE\nSTREET\nTOWN, OK\nDATE\nTIME"
   ].map((text) => ([, , venue, town, time, street], date) => text.replace("DATE", date).replace("VENUE", venue).replace("STREET", street).replace("TOWN", town).replace("TIME", time));
-  const fronts = ["", "Upcoming shows\n", "Harbor Lights is a folk rock band from Duluth, Minnesota that plays songs about cold water.\n\n", "Members:\nAna Reed - vocals\nJoe Park - bass\n\n"];
+  const fronts = ["", "Upcoming shows\n", bioFirst, membersFirst];
   const wrong = [];
   // With one date missing, its place stays without a date and no other place takes a wrong one quietly.
   const checkMissing = (text, set, missing) => {

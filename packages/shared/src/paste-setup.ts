@@ -1091,10 +1091,7 @@ type Ordered = { lines: string[]; unsure: Set<number>; leads: Set<number> };
 /** What a line of a list is, before it is known which show it belongs to. A wall ends the list. */
 type LineKind = "gap" | "date" | "detail" | "text" | "mixed" | "wall";
 
-/**
- * Lists write the date above or below its place. Reading line by line, a date below its place looks like the
- * start of the next show. So the whole list is looked at first, and each date is moved to the top of its show.
- */
+/** Line by line, a date below its place looks like the start of the next show. So each date is moved to the top of its show first. */
 function datesFirst(lines: string[], start: DateContext, towns: Set<string>, bandName?: string): Ordered {
   const texts = lines.map((line) => line.length > MAX_LINE ? "" : bulletless(line));
   const details = (text: string) => NOISE.test(text) ? "" : readShowText(newDraft(), text);
@@ -1119,11 +1116,11 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
       if (month) for (let i = at + 1; i < texts.length && !(texts[i] && headingOf(texts[i]!, bandName)); i++) if (RE_STARTS_WEEKDAY.test(texts[i]!) && dateIn(texts[i]!)) { weekdays = true; break; }
     }
     if (!text || heading || /:$/.test(text) || bandName && townKey(text) === townKey(bandName)) { kinds.push("wall"); continue; }
-    const label = labelOf(text)?.kind;
+    const label = labelOf(text);
     if (label) {
-      const labelled = label === "date" ? dateIn(labelOf(text)!.value) : null;
-      if (labelled && !details(cutOut(labelOf(text)!.value, labelled))) kinds.push("date");
-      else kinds.push(["time", "doors", "extra"].includes(label) ? "detail" : ["date", "venue", "event", "city", "location"].includes(label) ? "mixed" : "wall");
+      const labelled = label.kind === "date" ? dateIn(label.value) : null;
+      if (labelled && !details(cutOut(label.value, labelled))) kinds.push("date");
+      else kinds.push(["time", "doors", "extra"].includes(label.kind) ? "detail" : ["date", "venue", "event", "city", "location"].includes(label.kind) ? "mixed" : "wall");
       continue;
     }
     if (linksIn(text).length && wordCount(text) < 3) { kinds.push("detail"); continue; }
@@ -1173,12 +1170,11 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
       dates.forEach((date, index) => move(date, (index ? between(dates[index - 1], date) : above).slice(even ? -over : -1)[0]!));
       return;
     }
-    let placeFirst: boolean;
+    let placeFirst = aboveNames;
     let clear = true;
     if (dates.length === 1) placeFirst = !below.length || !below.some((at) => names(at).full) && (aboveNames || !below.some((at) => VENUE_WORD.test(texts[at]!)));
     else if (!below.length) { placeFirst = true; clear = aboveNames || !between(dates[0], dates[1]).some((at) => names(at).any); }
-    else if (aboveNames !== belowNames) placeFirst = aboveNames;
-    else { placeFirst = first.length === size && below.length !== size; clear = false; }
+    else if (aboveNames === belowNames) { placeFirst = first.length === size && below.length !== size; clear = false; }
     // A town right below the date may end a place that began above it.
     if (!placeFirst && step && step !== below.length && names(between(dates[0], dates[1])[0]!).town) clear = false;
     if (!clear) for (const at of dates) unsure.add(at);
@@ -1201,14 +1197,14 @@ function datesFirst(lines: string[], start: DateContext, towns: Set<string>, ban
     } else for (const block of filled) arrange(block, block);
     from = to;
   }
-  const leads = order.map((at, index) => kinds[at] === "date" && kinds[order.slice(index + 1).find((next) => !["gap", "detail"].includes(kinds[next]!)) ?? -1] === "text");
-  return { lines: order.map((at) => lines[at]!), unsure: new Set(order.flatMap((at, index) => unsure.has(at) ? [index] : [])), leads: new Set(leads.flatMap((yes, index) => yes ? [index] : [])) };
+  const where = (test: (at: number, index: number) => boolean) => new Set(order.flatMap((at, index) => test(at, index) ? [index] : []));
+  return {
+    lines: order.map((at) => lines[at]!), unsure: where((at) => unsure.has(at)),
+    leads: where((at, index) => kinds[at] === "date" && kinds[order.slice(index + 1).find((next) => !["gap", "detail"].includes(kinds[next]!)) ?? -1] === "text")
+  };
 }
 
-/**
- * The lines under a members heading, read as one block. Once a line there names an instrument, a line without one
- * is a person only beside such a line, and then with a question. A list of names alone ends at its first gap.
- */
+/** The block under a members heading. Beside a line with an instrument, a line without one may be a person. Names alone end at the first gap. */
 function readMembers(lines: string[], from: number): Map<number, MemberLine> {
   type Row = MemberLine & { at: number; block: number; plays: boolean };
   const rows: Row[] = [];
