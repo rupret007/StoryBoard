@@ -288,7 +288,9 @@ test("an empty saved city needs an answer before the show or drafts are recorded
   await client.venue.update({ where: { id: venue.id }, data: { city: " " } });
   await assert.rejects(yes(show), { status: 400 });
   assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
   const result = await yes({ ...show, city: "Portland" });
+  await assert.rejects(yes({ ...show, city: "Salem" }), { status: 409 });
   assert.equal((await client.venue.findUniqueOrThrow({ where: { id: venue.id } })).city, "Portland");
   assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: result.eventId } }), 1);
 });

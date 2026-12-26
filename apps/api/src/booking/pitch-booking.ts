@@ -52,6 +52,12 @@ export async function linkPitchForBooking(
   if (venue && show.venueName && venue.name.trim().toLowerCase() !== show.venueName.toLowerCase()) {
     throw new ConflictException("The venue changed. Refresh the campaign before confirming.");
   }
+  if (venue && !venue.city.trim()) {
+    if (!show.city) throw new BadRequestException("Enter the venue city.");
+    venue = await tx.venue.update({ where: { artistId, id: venue.id }, data: { city: show.city } });
+  } else if (venue && show.city && venue.city.trim().toLowerCase() !== show.city.toLowerCase()) {
+    throw new ConflictException("The venue city changed. Refresh the campaign before confirming.");
+  }
   if (linked?.event?.status === "confirmed") {
     return { pitch, opportunityId: linked.id, confirmed: linked.event };
   }
