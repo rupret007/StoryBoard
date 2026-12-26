@@ -108,6 +108,10 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
     assert.equal(beforeRetry.filter(row => row.action === action && row.actorOperatorId === member.id).length, 1, action);
   }
 
+  await assert.rejects(yes({ ...show, date: "2041-06-23" }), { status: 409 });
+  await assert.rejects(controller.patchRecipient(campaign.id, pitch.id, { status: "declined" }, member, {}, artistId), { status: 409 });
+  assert.equal((await audits()).length, beforeRetry.length);
+
   const festival = await createPitch({ kind: "festival", name: "Summer Sounds", city: "Tulsa" });
   const second = { ...show, date: "2041-07-04", title: "Summer Sounds", timezone: "America/Chicago" };
   await assert.rejects(yes(second, festival.id), { status: 400 });
@@ -115,4 +119,28 @@ test("a venue yes on a pitch confirms one local show and prepares one draft kit,
   await yes({ ...second, venueName: "Festival Hall", city: "Tulsa" }, festival.id);
   const hall = await client.venue.findFirstOrThrow({ where: { artistId, name: "Festival Hall" } });
   assert.equal(await client.bandEvent.count({ where: { artistId, venueId: hall.id, status: "confirmed" } }), 1);
+
+  const held = await client.bookingOpportunity.create({ data: {
+    artistId, venueId: venue.id, title: "Return visit", stage: "hold", targetDate: new Date("2041-09-15T12:00Z")
+  } });
+  const placeholder = await client.bandEvent.create({ data: {
+    artistId, opportunityId: held.id, title: held.title, type: "gig", status: "hold", venueId: venue.id
+  } });
+  await client.bookingCampaignRecipient.update({ where: { id: sibling.id }, data: { opportunityId: held.id } });
+  const reply = await client.bookingReply.create({ data: {
+    artistId, recipientId: sibling.id, providerMessageId: suffix, providerThreadId: suffix,
+    receivedAt: new Date(), fromEmail: "booker@example.test", evidence: [{ unavailableVenueDates: ["2041-09-15"] }]
+  } });
+  await assert.rejects(yes({ ...show, date: "2041-09-15" }, sibling.id), /unavailable/);
+  assert.equal((await client.bookingReply.findUniqueOrThrow({ where: { id: reply.id } })).opportunityId, null);
+  const booked = await yes({ ...show, date: "2041-09-16", title: held.title }, sibling.id);
+  assert.equal(booked.eventId, placeholder.id);
+  const confirmed = await client.bandEvent.findUniqueOrThrow({ where: { id: placeholder.id } });
+  assert.equal(confirmed.status, "confirmed");
+  assert.equal(confirmed.startsAt.toISOString(), "2041-09-17T04:30:00.000Z");
+  assert.equal(await client.approvalRequest.count({ where: {
+    artistId, eventId: placeholder.id, actionType: "show_promotion_review", status: "pending"
+  } }), 1);
+  assert.equal((await audits()).filter(row =>
+    row.action === "event.confirmed_from_opportunity" && row.aggregateId === placeholder.id).length, 1);
 });

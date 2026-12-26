@@ -265,11 +265,8 @@ export class BookingOpportunitiesService {
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
-      const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
+      const event = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
         { opportunity: { targetDate: input.pitch ? new Date(`${day}T12:00:00Z`) : targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
-      const event = linked ? await tx.bandEvent.update({
-        where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
-      }) : newEvent;
       if (!event) throw new NotFoundException("Linked event not found");
       if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
@@ -342,11 +339,13 @@ export class BookingOpportunitiesService {
         artistId, opportunityId: id, venueId: existing.venueId, type: "gig", status: "confirmed",
         title: existing.title, locationName: existing.venue?.name ?? null, ...booked?.event
       } });
-    } else if (!booked && existingEvent && existingEvent.type === "gig" &&
-        (existingEvent.status === "draft" || existingEvent.status === "hold")) {
-      event = await tx.bandEvent.update({ where: { id: existingEvent.id, artistId }, data: { status: "confirmed" } });
+    } else if (existingEvent && (booked || (existingEvent.type === "gig" &&
+        (existingEvent.status === "draft" || existingEvent.status === "hold")))) {
+      event = await tx.bandEvent.update({
+        where: { id: existingEvent.id, artistId }, data: { ...booked?.event, status: "confirmed" }
+      });
     }
-    if (event) await this.audit.log({
+    if (event && existingEvent?.status !== "confirmed") await this.audit.log({
       artistId, aggregateType: "BandEvent", aggregateId: event.id,
       action: "event.confirmed_from_opportunity", ...actor, metadata: { opportunityId: id }
     }, tx);
