@@ -42,6 +42,7 @@ const readiness = (gap) => ({
 function shows(accessState, gap) {
   return renderToStaticMarkup(createElement(OperationsClient, {
     artistId: "band", accessState, eventsAvailable: true, readinessAvailable: true, bookingsAvailable: true,
+    eventTimeZones: { defaultZone: event.timezone, choices: [] },
     setlistsAvailable: true, initialEvents: [event], initialReadiness: [readiness(gap)], initialSetlists: [],
     initialBookings: [], initialInvoices: [], initialSettlements: [], contacts: [], venues: [],
     members: gap === inactive ? [{ id: "alex", name: "Alex", active: false }] : [],

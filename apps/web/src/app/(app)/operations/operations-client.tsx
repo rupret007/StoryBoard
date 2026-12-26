@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
+import { BAND_DEFAULT_TIME_ZONE, HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
 import { missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
@@ -23,6 +23,7 @@ import { captureBandEvent } from "@/lib/observability/band-events";
 import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, MemberUnavailability, MemberUnavailabilityRule, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
 
 type Tab = OpsWorkspaceTab;
+type EventTimeZones = { defaultZone: string; choices: string[] };
 type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal) => Promise<unknown>;
 
 function eventVersionFromWrite(result: unknown): string | null {
@@ -53,7 +54,7 @@ function repeatedEventId(saved: unknown) {
   return saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string" ? saved.id : null;
 }
 
-export function OperationsClient({ artistId, currentOperatorId, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
+export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
   const [refreshingWorkspace, startWorkspaceRefresh] = useTransition();
@@ -119,7 +120,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}
-      {tab === "events" ? <Events canManage={canManage} key={artistId} eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals artistId={artistId} canManage={canManage} dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
+      {tab === "events" ? <Events canManage={canManage} key={artistId} eventTimeZones={eventTimeZones} eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals artistId={artistId} canManage={canManage} dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
       {musicVisited ? <div hidden={tab !== "music"}>
         <MusicWorkspace key={musicArtistId ?? "unverified-band"} artistId={musicArtistId}
           available={Boolean(artistId) && eventsAvailable && readinessAvailable && songsAvailable && setlistsAvailable}
@@ -134,10 +135,27 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
   </div>;
 }
 
-function Events({ eventsAvailable, canManage, events, readiness, members, contacts, venues, setlists, focusEventId, focusField, busy, create, openWorkspace }: { eventsAvailable: boolean; canManage: boolean; events: BandEvent[]; readiness: ShowReadiness[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusEventId: string | null; focusField: OpsWorkspaceFocus | null; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
+const zoneLabels: Record<string, string> = {
+  "America/Chicago": "America/Chicago (Central)",
+  "America/New_York": "America/New_York (Eastern)",
+  "America/Denver": "America/Denver (Mountain)",
+  "America/Los_Angeles": "America/Los_Angeles (Pacific)",
+  "America/Phoenix": "America/Phoenix",
+  UTC: "UTC"
+};
+
+function timeZoneOptions(savedZone: string, choices: string[] = []) {
+  // A saved alias may be valid even if it isn't in Intl's list of canonical names.
+  const zones = new Set([...Object.keys(zoneLabels), savedZone, ...choices]);
+  return Array.from(zones, (zone) => <option key={zone} value={zone}>{zoneLabels[zone] ?? zone}</option>);
+}
+
+function Events({ eventsAvailable, canManage, eventTimeZones, events, readiness, members, contacts, venues, setlists, focusEventId, focusField, busy, create, openWorkspace }: { eventsAvailable: boolean; canManage: boolean; eventTimeZones: EventTimeZones; events: BandEvent[]; readiness: ShowReadiness[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusEventId: string | null; focusField: OpsWorkspaceFocus | null; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [title, setTitle] = useState("");
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
+  const [timezone, setTimezone] = useState(eventTimeZones.defaultZone);
+  const [timeError, setTimeError] = useState("");
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   // A new object for each repeat, so adding the same show again comes back to the notice.
   const [repeat, setRepeat] = useState<{ eventId: string } | null>(null);
@@ -169,9 +187,12 @@ function Events({ eventsAvailable, canManage, events, readiness, members, contac
   async function saveEvent(allowDuplicate = false) {
     setCreatedEventId(null);
     if (!allowDuplicate) setRepeat(null);
+    const start = startsAt ? dateTimeLocalToIso(startsAt, timezone) : { ok: true as const, value: null };
+    if (!start.ok) return setTimeError(`Starts: ${start.message}`);
+    setTimeError("");
     try {
       const saved = await create("/events", {
-        type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD",
+        type, title, startsAt: start.value, timezone: startsAt ? timezone : null, status: "draft", currency: "USD",
         ...(allowDuplicate ? { allowDuplicate: true } : {})
       });
       const repeatId = repeatedEventId(saved);
@@ -204,7 +225,18 @@ function Events({ eventsAvailable, canManage, events, readiness, members, contac
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeat(null); }} /></label>
-        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setRepeat(null); }} /></label>
+        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setTimeError(""); setRepeat(null); }} /></label>
+        <label>
+          <span className="sb-label">Show timezone</span>
+          <select aria-label="Show timezone" className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(event) => {
+            setTimezone(event.target.value);
+            setTimeError("");
+            setRepeat(null);
+          }}>
+            {timeZoneOptions(eventTimeZones.defaultZone, eventTimeZones.choices)}
+          </select>
+        </label>
+        {timeError ? <p role="alert" className="text-sm text-[var(--danger)]">{timeError} No event was saved.</p> : null}
         {repeatIsListed ? null : repeatNotice}
         <button disabled={busy} className="sb-btn-primary min-h-11"><Plus className="h-4 w-4" /> Add event</button>
       </form>
@@ -288,7 +320,7 @@ function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEve
     <label><span className="sb-label">Venue name</span><input aria-label={`Venue name for ${event.title}`} className="sb-input mt-1.5 min-h-11" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Room, club, or festival stage" /></label>
     <label><span className="sb-label">Starts</span><input aria-label={`Starts for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(change) => { setStartsAt(change.target.value); setTimeError(""); }} /></label>
     <label><span className="sb-label">Ends</span><input aria-label={`Ends for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={endsAt} onChange={(change) => { setEndsAt(change.target.value); setTimeError(""); }} /></label>
-    <label><span className="sb-label">Show timezone</span><select aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}><option value="America/Chicago">America/Chicago (Central)</option><option value="America/New_York">America/New_York (Eastern)</option><option value="America/Denver">America/Denver (Mountain)</option><option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option><option value="America/Phoenix">America/Phoenix</option><option value="UTC">UTC</option></select></label>
+    <label><span className="sb-label">Show timezone</span><select aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
     {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
     <button className="sb-btn-primary min-h-11" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
@@ -406,7 +438,7 @@ function EventDetailsEditor({ canManage, event, members, everyoneInactive, conta
     <form className="space-y-4" onSubmit={saveDetails} onChange={() => setSchedulingWarning("")}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Status</span><select aria-label={`Status for ${event.title}`} className="sb-select mt-1.5" value={status} onChange={(change) => setStatus(change.target.value)}>{["draft","hold","confirmed","completed","cancelled"].map((value) => <option key={value}>{value}</option>)}</select></label><label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label><label><span className="sb-label">Location name</span><input aria-label={`Location name for ${event.title}`} className="sb-input mt-1.5" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Client site, festival stage, or room" /></label><label><span className="sb-label">Address</span><input aria-label={`Address for ${event.title}`} className="sb-input mt-1.5" value={address} onChange={(change) => setAddress(change.target.value)} /></label><label><span className="sb-label">Day-of contact</span><select aria-label={`Day-of contact for ${event.title}`} className="sb-select mt-1.5" value={contactId} onChange={(change) => setContactId(change.target.value)}><option value="">No contact attached</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.fullName}{contact.role ? ` · ${contact.role}` : ""}</option>)}</select></label><label><span className="sb-label">Setlist</span><select id={`event-setlist-${event.id}`} aria-label={`Setlist for ${event.title}`} className="sb-select mt-1.5" value={setlistId} onChange={(change) => setSetlistId(change.target.value)}><option value="">No setlist attached</option>{setlists.map((setlist) => <option key={setlist.id} value={setlist.id}>{setlist.name} · {setlist.items.length} items · {catalogSourceLabel(setlist.sourceKey)}</option>)}</select></label></div>
       {timeError ? <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}><option value="America/Chicago">America/Chicago (Central)</option><option value="America/New_York">America/New_York (Eastern)</option><option value="America/Denver">America/Denver (Mountain)</option><option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option><option value="America/Phoenix">America/Phoenix</option><option value="UTC">UTC</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Defaults to Central for this band. Calendar and show times use this timezone even if your phone is set somewhere else.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(event.timezone ?? BAND_DEFAULT_TIME_ZONE)}</select><span className="mt-1 block text-xs text-[var(--text-muted)]">Calendar and show times use this timezone even if your phone is set somewhere else.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Guarantee (USD)</span><input aria-label={`Guarantee for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={guarantee} onChange={(change) => setGuarantee(change.target.value)} /></label><label><span className="sb-label">Deposit (USD)</span><input aria-label={`Deposit for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={deposit} onChange={(change) => setDeposit(change.target.value)} /></label></div>
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
