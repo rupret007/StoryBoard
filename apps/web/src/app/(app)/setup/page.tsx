@@ -29,6 +29,15 @@ export default async function SetupPage({ searchParams }: {
           </p>
         </SurfaceCard>
       )}
+      {canImport ? (
+        <SurfaceCard>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Already have a bio or a show list?</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Paste it and we find your band facts, people, venues and shows. You check them before anything is saved.
+          </p>
+          <Link href="/setup/paste" className="sb-btn-secondary mt-3 min-h-11">Paste your text</Link>
+        </SurfaceCard>
+      ) : null}
       {canImport && status ? <SetupCsvImport artistId={status.artistId} /> : null}
       <p className="text-sm text-[var(--text-secondary)]">
         You can explore fictional venues in the separate{" "}

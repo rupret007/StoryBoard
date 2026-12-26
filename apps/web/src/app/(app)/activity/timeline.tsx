@@ -32,6 +32,7 @@ const actionTitles: Record<string, string> = {
   "booking_campaign.manual_send_removed": "Manual send report removed",
   "booking.booked": "Show booked",
   "booking_profile.saved": "Booking profile saved",
+  "setup.imported": "Band details added from pasted text",
   "booking_campaign.approval_prepared": "Pitch drafts ready for approval",
   "booking_campaign.follow_up_prepared": "Follow-up drafts ready for approval",
   "booking_campaign.follow_up_cadence_changed": "Follow-up timing changed",

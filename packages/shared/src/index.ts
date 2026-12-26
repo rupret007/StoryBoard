@@ -143,3 +143,5 @@ export * from "./approval-lifecycle-stage";
 export * from "./outreach-guardrails";
 export * from "./approval-card";
 export * from "./festival-fit";
+export * from "./paste-setup";
+export * from "./setup-import";

@@ -73,6 +73,7 @@
 | MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |
 | InboxReaderController `/inbox-reader` | Header | Any band role may call `GET`, but only owners get the list; owner to `POST /messages/:messageId/draft-reply` and `POST /turn-off` | Reads only this band's Google connection (never the env fallback) and links mail to this band's venues and deals by `artistId`. Draft reply creates a pending Approval only. Dev login always gets fixture mail and can't turn reading off. |
 | RoutinesController `/routines` | Header | Any band role reads; member to compile, trial and activate | Lists and trials only the selected band's preview routines. Compile binds a campaign from that band. Trial writes a ledger receipt and never creates approvals, jobs or sends. Activation stays unavailable. Foreign routine or campaign IDs return 404. `routine-activation.test.mjs`, `routine-isolation.test.mjs`. |
+| SetupImportController `/setup-import` | Header | Member for both the read and the save. A viewer is refused. | Reads this band's booking profile, people, venue names and shows, and saves only what the person confirmed, in one transaction per confirmation. The pasted text is never sent. `setup-import.test.mjs` covers a foreign band, a viewer, a triple tap and rollback. |
 
 ## Routes with other authentication or write boundaries
 
