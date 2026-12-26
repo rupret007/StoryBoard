@@ -118,6 +118,9 @@ const linksIn = (text: string) => text.replace(EMAIL_TEXT, " ").match(URL_TEXT) 
 const MAX_LINE = 600;
 const pad = (value: number) => String(value).padStart(2, "0");
 const has = (pattern: RegExp, text: string) => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text);
+const hasContact = (text: string) => has(EMAIL_TEXT, text) || has(PHONE_TEXT, text);
+/** Everything that leads away from the text: addresses, links and numbers. */
+const REACH = new RegExp([EMAIL_TEXT, URL_TEXT, PHONE_TEXT].map((pattern) => pattern.source).join("|"), "gi");
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const tidy = (text: string) => text.replace(/\s+/g, " ")
   .replace(/^[\s,;:|/~*•·@\u2010-\u2015-]+|[\s,;:|/~*•·@\u2010-\u2015-]+$/g, "")
@@ -593,7 +596,7 @@ function readShowText(draft: Draft, input: string): string {
   let text = ` ${input} `;
   const links = linksIn(text);
   text = text.replace(/\p{Extended_Pictographic}[\ufe0f\u200d]*/gu, " ");
-  if (has(EMAIL_TEXT, text) || has(PHONE_TEXT, text)) {
+  if (hasContact(text)) {
     draft.notes.push("A contact detail on this line was left out.");
     text = text.replace(/\b(?:contact|call|e-?mail|phone|text|tel)\b:?\s*(?:\p{Lu}[\p{L}'’-]+\s+){0,2}(?=\S+@|[+(\d])/giu, " ");
   }
@@ -645,7 +648,7 @@ const HEADING = /^(?:(?:our|the|all|my)\s+)?(?:(?:upcoming|past|previous|recent|
 const RE_PERIOD = new RegExp(`^(?:(${MONTH})\\.?)?\\s*((?:19|20)\\d\\d)?$`, "i");
 
 /** Titles that close the list of members. What follows is about records, press or gear. */
-const ENDS_MEMBERS = /^(?:(?:our|the|selected|recent|latest|past|former|previous|full|official|special|musical)\s+)*(?:discography|releases?|albums?|eps?|singles?|songs?|set ?lists?|covers|repertoire|press|press quotes?|quotes?|reviews?|praise|testimonials?|what people say|influences?|sounds? like|for fans of|riyl|similar (?:artists|bands)|achievements?|awards?|accolades|highlights?|credits|label|gear|equipment|backline|(?:tech(?:nical)? )?rider|stage plot|input list|merch(?:andise)?|photos?|links?|news|history|crew|management|sponsors?|endorsements?|thanks|shared (?:the )?stages? with|played with|(?:past|former|previous) (?:members?|lineups?)|guests?|guest musicians?)$/i;
+const ENDS_MEMBERS = /^(?:(?:our|the|selected|recent|latest|past|former|previous|full|official|special|musical)\s+)*(?:discography|releases?|albums?|eps?|singles?|songs?|set ?lists?|covers|repertoire|(?:press )?quotes?|press|reviews?|praise|testimonials?|what people say|influences?|sounds? like|for fans of|riyl|similar (?:artists|bands)|achievements?|awards?|accolades|highlights?|credits|label|gear|equipment|backline|(?:tech(?:nical)? )?rider|stage plot|input list|merch(?:andise)?|photos?|links?|news|history|crew|management|sponsors?|endorsements?|thanks|shared (?:the )?stages? with|played with|(?:past|former|previous) (?:members?|lineups?)|guests?|guest musicians?)$/i;
 const titleText = (text: string) => text.replace(/^#+\s*/, "").replace(/^[*_=\s~-]+|[*_=\s~:-]+$/g, "").trim();
 
 function isProse(text: string) {
@@ -755,6 +758,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   let run: string[] = [];
 
   const unused = (line: string, reason: string) => { out.unused.push({ line, reason }); };
+  const why = (link: string | undefined) => link ? PASTE_REASONS.web : PASTE_REASONS.unclear;
   const fact = (key: PastedFactKey, value: string, source: string, flag: string | null = null) => {
     const clean = value.trim();
     if (!clean) return false;
@@ -807,7 +811,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
   const peopleLine = (text: string, bare: string, link: string | undefined, line: string, at: number) => {
     const from = /^(?:[Ww]e(?:['’]re| are) )?(?:[Bb]ased (?:out )?(?:in|of)|[Hh]ailing from|[Ff]rom|[Oo]ut of)\s+(\p{Lu}.*)$/u.exec(bare);
     if (from) { home(from[1]!, line, "We read this as your home town. Check it."); return; }
-    const contact = has(EMAIL_TEXT, text) || has(PHONE_TEXT, text);
+    const contact = hasContact(text);
     if (link || contact) {
       const found = peopleIn(bare, line);
       if (!found.people.length || found.loose.length || !found.people.every((person) => INSTRUMENT.test(person.instruments.join(" ")))) {
@@ -883,7 +887,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     // "Music: 8pm" is a start time. "Music: https://..." is a link.
     if (label?.name === "music" && section !== "bio" && !/\d/.test(label.value.replace(URL_TEXT, ""))) {
       endRun();
-      if (label.value) unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear); else out.headings.push(line);
+      if (label.value) unused(line, why(link)); else out.headings.push(line);
       continue;
     }
     if (label && !(section === "bio" && ["name", "event", "extra", "time", "doors", "date", "venue", "city", "shows"].includes(label.kind))) {
@@ -928,18 +932,18 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
         else if (kind === "press" && link) fact("pressKitUrl", webAddress(link), line);
         else if (kind === "video" && link) fact("liveVideoUrl", webAddress(link), line);
         else if (kind === "social") unused(line, PASTE_REASONS.social);
-        else if (kind === "site") unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+        else if (kind === "site") unused(line, why(link));
         else if (kind === "contact") unused(line, PASTE_REASONS.contact);
         else if (kind === "name") unused(line, PASTE_REASONS.name);
         else if (kind === "bio") { section = "bio"; if (value) addBio(value); else out.headings.push(line); }
         else if (kind === "shows") { section = "shows"; handleShowLine(value || line, line); }
-        else unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+        else unused(line, why(link));
         continue;
       }
     }
 
-    const withoutLink = tidy(text.replace(EMAIL_TEXT, "").replace(URL_TEXT, "").replace(PHONE_TEXT, ""));
-    if (!withoutLink || wordCount(withoutLink) <= 2 && !readDate(text, ctx) && (link || has(EMAIL_TEXT, text) || has(PHONE_TEXT, text))) {
+    const withoutLink = tidy(text.replace(REACH, ""));
+    if (!withoutLink || wordCount(withoutLink) <= 2 && !readDate(text, ctx) && (link || hasContact(text))) {
       endRun();
       if (link && isVideo(link)) fact("liveVideoUrl", webAddress(link), line);
       else unused(line, link ? PASTE_REASONS.web : PASTE_REASONS.contact);
@@ -958,7 +962,7 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
     if (section === "bio") addBio(text);
     else if (section === "people" && (members.has(at) || !isProse(text))) peopleLine(text, withoutLink, link, line, at);
     else if (section === "other") { if (!bio.length && wordCount(text) >= 20) addBio(text); else unused(line, PASTE_REASONS.unclear); }
-    else if (section === "booking" && !isProse(text)) unused(line, has(EMAIL_TEXT, text) || has(PHONE_TEXT, text) ? PASTE_REASONS.contact : link ? PASTE_REASONS.web : PASTE_REASONS.unclear);
+    else if (section === "booking" && !isProse(text)) unused(line, hasContact(text) ? PASTE_REASONS.contact : why(link));
     else run.push(text);
   }
   endRun();
@@ -997,17 +1001,6 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       return;
     }
     if (date) {
-      if (open && !open.date && !ordered.leads.has(now)) {
-        const probe = newDraft();
-        // The place came first and its date is on the next line.
-        if (!readShowText(probe, rest)) {
-          open.date = date;
-          open.alone = true;
-          if (date.keep) open.notes.push(tidy(date.keep));
-          join(open, probe, line);
-          return;
-        }
-      }
       const current = startShow(line, date);
       const left = readShowText(current, rest);
       current.stacked = current.alone = !left;
@@ -1216,7 +1209,7 @@ function readMembers(lines: string[], from: number): Map<number, MemberLine> {
     if (!source) { block++; continue; }
     if (!whole || headingOf(whole) || ENDS_MEMBERS.test(titleText(whole)) || ENDS_MEMBERS.test(whole.split(":")[0]!.trim())) break;
     if (labelOf(whole)) continue;
-    const plain = tidy(whole.replace(EMAIL_TEXT, "").replace(URL_TEXT, "").replace(PHONE_TEXT, "")).replace(/(?<!\b[JS]r)\.$/, "");
+    const plain = tidy(whole.replace(REACH, "")).replace(/(?<!\b[JS]r)\.$/, "");
     const reads = (text: string) => {
       const found = peopleIn(text, source);
       const known = found.people.filter((person) => INSTRUMENT.test(person.instruments.join(" "))).length;
