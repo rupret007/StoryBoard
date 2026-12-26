@@ -116,9 +116,6 @@ export function OperationsShowControl({
         <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
           One clear next move
         </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)]">
-          {NO_AUTO_PITCH_COPY}.
-        </p>
       </header>
 
       <div

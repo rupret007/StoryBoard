@@ -54,6 +54,37 @@ function bookingCardText(tree) {
   return texts(bookingCard).join(" ");
 }
 
+function headerText(tree) {
+  const header = elements(tree).find((element) => element.type === "header");
+  assert.ok(header, "Shows must render a header");
+  return texts(header).join(" ");
+}
+
+test("the Shows header carries no no-send disclaimer ahead of the next action and the record", () => {
+  const disclaimer = shared.NO_AUTO_PITCH_COPY;
+  const tree = render();
+
+  assert.ok(!headerText(tree).includes(disclaimer), `disclaimer still rendered in the Shows header: ${headerText(tree)}`);
+
+  // Conversation-stage next action does not repeat the note, so the first one on the page is the
+  // Booking card note. It must come after the venue or pitch name, never before it.
+  const pageText = texts(tree).join(" ");
+  assert.ok(
+    pageText.indexOf(disclaimer) > pageText.indexOf("Example Visual Hall"),
+    `disclaimer rendered before the booking title: ${pageText}`
+  );
+});
+
+test("with no recorded gig the empty Show and Set cards stay separate", () => {
+  const cards = elements(render({ events: [] })).filter((element) => element.type === "surface-card");
+  const showCard = cards.find((card) => texts(card).includes("Show"));
+  const setCard = cards.find((card) => texts(card).includes("Set"));
+  assert.ok(showCard && setCard, "the empty Show and Set cards must both still render");
+  assert.notEqual(showCard, setCard);
+  assert.match(texts(showCard).join(" "), /No upcoming or live gig is recorded/);
+  assert.match(texts(setCard).join(" "), /Waiting for a show/);
+});
+
 test("Shows drops the robotic heading block and leads the Booking card with the real record", () => {
   const pageText = texts(render()).join(" ");
   assert.doesNotMatch(pageText, /what['’]s recorded/i);
