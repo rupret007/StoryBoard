@@ -5,6 +5,10 @@ export type SetupStatus = {
   completed: number;
   total: number;
   nextStepId: SetupStepId | null;
+  /** A gig that is not finished or cancelled. */
+  hasShow: boolean;
+  /** Any post, drafted or sent. */
+  hasPost: boolean;
   steps: {
     id: SetupStepId;
     title: string;
@@ -15,11 +19,15 @@ export type SetupStatus = {
 };
 
 export const FIRST_RUN_PITCH_HREF = "/booking-campaigns?from=first-run#new-campaign";
+/** The booking steps, for someone who chose to fill open dates. Plain /setup asks what they want first. */
+export const BOOKING_SETUP_HREF = "/setup?goal=dates";
 const BOOKING_PREFERENCES_HREF = "/booking-agent?tab=settings&from=first-run#booking-preferences";
 
-function summarize(artistId: string, steps: SetupStatus["steps"]): SetupStatus {
+function summarize(facts: Pick<SetupStatus, "artistId" | "hasShow" | "hasPost">, steps: SetupStatus["steps"]): SetupStatus {
   return {
-    artistId,
+    artistId: facts.artistId,
+    hasShow: facts.hasShow,
+    hasPost: facts.hasPost,
     steps,
     total: steps.length,
     completed: steps.filter((step) => step.done).length,
@@ -42,6 +50,8 @@ export function buildFirstRunChecklist(input: {
   hasVenueOrLead: boolean;
   hasPitchTemplate: boolean;
   hasDraftCampaign: boolean;
+  hasShow: boolean;
+  hasPost: boolean;
 }): SetupStatus {
   const { bookingProfile: profile, bookingPreferences: preferences } = input;
   const hasBasics = Boolean(input.bandName.trim() && profile?.bookingPitch?.trim());
@@ -50,7 +60,7 @@ export function buildFirstRunChecklist(input: {
     profile.targetCapacityMin != null && profile.targetCapacityMax != null);
   const hasPreferences = preferences?.minFeeMinor != null && Array.isArray(preferences.blackoutDates);
 
-  return summarize(input.artistId, [
+  return summarize(input, [
     {
       id: "profile",
       title: "Add band basics",
@@ -102,12 +112,41 @@ export function buildFirstRunChecklist(input: {
 
 export function applyFirstRunPressKitReview(status: SetupStatus, reviewed: boolean): SetupStatus {
   if (!reviewed) return status;
-  return summarize(status.artistId, status.steps.map((step) => step.id === "press_kit"
+  return summarize(status, status.steps.map((step) => step.id === "press_kit"
     ? { ...step, done: true, detail: "You reviewed the press kit on this browser." }
     : step));
 }
 
-export function getFirstRunCardStep(status: SetupStatus, role: string) {
-  if (role !== "owner" || status.steps.some((step) => step.id === "first_campaign" && step.done)) return null;
-  return status.steps.find((step) => step.id === status.nextStepId) ?? null;
+export type FirstRunChoice = { id: "promote" | "dates" | "active"; title: string; detail: string; href: string };
+
+/** What a band can do first. Each link opens the screen where that work starts. */
+export function firstRunChoices({ hasShow }: Pick<SetupStatus, "hasShow">): FirstRunChoice[] {
+  return [
+    {
+      id: "promote",
+      title: "Promote a show",
+      detail: hasShow
+        ? "Pick a show from your list. Confirming it with its venue prepares promotion drafts."
+        : "Add the show. Confirming it with its venue prepares promotion drafts.",
+      href: hasShow ? "/operations?tab=events#upcoming-shows" : "/operations?tab=events#ops-add-event"
+    },
+    {
+      id: "dates",
+      title: "Fill open dates",
+      detail: "Write a pitch you can use with venues. It stays a draft.",
+      href: FIRST_RUN_PITCH_HREF
+    },
+    {
+      id: "active",
+      title: "Keep the page active",
+      detail: "Write a note and get captions to review. You don’t need a connected account.",
+      href: "/social#social-composer"
+    }
+  ];
+}
+
+/** Home asks only someone who can do the work, and only until the band has started something. */
+export function asksWhatFirst(status: SetupStatus, role: string) {
+  return (role === "owner" || role === "member") && !status.hasShow && !status.hasPost &&
+    !status.steps.some((step) => step.id === "first_campaign" && step.done);
 }

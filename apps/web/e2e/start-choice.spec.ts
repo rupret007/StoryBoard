@@ -1,0 +1,85 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+
+test.use({ viewport: { width: 390, height: 844 }, timezoneId: "America/Chicago" });
+
+/** On screen now, without scrolling, and not under the fixed phone header or tab bar. */
+async function readableNow(target: Locator) {
+  return target.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    if (!box.width || !box.height) return false;
+    return [box.top + 2, box.top + box.height / 2, box.bottom - 2].every((y) => {
+      const top = document.elementFromPoint(box.left + box.width / 2, y);
+      return Boolean(top && (node.contains(top) || top.contains(node)));
+    });
+  });
+}
+
+async function noBookingPush(page: Page) {
+  await expect(page.getByTestId("connect-gmail-banner")).toHaveCount(0);
+  await expect(page.getByText(/steps complete|Add band basics|Set up your booking profile|Create your first pitch draft/)).toHaveCount(0);
+}
+
+test("a new band says what it wants first and lands on that work", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band First Choice ${Date.now().toString(36)}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  expect((await page.request.post(`${api}/auth/session/artist`, { headers: { origin: web }, data: { artistId } })).ok()).toBe(true);
+  const main = page.locator("main");
+  const choice = (name: string) => main.getByRole("link", { name: new RegExp(`^${name}`) });
+
+  // Get started, the first screen after a band is created, and Home both ask the same question.
+  for (const start of ["/setup", "/dashboard"]) {
+    await page.goto(start);
+    await expect(page.getByRole("heading", { name: "What do you want to do first?" })).toBeVisible();
+    await noBookingPush(page);
+    for (const name of ["Promote a show", "Fill open dates", "Keep the page active"]) {
+      await expect.poll(() => readableNow(choice(name)), `${name} is on screen at ${start}`).toBe(true);
+      expect((await choice(name).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `e2e-artifacts/mobile-390/start-choice-${start.slice(1)}.png` });
+
+    await choice("Promote a show").click();
+    await expect(page).toHaveURL(/\/operations\?tab=events/);
+    const add = page.locator("#ops-add-event");
+    await expect.poll(() => readableNow(add.getByLabel("Title")), "the show form is on screen").toBe(true);
+    expect(await readableNow(add.getByRole("button", { name: "Add event" }))).toBe(true);
+    await noBookingPush(page);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/start-choice-promote.png" });
+
+    await page.goto(start);
+    await choice("Keep the page active").click();
+    await expect(page).toHaveURL(/\/social/);
+    await expect.poll(() => readableNow(page.getByLabel("Note")), "the note is on screen").toBe(true);
+    await noBookingPush(page);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/start-choice-active.png" });
+
+    await page.goto(start);
+    await choice("Fill open dates").click();
+    await expect(page.getByRole("heading", { name: "First pitch draft" })).toBeVisible();
+    // Email is part of pitching, so this is where Gmail setup belongs.
+    await expect(page.getByTestId("connect-gmail-banner")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create pitch draft" })).toBeVisible();
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/start-choice-dates.png" });
+  }
+  await page.getByRole("link", { name: "Back to Get started" }).click();
+  await expect(page.getByText("0 of 6 steps complete")).toBeVisible();
+
+  // The page-active choice works for a band with no account, no show and no pitch.
+  await page.goto("/social#social-composer");
+  await page.getByLabel("Note").fill("New rehearsal room, new songs on the way.");
+  await page.getByRole("button", { name: "Draft captions" }).click();
+  await expect(page.getByRole("heading", { name: "Per-platform preview" })).toBeVisible();
+  // Home stops asking once the band has started something.
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("home-hub")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What do you want to do first?" })).toHaveCount(0);
+});

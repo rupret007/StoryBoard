@@ -21,6 +21,7 @@ function fixture() {
           reads.push(id);
           assert.deepEqual(select.documentTemplates.where, { kind: "pitch_first" });
           assert.deepEqual(select.bookingCampaigns.where, { deliveryMode: "draft_only" });
+          assert.deepEqual(select.events.where, { type: "gig", status: { in: ["draft", "hold", "confirmed"] } });
           const ready = id === readyArtist;
           return {
             name: "Test Band",
@@ -31,7 +32,9 @@ function fixture() {
             bookingAgentSettings: ready ? { minFeeMinor: 0, blackoutDates: [] } : null,
             venues: [], bookingProspects: ready ? [{ id: "example-lead" }] : [],
             documentTemplates: ready ? [{ id: "example-template" }] : [],
-            bookingCampaigns: ready ? [{ id: "example-draft" }] : []
+            bookingCampaigns: ready ? [{ id: "example-draft" }] : [],
+            events: ready ? [{ id: "example-show" }] : [],
+            socialPosts: ready ? [{ id: "example-post" }] : []
           };
         }
       },
@@ -57,6 +60,7 @@ test("a new workspace starts with its band basics and no completed steps", async
   assert.equal(status.completed, 0);
   assert.equal(status.total, 6);
   assert.equal(status.nextStepId, "profile");
+  assert.deepEqual([status.hasShow, status.hasPost], [false, false]);
   assert.deepEqual(reads, [emptyArtist]);
 });
 
@@ -66,6 +70,7 @@ test("the explicitly selected band supplies the booking preferences, lead, templ
   assert.equal(status.artistId, readyArtist);
   assert.equal(status.completed, 5);
   assert.equal(status.nextStepId, "press_kit");
+  assert.deepEqual([status.hasShow, status.hasPost], [true, true]);
   assert.deepEqual(reads, [readyArtist]);
 });
 

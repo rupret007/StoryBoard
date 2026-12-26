@@ -25,12 +25,12 @@ test("the loop renders setup for a new band and highlights the first actionable 
     }
   });
   const firstRun = renderToStaticMarkup(await BookingLoopPage());
-  assert.match(firstRun, /href="\/setup"/);
+  assert.match(firstRun, /href="\/setup\?goal=dates"/);
   assert.doesNotMatch(firstRun, /aria-current="step"/);
   replyCount = 2;
   const active = renderToStaticMarkup(await BookingLoopPage());
   assert.match(active, /aria-current="step"[^]*?Replies to handle<\/h2><span[^>]*>2<\/span>/);
-  assert.doesNotMatch(active, /href="\/setup"/);
+  assert.doesNotMatch(active, /href="\/setup\?goal=dates"/);
 });
 
 test("booking previews the first three actions and links to the full weekly loop", async () => {

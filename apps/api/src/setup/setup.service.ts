@@ -21,7 +21,9 @@ export class SetupService {
         venues: { take: 1, select: { id: true } },
         bookingProspects: { take: 1, select: { id: true } },
         documentTemplates: { where: { kind: "pitch_first" }, take: 1, select: { id: true } },
-        bookingCampaigns: { where: { deliveryMode: "draft_only" }, take: 1, select: { id: true } }
+        bookingCampaigns: { where: { deliveryMode: "draft_only" }, take: 1, select: { id: true } },
+        events: { where: { type: "gig", status: { in: ["draft", "hold", "confirmed"] } }, take: 1, select: { id: true } },
+        socialPosts: { take: 1, select: { id: true } }
       }
     });
 
@@ -32,7 +34,9 @@ export class SetupService {
       bookingPreferences: artist.bookingAgentSettings,
       hasVenueOrLead: Boolean(artist.venues.length || artist.bookingProspects.length),
       hasPitchTemplate: Boolean(artist.documentTemplates.length),
-      hasDraftCampaign: Boolean(artist.bookingCampaigns.length)
+      hasDraftCampaign: Boolean(artist.bookingCampaigns.length),
+      hasShow: Boolean(artist.events.length),
+      hasPost: Boolean(artist.socialPosts.length)
     });
   }
 }

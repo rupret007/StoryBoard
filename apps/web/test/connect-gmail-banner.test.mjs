@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-function fixture(status, path = "/dashboard") {
+function fixture(status, path = "/booking") {
   let component, effect;
   const { ConnectGmailBanner } = loadWebModule("../src/components/connect-gmail-banner.tsx", {
     imports: {
@@ -187,4 +187,33 @@ test("a comment review leaves Gmail setup and its extra read off the phone", asy
   assert.equal(reads, 0);
   assert.equal(review.render({ ...props, initialStatus: status }), null);
   assert.ok(fixture(status, "/booking").render({ ...props, initialStatus: status }));
+});
+
+test("only email screens show Gmail setup, and other screens do not even ask for its status", async () => {
+  const absent = { googleConnection: { status: "absent", hasEncryptedSecrets: false }, googleOauthConfigured: true };
+  for (const path of ["/booking", "/booking-agent", "/booking-inbox", "/approvals", "/network", "/settings", "/duder"]) {
+    assert.ok(fixture(absent, path).render({ ...props, initialStatus: absent }), path);
+  }
+  for (const path of ["/setup", "/operations", "/operations/events/one", "/social", "/band", "/tasks", "/bookings-elsewhere"]) {
+    let reads = 0;
+    const f = fixture(() => { reads += 1; return absent; }, path);
+    assert.equal(f.render(props), null, path);
+    f.effect(); await settle();
+    assert.equal(reads, 0, path);
+    assert.equal(f.render({ ...props, initialStatus: absent }), null, path);
+  }
+});
+
+test("Home is quiet without Gmail or with a working sender, and warns about a sender that needs attention", () => {
+  const compose = ["https://www.googleapis.com/auth/gmail.compose"];
+  const band = (extra) => ({ googleConnection: { status: "active", hasEncryptedSecrets: true, accountLabel: "band@example.test", scopes: compose, ...extra } });
+  const absent = { googleConnection: { status: "absent", hasEncryptedSecrets: false } };
+  const mine = (extra) => ({ status: "active", accountLabel: "me@example.test", useForSending: true, ...extra });
+  const home = (initialStatus) => fixture(initialStatus, "/dashboard").render({ ...props, initialStatus });
+  for (const quiet of [absent, band(), { ...absent, personalGoogleConnection: mine() }]) assert.equal(home(quiet), null);
+  for (const warn of [
+    band({ status: "reconnect_required" }), band({ accountLabel: null }),
+    { ...absent, personalGoogleConnection: mine({ status: "reconnect_required" }) },
+    { ...absent, personalGoogleConnection: mine({ useForSending: false }) }
+  ]) assert.ok(home(warn), JSON.stringify(warn));
 });

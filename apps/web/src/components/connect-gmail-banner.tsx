@@ -16,12 +16,17 @@ export type GmailStatus = {
   googleConnectBlocked?: "dev_login" | null;
 };
 
+// Screens where someone drafts, approves, reads or sets up band email.
+const GMAIL_PAGES = ["/booking", "/booking-agent", "/booking-campaigns", "/booking-inbox", "/booking-loop", "/approvals", "/network", "/notifications", "/settings", "/duder"];
+
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
 export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true }: {
   artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean;
 }) {
   const pathname = usePathname();
-  const reviewingComment = pathname?.startsWith("/social/review/");
+  const needsGmail = GMAIL_PAGES.some((page) => pathname === page || pathname?.startsWith(`${page}/`));
+  // Home stays quiet for a band that never set up Gmail, and warns when a sender it did set up needs attention.
+  const offPage = !needsGmail && pathname !== "/dashboard";
   const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -30,14 +35,14 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
   const seeded = version === 0 && initialStatus ? initialStatus : undefined;
   const data = result?.artistId === artistId ? result.data : seeded;
   useEffect(() => {
-    if (reviewingComment) return;
+    if (offPage) return;
     if (version === 0 && initialStatus) return;
     let cancelled = false;
     apiFetch<GmailStatus>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
       .then((value) => { if (!cancelled) setResult({ artistId, data: value }); })
       .catch(() => { if (!cancelled) setResult({ artistId, data: null }); });
     return () => { cancelled = true; };
-  }, [artistId, initialStatus, version, reviewingComment]);
+  }, [artistId, initialStatus, version, offPage]);
 
   async function change(method: "PATCH" | "DELETE", useForSending?: boolean) {
     setBusy(true);
@@ -61,7 +66,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
     } catch (e) { setError(e instanceof Error ? e.message : "Couldn’t move the connection."); }
     finally { setBusy(false); }
   }
-  if (reviewingComment) return null;
+  if (offPage) return null;
   if (data === undefined) return null;
   if (data === null) return <p role="alert" className="mb-4 text-sm">BandDuder couldn’t check Gmail. Refresh to try again.</p>;
 
@@ -76,6 +81,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
   const bandUnverified = band === "connected" && !data.googleConnection.accountLabel?.trim();
   const senderReady = personalSelected ? personal.status === "active" : band === "connected";
   const campaignVerificationNeeded = !personalSelected && bandUnverified;
+  if (!needsGmail && !error && ((band === "absent" && !personal) || (senderReady && !campaignVerificationNeeded))) return null;
   const sender = personalSelected ? (personal.accountLabel ?? "Your Gmail") :
     band === "connected" ? (data.googleConnection.accountLabel ?? "Band Gmail") : null;
   const reconnectSender = personalSelected ? !senderReady : band === "reconnect";
