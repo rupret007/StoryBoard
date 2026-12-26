@@ -137,7 +137,11 @@ export class SocialBandService {
       const day = bandInstantDay(post.approval?.approvedAt, zone);
       if (!day?.startsWith(month + "-") || !ownsPostRelations(artistId, post) || !reviewedHandoff(post)) return [];
       const media = post.mediaAsset;
-      const filename = media?.kind === "photo" ? media.filename : null;
+      let filename: string | null = null;
+      if (media?.kind === "photo") {
+        // A pasted URL's stored filename can include query parameters.
+        filename = media.storageKey ? media.filename : new URL(media.publicUrl).pathname.split("/").pop() ?? null;
+      }
       return post.targets.filter(target => target.enabled).map(target => [day, target.platform, target.caption, filename]);
     });
     return csvTable(["Date", "Platform", "Caption", "Image name"], rows);

@@ -48,10 +48,17 @@ test("download the open band's approved month in local time without social accou
   changed.targets[0].caption = "Unapproved edit";
   const foreignPhoto = post("wrong photo", { photo: true });
   foreignPhoto.mediaAsset.artistId = "band-b";
+  // Pasting a public URL saves its last slash-delimited segment as the filename.
+  const linked = post("Linked image", { photo: true });
+  const mediaUrl = "https://example.test/spring.jpg?size=large&signature=private";
+  Object.assign(linked.mediaAsset, { filename: mediaUrl.split("/").pop(), publicUrl: mediaUrl, storageKey: null });
+  const reviewed = linked.approval.approvedSnapshot.payload;
+  reviewed.mediaUrl = mediaUrl;
+  reviewed.mediaBinding.storageKey = null;
   const posts = [
     post("Previous month", { at: "2026-03-01T07:59:59Z" }),
     post("First day", { at: "2026-03-01T08:00:00Z", status: "executed" }),
-    post("Pending", { status: "pending" }), post("Rejected", { status: "rejected" }),
+    linked, post("Pending", { status: "pending" }), post("Rejected", { status: "rejected" }),
     post("Other band", { artistId: "band-b" }), changed, foreignPhoto,
     post("Last night", { at: "2026-04-01T06:59:59Z", photo: true }),
     post("Next month", { at: "2026-04-01T07:00:00Z" })
@@ -96,6 +103,8 @@ test("download the open band's approved month in local time without social accou
   assert.deepEqual(parseCsv(response.body), [
     ["Date", "Platform", "Caption", "Image name"],
     ["2026-03-01", "facebook", "First day", ""],
+    ["2026-03-12", "facebook", "Linked image", "spring.jpg"],
+    ["2026-03-12", "instagram", '\'=1+2, "Encore"\nTonight', "spring.jpg"],
     ["2026-03-31", "facebook", "Last night", "show, live.jpg"],
     ["2026-03-31", "instagram", '\'=1+2, "Encore"\nTonight', "show, live.jpg"]
   ]);
