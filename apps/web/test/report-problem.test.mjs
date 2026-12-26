@@ -96,3 +96,43 @@ test("the onboarding path is reported without the invitation token", () => {
   assert.match(text, /^Page: \/onboarding$/m);
   assert.equal(text.includes(token), false);
 });
+
+// The module is loaded the way the other layout tests load it, so a regression in
+// how the harness resolves a module's imports (the environment it runs in, the
+// package.json it reads) fails here instead of in unrelated suites.
+test("the shared app version loads with the environment a test gives it", () => {
+  const withBuildId = loadWebModule("../src/lib/app-version.ts", {
+    globals: { process: { env: { NEXT_PUBLIC_SENTRY_RELEASE: "web@abc123" } } }
+  });
+  assert.equal(withBuildId.appVersion, "web@abc123");
+
+  const packaged = loadWebModule("../src/lib/app-version.ts", { globals: { process: { env: {} } } });
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(packaged.appVersion, version);
+});
+
+test("the signed-in layout hands the onboarding gate the loaded app version", async () => {
+  const OnboardingGate = () => null;
+  const { default: AppLayout } = loadWebModule("../src/app/(app)/layout.tsx", {
+    imports: {
+      "@/components/offline-session": {},
+      "@/components/onboarding-gate": { OnboardingGate },
+      "@/components/analytics-identity": {},
+      "@/components/api-unreachable-card": {},
+      "@/components/app-shell": {},
+      "@/components/connect-gmail-banner": {},
+      "@/components/google-connect-notice": {},
+      "@/components/sign-in-gate": {},
+      "@/lib/api-server": {
+        serverSession: async () => ({ operator: { id: "new-person", email: "new@example.com" }, memberships: [], currentArtistId: null }),
+        serverApiFetch: async () => ({ canCreateFirstWorkspace: true, signupMode: "open" })
+      }
+    },
+    globals: { process: { env: { NEXT_PUBLIC_SENTRY_RELEASE: "web@abc123" } } }
+  });
+
+  const tree = await AppLayout({ children: null });
+  const gate = [tree.props.children].flat().find((child) => child?.type === OnboardingGate);
+  assert.ok(gate, "a signed-in person with no band gets the onboarding gate");
+  assert.equal(gate.props.version, "web@abc123");
+});
