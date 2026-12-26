@@ -144,7 +144,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   assert.equal(plan.artistId, active);
   const legacy = plan.steps.filter((step) => !("items" in step));
   assert.deepEqual(legacy.map(({ count }) => count), [3, 3, 3, 1, 4]);
-  assert.equal(legacy[3].href, "/booking-campaigns?from=weekly-loop#new-campaign");
+  assert.equal(legacy[3].href, "/booking?tab=campaigns&from=weekly-loop#new-campaign");
   assert.equal(plan.nextStepId, "replies");
   assert.deepEqual(plan.targets.map(({ name }) => name), ["Test Room", "Test Hall", "Test Festival"]);
   assert.equal(plan.firstRun, null);
@@ -156,7 +156,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   const emptyPlan = firstRun.json();
   assert.equal(emptyPlan.artistId, empty);
   assert.deepEqual(emptyPlan.steps.map(({ count }) => count), Array(10).fill(0));
-  assert.equal(emptyPlan.steps.find(({ id }) => id === "draft").href, "/booking-campaigns#first-pitch-template");
+  assert.equal(emptyPlan.steps.find(({ id }) => id === "draft").href, "/booking?tab=campaigns#first-pitch-template");
   assert.equal(emptyPlan.nextStepId, null);
   assert.equal(emptyPlan.firstRun.href, "/setup?goal=dates");
   assert.ok(reads.length > 0 && reads.every((artistId) => artistId === empty));
