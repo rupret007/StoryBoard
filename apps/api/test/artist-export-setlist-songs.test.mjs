@@ -1,12 +1,31 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
-import { ArtistExportService } from "../dist/artists/artist-export.service.js";
-import exportTablesMod from "../dist/artists/artist-export-tables.js";
+import { compileFunction } from "node:vm";
 
-const { ARTIST_EXPORT_TABLES, artistExportDelegate } = exportTablesMod;
+const require = createRequire(import.meta.url);
+const built = existsSync(new URL("../dist/artists/artist-export.service.js", import.meta.url));
+const tables = built ? require("../dist/artists/artist-export-tables.js") : require("../src/artists/artist-export-tables.ts");
+const csv = built ? require("../dist/common/csv.js") : require("../src/common/csv.ts");
+const { ARTIST_EXPORT_TABLES, artistExportDelegate } = tables;
 const CHILD_MODELS = ["SetlistItem", "EventParticipant", "EventScheduleItem"];
-import csvMod from "../dist/common/csv.js";
-const { parseCsv } = csvMod;
+const ArtistExportService = built ? require("../dist/artists/artist-export.service.js").ArtistExportService : loadSourceService();
+
+// In a fresh checkout there is no Nest build or generated Prisma client.
+// Supply the real table, CSV and ZIP helpers without loading the Nest container.
+function loadSourceService() {
+  const file = new URL("../src/artists/artist-export.service.ts", import.meta.url);
+  const source = readFileSync(file, "utf8")
+    .replace(/^import [^;]+;/gm, "")
+    .replace("@Injectable()", "")
+    .replace("export class ArtistExportService", "class ArtistExportService");
+  const body = stripTypeScriptTypes(source, { mode: "transform" });
+  return compileFunction(`${body}\nreturn ArtistExportService;`, [], {
+    filename: file.pathname,
+    contextExtensions: [{ ...tables, ...csv, ...require("../src/common/zip-store.ts") }]
+  })();
+}
 
 const artistId = "test-band";
 const otherBand = "example-band";
@@ -82,22 +101,21 @@ test("band export lists setlist songs in order and each show's people and day sc
   const entries = zipEntries(await service.exportZip(artistId, operator));
 
   for (const model of CHILD_MODELS) assert.ok(entries[`${model}.csv`], `${model}.csv is missing from the export ZIP`);
-  const setlistRows = parseCsv(entries["SetlistItem.csv"]);
-  const header = setlistRows[0];
-  const titleAt = header.indexOf("songTitle");
-  const orderAt = header.indexOf("sortOrder");
-  assert.ok(titleAt >= 0 && orderAt >= 0, "SetlistItem.csv needs songTitle and sortOrder columns");
-  assert.deepEqual(
-    setlistRows.slice(1).map((row) => [row[titleAt], row[orderAt]]),
-    [["Opening Number", "1"], ["Middle Tune", "2"], ["Closer", "3"]]
-  );
+  const songs = csv.csvObjects(entries["SetlistItem.csv"]).rows;
+  assert.deepEqual(songs.map(({ setlistId, songTitle, sortOrder }) => [setlistId, songTitle, sortOrder]), [
+    ["setlist-a", "Opening Number", "1"],
+    ["setlist-a", "Middle Tune", "2"],
+    ["setlist-a", "Closer", "3"]
+  ]);
 
-  const participantRows = parseCsv(entries["EventParticipant.csv"]);
-  const nameAt = participantRows[0].indexOf("bandMemberName");
-  assert.deepEqual(participantRows.slice(1).map((row) => row[nameAt]), ["Ada Bass"]);
+  const people = csv.csvObjects(entries["EventParticipant.csv"]).rows;
+  assert.deepEqual(people.map(({ eventId, bandMemberName }) => [eventId, bandMemberName]), [["event-a", "Ada Bass"]]);
 
-  const scheduleRows = parseCsv(entries["EventScheduleItem.csv"]);
-  assert.deepEqual(scheduleRows.slice(1).map((row) => row[scheduleRows[0].indexOf("title")]), ["Load-in", "Stage time"]);
+  const schedule = csv.csvObjects(entries["EventScheduleItem.csv"]).rows;
+  assert.deepEqual(schedule.map(({ eventId, title, startsAt }) => [eventId, title, startsAt]), [
+    ["event-a", "Load-in", "2026-07-03T18:00:00.000Z"],
+    ["event-a", "Stage time", "2026-07-03T21:00:00.000Z"]
+  ]);
 
   const everything = Object.values(entries).join("\n");
   assert.doesNotMatch(everything, /Other Band Song|Other Band Set|Other Drummer|Other Band Show|Other load-in|example-band/);
