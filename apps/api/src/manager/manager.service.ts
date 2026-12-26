@@ -1031,7 +1031,7 @@ export class ManagerService {
         break;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("The 90-day plan could not be saved because another band was saving at the same time; try again");
+        if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
       }
     }

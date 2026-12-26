@@ -128,9 +128,9 @@ test("a plan transaction that fails once with P2034 is retried and saves exactly
 test("a conflict that never clears stops after a few attempts with a plain try-again message and saves nothing", async () => {
   const fixture = setup([conflict(), conflict(), conflict(), conflict(), conflict(), conflict()]);
   await assert.rejects(fixture.ensure(), (error) => {
-    assert.doesNotMatch(error.message, /write conflict or a deadlock/i);
+    assert.doesNotMatch(error.message, /write conflict or a deadlock|another band/i);
     assert.match(error.message, /try again/i);
-    assert.notEqual(typeof error.getStatus === "function" ? error.getStatus() : undefined, 500);
+    assert.equal(error.getStatus?.(), 409);
     return true;
   });
   assert.equal(fixture.attempts(), 3);
