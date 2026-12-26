@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { deterministicManagerChat, managerQuestionNeedsRecordedDeskAnswer } = require("../dist/manager/manager-intelligence.js");
+const { managerQuestionAsksWhoIsAvailable, managerQuestionNeedsRecordedLineupAnswer } = require("../dist/manager/manager-lineup-guidance.js");
 
 const now = new Date("2030-10-01T18:00:00Z");
 const band = {
@@ -29,8 +30,29 @@ test("asking Manager who is available on a band with nobody recorded points at B
     assert.equal(result.recommendation, null, question);
   }
   // These answers come from records, so a provider must never be asked to write them.
-  assert.equal(managerQuestionNeedsRecordedDeskAnswer("Who is available?"), true);
-  assert.equal(managerQuestionNeedsRecordedDeskAnswer("Who is in the lineup?"), true);
+  assert.equal(managerQuestionNeedsRecordedLineupAnswer("Who is available?", band), true);
+  assert.equal(managerQuestionNeedsRecordedLineupAnswer("Who is in the lineup?", band), true);
+});
+
+test("a question about a venue contact or dates is not a question about who is available", () => {
+  for (const question of ["Who is the contact at Harbor Hall, and which dates are available?", "Who is the promoter, and is the venue available?"]) {
+    assert.equal(managerQuestionAsksWhoIsAvailable(question), false, question);
+  }
+  for (const question of ["Who is available?", "Who's available for Saturday?", "Who is available for Harbor Night?", "Who is not available?", "Who is in the lineup?", "Who is on our lineup?"]) {
+    assert.equal(managerQuestionAsksWhoIsAvailable(question), true, question);
+  }
+});
+
+test("an availability question on a band with active people still reaches the provider", () => {
+  const active = { ...band, members: [{ id: "m1", name: "Alex Player" }, { id: "m2", name: "Sam Player" }] };
+  for (const question of ["Who is available?", "Who is available for Saturday?", "Who is in the lineup?"]) {
+    assert.equal(managerQuestionNeedsRecordedLineupAnswer(question, active), false, question);
+    assert.equal(managerQuestionNeedsRecordedDeskAnswer(question), false, question);
+  }
+  // The recorded answer stays with the records: it never sends anyone to a Manager lineup.
+  const answer = deterministicManagerChat(active, "Who is available for Saturday?", now).answer;
+  assert.doesNotMatch(answer, sendsToManagerForALineup);
+  assert.doesNotMatch(answer, /Band profile/);
 });
 
 test("a band whose recorded people are all inactive is told to reactivate them, never to add performers", () => {

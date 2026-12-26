@@ -1235,7 +1235,6 @@ export function managerQuestionNeedsRecordedDeskAnswer(question: string) {
   return Boolean(managerPilotQuestion(question)) || asksAboutMarketPitch(question) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
     || managerQuestionAsksAboutCatalog(question) || managerQuestionAsksAboutPipelineStages(question)
     || managerQuestionAsksForBookingPackage(question)
-    || managerQuestionAsksWhoIsAvailable(question)
     || /\b(invoices?|unpaid|overdue|receivables?|next[- ]due|money|paid|payment|deposit|cash)\b/i.test(question);
 }
 

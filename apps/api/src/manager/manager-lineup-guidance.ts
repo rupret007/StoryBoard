@@ -22,9 +22,23 @@ export function managerLineupGuidance(facts: ManagerLineupFacts): { reason: stri
   };
 }
 
-/** "Who is available?" and "Who is in the lineup?", however the person words the rest. */
+/**
+ * "Who is available?" and "Who is in the lineup?", however the person words the rest.
+ *
+ * "Available" has to be what the who-clause says. "Who is the contact at Harbor
+ * Hall, and which dates are available?" asks about a venue, not about who plays.
+ */
 export function managerQuestionAsksWhoIsAvailable(question: string) {
   const text = question.replaceAll("’", "'");
-  return /\bwho(?:'s| is| are)\b[^?]*\b(?:available|availability)\b/i.test(text)
+  return /\bwho(?:'s| is| are)\s+(?:(?:all|also|actually|really|still|not|even|definitely|probably|likely|going to be)\s+)*(?:available|availability)\b/i.test(text)
     || /\bwho(?:'s| is| are)\b[^?]*\b(?:in|on)\s+(?:the|our|this)\s+lineup\b/i.test(text);
+}
+
+/**
+ * An availability or lineup question is answered from records only when nobody
+ * is active. With active people the provider reads each recorded response for
+ * the show, so the question has to keep reaching it.
+ */
+export function managerQuestionNeedsRecordedLineupAnswer(question: string, facts: ManagerLineupFacts) {
+  return facts.members.length === 0 && managerQuestionAsksWhoIsAvailable(question);
 }

@@ -32,6 +32,7 @@ import {
   type ManagerRecommendationDraft
 } from "./manager-intelligence";
 import { calibrateManagerChatResult, deterministicManagerEvidenceHealth, managerEvidenceAreaForQuestion } from "./manager-evidence-health";
+import { managerQuestionNeedsRecordedLineupAnswer } from "./manager-lineup-guidance";
 import { MANAGER_PROMPT_VERSION, runManagerEvaluation } from "./manager-evaluation";
 import { MANAGER_PLAN_TEMPLATE_VERSION, buildManagerWeeklyPlan, managerPlanTemplate } from "./manager-plan";
 import { deterministicShowReadiness } from "../operations/event-readiness";
@@ -2486,7 +2487,7 @@ export class ManagerService {
     const workSequenceRoute = managerQuestionAsksAboutWorkSequence(input.message);
     const goalPathRoute = managerQuestionAsksAboutGoalPath(input.message);
     const planHealthRoute = managerQuestionAsksAboutPlanHealth(input.message);
-    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message);
+    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message) || managerQuestionNeedsRecordedLineupAnswer(input.message, facts);
     const followThroughRoute = managerQuestionAsksAboutFollowThrough(input.message);
     const continuityRoute = continuity.status !== "not_follow_up";
     const subjectRoute = subjectReference.status !== "not_requested";
