@@ -1,5 +1,5 @@
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { BookingLoop } from "@storyboard/shared";
+import { TEAM_ROLE_PRODUCT_NAMES, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
@@ -39,6 +39,7 @@ export default async function BookingLoopPage() {
           <ol className="space-y-3">
             {data.loop.steps.map((step) => {
               const next = step.id === data.loop.nextStepId;
+              const viewerDraft = step.id === "draft" && !data.canManage;
               return (
                 <li key={step.id} aria-current={next ? "step" : undefined}>
                   <SurfaceCard className={`min-w-0 [overflow-wrap:anywhere] ${next ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}`}>
@@ -59,7 +60,11 @@ export default async function BookingLoopPage() {
                         ))}
                       </ul>
                     ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">Nothing needs attention.</p>
-                      : <p className="mt-2 text-sm text-[var(--text-secondary)]">{step.detail}</p>}
+                      : <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                          {viewerDraft && step.count > 0
+                            ? `An ${TEAM_ROLE_PRODUCT_NAMES.owner} or ${TEAM_ROLE_PRODUCT_NAMES.member} can draft this week’s pitches.`
+                            : step.detail}
+                        </p>}
                     {step.id === "targets" && data.loop.targets.length > 0 ? (
                       <ul className="mt-3 list-disc space-y-1 break-words pl-5 text-sm">
                         {data.loop.targets.map((target) => (
@@ -70,7 +75,7 @@ export default async function BookingLoopPage() {
                       </ul>
                     ) : null}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <Link href={step.href} className={`${next ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11`}>
+                      <Link href={viewerDraft ? "/booking?tab=campaigns" : step.href} className={`${next ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11`}>
                         {step.id === "replies" ? "Open Booking inbox"
                           : step.id === "targets" ? "Find shows"
                           : step.id === "approvals" ? "Open Approvals"
