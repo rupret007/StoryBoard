@@ -11,10 +11,10 @@ const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/ope
   imports: { "@storyboard/ui": ui }, globals: { URL }
 });
 
-function shows(invoices = []) {
+function shows(invoices = [], events = []) {
   return renderToStaticMarkup(createElement(OperationsShowControl, {
     accessState: "manage", eventsAvailable: true, setlistsAvailable: true, readinessAvailable: true,
-    bookingsAvailable: true, bookings: [target, hold], events: [], readiness: [], setlists: [], settlements: [], invoices
+    bookingsAvailable: true, bookings: [target, hold], events, readiness: [], setlists: [], settlements: [], invoices
   }));
 }
 
@@ -37,6 +37,15 @@ test("when booking comes first, Shows names the hold once and opens that exact r
   checkBooking(html);
   assert.equal(html.split(hold.title).length, 2);
   assert.match(html, /href="\/booking\?opportunity=hold#opportunity-hold"/);
+});
+
+test("a hold without a gig has one empty show message and no Set card until a gig exists", () => {
+  const html = shows();
+  assert.equal(html.match(/No upcoming or live gig is recorded/g)?.length, 1);
+  assert.doesNotMatch(html, />Set<|Waiting for a show/);
+
+  const gig = { id: "gig", type: "gig", status: "confirmed", title: "Friday show", startsAt: hold.targetDate };
+  assert.match(shows([], [gig]), />Set<.*No setlist assigned/s);
 });
 
 test("Booking leads with the same hold before follow-ups and respects an explicit pitch link", async () => {

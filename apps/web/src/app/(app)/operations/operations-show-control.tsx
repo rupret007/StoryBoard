@@ -104,6 +104,7 @@ export function OperationsShowControl({
     : null;
   const booking = bookings.find(({ id }) => id === control.booking.opportunityId);
   const bookingFirst = booking && next?.code === control.booking.code;
+  const showSetCard = control.set.availability !== "empty";
 
   return (
     <section
@@ -188,7 +189,7 @@ export function OperationsShowControl({
       </div>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
-        <SurfaceCard padding="sm" className={bookingFirst ? "flex flex-col lg:col-span-2" : "flex flex-col"}>
+        <SurfaceCard padding="sm" className={bookingFirst || !showSetCard ? "flex flex-col lg:col-span-2 lg:only:col-span-full" : "flex flex-col"}>
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
             <CalendarDays className="h-4 w-4 text-[var(--accent)]" aria-hidden />
@@ -251,55 +252,52 @@ export function OperationsShowControl({
           )}
         </SurfaceCard>
 
-        <SurfaceCard padding="sm" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Set</p>
-            <ListMusic className="h-4 w-4 text-[var(--accent)]" aria-hidden />
-          </div>
-          {control.set.availability === "unavailable" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                {control.set.setlistId
-                  ? "This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set."
-                  : "BandDuder cannot verify a show or its set while event or setlist data is unavailable."}
-              </p>
-            </>
-          ) : control.set.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">Record the next gig first. Its exact assigned set will appear here.</p>
-            </>
-          ) : control.set.availability === "unassigned" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. BandDuder will not invent a running order.
-              </p>
-            </>
-          ) : control.set.availability === "missing_record" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Assigned set not found</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                The show points to a setlist that was not returned. Review the assignment instead of substituting another set.
-              </p>
-            </>
-          ) : (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.set.name}</h3>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Badge variant="accent">{catalogSourceLabel(control.set.sourceKey)}</Badge>
-                <Badge variant={control.set.timingStatus === "timed" ? "success" : control.set.timingStatus === "incomplete" ? "warning" : "neutral"}>
-                  {control.set.timingStatus === "timed" ? "timed" : control.set.timingStatus === "incomplete" ? "timing incomplete" : "no songs"}
-                </Badge>
-              </div>
-              <p className="mt-3 text-sm text-[var(--text-secondary)]">{control.set.durationLabel}</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                {control.set.songCount} recorded song{control.set.songCount === 1 ? "" : "s"}
-              </p>
-            </>
-          )}
-        </SurfaceCard>
+        {showSetCard && (
+          <SurfaceCard padding="sm" className="flex flex-col">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Set</p>
+              <ListMusic className="h-4 w-4 text-[var(--accent)]" aria-hidden />
+            </div>
+            {control.set.availability === "unavailable" ? (
+              <>
+                <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
+                <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                  {control.set.setlistId
+                    ? "This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set."
+                    : "BandDuder cannot verify a show or its set while event or setlist data is unavailable."}
+                </p>
+              </>
+            ) : control.set.availability === "unassigned" ? (
+              <>
+                <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
+                <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                  {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. BandDuder will not invent a running order.
+                </p>
+              </>
+            ) : control.set.availability === "missing_record" ? (
+              <>
+                <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Assigned set not found</h3>
+                <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                  The show points to a setlist that was not returned. Review the assignment instead of substituting another set.
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.set.name}</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Badge variant="accent">{catalogSourceLabel(control.set.sourceKey)}</Badge>
+                  <Badge variant={control.set.timingStatus === "timed" ? "success" : control.set.timingStatus === "incomplete" ? "warning" : "neutral"}>
+                    {control.set.timingStatus === "timed" ? "timed" : control.set.timingStatus === "incomplete" ? "timing incomplete" : "no songs"}
+                  </Badge>
+                </div>
+                <p className="mt-3 text-sm text-[var(--text-secondary)]">{control.set.durationLabel}</p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {control.set.songCount} recorded song{control.set.songCount === 1 ? "" : "s"}
+                </p>
+              </>
+            )}
+          </SurfaceCard>
+        )}
 
         {!bookingFirst && (
           <SurfaceCard padding="sm" className="flex flex-col gap-3">
