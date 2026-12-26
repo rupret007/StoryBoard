@@ -226,6 +226,14 @@ test("a pitch linked to a show confirmed in the pipeline can close without reboo
   await assert.rejects(yes({ ...show, time: "20:00" }), { status: 409 });
   assert.equal((await yes(show)).eventId, event.id);
   assert.equal((await yes(show)).eventId, event.id);
+  const confirmed = await client.bandEvent.findUniqueOrThrow({ where: { id: event.id }, include: { opportunity: true } });
+  assert.equal(confirmed.guaranteeMinor, show.feeMinor);
+  assert.equal(confirmed.currency, show.currency);
+  assert.equal(confirmed.productionNotes, show.notes);
+  assert.equal(confirmed.opportunity.proposedFeeMinor, show.feeMinor);
+  assert.equal(confirmed.opportunity.proposedCurrency, show.currency);
+  await assert.rejects(yes({ ...show, feeMinor: 0 }), { status: 409 });
+  await assert.rejects(yes({ ...show, notes: "Different notes" }), { status: 409 });
   const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } });
   assert.equal(saved.status, "booked");
   assert.equal(saved.followUpDueAt, null);
@@ -234,6 +242,29 @@ test("a pitch linked to a show confirmed in the pipeline can close without reboo
   assert.equal(await client.auditEvent.count({ where: {
     artistId, aggregateId: pitch.id, action: "booking_campaign.recipient_updated"
   } }), 1);
+});
+
+test("a pitch cannot overwrite a confirmed fee or silently change the linked show", async (t) => {
+  const { client, artistId, pitch, venue, show, yes } = await setup(t);
+  const booking = await client.bookingOpportunity.create({ data: {
+    artistId, venueId: venue.id, title: show.title, stage: "confirmed"
+  } });
+  await client.bookingCampaignRecipient.update({ where: { id: pitch.id }, data: { opportunityId: booking.id } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "confirmed", venueId: venue.id,
+    startsAt: new Date("2041-06-22T04:30:00Z"), timezone: show.timezone,
+    guaranteeMinor: show.feeMinor, currency: show.currency, productionNotes: "Keep the backline"
+  } });
+  for (const change of [{ feeMinor: 0 }, { currency: "CAD" }, { title: "Another concert" }]) {
+    await assert.rejects(yes({ ...show, ...change }), { status: 409 });
+  }
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } })).status, "replied");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+  assert.deepEqual(await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } }), event);
+  await yes(show);
+  await yes(show);
+  const saved = await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } });
+  assert.equal(saved.productionNotes, `Keep the backline\n${show.notes}`);
 });
 
 test("booking closes the linked pitch follow-up task", async (t) => {
