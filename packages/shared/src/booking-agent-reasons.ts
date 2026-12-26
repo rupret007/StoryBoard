@@ -15,6 +15,7 @@ export const bookingAgentReasonLabels: Readonly<Record<string, string>> = {
   invalid_settings: "The agent settings are invalid.",
   invalid_message_context: "Required message details are missing or invalid.",
   opt_out: "This address or domain has opted out.",
+  opted_out: "Follow-ups stopped because this address or domain opted out.",
   missing_pitch_history: "The agent could not verify prior pitches.",
   duplicate_first_pitch: "This venue or address already received a first pitch.",
   human_escalation_required: "A human must review the message.",
