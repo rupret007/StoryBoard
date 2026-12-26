@@ -1392,3 +1392,41 @@ test("scheduled pitch drafts stop before the due date and stay scoped to the opt
   assert.deepEqual(await scheduled(), []);
   assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
 });
+
+for (const outcome of ["opted_out", "paused", "replied", "declined"]) {
+  test("scheduled pitch stays " + outcome + " when the first draft finishes in flight", async t => {
+    const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
+    const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+    const agent = new BookingAgentService(prisma, audit);
+    const { approval } = (await run()).approvals[0];
+    const draft = ctx.gmail.adapter.draftMessage;
+    let optOut;
+    t.mock.method(ctx.gmail.adapter, "draftMessage", async input => {
+      // The claim has committed but the provider has not returned its receipt.
+      if (outcome === "opted_out") {
+        optOut = await agent.addOptOut(artistId, ctx.operator, { kind: "email", value: venue.contact.email });
+      } else {
+        await patch(outcome === "paused" ? { followUpDueAt: null } : { status: outcome });
+      }
+      return draft(input);
+    });
+
+    assert.equal((await approveAndExecute(ctx, approval.id)).status, "executed");
+    if (optOut) await agent.removeOptOut(artistId, ctx.operator, optOut.id);
+    const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+    assert.equal(recipient.followUpCount, 1);
+    assert.equal(recipient.followUpDueAt, null);
+    assert.equal(recipient.followUpTaskId, null);
+    assert.equal(await client.task.count({ where: { artistId, opportunityId: venue.opportunity.id, status: { not: "done" } } }), 0);
+    const later = new Date(now.getTime() + 14 * DAY);
+    assert.equal((await run(later)).prepared, 0);
+    const rows = await scheduled();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].campaignDeliveries[0].status, "drafted");
+    assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+    if (outcome === "paused") {
+      await patch({ followUpDueAt: later.toISOString() });
+      assert.equal((await run(later)).approvals[0].approval.payload.followUp.step, 2);
+    }
+  });
+}

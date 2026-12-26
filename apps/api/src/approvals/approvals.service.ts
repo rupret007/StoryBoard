@@ -1171,10 +1171,14 @@ export class ApprovalsService {
     results: { recipientId: string; status: "sent" | "drafted" | "failed" | "unknown"; messageId?: string; threadId?: string; draftId?: string; error?: string }[]
   ) {
     return this.prisma.client.$transaction(async (tx) => {
+      // The provider call runs outside the claim transaction. Serialize this
+      // fresh read with pauses and stops before touching either reminder.
+      const recipientIds = followUp.recipients.map(row => row.recipientId);
+      await lockBookingRecipients(tx, artistId, recipientIds);
       const completedAt = new Date();
       const [recipients, artist] = await Promise.all([
         tx.bookingCampaignRecipient.findMany({
-          where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
+          where: { id: { in: recipientIds }, campaignId: followUp.campaignId, campaign: { artistId } },
           include: { prospect: { select: { name: true, opportunityId: true } } }
         }),
         tx.artist.findUnique({
@@ -1224,13 +1228,15 @@ export class ApprovalsService {
         if (recipient.followUpTaskId) {
           await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
         }
-        const task = nextDue ? await tx.task.create({ data: {
+        // A cleared date stops scheduling, but the completed step still counts.
+        const dueAt = recipient.followUpDueAt ? nextDue : null;
+        const task = dueAt ? await tx.task.create({ data: {
           artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
-          ownerLabel: "Booking campaign", dueAt: nextDue
+          ownerLabel: "Booking campaign", dueAt
         } }) : null;
         const changed = await tx.bookingCampaignRecipient.updateMany({
           where: { id: recipient.id, followUpCount: followUp.step - 1 },
-          data: { followUpCount: followUp.step, lastFollowUpAt: completedAt, followUpDueAt: nextDue, followUpTaskId: task?.id ?? null }
+          data: { followUpCount: followUp.step, lastFollowUpAt: completedAt, followUpDueAt: dueAt, followUpTaskId: task?.id ?? null }
         });
         if (changed.count !== 1) throw new ConflictException("Follow-up changed while it was being recorded");
         if (result.status === "sent") {
