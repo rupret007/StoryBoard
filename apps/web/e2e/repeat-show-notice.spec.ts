@@ -35,7 +35,7 @@ async function repeatHarborNight(page: Page) {
   expect(await (await saved).json()).toMatchObject({ title: shows[1]!.title, alreadyRecorded: true });
 }
 
-test("a repeated show says so, with Add another, where the phone lands", async ({ page }) => {
+async function openShows(page: Page, existing = shows) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -44,7 +44,7 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
-  for (const show of shows) {
+  for (const show of existing) {
     const saved = await page.request.post(`${api}/events`, {
       headers: { origin: web, "x-artist-id": artistId },
       data: { title: show.title, type: "gig", status: "draft", startsAt: `${show.starts}:00.000Z` }
@@ -52,6 +52,10 @@ test("a repeated show says so, with Add another, where the phone lands", async (
     expect(saved.ok(), await saved.text()).toBe(true);
   }
   await page.goto("/operations?tab=events");
+}
+
+test("a repeated show says so, with Add another, where the phone lands", async ({ page }) => {
+  await openShows(page);
   const harborNights = page.locator("article").filter({ hasText: "Harbor Night" });
   await expect(harborNights).toHaveCount(1);
   const notice = page.getByText("This show is already on the list.");
@@ -76,4 +80,21 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   await expect(harborNights).toHaveCount(2);
   await expect(notice).toHaveCount(0);
   expect(await readableNow(harborNights.first().getByText("Harbor Night", { exact: true }).first()), "the copy is on screen without scrolling").toBe(true);
+});
+
+test("adding a show lands on its next readiness step without scrolling", async ({ page }) => {
+  await openShows(page, []);
+  const add = page.locator("#ops-add-event");
+  await add.getByLabel("Title").fill("Park stage");
+  const day = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  await add.getByLabel("Starts").fill(`${day}T19:30`);
+  const saved = page.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/events");
+  await add.getByRole("button", { name: "Add event" }).click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const { id } = await response.json();
+  const next = page.getByTestId(`event-next-action-${id}`);
+  await expect(next).toHaveText(/^Next: .+/);
+  await expect.poll(() => readableNow(next), "the saved show's next step is on screen").toBe(true);
 });

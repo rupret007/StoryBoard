@@ -158,7 +158,8 @@ function Events({ eventsAvailable, eventTimeZones, events, readiness, members, c
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   // A new object for each repeat, so adding the same show again comes back to the notice.
   const [repeat, setRepeat] = useState<{ eventId: string } | null>(null);
-  const createdEvent = events.find((event) => event.id === createdEventId);
+  const createdEvent = events.find((event) => event.id === (createdEventId ?? repeat?.eventId));
+  const savedShowId = createdEvent?.type === "gig" ? createdEventId : null;
   const repeatIsListed = Boolean(repeat && events.some((event) => event.id === repeat.eventId));
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
@@ -183,6 +184,14 @@ function Events({ eventsAvailable, eventTimeZones, events, readiness, members, c
     notice?.focus({ preventScroll: true });
     notice?.scrollIntoView({ block: "center" });
   }, [repeat, repeatIsListed]);
+  useEffect(() => {
+    // Wait for the refreshed list. Undated and distant shows have no readiness report yet.
+    if (!savedShowId) return;
+    const step = document.getElementById(`event-next-action-${savedShowId}`)
+      ?? document.getElementById(`show-confirmation-${savedShowId}`);
+    step?.focus({ preventScroll: true });
+    step?.scrollIntoView({ block: "center" });
+  }, [savedShowId]);
   async function saveEvent(allowDuplicate = false) {
     setCreatedEventId(null);
     if (!allowDuplicate) setRepeat(null);
@@ -197,7 +206,6 @@ function Events({ eventsAvailable, eventTimeZones, events, readiness, members, c
       const repeatId = repeatedEventId(saved);
       if (repeatId) {
         setRepeat({ eventId: repeatId });
-        setCreatedEventId(repeatId);
         openWorkspace("events", repeatId);
         return;
       }
@@ -263,7 +271,7 @@ function EventCard({ children, event, readiness, members, everyoneInactive, cont
     ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
-    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" data-testid={`event-next-action-${event.id}`}>Next: {next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive" ? <a className="sb-btn-secondary" href="/band">{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
+    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" id={`event-next-action-${event.id}`} tabIndex={-1} data-testid={`event-next-action-${event.id}`}>Next: {next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive" ? <a className="sb-btn-secondary" href="/band">{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
     <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor event={event} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;
@@ -312,7 +320,7 @@ function ShowPromotionNextStep({ event, venues, busy, create }: { event: BandEve
     }
   }
   return <form className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} data-testid={`show-promotion-next-${event.id}`}>
-    <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
+    <p id={`show-confirmation-${event.id}`} tabIndex={-1} className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
     <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
     <label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label>
