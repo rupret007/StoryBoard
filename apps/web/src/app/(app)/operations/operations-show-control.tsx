@@ -19,7 +19,7 @@ import {
 } from "@storyboard/shared";
 import { ArrowRight, CalendarDays, ListMusic, Ticket } from "lucide-react";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
-import { viewerLineupStep } from "./lineup-step";
+import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
 type BadgeVariant = "neutral" | "warning" | "success" | "danger" | "accent";
 
@@ -62,7 +62,7 @@ export function OperationsShowControl({
   bookings,
   invoices,
   settlements,
-  canManage,
+  accessState,
   onOpenWorkspace
 }: {
   eventsAvailable: boolean;
@@ -75,7 +75,7 @@ export function OperationsShowControl({
   bookings: OpsShowControlBooking[];
   invoices: OpsShowControlInvoice[];
   settlements: OpsShowControlSettlement[];
-  canManage: boolean;
+  accessState: OperationsAccessState;
   onOpenWorkspace: (tab: OpsWorkspaceTab, eventId?: string, focus?: OpsWorkspaceFocus) => void;
 }) {
   const control = projectOpsShowControl({
@@ -91,7 +91,8 @@ export function OperationsShowControl({
     settlements
   });
   const next = control.nextAction;
-  const lineupStep = viewerLineupStep(next?.code, canManage);
+  const canManage = accessState === "manage";
+  const lineupStep = lineupStepForAccess(next?.code, accessState);
   const workspaceTarget = next?.tab
     ? (() => {
         const params = new URL(next.href, "https://storyboard.local").searchParams;
