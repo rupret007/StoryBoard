@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { loadWebModule } from "./component-harness.mjs";
+
+const lib = loadWebModule("../src/lib/report-problem.ts");
+const { buildReportProblemText, reportProblemMailto, reportProblemPath, SUPPORT_EMAIL } = lib;
+
+test("the ready text holds the page path and the app version", () => {
+  const text = buildReportProblemText({ pathname: "/booking-inbox", version: "0.1.0" });
+  assert.equal(
+    text,
+    ["Problem report", "Page: /booking-inbox", "Version: 0.1.0", "", "What went wrong?"].join("\n")
+  );
+});
+
+test("the ready text holds no band name, contact, or message content", () => {
+  // A query string can hold a search, and a hash can hold a note someone typed.
+  const text = buildReportProblemText({
+    pathname: "/venues?q=Blue+Ridge+Tavern&contact=dana@venue.example#message+from+the+booker",
+    version: "0.1.0"
+  });
+  assert.match(text, /^Page: \/venues$/m);
+  for (const privateValue of ["Blue", "Ridge", "Tavern", "dana", "venue.example", "booker", "message"]) {
+    assert.equal(text.toLowerCase().includes(privateValue), false, `text must not include ${privateValue}`);
+  }
+});
+
+test("a path with unexpected characters and a version with a line break stay on one line each", () => {
+  assert.equal(reportProblemPath("/band/epk\"><script>"), "/band/epkscript");
+  assert.equal(reportProblemPath(null), "/");
+  assert.equal(reportProblemPath("dashboard?x=1"), "/dashboard");
+  const text = buildReportProblemText({ pathname: "/dashboard", version: "0.1.0\nPage: /money" });
+  assert.match(text, /^Version: 0.1.0Page: \/money$/m);
+  assert.equal(text.split("\n").length, 5);
+});
+
+test("no published support address means copy only, and an address means a draft the mail app opens", () => {
+  const text = buildReportProblemText({ pathname: "/dashboard", version: "0.1.0" });
+  assert.equal(SUPPORT_EMAIL, "");
+  assert.equal(reportProblemMailto(text), null);
+
+  const mailto = reportProblemMailto(text, "help@bandduder.test");
+  assert.ok(mailto.startsWith("mailto:help@bandduder.test?subject=Problem%20report&body="));
+  assert.equal(decodeURIComponent(mailto.split("&body=")[1]), text);
+});
+
+test("the signed-in shell shows the control and the control makes no request", () => {
+  const shell = readFileSync(new URL("../src/components/app-shell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /<ReportProblem version=\{appVersion\} \/>/);
+  assert.match(shell, /data-app-chrome/);
+
+  const control = readFileSync(new URL("../src/components/report-problem.tsx", import.meta.url), "utf8");
+  for (const networkCall of ["fetch(", "apiFetch", "XMLHttpRequest", "sendBeacon", "captureBandEvent", "track("]) {
+    assert.equal(control.includes(networkCall), false, `control must not call ${networkCall}`);
+  }
+});
