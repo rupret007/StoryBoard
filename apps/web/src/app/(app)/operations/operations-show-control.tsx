@@ -19,6 +19,7 @@ import {
 } from "@storyboard/shared";
 import { ArrowRight, CalendarDays, ListMusic, Ticket } from "lucide-react";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
+import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
 type BadgeVariant = "neutral" | "warning" | "success" | "danger" | "accent";
 
@@ -61,7 +62,7 @@ export function OperationsShowControl({
   bookings,
   invoices,
   settlements,
-  canManage,
+  accessState,
   onOpenWorkspace
 }: {
   eventsAvailable: boolean;
@@ -74,7 +75,7 @@ export function OperationsShowControl({
   bookings: OpsShowControlBooking[];
   invoices: OpsShowControlInvoice[];
   settlements: OpsShowControlSettlement[];
-  canManage: boolean;
+  accessState: OperationsAccessState;
   onOpenWorkspace: (tab: OpsWorkspaceTab, eventId?: string, focus?: OpsWorkspaceFocus) => void;
 }) {
   const control = projectOpsShowControl({
@@ -90,6 +91,8 @@ export function OperationsShowControl({
     settlements
   });
   const next = control.nextAction;
+  const canManage = accessState === "manage";
+  const lineupStep = lineupStepForAccess(next?.code, accessState);
   const workspaceTarget = next?.tab
     ? (() => {
         const params = new URL(next.href, "https://storyboard.local").searchParams;
@@ -129,22 +132,22 @@ export function OperationsShowControl({
               {next ? `Do this next · ${nextContext}` : "Current records"}
             </p>
             <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {next?.label ?? "No recorded action right now"}
+              {lineupStep ? "No active lineup" : next?.label ?? "No recorded action right now"}
             </h3>
             <p
               id="ops-show-control-next-description"
               className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next"
             >
-              {next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
+              {lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
             </p>
-            {!canManage ? (
+            {!canManage && !lineupStep ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
                 Read-only. An owner or member must make changes; this action only opens existing records.
               </p>
             ) : null}
           </div>
-          {next && next.code !== "record_gig" ? (
+          {next && !lineupStep && next.code !== "record_gig" ? (
             workspaceTarget ? (
               <button
                 type="button"
