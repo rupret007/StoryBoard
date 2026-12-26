@@ -1,0 +1,118 @@
+import "reflect-metadata";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+import prismaMod from "../../dist/lib/prisma.js";
+import auditMod from "../../dist/audit/audit.service.js";
+import approvalsMod from "../../dist/approvals/approvals.service.js";
+import campaignsMod from "../../dist/booking/booking-campaigns.service.js";
+import controllerMod from "../../dist/booking/booking-campaigns.controller.js";
+import opportunitiesMod from "../../dist/booking/booking-opportunities.service.js";
+import membershipMod from "../../dist/auth/membership.service.js";
+import rolesMod from "../../dist/auth/role-policy.service.js";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+test("a venue yes on a pitch confirms one local show and prepares one draft kit, even on simultaneous taps", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const prisma = { client };
+  const suffix = randomUUID();
+  const { id: artistId } = await client.artist.create({ data: { name: "Example Trio", slug: `yes-${suffix}` } });
+  const member = await client.operator.create({ data: { email: `manager-${suffix}@example.test` } });
+  const viewer = await client.operator.create({ data: { email: `viewer-${suffix}@example.test` } });
+  t.after(async () => {
+    await client.bookingCampaign.deleteMany({ where: { artistId } });
+    await client.auditEvent.deleteMany({ where: { artistId } });
+    await client.artist.delete({ where: { id: artistId } });
+    await client.operator.deleteMany({ where: { id: { in: [member.id, viewer.id] } } });
+    await client.$disconnect();
+  });
+  await client.artistMembership.createMany({ data: [
+    { artistId, operatorId: member.id, role: "member" }, { artistId, operatorId: viewer.id, role: "viewer" }
+  ] });
+  const audit = new auditMod.AuditService(prisma);
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, {
+    resolveForArtist() { assert.fail("must not resolve providers"); }
+  }, { enqueueApprovalNotify() { assert.fail("nothing should go out"); } });
+  const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, null, approvals);
+  const controller = new controllerMod.BookingCampaignsController(
+    campaigns, null, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma),
+    new opportunitiesMod.BookingOpportunitiesService(prisma, audit, approvals)
+  );
+  const campaign = await client.bookingCampaign.create({ data: {
+    artistId, name: "Summer", subjectTemplate: "Shows", bodyTemplate: "Any dates?", status: "active"
+  } });
+  const venue = await client.venue.create({ data: { artistId, name: "River Room", city: "Portland" } });
+  const createPitch = async (details) => client.bookingCampaignRecipient.create({ data: {
+    campaign: { connect: { id: campaign.id } }, status: "replied", followUpDueAt: new Date(),
+    prospect: { create: { artistId, status: "qualified", ...details } }
+  } });
+  const pitch = await createPitch({ kind: "venue", name: venue.name, city: venue.city, venueId: venue.id });
+  const sibling = await createPitch({ kind: "venue", name: venue.name, city: venue.city, venueId: venue.id });
+  const show = { date: "2041-06-21", time: "21:30", timezone: "America/Los_Angeles",
+    title: "River Room Summer Night", feeMinor: 35000, currency: "USD", notes: "Bring stands" };
+  const yes = (details, id = pitch.id, who = member) => controller.patchRecipient(
+    campaign.id, id, { status: "booked", ...(details && { show: details }) }, who, {}, artistId
+  );
+
+  await assert.rejects(yes(show, pitch.id, viewer), { status: 403 });
+  await assert.rejects(yes(undefined), { status: 400 });
+  for (const field of ["time", "date", "timezone", "title"]) {
+    await assert.rejects(yes({ ...show, [field]: "" }), { status: 400 });
+  }
+  await assert.rejects(yes({ ...show, date: "2041-03-10", time: "02:30" }), { status: 400 });
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  assert.equal(await client.bookingCampaignRecipient.count({ where: { campaignId: campaign.id, status: "replied" } }), 2);
+
+  await Promise.all([yes(show), yes(show)]);
+  const audits = () => client.auditEvent.findMany({ where: { artistId } });
+  const beforeRetry = await audits();
+  await yes(show);
+  assert.equal((await audits()).length, beforeRetry.length);
+  const [event, ...others] = await client.bandEvent.findMany({ where: { artistId } });
+  assert.equal(others.length, 0);
+  assert.equal(event.status, "confirmed");
+  assert.equal(event.type, "gig");
+  assert.equal(event.venueId, venue.id);
+  assert.equal(event.locationName, venue.name);
+  assert.equal(event.title, show.title);
+  assert.equal(event.startsAt.toISOString(), "2041-06-22T04:30:00.000Z");
+  assert.equal(event.timezone, show.timezone);
+  assert.equal(event.endsAt, null);
+  assert.equal(event.guaranteeMinor, show.feeMinor);
+  assert.equal(event.productionNotes, show.notes);
+  const rows = (await campaigns.get(artistId, campaign.id)).recipients;
+  const saved = rows.find(({ id }) => id === pitch.id);
+  assert.equal(saved.status, "booked");
+  assert.equal(saved.followUpDueAt, null);
+  assert.equal(saved.opportunity.id, event.opportunityId);
+  assert.equal(saved.opportunity.stage, "confirmed");
+  assert.equal(saved.opportunity.targetDate.toISOString().slice(0, 10), show.date);
+  assert.equal(saved.opportunity.event.id, event.id);
+  assert.equal(rows.find(({ id }) => id === sibling.id).status, "replied");
+  const reviews = await client.approvalRequest.findMany({ where: { artistId } });
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].actionType, "show_promotion_review");
+  assert.equal(reviews[0].eventId, event.id);
+  assert.equal(reviews[0].status, "pending");
+  assert.equal(reviews[0].payload.kit.showOn, show.date);
+  assert.deepEqual(reviews[0].payload.kit.steps.map(step => step.key), ["announce", "remind", "day-of", "thank"]);
+  assert.equal(await client.task.count({ where: { artistId, eventId: event.id, ownerLabel: "Promotion" } }), 4);
+  const recorded = beforeRetry.find(row => row.aggregateId === pitch.id && row.action === "booking_campaign.recipient_updated");
+  assert.equal(recorded.actorOperatorId, member.id);
+  assert.equal(recorded.metadata.from, "replied");
+  assert.equal(recorded.metadata.status, "booked");
+  assert.equal(recorded.metadata.eventId, event.id);
+  for (const action of ["booking.stage_changed", "booking.booked", "event.confirmed_from_opportunity", "promotion.draft_prepared"]) {
+    assert.equal(beforeRetry.filter(row => row.action === action && row.actorOperatorId === member.id).length, 1, action);
+  }
+
+  const festival = await createPitch({ kind: "festival", name: "Summer Sounds", city: "Tulsa" });
+  const second = { ...show, date: "2041-07-04", title: "Summer Sounds", timezone: "America/Chicago" };
+  await assert.rejects(yes(second, festival.id), { status: 400 });
+  assert.equal(await client.bookingOpportunity.count({ where: { artistId } }), 1);
+  await yes({ ...second, venueName: "Festival Hall", city: "Tulsa" }, festival.id);
+  const hall = await client.venue.findFirstOrThrow({ where: { artistId, name: "Festival Hall" } });
+  assert.equal(await client.bandEvent.count({ where: { artistId, venueId: hall.id, status: "confirmed" } }), 1);
+});
