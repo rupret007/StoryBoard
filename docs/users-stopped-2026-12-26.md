@@ -5,7 +5,8 @@ Counts only. No name, email, contact, note or amount was read or written down.
 **Source.** The nightly backup of the live database taken 2026-12-26 03:21 CT
 (`storyboard_demo-20261226T092125Z.dump`), restored into a scratch database that
 was dropped afterwards. Counts come from the app's own tables and its activity
-log (`AuditEvent`), read with `scripts/funnel-counts.mjs`. PostHog has no key
+log (`AuditEvent`), read with `scripts/funnel-counts.mjs` and re-run against
+the same dump on 2026-12-26 after the script was corrected. PostHog has no key
 in this environment, so there is no per-visit data; this is what the app itself
 recorded.
 
@@ -20,8 +21,8 @@ out of the step counts.
 | Bands | 4 (1 demo, 3 real) |
 | Bands with no member at all | 1 |
 | Memberships | 7 (5 owner, 1 member, 1 viewer) |
-| Activity-log events | 260, on 11 days, 2026-12-05 to 2026-12-21 |
-| Events after 2026-12-21 | 0 |
+| Activity-log events | 260, on 10 UTC days, 2026-12-05 to 2026-12-22 |
+| Events after 2026-12-22 | 0 |
 
 ## Steps reached (real bands only)
 
@@ -54,7 +55,8 @@ out of the step counts.
 | 3 | 2 | 2 | 54 | 0 | 0 | 48 | 1 | 6 | 0 | 0 | 1 | 0 | 0 | 0 | 49 |
 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Band 2 is the demo band: 74 events, 2 completed shows, 1 invoice.
+Band 2 is the demo band: 74 events, 1 gig (a calendar event of another type is
+not counted as a show), 1 hold placed, 1 invoice.
 
 ## Per person
 
@@ -75,8 +77,8 @@ Band 2 is the demo band: 74 events, 2 completed shows, 1 invoice.
    settlements. No real band ever opened an invoice or settled a show.
 4. **At the first step, once.** Band 4 exists with no member and no activity,
    created 2026-12-13.
-5. **In time.** The last activity-log event is 2026-12-21. Nothing in the five
-   days since.
+5. **In time.** The last activity-log event is 2026-12-22 (UTC). Nothing in the
+   four days since.
 
 Person 3 accepted one invite (2 events on 2026-12-17) and did nothing else.
 
@@ -101,6 +103,12 @@ Person 3 accepted one invite (2 events on 2026-12-17) and did nothing else.
 DATABASE_URL=postgresql://... node scripts/funnel-counts.mjs
 ```
 
+`DATABASE_URL` is required: with no fallback to the PostgreSQL defaults, the
+command cannot count a database other than the one it names.
+
 The script runs read-only, selects only counts and fixed labels, and refuses to
-print a row that holds anything else. Its test is
+print a row that holds anything else. An approval counts as approved only when
+its status is `approved`, `executed` or `failed`; a hold counts when the
+activity log says it was placed, not only while it is still held; a show is a
+gig; the demo band is left out of every step. Its test is
 `node --test scripts/test/funnel-counts.test.mjs`.
