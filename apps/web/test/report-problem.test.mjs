@@ -55,3 +55,44 @@ test("the signed-in shell shows the control and the control makes no request", (
     assert.equal(control.includes(networkCall), false, `control must not call ${networkCall}`);
   }
 });
+
+// Signed-in people who never reach the app shell: the standalone invite page and
+// the no-membership gate. Each mounts the same control, so every signed-in page has it.
+const flowsOutsideTheShell = [
+  {
+    name: "the standalone onboarding page",
+    client: "../src/app/(standalone)/onboarding/invite-client.tsx",
+    entry: "../src/app/(standalone)/onboarding/page.tsx",
+    clientName: "InviteClient"
+  },
+  {
+    name: "the onboarding gate for a signed-in person with no band",
+    client: "../src/components/onboarding-gate.tsx",
+    entry: "../src/app/(app)/layout.tsx",
+    clientName: "OnboardingGate"
+  }
+];
+
+for (const flow of flowsOutsideTheShell) {
+  test(`${flow.name} shows the control and is given the app version`, () => {
+    const client = readFileSync(new URL(flow.client, import.meta.url), "utf8");
+    assert.match(client, /import \{ ReportProblem \} from "@\/components\/report-problem";/);
+    assert.match(client, /<ReportProblem version=\{version\} \/>/);
+
+    const entry = readFileSync(new URL(flow.entry, import.meta.url), "utf8");
+    assert.match(entry, /import \{ appVersion \} from "@\/lib\/app-version";/);
+    assert.match(entry, new RegExp(`<${flow.clientName}[^>]*version=\\{appVersion\\}`, "s"));
+  });
+}
+
+test("the shared app version is the build id when one is baked in, otherwise the package version", () => {
+  const source = readFileSync(new URL("../src/lib/app-version.ts", import.meta.url), "utf8");
+  assert.match(source, /sentryReleaseName\(process\.env\.NEXT_PUBLIC_SENTRY_RELEASE\) \?\? pkg\.version/);
+});
+
+test("the onboarding path is reported without the invitation token", () => {
+  const token = "a".repeat(43);
+  const text = buildReportProblemText({ pathname: `/onboarding?invite=${token}`, version: "0.1.0" });
+  assert.match(text, /^Page: \/onboarding$/m);
+  assert.equal(text.includes(token), false);
+});

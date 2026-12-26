@@ -1,7 +1,6 @@
 import { VisibleBandProvider } from "@/components/visible-band";
 import type { ReactNode } from "react";
-import { sentryReleaseName } from "@storyboard/shared";
-import pkg from "../../package.json";
+import { appVersion } from "@/lib/app-version";
 import { AskManagerDrawer } from "@/components/ask-manager-drawer";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
 import { BandTabBar } from "@/components/band-tab-bar";
@@ -10,9 +9,6 @@ import { CommandPalette } from "@/components/mobile/CommandPalette";
 import { MobileChromeGate } from "@/components/mobile/MobileChromeGate";
 import { ReportProblem } from "@/components/report-problem";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
-
-/** The build id when one is baked in, otherwise the web app's package version. */
-const appVersion = sentryReleaseName(process.env.NEXT_PUBLIC_SENTRY_RELEASE) ?? pkg.version;
 
 export function AppShell({
   children,

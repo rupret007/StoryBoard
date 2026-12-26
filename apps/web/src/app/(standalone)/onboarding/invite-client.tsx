@@ -8,6 +8,7 @@ import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 import { resetAnalytics } from "@/lib/observability/analytics";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
+import { ReportProblem } from "@/components/report-problem";
 import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
 type InvitePreview = {
@@ -18,7 +19,7 @@ type InvitePreview = {
 
 const INVALID_INVITE_MESSAGE = "This invitation link is not valid for this account.";
 
-export function InviteClient({ email }: { email: string }) {
+export function InviteClient({ email, version }: { email: string; version: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const linkToken = parseInviteInput(searchParams.get("invite") ?? "");
@@ -143,6 +144,10 @@ export function InviteClient({ email }: { email: string }) {
           Back to BandDuder
         </Link>
       </p>
+      {/* This page runs outside the app shell, so the control is mounted here too. */}
+      <div className="mt-4 text-center">
+        <ReportProblem version={version} />
+      </div>
     </div>
   );
 }

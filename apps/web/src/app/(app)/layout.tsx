@@ -7,6 +7,7 @@ import { GoogleConnectNoticeBanner } from "@/components/google-connect-notice";
 import { OnboardingGate } from "@/components/onboarding-gate";
 import { SignInGate } from "@/components/sign-in-gate";
 import { serverApiFetch, serverSession, type AuthMeResponse } from "@/lib/api-server";
+import { appVersion } from "@/lib/app-version";
 import { classifyAppAuthLoadError } from "@storyboard/shared";
 import type { ReactNode } from "react";
 
@@ -49,6 +50,7 @@ export default async function AppLayout({
         <OnboardingGate
           requiresCohortCode={eligibility?.signupMode === "allowlist"}
           canCreateFirstWorkspace={eligibility?.canCreateFirstWorkspace === true}
+          version={appVersion}
         />
       </>
     );
