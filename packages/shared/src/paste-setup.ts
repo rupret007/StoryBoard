@@ -796,10 +796,10 @@ export function parsePastedSetup(input: string, options: { today: string; bandNa
       }
       else {
         endRun(); endShow();
-        if (kind === "genres") fact("genres", value.split(/\s*(?:[,/;|]|\band\b|\s&\s)\s*/i).map(tidy).filter(Boolean).join(", "), line) || unused(line, PASTE_REASONS.unclear);
+        if (kind === "genres") { if (!fact("genres", value.split(/\s*(?:[,/;|]|\band\b|\s&\s)\s*/i).map(tidy).filter(Boolean).join(", "), line)) unused(line, PASTE_REASONS.unclear); }
         else if (kind === "home") home(value, line);
         else if (kind === "people") { section = value ? section : "people"; if (value) people(value, line); else out.headings.push(line); }
-        else if (kind === "draw" || kind === "set" || kind === "capacity") numberFact(kind, value, line, fact) || unused(line, PASTE_REASONS.unclear);
+        else if (kind === "draw" || kind === "set" || kind === "capacity") { if (!numberFact(kind, value, line, fact)) unused(line, PASTE_REASONS.unclear); }
         else if (kind === "press" && link) fact("pressKitUrl", webAddress(link), line);
         else if (kind === "video" && link) fact("liveVideoUrl", webAddress(link), line);
         else if (kind === "social") unused(line, PASTE_REASONS.social);

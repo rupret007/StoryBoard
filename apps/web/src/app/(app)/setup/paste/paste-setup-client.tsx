@@ -144,7 +144,7 @@ export function PasteSetupClient({ artistId, bandName, saved }: { artistId: stri
   }
 
   const headingProps = { ref: heading, tabIndex: -1, className: "scroll-mt-20 text-lg font-semibold text-[var(--text-primary)] outline-none" };
-  const errorText = error ? <p role="alert" className="mt-3 text-sm text-red-200">{error}</p> : null;
+  const errorText = error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null;
 
   if (step === "saved" && result) {
     const nothing = !countsText(result.saved);
@@ -361,7 +361,7 @@ function Item({ id, on, open, name, kicker, detail, already, flags, problem, off
           {!on && !already ? <div className="text-sm text-[var(--text-muted)]">{off ?? "Removed. Not saved."}</div> : null}
           {checks.map((flag) => <p key={flag} className="mt-1 text-sm text-[var(--warning)]">{flag}</p>)}
           {on && !already ? note : null}
-          {problem ? <p className="mt-1 text-sm text-red-200">{problem}</p> : null}
+          {problem ? <p className="mt-1 text-sm text-[var(--danger)]">{problem}</p> : null}
           {source && on && !already && (open || checks.length) ? <p className="mt-1 break-words text-sm text-[var(--text-muted)]">Your text: “{source}”</p> : null}
         </div>
         {already && !open ? null : on ? (

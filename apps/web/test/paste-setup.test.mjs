@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
@@ -109,7 +110,6 @@ function screen({ answer, saved = EMPTY_SETUP } = {}) {
   };
 }
 const saved = { saved: { profile: 3, people: 2, venues: 2, shows: 2 }, already: { people: 0, venues: 0, shows: 0 }, repeat: false };
-const settle = () => new Promise(setImmediate);
 
 test("nothing is sent before the save, and a double tap sends one request", async () => {
   const page = screen({ answer: () => saved });
