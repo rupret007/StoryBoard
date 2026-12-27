@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { SHOW_PROMOTION_APPROVAL, showPromotionPrepareSchema } from "@storyboard/shared";
 import approvalsMod from "../dist/approvals/approval-lifecycle.js";
 import serviceMod from "../dist/operations/show-promotion.service.js";
+import promotionMod from "../dist/operations/prepare-show-promotion.js";
 
 test("promotion approvals support review only and cannot execute", () => {
   const { approvalActionIsExecutable, approvalLifecycleStage } = approvalsMod;
@@ -42,21 +43,24 @@ test("promotion reads only booked shows and only fields needed for the draft", a
   await assert.rejects(service.get("band-1", "show-1"), { status: 404 });
 });
 
-test("automatic promotion preserves a Prisma transaction abort while manual preparation reports a conflict", async () => {
+test("only callers with a retry loop receive the original promotion transaction abort", async () => {
   const failure = Object.assign(new Error("write conflict"), { code: "P2034" });
   let attempts = 0;
-  const service = new serviceMod.ShowPromotionService({ client: {
+  const prisma = { client: {
     bandEvent: { findFirst: async () => ({
       id: "show", type: "gig", status: "confirmed", title: "Test show", locationName: "The Hall",
-      startsAt: new Date("2040-06-10T18:00:00Z"), timezone: "America/Chicago",
+      startsAt: new Date(Date.now() + 30 * 86_400_000), timezone: "America/Chicago",
       artist: { name: "Test Band", socialVoiceProfile: null }, approvals: [], tasks: []
     }) },
     approvalRequest: { findFirst: async () => null },
     $transaction: async () => { attempts++; throw failure; }
-  } }, {}, {});
+  } };
   const actor = { id: "op", email: "owner@example.com", name: null };
-  const now = new Date("2040-05-01T00:00:00Z");
-  await assert.rejects(service.prepareIfReady("band", "show", actor, now), (error) => error === failure);
-  await assert.rejects(service.prepare("band", "show", { details: {} }, actor, now), { status: 409 });
-  assert.equal(attempts, 2);
+  const auto = (options) => promotionMod.prepareShowPromotionIfReady(prisma, {}, {}, "band", "show", actor.id, actor.email, options);
+  await assert.rejects(auto({ rethrowSerializationAbort: true }), (error) => error === failure);
+  await assert.doesNotReject(auto());
+  const service = new serviceMod.ShowPromotionService(prisma, {}, {});
+  await assert.rejects(service.prepareIfReady("band", "show", actor), (error) => error === failure);
+  await assert.rejects(service.prepare("band", "show", { details: {} }, actor), { status: 409 });
+  assert.equal(attempts, 4);
 });

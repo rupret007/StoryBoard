@@ -290,21 +290,26 @@ for (const operation of ["create", "patch"]) {
   test(`${operation} retries a 40001 in the promotion readiness query without repeating the save`, async () => {
     const f = operation === "create" ? createSetup() : setup([]);
     const reads = [];
+    const reviews = [];
     f.client.bandEvent = {
       findFirst: async ({ where }) => {
         reads.push({ where, commits: f.commits.length });
         if (reads.length === 1) {
-          f.commits[0].row.title = "Bandmate's title";
+          Object.assign(f.commits[0].row, { title: "Bandmate's title", status: "confirmed", locationName: "The Hall" });
           throw aborted;
         }
         return f.commits[0].row;
       }
     };
     // A bandmate may already have prepared the review when we read again.
-    f.client.approvalRequest = { findFirst: async () => ({ id: "review" }) };
+    f.client.approvalRequest = { findFirst: async ({ where }) => {
+      reviews.push(where);
+      return { id: "review" };
+    } };
     const saved = await f[operation]();
     const read = { where: { id: saved.id, artistId: "band" }, commits: 1 };
     assert.deepEqual(reads, [read, read]);
+    assert.deepEqual(reviews, [{ artistId: "band", eventId: saved.id, actionType: "show_promotion_review" }]);
     assert.equal(f.attempts(), 1);
     assert.equal(f.commits.length, 1);
     assert.equal(f.commits[0].row.title, "Bandmate's title");
