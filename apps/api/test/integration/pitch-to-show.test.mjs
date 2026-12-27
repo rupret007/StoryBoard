@@ -356,3 +356,57 @@ test("a pitch uses the hold's recorded guarantee and rejects a conflicting amoun
   assert.equal(saved.currency, event.currency);
   assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: event.id } }), 1);
 });
+
+test("a confirmed show missing its venue needs the room and city before the pitch can close", async (t) => {
+  const { client, artistId, createPitch, show, yes } = await setup(t);
+  const booking = await client.bookingOpportunity.create({ data: {
+    artistId, title: show.title, stage: "confirmed"
+  } });
+  const pitch = await createPitch({ kind: "festival", name: "Summer Sounds", city: "", opportunityId: booking.id });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "confirmed",
+    startsAt: new Date("2041-06-22T04:30:00Z"), timezone: show.timezone
+  } });
+  const details = { ...show, venueName: "Festival Hall", city: "Salem" };
+  await assert.rejects(yes(show, pitch.id), { status: 400 });
+  await assert.rejects(yes({ ...show, venueName: details.venueName }, pitch.id), { status: 400 });
+  await assert.rejects(yes({ ...details, time: "20:00" }, pitch.id), { status: 409 });
+  assert.equal(await client.venue.count({ where: { artistId, name: details.venueName } }), 0);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } })).status, "replied");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+
+  assert.equal((await yes(details, pitch.id)).eventId, event.id);
+  assert.equal((await yes(details, pitch.id)).eventId, event.id);
+  const [saved, ...others] = await client.bandEvent.findMany({ where: { artistId }, include: { venue: true, opportunity: true } });
+  assert.equal(others.length, 0);
+  assert.equal(saved.locationName, details.venueName);
+  assert.equal(saved.venue.name, details.venueName);
+  assert.equal(saved.venue.city, details.city);
+  assert.equal(saved.opportunity.venueId, saved.venueId);
+  const [review, ...extras] = await client.approvalRequest.findMany({ where: {
+    artistId, eventId: event.id, actionType: "show_promotion_review"
+  } });
+  assert.equal(extras.length, 0);
+  assert.equal(review.status, "pending");
+  assert.equal(review.payload.kit.showOn, show.date);
+  assert.equal(review.payload.kit.steps.length, 4);
+  assert.match(review.payload.kit.steps[0].drafts.instagram, /Festival Hall/);
+  assert.match(review.payload.kit.steps[0].drafts.instagram, /Salem/);
+  const audits = await client.auditEvent.findMany({ where: { artistId, aggregateId: pitch.id, action: "booking_campaign.recipient_updated" } });
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].metadata.venueId, saved.venueId);
+});
+
+test("a venue-less confirmed show can use the pitch's saved room without new fees or notes", async (t) => {
+  const { client, artistId, pitch, venue, show, yes } = await setup(t);
+  const booking = await client.bookingOpportunity.create({ data: { artistId, title: show.title, stage: "confirmed" } });
+  await client.bookingCampaignRecipient.update({ where: { id: pitch.id }, data: { opportunityId: booking.id } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "confirmed",
+    startsAt: new Date("2041-06-22T04:30:00Z"), timezone: show.timezone
+  } });
+  const { title, date, time, timezone } = show;
+  await yes({ title, date, time, timezone, venueName: venue.name, city: venue.city });
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).venueId, venue.id);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: event.id, actionType: "show_promotion_review" } }), 1);
+});
