@@ -141,3 +141,14 @@ test("runCounts checks every line psql returns and prints nothing else", () => {
   assert.throws(() => runCounts({ env: { DATABASE_URL: URL_UNDER_TEST }, exec: () => ({ status: 0, stdout: leaked, stderr: "" }) }), /not a whole number/);
   assert.throws(() => runCounts({ env: { DATABASE_URL: URL_UNDER_TEST }, exec: () => ({ status: 1, stdout: "", stderr: "connection refused" }) }), /psql failed/);
 });
+
+test("database failures never echo psql diagnostics or URL parameters", () => {
+  const sensitive = "synthetic@example.invalid";
+  assert.throws(() => runCounts({
+    env: { DATABASE_URL: URL_UNDER_TEST },
+    exec: () => ({ status: 1, stdout: "", stderr: `ERROR: ${sensitive}\nDETAIL: private text` })
+  }), { message: "psql failed" });
+  assert.throws(() => connectionEnv({ DATABASE_URL: `${URL_UNDER_TEST}?${sensitive}=1` }), {
+    message: "DATABASE_URL parameter is not supported by this report"
+  });
+});

@@ -183,7 +183,7 @@ export function connectionEnv(env = process.env) {
   for (const [key, value] of url.searchParams) {
     if (PRISMA_ONLY_PARAMETERS.has(key)) continue;
     if (key === "schema" && value === "public") continue;
-    if (!LIBPQ_PARAMETERS[key] || /[\r\n\0]/.test(value)) throw new Error(`DATABASE_URL parameter "${key}" is not supported by this report; remove it or use a plain PostgreSQL URL`);
+    if (!Object.hasOwn(LIBPQ_PARAMETERS, key) || /[\r\n\0]/.test(value)) throw new Error("DATABASE_URL parameter is not supported by this report");
     pgEnv[LIBPQ_PARAMETERS[key]] = value;
   }
   return pgEnv;
@@ -197,7 +197,7 @@ export function runCounts({ exec = spawnSync, env = process.env } = {}) {
   const args = ["-X", "-q", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=1", "--no-password"];
   for (const statement of buildSql()) args.push("-c", statement);
   const result = exec("psql", args, { encoding: "utf8", env: childEnv });
-  if (result.status !== 0) throw new Error(`psql failed: ${(result.stderr || "").trim().split("\n")[0]}`);
+  if (result.status !== 0) throw new Error("psql failed");
   return (result.stdout || "")
     .split("\n")
     .filter((line) => line.trim().length > 0)
