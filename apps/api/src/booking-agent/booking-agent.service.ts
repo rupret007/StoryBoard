@@ -10,12 +10,14 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { maskEmail } from "../audit/mask-email";
 import { AutomationService, type AutomationChannelDecision } from "../automation/automation.service";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import type { RequestOperator } from "../auth/request-operator";
 import { profileOpenDates } from "../booking/open-dates";
 import { pitchFacts } from "../booking/pitch-facts";
 import type { BookingAgentAction, BookingAgentReply, Prisma } from "../generated/prisma/client";
 import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integrations/adapters/adapter.types";
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
+import { AnalyticsService } from "../observability/analytics.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentSendGate } from "./agent-send-gate";
 import { consoleActions, consoleAudit, consoleHolds, consoleReplies, consoleStatus } from "./booking-agent-console";
@@ -77,7 +79,8 @@ export class BookingAgentService {
     @Inject(BOOKING_AGENT_MOCK_GMAIL) private readonly gmail: GmailAdapter & { mode: "mock" },
     @Optional() @Inject(VENUE_DISCOVERY_SOURCES) private readonly discoverySources: VenueDiscoverySource[] = [],
     private readonly sendingHealth?: SendingHealthService,
-    @Optional() private readonly automation?: AutomationService) {}
+    @Optional() private readonly automation?: AutomationService,
+    @Optional() private readonly analytics?: AnalyticsService) {}
 
   /**
    * Booking email replies follow the band's Controlled Automation dial.
@@ -290,9 +293,9 @@ export class BookingAgentService {
     return { actions };
   }
 
-  private dispatch(action: BookingAgentAction, now?: Date, actor?: RequestOperator) {
+  private async dispatch(action: BookingAgentAction, now?: Date, actor?: RequestOperator) {
     // The committed claim prevents repeat effects if this transaction loses the receipt.
-    return this.prisma.client.$transaction(async (tx) => {
+    const result = await this.prisma.client.$transaction(async (tx) => {
       const { artistId, id, targetEmail, subject, body } = action;
       await lockBookingAgentArtist(tx, artistId);
       const current = await tx.bookingAgentAction.findUniqueOrThrow({ where: { id, artistId } });
@@ -339,7 +342,7 @@ export class BookingAgentService {
         decision.action !== action.decision) return block(["tick_context_changed", ...decision.reasons]);
       if (decision.action === "request_approval") {
         const recipientId = await requestFirstPitchApproval(tx, this.approvals, action, prospect, contact.id, message, day, actor);
-        return save({ status: "approval_requested", recipientId });
+        return { campaignAction: await save({ status: "approval_requested", recipientId }) };
       }
       // A2 supplies only a mock registry, even if a connected artist has live credentials.
       const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail, { artistId, complianceComplete });
@@ -352,6 +355,13 @@ export class BookingAgentService {
       if ("kind" in sent) return save(await this.sendFailure(tx, current, sent.kind, actor));
       return save({ status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null, rfcMessageId: sent.rfcMessageId ?? null });
     });
+    if ("campaignAction" in result) {
+      // Only a newly committed approval campaign counts. Scheduled runs have no signed-in operator.
+      const source = actor ?? { id: action.artistId, devBypass: currentRequestIsDevBypass() };
+      this.analytics?.captureFor(source, action.artistId, "first_booking_draft", {});
+      return result.campaignAction;
+    }
+    return result;
   }
 
   private async sendMock(gmail: GmailAdapter, message: GmailDraft) {
