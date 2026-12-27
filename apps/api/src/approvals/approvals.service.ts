@@ -12,7 +12,7 @@ import { ApprovalExecutionService, type ExecutionOptions } from "./approval-exec
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
-import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure, isVenuePitch } from "./gmail-provider-guard";
+import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
@@ -2078,14 +2078,14 @@ export class ApprovalsService {
   }
 
   private async checkGmailProvider(
-    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry, pitch: boolean
+    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry
   ) {
     const { mode } = registry.gmail;
     // A shared adapter stays ineligible even if a grant appears after resolution.
     const connected = registry.gmailReplyTracking?.kind !== "untracked" &&
       (await this.registryResolver.artistHasGoogleConnection?.(artistId, operatorId) ?? false);
     const readiness = {
-      mode, source: classifyGmailSource(connected, mode), pitch, simulation: registry.gmailSimulation === true
+      mode, source: classifyGmailSource(connected, mode), simulation: registry.gmailSimulation === true
     };
     assertReadonlyGrantDoesNotSimulate(actionType, readiness, connected);
     assertGmailProviderReady(actionType, readiness, gmailRealRequired());
@@ -2129,7 +2129,7 @@ export class ApprovalsService {
     // An approval freezes the mailbox. Refuse any disconnected email before saving
     // either the decision or a draft-to-send conversion.
     if (registry) {
-      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, isVenuePitch(outbound.payload));
+      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry);
     }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
@@ -2436,7 +2436,7 @@ export class ApprovalsService {
           ("campaign" in approvalRow.payload || "followUp" in approvalRow.payload)) {
         throw new BadRequestException("Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.");
       }
-      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters, isVenuePitch(approvalRow.payload));
+      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters);
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
     }
 

@@ -27,8 +27,6 @@ export type GmailCredentialSource = "artist" | "env" | "mock";
 export type GmailReadiness = {
   mode: string;
   source: GmailCredentialSource;
-  /** A venue pitch, see isVenuePitch. */
-  pitch?: boolean;
   simulation?: boolean;
 };
 
@@ -70,9 +68,8 @@ export function assertGmailProviderReady(
   // A mock receipt would mark a real email as drafted or sent, whatever kind it is.
   const simulated = readiness.simulation && readiness.mode === "mock" && process.env.NODE_ENV !== "production";
   if (!requireReal && simulated) return;
-  throw new BadRequestException(readiness.pitch
-    ? GMAIL_NOT_CONNECTED
-    : "Gmail is not connected for this band. Connect Gmail, then try again. Nothing was sent.");
+  // Approvals and the inline review card recognize this exact recovery message.
+  throw new BadRequestException(GMAIL_NOT_CONNECTED);
 }
 
 /**
