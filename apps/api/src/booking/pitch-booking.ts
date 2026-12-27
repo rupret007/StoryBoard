@@ -37,7 +37,7 @@ export async function linkPitchForBooking(
     include: {
       _count: bookedPitchCount(artistId),
       event: { where: { artistId }, select: {
-        id: true, venueId: true, status: true, title: true, startsAt: true, timezone: true,
+        id: true, venueId: true, locationName: true, status: true, title: true, startsAt: true, timezone: true,
         guaranteeMinor: true, currency: true, productionNotes: true
       } }
     }
@@ -68,9 +68,6 @@ export async function linkPitchForBooking(
   } else if (venue && show.city && venue.city.trim().toLowerCase() !== show.city.toLowerCase()) {
     throw new ConflictException("The venue city changed. Refresh the campaign before confirming.");
   }
-  if (linked?.event?.status === "confirmed") {
-    return { pitch, opportunityId: linked.id, confirmed: linked.event };
-  }
   if (!venue) {
     const name = show.venueName ?? (prospect.kind === "venue" ? prospect.name.trim() : "");
     const city = show.city ?? prospect.city.trim();
@@ -94,10 +91,20 @@ export async function linkPitchForBooking(
   if (!opportunity.venueId) {
     await tx.bookingOpportunity.update({ where: { artistId, id: opportunity.id }, data: { venueId: venue.id } });
   }
-  if (!prospect.opportunityId || prospect.opportunityId === opportunity.id) {
+  if (!prospect.opportunityId || (prospect.opportunityId === opportunity.id && !prospect.venueId)) {
     await tx.bookingProspect.update({
       where: { artistId, id: prospect.id }, data: { venueId: venue.id, opportunityId: opportunity.id }
     });
+  }
+  if (event?.status === "confirmed") {
+    if (event.venueId) return { pitch, opportunityId: opportunity.id, confirmed: event };
+    if (event.locationName?.trim() && event.locationName.trim().toLowerCase() !== venue.name.trim().toLowerCase()) {
+      throw new ConflictException("The venue differs from the confirmed show. Check the venue in Shows.");
+    }
+    const confirmed = await tx.bandEvent.update({
+      where: { artistId, id: event.id }, data: { venueId: venue.id, locationName: venue.name }
+    });
+    return { pitch, opportunityId: opportunity.id, confirmed };
   }
   // A reply may predate the opportunity. Include its venue hold evidence in the normal confirmation check.
   await tx.bookingReply.updateMany({
