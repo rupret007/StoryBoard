@@ -1,7 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
+import { CALENDAR_NOT_CONNECTED_MESSAGE } from "@storyboard/shared";
 
-export const CALENDAR_NOT_CONNECTED_MESSAGE =
-  "No Google Calendar is connected for this band, so nothing was added. Use the private calendar link on Shows to add this show to your calendar.";
 
 export type CalendarReadiness = {
   /** The adapter this band would write through. */

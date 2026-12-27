@@ -18,7 +18,7 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED_MESSAGE, calendarHoldBatchPayloadSchema, calendarNotConnected, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -77,6 +77,7 @@ export function ApprovalsClient({
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [calendarLinkOffer, setCalendarLinkOffer] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function runAction(
@@ -87,6 +88,7 @@ export function ApprovalsClient({
   ): Promise<boolean> {
     setBusyId(id);
     setActionError(null);
+    setCalendarLinkOffer(false);
     setNotice(null);
     try {
       await action();
@@ -95,6 +97,11 @@ export function ApprovalsClient({
       return true;
     } catch (error) {
       const reconnect = mailboxReconnectStep(error);
+      if (calendarNotConnected(error)) {
+        setActionError(CALENDAR_NOT_CONNECTED_MESSAGE);
+        setCalendarLinkOffer(true);
+        return false;
+      }
       setActionError(reconnect ? `Nothing was sent. ${reconnect}`
         : savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
       return false;
@@ -261,6 +268,11 @@ export function ApprovalsClient({
             className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
           >
             {actionError}
+            {calendarLinkOffer ? (
+              <a className="sb-btn-secondary mt-3 inline-flex min-h-11" href="/operations#subscribe-calendar">
+                Open the private calendar link on Shows
+              </a>
+            ) : null}
           </p>
         ) : null}
         {notice ? (

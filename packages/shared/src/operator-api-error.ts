@@ -62,3 +62,13 @@ export function operatorActionErrorMessage(
   if (status === 429) return "Too many requests at once. Wait a moment, then try again.";
   return fallback;
 }
+
+/** The API refuses a calendar carry-out before claiming it when this band has no Google Calendar of its own. */
+export const CALENDAR_NOT_CONNECTED_MESSAGE =
+  "No Google Calendar is connected for this band, so nothing was added. Use the private calendar link on Shows to add this show to your calendar.";
+
+export function calendarNotConnected(cause: unknown): boolean {
+  if (!cause || typeof cause !== "object") return false;
+  const { status, message } = cause as { status?: unknown; message?: unknown };
+  return status === 400 && message === CALENDAR_NOT_CONNECTED_MESSAGE;
+}

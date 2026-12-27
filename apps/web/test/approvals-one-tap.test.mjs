@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outboundEmailBatchPayloadSchema, approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, CALENDAR_NOT_CONNECTED_MESSAGE, calendarHoldBatchPayloadSchema, calendarNotConnected, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
@@ -23,7 +23,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED_MESSAGE, calendarHoldBatchPayloadSchema, calendarNotConnected, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -546,6 +546,32 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
     const alert = all(render(component, q)).find((node) => node.props.role === "alert");
     assert.match(words(alert), expected);
   }
+});
+
+test("carrying out Add to Google Calendar with no calendar connected says so and offers the private link on Shows", async () => {
+  const refusal = Object.assign(new Error(CALENDAR_NOT_CONNECTED_MESSAGE), { status: 400 });
+  assert.equal(calendarNotConnected(refusal), true);
+  const { component, calls, refreshes } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw refusal;
+    return { status: "approved" };
+  } });
+  const item = approval({ actionType: "calendar_hold_batch", status: "approved", title: "Add Example Show to Google Calendar",
+    capabilities: { canApprove: false, canReject: false, canExecute: true, canReconcile: false, canRetry: false },
+    payload: { holds: [{ title: "Example Show", start: "2031-02-15T01:00:00Z", end: "2031-02-15T04:00:00Z", kind: "confirmed", timeZone: "America/Chicago" }] } });
+  const q = { ...queue([]), readyToExecute: [item] };
+  button(render(component, q), "Carry out").props.onClick();
+  await settle();
+
+  const after = render(component, q);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/execute"]);
+  const alert = all(after).find((node) => node.props.role === "alert");
+  assert.match(words(alert), /No Google Calendar is connected for this band, so nothing was added\./);
+  const link = all(alert).find((node) => node.type === "a");
+  assert.equal(link.props.href, "/operations#subscribe-calendar");
+  assert.match(words(link), /private calendar link on Shows/);
+  assert.doesNotMatch(words(after), /Result saved/);
+  assert.deepEqual(refreshes, []);
+  assert.ok(button(after, "Carry out"), "the request stays ready to carry out");
 });
 
 test("a refreshed pitch loses its selection instead of inheriting consent", () => {
