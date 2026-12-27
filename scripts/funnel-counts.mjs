@@ -175,7 +175,7 @@ export function connectionEnv(env = process.env) {
     user = decodeURIComponent(url.username);
     password = decodeURIComponent(url.password);
   } catch { throw new Error("DATABASE_URL contains invalid URL encoding"); }
-  if (!database || !user || /[\r\n\0]/.test(user + password)) throw new Error("DATABASE_URL must name a database and a user without control characters");
+  if (!database || !user || /[\r\n\0]/.test(database + user + password)) throw new Error("DATABASE_URL must name a database and a user without control characters");
   const pgEnv = {
     PGHOST: url.hostname.replace(/^\[|\]$/g, ""),
     PGPORT: url.port || "5432",

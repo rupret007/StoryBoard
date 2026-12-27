@@ -182,3 +182,8 @@ test("database failures never echo psql diagnostics or URL parameters", () => {
     message: "DATABASE_URL parameter is not supported by this report"
   });
 });
+
+test("a malformed database name is rejected before Node can echo it in a spawn error", () => {
+  const env = { DATABASE_URL: "postgresql://counter@db.example/synthetic%40example.invalid%00" };
+  assert.throws(() => connectionEnv(env), { message: "DATABASE_URL must name a database and a user without control characters" });
+});
