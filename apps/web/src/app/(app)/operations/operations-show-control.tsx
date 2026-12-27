@@ -329,7 +329,9 @@ export function OperationsShowControl({
               <p className="mt-3 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
             </>
           )}
-          <p className="mt-3 text-sm text-[var(--text-muted)]">{NO_AUTO_PITCH_COPY}.</p>
+          {!control.booking.nextAction.includes(NO_AUTO_PITCH_COPY) ? (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">{NO_AUTO_PITCH_COPY}.</p>
+          ) : null}
         </SurfaceCard>
       </div>
 

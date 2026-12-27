@@ -55,6 +55,7 @@ test("Shows puts the show before the booking notice", () => {
   const copy = html.replace(/<[^>]*>/g, " ");
   assert.doesNotMatch(copy, /why this action is first|evidence, not extra action choices/i);
   assert.match(copy, /Harbor Night.*BandDuder will not send a pitch/);
+  assert.equal(copy.match(/BandDuder will not send a pitch/g)?.length, 1);
 });
 
 const managerInstructions = /tap Reactivate|Open Band profile|Reactivate for|Add member|(?:Reactivate|Add people) on Band profile/i;
