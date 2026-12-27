@@ -158,6 +158,11 @@ test("Manager still reaches the provider for an availability question when peopl
     getOrThrow: () => { throw new Error("No provider permitted in this test"); }
   });
   const ask = (question) => manager.chat(artist.id, { message: question }, actor.email, actor.id, true);
+  // Exercise both provider turns locally, without requiring credentials or network access.
+  const create = t.mock.fn(async ({ tools }) => tools
+    ? { output: [{ type: "function_call", name: "read_manager_snapshot", call_id: "test" }] }
+    : { output_text: "{}" });
+  manager.openAiClient = () => ({ responses: { create } });
   const lastRun = () => client.managerRun.findFirst({ where: { artistId: artist.id }, orderBy: { createdAt: "desc" } });
 
   // With no show named, nothing routes the question to records: the provider is asked.
@@ -166,6 +171,12 @@ test("Manager still reaches the provider for an availability question when peopl
   const run = await lastRun();
   assert.equal(run.trace.recordedDesk.providerBypassed, false);
   assert.equal(run.trace.providerContext.attempted, true);
+  assert.equal(create.mock.callCount(), 2);
+  const snapshot = JSON.parse(create.mock.calls[1].arguments[0].input.at(-1).output);
+  const { participants } = snapshot.events.find(({ id }) => id === show.id);
+  assert.deepEqual(Object.fromEntries(participants.map(p => [p.bandMemberId, p.response])), {
+    [alex.id]: "available", [sam.id]: "tentative"
+  });
 
   // Naming the show is answered by the existing show-subject route, not by the recorded desk.
   const named = (await ask("Who is available for Harbor Night?")).message.content;
