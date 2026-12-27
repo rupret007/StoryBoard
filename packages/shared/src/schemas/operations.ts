@@ -24,6 +24,9 @@ export const eventPatchSchema = eventCreateSchema.omit({
   relationshipOutcome: true,
   allowDuplicate: true
 }).partial().extend({
+  // The factsVersion of the show the person was editing.
+  expectedFactsVersion: z.string().min(1).max(64).optional(),
+  // Pages opened before factsVersion existed still send this.
   expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   status: z.enum(["draft","hold","confirmed","completed","cancelled"]).optional(),
   currency: z.string().trim().length(3).optional()

@@ -234,7 +234,7 @@ test("the new London show's confirmation and details selectors display its recor
 
 const undated = { id: "tba", title: "Date to come", type: "gig", status: "draft", participants: [], startsAt: null, timezone: null };
 
-const showDraft = { ...undated, updatedAt: "2027-09-01T00:00:00.000Z" };
+const showDraft = { ...undated, updatedAt: "2027-09-01T00:00:00.000Z", factsVersion: "00aa11bb22cc33dd" };
 
 async function checkStalledRefresh(save) {
   let refreshes = 0;
@@ -293,7 +293,7 @@ test("changing the show card date after a hold conflict sends a fresh save", asy
   await show.submit();
   const { json } = form.requests[1].init;
   assert.equal(json.startsAt, "2027-09-13T01:00:00.000Z");
-  assert.equal(json.expectedUpdatedAt, showDraft.updatedAt);
+  assert.equal(json.expectedFactsVersion, showDraft.factsVersion);
   assert.equal(Object.hasOwn(json, "acknowledgeConflicts"), false);
   assert.equal(label, "Save show details");
 });

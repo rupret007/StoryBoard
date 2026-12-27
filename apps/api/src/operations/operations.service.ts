@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
@@ -111,6 +112,12 @@ function isSerializationConflict(error: unknown) {
 }
 
 const dateFields = new Set(["startsAt","endsAt","loadInAt","soundcheckAt","doorsAt","setAt","curfewAt","depositDueAt","balanceDueAt","dueAt","performanceDate","expiresAt"]);
+// Every fact the show card and Manage readiness details save.
+const showEditorFacts = ["status","venueId","locationName","address","contactId","setlistId","startsAt","endsAt","loadInAt","soundcheckAt","doorsAt","setAt","curfewAt","timezone","guaranteeMinor","depositMinor","productionNotes","stagePlotUrl","inputListUrl","techRiderUrl"] as const;
+/** Moves only with the facts above. updatedAt also moves for after-show facts, the live song and calendar links, which no open draft can undo. */
+function showFactsVersion(event: Partial<Record<(typeof showEditorFacts)[number], unknown>>) {
+  return createHash("sha256").update(JSON.stringify(showEditorFacts.map((fact) => event[fact] ?? null))).digest("hex").slice(0, 16);
+}
 const eventDetailInclude = (artistId: string) => ({
   venue: { where: { artistId }, include: { primaryContact: { where: { artistId }, ...eventLogisticsCalendarInclude.venue.select.primaryContact } } },
   contact: { where: { artistId } },
@@ -321,7 +328,7 @@ export class OperationsService {
     const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { venue: eventDetailInclude(artistId).venue, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
     const conflicts = await this.conflictsForEvents(artistId, rows);
     return rows.map(({ approvals, ...event }, index) => ({
-      ...event, conflicts: conflicts[index] ?? [],
+      ...event, factsVersion: showFactsVersion(event), conflicts: conflicts[index] ?? [],
       ...(event.type === "gig" ? { logisticsAssessment: assessEventLogistics(event, approvals) } : {})
     }));
   }
@@ -345,7 +352,8 @@ export class OperationsService {
   async event(artistId: string, id: string, db: Prisma.TransactionClient = this.prisma.client) {
     const row = await db.bandEvent.findFirst({ where: { id, artistId }, include: eventDetailInclude(artistId) });
     if (!row) throw new NotFoundException("Event not found");
-    const { approvals, ...event } = row;
+    const { approvals, ...fields } = row;
+    const event = { ...fields, factsVersion: showFactsVersion(fields) };
     return event.type === "gig" ? { ...event, logisticsAssessment: assessEventLogistics(event, approvals) } : event;
   }
   async eventReadiness(artistId: string, id: string, now = new Date()) {
@@ -534,17 +542,18 @@ export class OperationsService {
       throw new BadRequestException("After-show facts use the dedicated after-show write. Event details cannot overwrite them.");
     }
     await this.validateEventRelations(artistId, input);
-    const { acknowledgeConflicts, expectedUpdatedAt, ...fields } = input;
+    const { acknowledgeConflicts, expectedFactsVersion, expectedUpdatedAt, ...fields } = input;
     const patch = async (tx: Prisma.TransactionClient) => {
       const existing = await tx.bandEvent.findFirst({ where: { id, artistId } });
       if (!existing) throw new NotFoundException("Record not found");
       // Recheck the page's version on every serializable retry, before any writes.
-      if (expectedUpdatedAt !== undefined && existing.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
+      if (expectedFactsVersion !== undefined ? expectedFactsVersion !== showFactsVersion(existing)
+        : expectedUpdatedAt !== undefined && existing.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
         throw new ConflictException(SHOW_STALE_WRITE_MESSAGE);
       }
       validateEventTimeline(fields, existing);
       const data = cleanDates(fields);
-      if (expectedUpdatedAt !== undefined) data.updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
+      if (expectedFactsVersion !== undefined || expectedUpdatedAt !== undefined) data.updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
       if (input.setlistId !== undefined && input.setlistId !== existing.setlistId) data.liveSetlistItemId = null;
       const day = eventLocalDate({
         startsAt: eventDate(input.startsAt, existing.startsAt),
