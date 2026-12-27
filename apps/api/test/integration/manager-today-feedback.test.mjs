@@ -162,3 +162,15 @@ test("the daily digest is in-app only and covers this band's shows, due tasks an
   assert.deepEqual(digest.comingBack.map((row) => row.title), ["Answer the offer: Example offer night"]);
   assert.equal(JSON.stringify(digest).includes("Other"), false, "nothing from another band");
 });
+
+test("Today opens Band profile for a confirmed dated gig with no people recorded", async () => {
+  const { artistId, owner } = await band("lineup");
+  const show = await client.bandEvent.create({ data: {
+    artistId, type: "gig", status: "confirmed", title: "Harbor Night",
+    startsAt: new Date(Date.now() + 7 * DAY), timezone: ZONE
+  } });
+  const list = await controller.list(owner, req, artistId);
+  const lineup = list.items.find((item) => item.key === `advance_due:${show.id}:no_active_lineup`);
+  assert.ok(lineup);
+  assert.equal(lineup.href, "/band#band-members");
+});
