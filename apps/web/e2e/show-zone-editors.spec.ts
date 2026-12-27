@@ -236,4 +236,30 @@ for (const button of ["Save show details", "Save event details"]) {
       await other.close();
     }
   });
+
+  test(`one person's own after-show save does not refuse what they typed before ${button}`, async ({ page }) => {
+    await openShows(page, "Own save", "America/Chicago");
+    const add = page.locator("#ops-add-event");
+    await add.getByLabel("Title").fill("Past Night");
+    await add.getByLabel("Starts").fill("2024-05-09T20:00");
+    await saveShow(page, "Add event");
+    const card = page.locator("article").filter({ hasText: "Past Night" });
+    await card.getByText("Manage readiness details").click();
+    const typed = button === "Save show details" ? card.getByLabel("Venue name for Past Night") : card.getByLabel("Production notes for Past Night");
+    await typed.fill("Bring DI boxes");
+
+    await card.getByLabel("Attendance for Past Night").fill("84");
+    const facts = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/after-show"));
+    await card.getByRole("button", { name: "Save after-show facts" }).click();
+    expect((await facts).ok()).toBe(true);
+    await expect(card.getByRole("button", { name: button })).toBeEnabled();
+
+    await saveShow(page, button);
+    await expect(card.getByText(/bandmate changed this show/i)).toHaveCount(0);
+    await expect(typed).toHaveValue("Bring DI boxes");
+    await page.reload();
+    await card.getByText("Manage readiness details").click();
+    await expect(typed).toHaveValue("Bring DI boxes");
+    await expect(card.getByLabel("Attendance for Past Night")).toHaveValue("84");
+  });
 }

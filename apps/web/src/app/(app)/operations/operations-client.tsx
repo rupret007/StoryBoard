@@ -32,6 +32,10 @@ function isStaleShowError(err: unknown) {
   return err instanceof ApiHttpError && err.status === 409 && err.message === SHOW_STALE_WRITE_MESSAGE;
 }
 
+function factsVersionFromWrite(result: unknown) {
+  return result && typeof result === "object" && "factsVersion" in result && typeof result.factsVersion === "string" ? result.factsVersion : null;
+}
+
 function eventVersionFromWrite(result: unknown): string | null {
   if (!result || typeof result !== "object") return null;
   if ("updatedAt" in result && typeof result.updatedAt === "string") return result.updatedAt;
@@ -302,41 +306,46 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     if (showConflict && editorKey) document.getElementById(`show-conflict-${event.id}`)?.focus();
   }, [event.id, showConflict, editorKey]);
   // A workspace refresh can replace event while either form still holds an unsaved edit.
-  const drafts = useRef<Partial<Record<ShowEditor, { version: string }>>>({});
+  // Hold each one against the facts it started from, not updatedAt, which also moves for this person's after-show save.
+  const drafts = useRef<Partial<Record<ShowEditor, { version: string; shown?: string }>>>({});
   const localSave = useRef<{ from: string; to: string } | null>(null);
+  // Both editors start over when the key changes, so nothing typed before that is still on the page.
+  useEffect(() => { drafts.current = {}; }, [editorKey]);
   useEffect(() => {
     // Include edits made after our PATCH returned but before the workspace caught up.
     // A different version may include a bandmate's write and must not advance a draft.
     const saved = localSave.current;
-    if (!saved || saved.to !== event.updatedAt) return;
+    if (!saved || saved.to !== event.factsVersion) return;
     for (const pending of Object.values(drafts.current)) {
       if (pending.version === saved.from) pending.version = saved.to;
     }
     localSave.current = null;
-  }, [event.updatedAt]);
+  }, [event.factsVersion]);
   function editorActions(editor: ShowEditor): ShowEditorActions {
     return {
       onEdit() {
-        const version = drafts.current[editor]?.version ?? event.updatedAt;
-        if (version) drafts.current[editor] = { version };
+        // A new object marks this as a later edit than the one a save in flight is carrying.
+        const draft = drafts.current[editor] ?? { version: event.factsVersion, shown: event.updatedAt };
+        if (draft.version) drafts.current[editor] = { version: draft.version, shown: draft.shown };
       },
       saveShow: (fields) => saveShow(editor, fields)
     };
   }
   async function saveShow(editor: ShowEditor, fields: Record<string, unknown>) {
     const draft = drafts.current[editor];
-    const expectedUpdatedAt = draft?.version ?? event.updatedAt;
+    const expectedFactsVersion = draft?.version ?? event.factsVersion;
     setShowConflict(false);
     try {
-      const saved = await create(`/events/${event.id}`, { ...fields, expectedUpdatedAt }, "PATCH");
+      const saved = await create(`/events/${event.id}`, { ...fields, expectedFactsVersion }, "PATCH");
       if (drafts.current[editor] === draft) delete drafts.current[editor];
-      const next = eventVersionFromWrite(saved);
-      if (next && expectedUpdatedAt) localSave.current = { from: expectedUpdatedAt, to: next };
+      const next = factsVersionFromWrite(saved);
+      if (next && expectedFactsVersion) localSave.current = { from: expectedFactsVersion, to: next };
       return saved;
     } catch (err) {
       if (isStaleShowError(err)) {
         drafts.current = {};
-        setRejectedVersion(expectedUpdatedAt);
+        // If the page already shows newer facts than the draft began with, reset now. Otherwise wait for them.
+        setRejectedVersion(expectedFactsVersion === event.factsVersion ? event.updatedAt : draft?.shown);
         setShowConflict(true);
         setDetailsOpen(true);
       }
@@ -433,7 +442,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
     <label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault, zones.choices)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
     {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
-    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
+    <button className="sb-btn-primary min-h-11" disabled={busy || !event.factsVersion}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
   </form>;
 }
 
@@ -557,7 +566,7 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
       {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
-      <button className="sb-btn-primary" disabled={busy || !event.updatedAt}>{schedulingWarning ? "Save despite conflicts" : "Save event details"}</button>
+      <button className="sb-btn-primary" disabled={busy || !event.factsVersion}>{schedulingWarning ? "Save despite conflicts" : "Save event details"}</button>
     </form>
     {event.type === "gig" ? <EventAfterShowEditor event={event} expectedUpdatedAt={afterShowReceipt} onReceipt={setAfterShowReceipt} busy={busy} create={create} /> : null}
     {event.type === "gig" ? <EventLogistics event={event} busy={busy} create={create} /> : null}

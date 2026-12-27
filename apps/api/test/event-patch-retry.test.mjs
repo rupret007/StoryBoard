@@ -120,6 +120,29 @@ test("a stale show save cannot undo a bandmate's load-in or commit a second audi
   assert.equal(tx.approvals.length, 1);
 });
 
+test("only a change to the facts the show editors save makes an open draft stale", async () => {
+  const { service, commits } = setup([]);
+  const opened = await service.patchEvent("band", "show-1", { loadInAt: "2040-06-10T16:30:00.000Z" }, "Alex", "op-a");
+  assert.match(opened.factsVersion, /^[0-9a-f]{16}$/);
+
+  // Show night: after-show facts, the live song and a calendar link all move updatedAt.
+  Object.assign(commits.at(-1).row, { attendance: 84, postShowNotes: "Good room", liveSetlistItemId: "song-2",
+    calendarEventId: "cal-1", updatedAt: new Date(opened.updatedAt.getTime() + 60_000) });
+  const saved = await service.patchEvent("band", "show-1",
+    { expectedFactsVersion: opened.factsVersion, productionNotes: "Bring DI boxes" }, "Sam", "op-b");
+  assert.equal(saved.productionNotes, "Bring DI boxes");
+  assert.equal(saved.attendance, 84);
+  assert.equal(Object.hasOwn(commits.at(-1).row, "expectedFactsVersion"), false);
+  assert.deepEqual(commits.at(-1).audits.map((entry) => entry.metadata.fields), [["productionNotes"]]);
+
+  // Sam's notes are such a fact, so a draft opened before them is refused.
+  await assert.rejects(
+    service.patchEvent("band", "show-1", { expectedFactsVersion: opened.factsVersion, productionNotes: null }, "Alex", "op-a"),
+    (error) => error.getStatus?.() === 409
+  );
+  assert.equal(commits.length, 2);
+});
+
 test("the first attempt queues only on its own band's lock", async () => {
   const f = setup([]);
   await f.patch();
