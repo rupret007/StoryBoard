@@ -1,12 +1,20 @@
 # Approving captions without a connected account
 
-[Social immediately after Approve & post at 390 × 844](social-390x844.png)
+At 390 × 844, an Admin of a new band in Chromium tried [Approve & post on Social](social-390x844.png) and [Carry out in Approvals](approvals-390x844.png). Both screenshots show the screen after the tap. The local Next.js and NestJS servers used PostgreSQL, a development sign-in and mock providers.
 
-In Chromium, an Admin opened a four-platform drop, edited the Facebook caption and tapped **Approve & post**. The receipt and **Download CSV** were visible together. Selecting the approval month and downloading the file returned four rows, including the edited caption. The local test used the Next.js Social page and the API services with an in-memory database fixture and a test session. There were zero provider calls.
+The first CSV download contained all three captions, including the edit to Facebook. After a second approval through Approvals, the CSV had six rows matching the saved captions. Both posts were approved with zero send logs. With demo accounts connected, a new post recorded one simulated send per platform. Connecting later does not publish an export-only approval. Draft a new post to publish it.
 
 ## Fail-first check
 
-Use the branch tests on both revisions. In a clean checkout with dependencies installed and Prisma generated, build the shared package and API for each revision before running the tests. The API tests load compiled JavaScript.
+Run the branch test against each revision. The receipt test imports the standalone source module, so it runs in a clean checkout without installed packages or build output.
+
+```bash
+node --test apps/web/test/social-composer-speed.test.mjs
+```
+
+The no-account assertion on main received “Approval recorded. Check each platform result before sharing or trying again.” All four cases passed on the repair.
+
+For both approval routes, install dependencies and generate Prisma first. Build each revision separately and use the same branch tests.
 
 ```bash
 pnpm --filter @storyboard/shared build
@@ -16,7 +24,5 @@ node --test --test-reporter=spec apps/api/test/{social-execution-safety,social-a
 
 | Production sources | Passed | Failed | Observation |
 | --- | ---: | ---: | --- |
-| Main at `f6bd74bc` | 99 | 4 | Both routes saved a failed approval. Both web assertions received generic messages. |
-| Repair at `5efc8329` | 103 | 0 | Both routes confirmed the approval, retained the CSV caption and recorded zero sends. |
-
-The two API regressions also failed on `69c80a9d`. The publisher rejected both with “The approved account is unavailable or changed. Nothing was sent.” Connected-account tests cover one provider call under concurrent execution, simulated delivery, existing receipts and unknown outcomes.
+| Original `69c80a9d` and main `1267ed01`, each | 100 | 5 | Both approvals failed, both notices were generic and an invalid media link raised an unhandled validation error. |
+| Repair `a4db0af8` | 105 | 0 | Both paths retained the captions for export. A mixed batch was refused before sending. Invalid links returned a helpful 400. |
