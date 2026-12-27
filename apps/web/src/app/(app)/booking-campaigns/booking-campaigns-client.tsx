@@ -576,7 +576,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
     {!showForm && history.length > 0 && (
       <details className="w-full text-sm text-[var(--text-secondary)]">
         <summary className="min-h-11 cursor-pointer content-center font-medium">Follow-up history</summary>
-        <ol className="space-y-2">
+        <ol className="mt-2 space-y-2">
           {history.map(item => (
             <li key={item.step}>
               Draft {item.step} prepared {bandShortDayLabel(bandDay(new Date(item.preparedAt), campaign.followUpTimeZone))} · {draftHistoryLabels[item.status] ?? "Check Approvals"}

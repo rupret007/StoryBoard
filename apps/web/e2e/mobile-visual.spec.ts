@@ -676,6 +676,11 @@ test("a manager can check pitch history, pause, resume and see an opt-out on a p
   await expect(history).toHaveCSS("outline-style", "solid");
   const waiting = row.getByText("Draft 1 prepared Feb 8, 2027 · Waiting for review");
   await expect(waiting).toBeVisible();
+  const focusBottom = await history.evaluate(node => {
+    const style = getComputedStyle(node);
+    return node.getBoundingClientRect().bottom + parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+  });
+  expect(await waiting.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThan(focusBottom);
   await capture("07-follow-up-history");
   await pause.click();
   const paused = row.getByText("Follow-ups paused. Choose a date to resume.");
