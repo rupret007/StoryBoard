@@ -175,7 +175,13 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       accessState={showAccess}
       onOpenWorkspace={openWorkspace}
     /> : null}
-    <div className="flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
+    <div className="grid grid-cols-2 gap-2 border-b border-[var(--border)] pb-3 sm:flex sm:flex-wrap" role="tablist">
+      {tabs.map(({ id, label, icon: Icon }) => (
+        <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary" : "sb-btn-secondary"} onClick={() => openWorkspace(id)}>
+          <Icon className="hidden h-4 w-4 sm:block" aria-hidden />{label}
+        </button>
+      ))}
+    </div>
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}

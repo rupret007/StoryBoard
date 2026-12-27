@@ -98,7 +98,7 @@ export function OperationsShowControl({
   if (emptyEvents && next?.code === "record_gig") {
     return (
       <section id="upcoming-shows" tabIndex={-1} data-testid="ops-show-control" aria-label="Upcoming and active">
-        <div data-testid="ops-show-control-action">{emptyEvents}</div>
+        <div data-testid="ops-show-control-action" className="[&>div]:py-4">{emptyEvents}</div>
         <p data-testid="ops-show-control-posture" className="mt-3 text-sm text-[var(--text-muted)]">{control.booking.nextAction}</p>
       </section>
     );
@@ -196,7 +196,7 @@ export function OperationsShowControl({
       </div>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
-        {emptyEvents ? <div id="upcoming-shows" tabIndex={-1} className="lg:col-span-2">{emptyEvents}</div> : <>
+        {emptyEvents ? <div id="upcoming-shows" tabIndex={-1} className="lg:col-span-2 [&>div]:py-4">{emptyEvents}</div> : (
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
@@ -259,8 +259,9 @@ export function OperationsShowControl({
             </>
           )}
         </SurfaceCard>
+        )}
 
-        <SurfaceCard padding="sm" className="flex flex-col">
+        {control.set.availability !== "empty" ? <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Set</p>
             <ListMusic className="h-4 w-4 text-[var(--accent)]" aria-hidden />
@@ -273,11 +274,6 @@ export function OperationsShowControl({
                   ? "This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set."
                   : "BandDuder cannot verify a show or its set while event or setlist data is unavailable."}
               </p>
-            </>
-          ) : control.set.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">Record the next gig first. Its exact assigned set will appear here.</p>
             </>
           ) : control.set.availability === "unassigned" ? (
             <>
@@ -308,8 +304,7 @@ export function OperationsShowControl({
               </p>
             </>
           )}
-        </SurfaceCard>
-        </>}
+        </SurfaceCard> : null}
 
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">

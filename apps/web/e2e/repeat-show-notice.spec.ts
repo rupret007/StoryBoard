@@ -63,10 +63,22 @@ test("empty Shows offers one way to add the first event", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Add an event", exact: true })).toHaveCount(0);
   await expect(add).toHaveCount(1);
   await expect(add).toBeInViewport({ ratio: 1 });
+  expect(await readableNow(add)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/shows-empty.png" });
   await add.click();
   await expect(page.locator("#ops-add-event").getByLabel("Title")).toBeInViewport({ ratio: 1 });
+});
+
+test("an undated first show replaces the empty state without a second waiting card", async ({ page }) => {
+  await openShows(page, []);
+  const add = page.locator("#ops-add-event");
+  await add.getByLabel("Title").fill("Harbor benefit");
+  await add.getByRole("button", { name: "Add event" }).click();
+  await expect(page.locator("article[id^=event-]")).toContainText("Harbor benefit");
+  await expect(page.getByText(/No events yet|Waiting for a show/)).toHaveCount(0);
+  const step = page.getByText("Confirm this show and add the venue");
+  await expect.poll(() => readableNow(step)).toBe(true);
 });
 
 test("workspace headers explain each tab on direct entry and after switching tabs", async ({ page }) => {
@@ -77,6 +89,11 @@ test("workspace headers explain each tab on direct entry and after switching tab
     ["projects", "Projects", /projects.*milestones/i]
   ] as const) {
     await page.goto(`/operations?tab=${tab}`);
+    const tabs = page.getByRole("tablist");
+    expect(await tabs.evaluate(node => node.scrollWidth <= node.clientWidth), "all tabs fit without swiping").toBe(true);
+    for (const button of await tabs.getByRole("tab").all()) {
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
     const header = page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) });
     await expect(header).toContainText(purpose);
     await expect(header).not.toContainText(/will not send a pitch/i);
