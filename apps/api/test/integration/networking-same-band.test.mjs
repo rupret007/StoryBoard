@@ -280,7 +280,7 @@ test("approval execution refuses broken networking links before the claim and on
   } });
   const drafts = [];
   const service = new ApprovalsService({ client }, new AuditService({ client }), {
-    resolveForArtist: async () => ({ gmail: {
+    resolveForArtist: async () => ({ gmailSimulation: true, gmail: {
       mode: "mock",
       draftMessage: async (message) => { drafts.push(message.to); return { draftId: "example", preview: "Hello" }; },
       sendMessage: async () => assert.fail("a networking approval must never send")

@@ -49,7 +49,7 @@ async function band(label) {
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: owner.id, role: "owner" } });
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: member.id, role: "member" } });
   const mailbox = new mailboxMod.SimulatedMailbox();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const triage = new triageMod.ReplyTriageService(prisma, approvals, registry);
   const voice = new voiceMod.ReplyVoiceService(prisma, audit);
