@@ -55,7 +55,7 @@ test("plays a saved set on a phone and restores the stage position after reload"
   const report = page.getByRole("dialog", { name: "Report a problem" });
   for (const dismiss of ["Escape", "Close"]) {
     await openReport.tap();
-    await expect(report.getByLabel("Ready text")).toHaveValue(/Page: \/setlists\/\[id\]\/stage\n/);
+    await expect(report.getByLabel("Report text")).toHaveValue(/Page: \/setlists\/\[id\]\/stage\n/);
     await report.getByRole("button", { name: "Copy text" }).press("ArrowRight");
     await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
     if (dismiss === "Escape") await page.keyboard.press("Escape");

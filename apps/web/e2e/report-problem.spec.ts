@@ -26,9 +26,12 @@ for (const [name, url, route] of [
     const dialog = page.getByRole("dialog", { name: "Report a problem" });
     await expect(dialog).toBeInViewport({ ratio: 1 });
     await expect(dialog.locator('a[href^="mailto:"]')).toHaveCount(0);
+    await expect(dialog).toContainText("Copy this text, then add what went wrong in your message.");
+    await expect(dialog).toContainText("Ask the person who invited you how to reach the BandDuder team.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: `e2e-artifacts/mobile-390/report-${name}.png` });
     const expected = `Problem report\nPage: ${route}\nVersion: ${version}\n\nWhat went wrong?`;
-    await expect(dialog.getByLabel("Ready text")).toHaveValue(expected);
+    await expect(dialog.getByLabel("Report text")).toHaveValue(expected);
     await dialog.getByRole("button", { name: "Copy text" }).tap();
     await expect(dialog.getByRole("status")).toContainText("Copied.");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);

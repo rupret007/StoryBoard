@@ -30,7 +30,7 @@ export function ReportProblem({ version }: { version: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setStatus("Copied. Paste it into a message to whoever looks after this app.");
+      setStatus("Copied. Paste it into your message and add what went wrong.");
     } catch {
       textRef.current?.select();
       setStatus("Could not copy automatically. The text is selected, so copy it by hand.");
@@ -62,22 +62,23 @@ export function ReportProblem({ version }: { version: string }) {
       >
         <h2 id={titleId} className="text-base font-semibold">Report a problem</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          This text says which page and which version you are on. Nothing else from your account or your band is included.
+          Only the page and app version are included.
         </p>
-        <label htmlFor={textId} className="sb-label mt-3">Ready text</label>
+        <label htmlFor={textId} className="sb-label mt-3">Report text</label>
         <textarea id={textId} ref={textRef} readOnly value={text} rows={5} className="sb-input mt-1 font-mono" />
-        <p role="status" aria-live="polite" className="mt-2 min-h-5 text-sm text-[var(--text-secondary)]">{status}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <p role="status" aria-live="polite" className="mt-2 text-sm text-[var(--text-secondary)]">
+          {status || "Copy this text, then add what went wrong in your message."}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="sb-btn-primary" onClick={copy}>Copy text</button>
-          {mailto ? (
-            <a className="sb-btn-secondary" href={mailto}>Open email draft</a>
-          ) : (
-            <p className="w-full text-sm text-[var(--text-secondary)]">
-              No support address is published yet, so copy the text and send it to whoever runs this app.
-            </p>
-          )}
-          <button type="button" className="sb-btn-secondary" onClick={closeReport}>Close</button>
+          {mailto && <a className="sb-btn-secondary" href={mailto}>Open email draft</a>}
+          <button type="button" className="sb-btn-ghost" onClick={closeReport}>Close</button>
         </div>
+        {!mailto && (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            No support email is listed. Ask the person who invited you how to reach the BandDuder team.
+          </p>
+        )}
       </dialog>
     </>
   );
