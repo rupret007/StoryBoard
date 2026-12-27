@@ -118,6 +118,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
           labelled(label).props.onChange(change);
           nodes().find(({ type }) => type === "form").props.onChange?.(change);
         },
+        alerts: () => nodes().filter(({ props }) => props.role === "alert").map(({ props }) => props.children),
         saveButton: () => nodes().find(({ type }) => type === "button").props,
         pickZone: (value) => zone().props.onChange({ target: { value } }),
         /** The show list reloads after another form saved this show. */
@@ -300,6 +301,19 @@ test("changing the show card date after a hold conflict sends a fresh save", asy
 const editors = [["ShowPromotionNextStep", "Starts for", "Venue name for"], ["EventDetailsEditor", "Event start for", "Location name for"]];
 
 for (const [editor, startLabel] of editors) {
+  test(`${editor}: a venue or address edited during save still shows the refusal for the same date`, async () => {
+    const form = firstSaveConflicts();
+    const show = form.showEditor(editor);
+    show.fill(startLabel, "2027-09-11T20:00");
+    const saving = show.submit();
+    show.fill(editor === "ShowPromotionNextStep" ? "Venue name for" : "Address for", "Oak Street");
+    await saving;
+    assert.ok(show.alerts().includes("Conflicts on that date: Main Hall hold."));
+    assert.equal(show.saveButton().children, "Save despite conflicts");
+    await show.submit();
+    assert.equal(form.requests[1].init.json.acknowledgeConflicts, true);
+  });
+
   test(`${editor}: a late hold conflict cannot authorize the date typed during the save`, async () => {
     const form = firstSaveConflicts();
     const show = form.showEditor(editor);
@@ -307,12 +321,14 @@ for (const [editor, startLabel] of editors) {
     const saving = show.submit();
     show.fill(startLabel, "2027-09-12T20:00");
     await saving;
+    const messages = show.alerts();
     const label = show.saveButton().children;
     await show.submit();
     assert.equal(form.requests[0].init.json.startsAt, "2027-09-12T01:00:00.000Z");
     assert.equal(form.requests[1].init.json.startsAt, "2027-09-13T01:00:00.000Z");
     assert.equal(Object.hasOwn(form.requests[1].init.json, "acknowledgeConflicts"), false);
     assert.notEqual(label, "Save despite conflicts");
+    assert.match(messages.join(" "), /not saved.*check/i);
   });
 
   test(`${editor}: a date filled in later is saved on the London band's own clock`, async () => {
