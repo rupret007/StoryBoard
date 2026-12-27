@@ -63,6 +63,8 @@ function repeatedEventId(saved: unknown) {
   return saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string" ? saved.id : null;
 }
 
+const showNoticeClass = "fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4 z-40 mx-auto mb-0 flex max-w-lg items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm";
+
 function SavedShowRefresh({ retry }: { retry: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -70,7 +72,7 @@ function SavedShowRefresh({ retry }: { retry: () => void }) {
     return () => window.clearTimeout(timer);
   }, []);
   if (!slow) return null;
-  return <div className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4 z-40 mx-auto mb-0 flex max-w-lg items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm">
+  return <div className={showNoticeClass}>
     <p role="status">Show saved. Waiting for this page to refresh before you can save again.</p>
     <button type="button" className="sb-btn-secondary shrink-0" onClick={retry}>Retry refresh</button>
   </div>;
@@ -78,6 +80,8 @@ function SavedShowRefresh({ retry }: { retry: () => void }) {
 
 export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
+  const showsVisit = useRef(0);
+  const [missedShowConflict, setMissedShowConflict] = useState(false);
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
   const [refreshingOther, startWorkspaceRefresh] = useTransition();
   const [refreshingShow, startShowRefresh] = useTransition();
@@ -89,6 +93,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
   const canManage = showAccess === "manage";
   const ownMember = members.find((member) => currentOperatorId && member.linkedOperatorId === currentOperatorId);
   function openWorkspace(nextTab: Tab, eventId?: string, nextFocus?: OpsWorkspaceFocus) {
+    if (tab === "events" && nextTab !== "events") showsVisit.current++;
     setTab(nextTab);
     if (nextTab === "music") setMusicVisited(true);
     setFocusEvent(eventId ?? null);
@@ -113,6 +118,8 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       throw new Error(message);
     }
     const showSave = path === "/events" || /^\/events\/[^/]+(?:\/after-show)?$/.test(path);
+    const visitAtSave = showsVisit.current;
+    if (showSave) setMissedShowConflict(false);
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
@@ -123,12 +130,18 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
       if (isStaleShowError(err)) reloadWorkspace();
-      // Only the editor can tell whether a hold warning still applies to its draft.
-      else if (!(showSave && method === "PATCH" && isHoldConflict(err))) setError(message);
+      else if (showSave && method === "PATCH" && isHoldConflict(err)) {
+        // Leaving Shows unmounts the draft, even if the user has already come back.
+        if (showsVisit.current !== visitAtSave) setMissedShowConflict(true);
+      } else setError(message);
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
   return <div className="space-y-6">
+    {missedShowConflict && <div className={showNoticeClass}>
+      <p role="alert">Show not saved. That date has a conflict. Check the date in Shows and try again.</p>
+      <button type="button" className="sb-btn-secondary shrink-0" onClick={() => setMissedShowConflict(false)}>Dismiss</button>
+    </div>}
     {tab === "events" && refreshingShow && <SavedShowRefresh retry={() => {
       // Reopening Shows interrupts the pending refresh so the retry can start without losing drafts.
       openWorkspace(tab, focusEvent ?? undefined, focus ?? undefined);
@@ -155,7 +168,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       accessState={showAccess}
       onOpenWorkspace={openWorkspace}
     />
-    <div className="flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
+    <div className="flex gap-2 overflow-x-auto pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}

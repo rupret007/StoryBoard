@@ -69,6 +69,7 @@ function loadLibrary() {
       "@/lib/api": { apiFetch: async () => { throw new Error("no fetch"); }, ApiHttpError: class ApiHttpError extends Error {}, publicApiBaseUrl: () => "http://localhost:4000" },
       react: {
         useState: (initial) => active.useState(initial),
+        useRef: (initial) => active.useState(() => ({ current: initial }))[0],
         useEffect() {},
         useTransition: () => [false, (work) => work()]
       }

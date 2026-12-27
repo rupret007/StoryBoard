@@ -17,7 +17,7 @@ test("changing the settlement show changes both the gross and the currency sent"
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span", EmptyState: "div" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { apiFetch: async (path, init) => { requests.push({ path, ...init }); } },
-      react: { useState: (initial) => component.useState(initial), useEffect() {}, useTransition: () => [false, () => {}] }
+      react: { useState: (initial) => component.useState(initial), useRef: (initial) => component.useRef(initial), useEffect() {}, useTransition: () => [false, () => {}] }
     }
   });
   component = mountComponent(OperationsClient);
