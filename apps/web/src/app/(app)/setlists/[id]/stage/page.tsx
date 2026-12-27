@@ -1,3 +1,5 @@
+import { ReportProblem } from "@/components/report-problem";
+import { appVersion } from "@/lib/app-version";
 import { serverBandAccess } from "@/lib/api-server";
 import { StageClient } from "./stage-client";
 
@@ -21,6 +23,7 @@ export default async function StagePage({
       artistId={artistId}
       id={id}
       scope={scope}
+      reportProblem={<div className="stage-noprint"><ReportProblem version={appVersion} /></div>}
       exitHref={fromHome ? "/dashboard#bandmate-mode-toggle" : "/operations?tab=music"}
     />
   );
