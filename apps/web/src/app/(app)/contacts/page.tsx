@@ -36,9 +36,7 @@ export default async function ContactsPage({ searchParams }: {
   const initialVenueId = venues.find(({ id }) => id === requestedVenue)?.id ?? "";
 
   const editContact = contacts.find(c => c.id === requestedContact && c.venueId === initialVenueId) ?? null;
-  if (requestedContact && !editContact && !loadError && !contextError) {
-    loadError = "This contact is no longer linked to that venue. Open Contacts to check the band’s current list.";
-  }
+  const editUnavailable = requestedContact !== undefined && !editContact;
 
   return (
     <div className="space-y-8">
@@ -46,7 +44,10 @@ export default async function ContactsPage({ searchParams }: {
         title="Contacts"
         description="Promoters, venue staff, and partners - optionally linked to venues."
       />
-      <ContactsClient key={JSON.stringify([artistId, initialVenueId, editContact?.id])} editContact={editContact} initialVenueId={initialVenueId} artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts} venues={venues} loadError={loadError} contextError={contextError} />
+      <ContactsClient key={JSON.stringify([artistId, initialVenueId, editContact?.id, editUnavailable])}
+        editContact={editContact} editUnavailable={editUnavailable} initialVenueId={initialVenueId}
+        artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts}
+        venues={venues} loadError={loadError} contextError={contextError} />
     </div>
   );
 }

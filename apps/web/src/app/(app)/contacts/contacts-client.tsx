@@ -3,6 +3,7 @@
 import { venueContactEmailSchema } from "@storyboard/shared";
 import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import { Users } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
@@ -13,6 +14,7 @@ const KINDS = ["general", "promoter", "venue_staff"] as const;
 export function ContactsClient({
   initialContacts,
   editContact,
+  editUnavailable,
   initialVenueId,
   venues,
   loadError,
@@ -22,6 +24,7 @@ export function ContactsClient({
 }: {
   initialContacts: Contact[];
   editContact: Contact | null;
+  editUnavailable: boolean;
   initialVenueId: string;
   venues: Venue[];
   loadError?: string;
@@ -41,6 +44,7 @@ export function ContactsClient({
 
   async function saveContact(e: React.FormEvent) {
     e.preventDefault();
+    if (editUnavailable) return;
     if (!artistId || !canManage || loadError) { setError("Contact changes are disabled until BandDuder can verify member or owner access."); return; }
     if (editContact && !venueContactEmailSchema.safeParse(email.trim()).success) {
       setError("Enter a valid contact email.");
@@ -90,6 +94,12 @@ export function ContactsClient({
           {contextError} <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload venues</button>
         </div>
       ) : null}
+      {!loadError && !contextError && editUnavailable ? (
+        <div role="alert" className="text-sm text-[var(--warning)]">
+          This contact is no longer linked to that venue.{" "}
+          <Link className="sb-btn-secondary" href="/contacts">Reload contacts</Link>
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-rose-300">
           {error}
@@ -97,7 +107,7 @@ export function ContactsClient({
       ) : null}
 
       {!loadError && !canManage ? <p role="status" className="text-sm text-[var(--text-muted)]">Read-only access. An owner or member can add contacts.</p> : null}
-      <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage || Boolean(loadError)} aria-disabled={!canManage || Boolean(loadError)}>
+      {!editUnavailable && <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage || Boolean(loadError)} aria-disabled={!canManage || Boolean(loadError)}>
       <SurfaceCard id="add-contact" className="scroll-mt-20">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           {editContact ? "Update contact email" : "Add contact"}
@@ -172,7 +182,7 @@ export function ContactsClient({
         </form>
         {saved ? <p role="status" className="mt-3 text-sm text-[var(--text-primary)]">Email saved for {editContact?.fullName}.</p> : null}
       </SurfaceCard>
-      </fieldset>
+      </fieldset>}
 
       {loadError ? null : initialContacts.length === 0 ? (
         <EmptyState

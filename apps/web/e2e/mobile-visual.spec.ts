@@ -572,6 +572,13 @@ test("Duder links skipped venues to Contacts and only offers review for a real d
     await expectNoHorizontalOverflow(page, state);
     await expect(contact).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: path.join(artifactDir, `outreach-${state}-390x844.png`), scale: "css", animations: "disabled" });
+    if (state === "mixed") {
+      await drawer.getByLabel("Message the manager").fill("How do our venues rank by fit?");
+      await drawer.getByRole("button", { name: "Send to the manager" }).click();
+      await expect(drawer.getByRole("article").last()).toContainText("Venues by fit");
+      await expect(drawer).toContainText("1 draft is waiting in Approvals for River Hall");
+      await expect(drawer).not.toContainText("A draft stays here");
+    }
     await contact.click();
     await expect(page.locator("#contact-venue")).toHaveValue(blue.id);
     await expect(page.getByLabel("Full name")).toHaveValue("Casey Lewis");
@@ -590,6 +597,14 @@ test("Duder links skipped venues to Contacts and only offers review for a real d
       await expect(page.getByRole("row").filter({ hasText: "Casey Lewis" })).toContainText("casey@blue-room.test");
       const retry = await post("/commands/execute", { intent: "draft_venue_outreach" });
       expect(retry.result.draftPreviews.map((d: { venueId: string }) => d.venueId)).toEqual([blue.id]);
+
+      await page.goto(`/contacts?venue=${blue.id}&contact=deleted`);
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("no longer linked");
+      await expect(page.getByRole("row").filter({ hasText: "Casey Lewis" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Create contact" })).toHaveCount(0);
+      await page.getByRole("link", { name: "Reload contacts" }).click();
+      await expect(page).toHaveURL(`${web}/contacts`);
+      await expect(page.getByRole("button", { name: "Create contact" })).toBeEnabled();
     }
   }
 });

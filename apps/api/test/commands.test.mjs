@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
+import { isolatedGuardrails } from "./guardrail-store.mjs";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const loadApi = async (path) => {
@@ -230,7 +231,7 @@ function makeOutreachService(venues, contacts) {
   const service = new commandsMod.CommandsService(
     {
       client: {
-        venue: { findMany: async () => venues.map(venue => ({
+        venue: { findMany: async ({ skip = 0, take = venues.length }) => venues.slice(skip, skip + take).map(venue => ({
           ...venue, contacts: contacts.filter(c => c.venueId === venue.id)
         })) },
         approvalRequest: {
@@ -381,6 +382,19 @@ test("venue outreach can reach the fourth ranked venue when the first three have
   assert.deepEqual(approvalsCreated.flatMap(a => a.payload.drafts.map(d => d.venueId)), ["River Hall"]);
 });
 
+test("venue outreach reaches the sixth venue and continues across pages without exceeding three drafts", async () => {
+  const venues = Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1), name: `Venue ${i + 1}` }));
+  const contacts = [{ venueId: "6", email: "six@room.test" }];
+  const { service, approvalsCreated } = makeOutreachService(venues, contacts);
+  const ask = () => service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
+  await ask();
+  assert.deepEqual(approvalsCreated[0].payload.drafts.map(d => d.venueId), ["6"]);
+  for (let i = 7; i <= 54; i++) venues.push({ id: String(i), name: `Venue ${i}` });
+  contacts.push(...venues.slice(50).map(v => ({ venueId: v.id, email: `room${v.id}@room.test` })));
+  await ask();
+  assert.deepEqual(approvalsCreated[1].payload.drafts.map(d => d.venueId), ["51", "52", "53"]);
+});
+
 test("venue outreach after adding a missing email only drafts for the newly reachable venue", async () => {
   const contacts = [{ venueId: "hall", email: "booking@river.test" }];
   const { service, approvalsCreated } = makeOutreachService(
@@ -397,4 +411,35 @@ test("venue outreach after adding a missing email only drafts for the newly reac
   assert.equal(repeat.result.approvalId, null);
   assert.equal(approvalsCreated.length, 2);
   assert.match(repeat.result.note, /already.*Approvals/);
+
+  contacts[0].email = "new@river.test";
+  const corrected = await ask();
+  assert.deepEqual(approvalsCreated[2].payload.drafts.map(d => d.message.to), ["new@river.test"]);
+  assert.match(corrected.result.note, /River Hall uses a different email address/);
+  assert.equal(approvalsCreated[0].payload.drafts[0].message.to, "booking@river.test");
+  contacts[0].email = " NEW@river.test ";
+  const unchanged = await ask();
+  assert.equal(unchanged.result.approvalId, null);
+  assert.match(unchanged.result.note, /River Hall uses a different email address/);
+  assert.equal(approvalsCreated.length, 3);
+});
+
+test("an old mixed batch stays blocked and does not prevent a usable River Hall draft", async () => {
+  const { service, approvalsCreated } = makeOutreachService(
+    [{ id: "hall", name: "River Hall" }], [{ venueId: "hall", email: "booking@river.test" }]
+  );
+  const old = {
+    id: "old", artistId: "artist-a", status: "pending", actionType: "outbound_email_batch",
+    payload: { proposedInCommand: true, drafts: [
+      { venueId: "hall", message: { to: "booking@river.test", subject: "Show inquiry", body: "Hello" } },
+      { venueId: "blue", message: { to: "booking@venue.mock", subject: "Show inquiry", body: "Hello" } }
+    ] }
+  };
+  approvalsCreated.push(old);
+  const { result } = await service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
+  assert.match(result.note, /River Hall is blocked by a placeholder address/);
+  assert.doesNotMatch(result.note, /already has a draft/);
+  assert.deepEqual(approvalsCreated[1].payload.drafts.map(d => d.message.to), ["booking@river.test"]);
+  await assert.rejects(isolatedGuardrails().enforce(null, old), error =>
+    error.getResponse().findings.some(f => f.code === "placeholder_recipient" && f.severity === "block"));
 });

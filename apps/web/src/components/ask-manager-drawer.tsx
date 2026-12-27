@@ -25,7 +25,6 @@ type Turn = {
   text: string;
   records?: ManagerAssistantRecord[];
   proposals?: ManagerAssistantProposal[];
-  outreachResult?: boolean;
   suggestGrokBot?: boolean;
   grokKind?: "research" | "other";
   conversationId?: string | null;
@@ -158,7 +157,7 @@ export function AskManagerDrawer({
         const presented = presentCommandResult(executed);
         if (proposal.intent === "draft_venue_outreach") {
           setTurns((current) => current.map((turn) => turn.id === turnId
-            ? { ...turn, text: presented.answer, records: presented.records, proposals: [], outreachResult: true }
+            ? { ...turn, text: presented.answer, records: presented.records, proposals: [] }
             : turn));
           return;
         }
@@ -310,6 +309,10 @@ export function AskManagerDrawer({
   }
 
   const lastManager = [...turns].reverse().find((turn) => turn.role === "manager");
+  const latestReply = useRef<HTMLElement>(null);
+  useEffect(() => {
+    latestReply.current?.scrollIntoView({ block: "nearest" });
+  }, [lastManager]);
 
   return (
     <>
@@ -324,10 +327,7 @@ export function AskManagerDrawer({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <DuderAvatar size="md" />
-              <div>
-                <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
-                {!booking && !lastManager?.outreachResult && <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. A recommendation is advice. A draft stays here until a person approves it. Nothing is sent until that approval is carried out.</p>}
-              </div>
+              <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
             </div>
             <button ref={closeRef} type="button" aria-label={`Close ${DUDER_LABELS.ask}`} className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}>
               <X className="h-5 w-5" aria-hidden />
@@ -460,7 +460,7 @@ export function AskManagerDrawer({
               ) : null}
             </section>
             {turns.map((turn) => (
-              <article key={turn.id} className={`rounded-xl p-3 ${turn.role === "user" ? "bg-[var(--surface-0)]" : "bg-[var(--accent-muted)]"}`}>
+              <article key={turn.id} ref={turn === lastManager ? latestReply : null} className={`rounded-xl p-3 ${turn.role === "user" ? "bg-[var(--surface-0)]" : "bg-[var(--accent-muted)]"}`}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Duder"}</p>
                 <p className="mt-2 whitespace-pre-line wrap-anywhere text-sm text-[var(--text-primary)]">{turn.text}</p>
                 {turn.records?.length ? (

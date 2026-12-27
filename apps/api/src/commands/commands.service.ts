@@ -228,21 +228,29 @@ export class CommandsService {
     };
   }
 
+  private async *rankedOutreachVenues(artistId: string) {
+    const pageSize = 50;
+    for (let skip = 0; ; skip += pageSize) {
+      const venues = await this.prisma.client.venue.findMany({
+        where: { artistId },
+        orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
+        skip, take: pageSize,
+        select: {
+          id: true, name: true,
+          contacts: { where: { artistId }, orderBy: { createdAt: "asc" }, select: { id: true, email: true } }
+        }
+      });
+      yield* venues;
+      if (venues.length < pageSize) return;
+    }
+  }
+
   private async runDraftVenueOutreach(
     artistId: string,
     actorLabel: string,
     adapters: StoryboardAdapterRegistry,
     actorOperatorId?: string | null
   ) {
-    const venues = await this.prisma.client.venue.findMany({
-      where: { artistId },
-      orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }],
-      take: 5,
-      select: {
-        id: true, name: true,
-        contacts: { where: { artistId }, orderBy: { createdAt: "asc" }, select: { id: true, email: true } }
-      }
-    });
     const pending = await this.prisma.client.approvalRequest.findMany({
       where: {
         artistId, actionType: "outbound_email_batch", status: ApprovalStatus.pending,
@@ -250,10 +258,24 @@ export class CommandsService {
       },
       select: { payload: true }
     });
-    const pendingVenueIds = new Set(pending.flatMap(({ payload }) => {
+    const pendingRecipients = new Map<string, Set<string>>();
+    const blockedVenues = new Set<string>();
+    for (const { payload } of pending) {
       const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
-      return batch.success ? batch.data.drafts.filter(d => !isPlaceholderRecipient(d.message.to)).map(d => d.venueId) : [];
-    }));
+      if (!batch.success) continue;
+      // A single placeholder blocks the entire approval, including its real recipients.
+      const blocked = batch.data.drafts.some(d => isPlaceholderRecipient(d.message.to));
+      for (const { venueId, message } of batch.data.drafts) {
+        if (!venueId) continue;
+        if (blocked) {
+          blockedVenues.add(venueId);
+          continue;
+        }
+        const recipients = pendingRecipients.get(venueId) ?? new Set<string>();
+        recipients.add(norm(message.to));
+        pendingRecipients.set(venueId, recipients);
+      }
+    }
     const drafts: {
       venueId: string;
       message: { to: string; subject: string; body: string };
@@ -263,14 +285,19 @@ export class CommandsService {
     const draftedNames: string[] = [];
     const skippedVenues: { venueId: string; name: string; contactId: string | null }[] = [];
     const alreadyWaiting: string[] = [];
-    for (const v of venues) {
-      if (drafts.length === 3) break;
+    const outdated: string[] = [];
+    const blocked: string[] = [];
+    for await (const v of this.rankedOutreachVenues(artistId)) {
+      if (blockedVenues.has(v.id)) blocked.push(v.name);
       const to = v.contacts.map(contact => contact.email?.trim()).find(email => venueContactEmailSchema.safeParse(email).success);
       if (!to) {
         skippedVenues.push({ venueId: v.id, name: v.name, contactId: v.contacts[0]?.id ?? null });
         continue;
       }
-      if (pendingVenueIds.has(v.id)) {
+      const recipients = pendingRecipients.get(v.id);
+      const currentPending = recipients?.has(norm(to));
+      if (recipients && (!currentPending || recipients.size > 1)) outdated.push(v.name);
+      if (currentPending) {
         alreadyWaiting.push(v.name);
         continue;
       }
@@ -283,6 +310,7 @@ export class CommandsService {
       });
       draftedNames.push(v.name);
       draftPreviews.push({ venueId: v.id, subject, preview });
+      if (drafts.length === 3) break;
     }
     const approval = drafts.length ? await this.approvals.create(artistId, {
       title: "Draft outreach emails (do not send)",
@@ -302,9 +330,11 @@ export class CommandsService {
       approval
         ? `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.`
         : "No drafts were prepared.",
-      !venues.length && "This band has no venues yet. Add a venue, then ask again.",
+      !drafts.length && !skippedVenues.length && !alreadyWaiting.length && "This band has no venues yet. Add a venue, then ask again.",
       skippedVenues.length > 0 && `I left out ${names.format(skippedVenues.map(v => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`,
       alreadyWaiting.length > 0 && `${names.format(alreadyWaiting)} already ${alreadyWaiting.length === 1 ? "has a draft" : "have drafts"} in Approvals.`,
+      outdated.length > 0 && `An older draft for ${names.format(outdated)} uses a different email address. Check it in Approvals before approving.`,
+      blocked.length > 0 && `An older batch for ${names.format(blocked)} is blocked by a placeholder address. Reject that batch in Approvals.`,
       approval && "Nothing is emailed until you approve."
     ].filter(Boolean).join("\n\n");
     return {
