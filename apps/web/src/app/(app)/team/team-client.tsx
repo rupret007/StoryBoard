@@ -551,7 +551,7 @@ export function TeamClient({
               <strong className="block text-[var(--text-primary)]">Change {productRole(pendingChange.from)} to {productRole(pendingChange.to)}?</strong>
               {" "}{rolePolicy(pendingChange.to).approve} {rolePolicy(pendingChange.to).send} {rolePolicy(pendingChange.to).settings}
             </p>
-            {error && <p role="alert" className="text-sm text-amber-200">{error}</p>}
+            {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const members = [
