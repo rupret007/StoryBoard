@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from "node:crypto";
 
 test.use({ viewport: { width: 390, height: 844 }, trace: "off" });
 
-test("Free band warns before Confirm that a role change needs Pro, and remove then re-invite gives the new role", async ({ page, browser }) => {
+test("Free band warns before Confirm that increasing access needs Pro, and remove then re-invite gives the new role", async ({ page, browser }) => {
   const fixture = createRequire(__filename);
   const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
   const { Client } = fixture("pg");
@@ -46,7 +46,7 @@ test("Free band warns before Confirm that a role change needs Pro, and remove th
     // Before the tap on a new role: the panel already says what works on Free.
     await role.click();
     await expect(page.getByRole("note")).toHaveText(
-      `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`
+      `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`
     );
     const change = page.getByRole("button", { name: "Change " + email + " to Manager" });
     await expect(change).toBeVisible();
@@ -56,7 +56,7 @@ test("Free band warns before Confirm that a role change needs Pro, and remove th
     await change.click();
     const dialog = page.getByRole("dialog", { name: "Confirm role change" });
     await expect(dialog.getByRole("note")).toHaveText(
-      `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again as Manager.`
+      `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again as Manager.`
     );
     await expect(dialog.getByRole("button", { name: "Confirm role change" })).toBeVisible();
     expect(writes).toBe(0);

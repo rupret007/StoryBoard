@@ -18,6 +18,8 @@ test("phone shows the band and member before changing access and Cancel makes no
   });
   expect(created.ok()).toBe(true);
   const { artistId } = await created.json();
+  const plan = await page.request.get(api + "/plan", { headers: { "x-artist-id": artistId } });
+  expect((await plan.json()).tier).toBe("FREE");
   const id = randomUUID();
   const email = "stage.manager." + id.slice(0, 8) + "@example.test";
   const db = new Client({ connectionString: requireTestDatabaseUrl() });
@@ -43,10 +45,15 @@ test("phone shows the band and member before changing access and Cancel makes no
     await expect(change).toBeVisible();
     await expect(page.getByText("Can send approved email. Only an Admin can publish social posts.", { exact: true })).toBeVisible();
     await capture("role");
+    await expect(page.getByRole("note")).toHaveText(
+      `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`
+    );
     await change.click();
     const dialog = page.getByRole("dialog", { name: "Confirm role change" });
     await expect(dialog).toContainText("Midnight Practice");
     await expect(dialog).toContainText(email);
+    await expect(dialog).toContainText("Change Manager to Bandmate?");
+    await expect(dialog).not.toContainText(/BandDuder Pro|remove|invite again/i);
     await expect(dialog.getByRole("heading")).toBeFocused();
     for (const button of await dialog.getByRole("button").all()) {
       expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
