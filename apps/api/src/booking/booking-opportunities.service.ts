@@ -180,9 +180,6 @@ export class BookingOpportunitiesService {
         const { feeMinor, notes } = show;
         const currency = show.currency ?? confirmed.currency;
         const addFee = feeMinor !== undefined && confirmed.guaranteeMinor === null;
-        if (!addFee && ((feeMinor !== undefined && confirmed.guaranteeMinor !== feeMinor) || confirmed.currency !== currency)) {
-          throw new ConflictException("The fee or currency differs from the confirmed show. Check the fee in Shows.");
-        }
         // A confirmation can append a note to the hold's production notes. Recognize it on retries.
         const priorNotes = confirmed.productionNotes;
         const addNotes = notes && priorNotes !== notes && !priorNotes?.endsWith(`\n${notes}`);

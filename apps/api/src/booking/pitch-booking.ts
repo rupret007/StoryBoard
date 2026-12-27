@@ -46,6 +46,13 @@ export async function linkPitchForBooking(
   const linked = bookingForPitch(pitch, candidate);
   if (linked?.stage === "closed") throw new ConflictException("This booking is closed.");
 
+  const event = linked?.event;
+  if (event && (event.guaranteeMinor !== null || show.feeMinor === undefined) &&
+      ((show.feeMinor !== undefined && show.feeMinor !== event.guaranteeMinor) ||
+       (show.currency !== undefined && show.currency !== event.currency))) {
+    throw new ConflictException("The fee or currency differs from the linked show. Check the fee in Shows.");
+  }
+
   const venueId = linked?.venueId ?? prospect.venueId ?? linked?.event?.venueId;
   if ([linked?.venueId, prospect.venueId, linked?.event?.venueId].some(id => id && id !== venueId)) {
     throw new ConflictException("The pitch and booking have different venues. Check the booking before confirming.");

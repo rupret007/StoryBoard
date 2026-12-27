@@ -136,6 +136,7 @@ function campaignReadInclude(artistId: string) {
       venue: { where: { artistId } },
       event: { where: { artistId }, select: {
         id: true, status: true, title: true, startsAt: true, timezone: true, locationName: true, venue,
+        guaranteeMinor: true, currency: true,
         approvals: { where: { artistId, actionType: "show_promotion_review", status: "pending" }, select: { id: true }, take: 1 }
       } }
     }

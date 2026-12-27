@@ -207,6 +207,7 @@ export type BookingCampaignRecipient = {
   opportunity?: (BookingOpportunity & {
     event?: {
       id: string; status: string; title: string; startsAt: string | null; timezone: string | null;
+      guaranteeMinor: number | null; currency: string;
       locationName: string | null; approvals: { id: string }[];
     } | null;
   }) | null;

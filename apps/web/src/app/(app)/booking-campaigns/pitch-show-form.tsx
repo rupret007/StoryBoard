@@ -17,7 +17,9 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
   const event = opportunity?.event;
   const start = event?.startsAt && event.timezone ? instantToDateTimeLocal(event.startsAt, event.timezone) : null;
   const [date, time] = start?.ok ? start.value.split("T") : [opportunity?.targetDate?.slice(0, 10), ""];
-  const currency = opportunity?.proposedCurrency ?? "USD";
+  const recordedFee = event?.guaranteeMinor != null;
+  const feeMinor = event?.guaranteeMinor ?? opportunity?.proposedFeeMinor;
+  const currency = recordedFee ? event.currency : opportunity?.proposedCurrency ?? "USD";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState(false);
@@ -83,9 +85,10 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
             {[...zones].map(zone => <option key={zone} value={zone}>{zone}</option>)}
           </select>
         </label>
-        <label className="sb-label min-w-0">Fee ({currency}, optional)
+        <label className="sb-label min-w-0">
+          {recordedFee ? `Recorded fee (${currency})` : `Fee (${currency}, optional)`}
           <input className="sb-input mt-1 min-h-11" name="fee" inputMode="decimal"
-            defaultValue={opportunity?.proposedFeeMinor == null ? "" : (opportunity.proposedFeeMinor / 100).toFixed(2)} />
+            readOnly={recordedFee} defaultValue={feeMinor == null ? "" : (feeMinor / 100).toFixed(2)} />
         </label>
         <label className="sb-label min-w-0 sm:col-span-2">Show notes (optional)
           <textarea className="sb-input mt-1 min-h-11" name="notes" maxLength={5000} />
