@@ -41,3 +41,22 @@ test("promotion reads only booked shows and only fields needed for the draft", a
   } }, {}, {});
   await assert.rejects(service.get("band-1", "show-1"), { status: 404 });
 });
+
+test("automatic promotion preserves a Prisma transaction abort while manual preparation reports a conflict", async () => {
+  const failure = Object.assign(new Error("write conflict"), { code: "P2034" });
+  let attempts = 0;
+  const service = new serviceMod.ShowPromotionService({ client: {
+    bandEvent: { findFirst: async () => ({
+      id: "show", type: "gig", status: "confirmed", title: "Test show", locationName: "The Hall",
+      startsAt: new Date("2040-06-10T18:00:00Z"), timezone: "America/Chicago",
+      artist: { name: "Test Band", socialVoiceProfile: null }, approvals: [], tasks: []
+    }) },
+    approvalRequest: { findFirst: async () => null },
+    $transaction: async () => { attempts++; throw failure; }
+  } }, {}, {});
+  const actor = { id: "op", email: "owner@example.com", name: null };
+  const now = new Date("2040-05-01T00:00:00Z");
+  await assert.rejects(service.prepareIfReady("band", "show", actor, now), (error) => error === failure);
+  await assert.rejects(service.prepare("band", "show", { details: {} }, actor, now), { status: 409 });
+  assert.equal(attempts, 2);
+});
