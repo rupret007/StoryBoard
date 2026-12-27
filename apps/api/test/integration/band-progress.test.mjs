@@ -89,7 +89,7 @@ test("venue emails Duder drafts are the first booking draft, but not when there 
   const ask = (person) => commands.execute(f.artistId, { intent: "draft_venue_outreach" }, person.email, person.id);
   await ask(jo);
   assert.deepEqual(await f.settle(), []);
-  const venue = await f.client.venue.create({ data: { artistId: f.artistId, name: "Example Hall" } });
+  const venue = await f.client.venue.create({ data: { artistId: f.artistId, name: "Example Hall", city: "Austin" } });
   await f.client.contact.create({ data: { artistId: f.artistId, venueId: venue.id, fullName: "Robin", email: "robin@example.test" } });
   await ask(jo);
   await ask(sam);
