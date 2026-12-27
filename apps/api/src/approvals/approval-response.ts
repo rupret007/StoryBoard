@@ -47,6 +47,7 @@ export function presentApprovalResponse(value: unknown, owner = false): unknown 
     const execution = record(payload.executionResult);
     safe.executionResult = {
       ...pick(execution, ["at", "socialMode"]),
+      ...(execution.noConnectedAccount === true && { noConnectedAccount: true }),
       results: Array.isArray(execution.results) ? execution.results.map((entry) => {
         const row = record(entry);
         const state = execution.socialMode === "mock" ? "simulated" : row.deliveryState ?? "unknown";

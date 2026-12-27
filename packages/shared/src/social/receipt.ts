@@ -78,6 +78,19 @@ export function canApproveSocialPost(input: {
     ["draft", "pending_approval"].includes(input.postStatus);
 }
 
+export const SOCIAL_APPROVED_WITHOUT_ACCOUNT =
+  "Captions approved. No social account is connected for this post. Nothing was posted.";
+
+export function socialApprovedWithoutAccount(approval: {
+  actionType: string;
+  status: string;
+  payload?: unknown;
+} | null | undefined): boolean {
+  if (approval?.actionType !== "social_post_batch" || approval.status !== "executed") return false;
+  const result = (approval.payload as { executionResult?: { noConnectedAccount?: boolean } } | null)?.executionResult;
+  return result?.noConnectedAccount === true;
+}
+
 export const SOCIAL_APPROVAL_UNCERTAIN =
   "The approval response could not be confirmed. A send may have started. Refresh status and check the platform before approving another post.";
 
