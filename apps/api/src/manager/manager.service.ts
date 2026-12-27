@@ -16,7 +16,7 @@ import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
 import { loadUnsettledShows } from "../booking/unsettled-shows";
-import { isAbortedSerialization } from "../lib/aborted-serialization";
+import { isAbortedSerialization, isUniqueConstraintViolation } from "../lib/aborted-serialization";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -1030,7 +1030,11 @@ export class ManagerService {
         }, { isolationLevel: "Serializable" });
         break;
       } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
+        // Two members finishing setup at once: one transaction inserts the plan rows,
+        // the other loses the unique index on (artistId, sourceKey). Like a serialization
+        // abort, that rolls the whole transaction back, so the replay finds the committed
+        // rows and saves nothing twice.
+        if (!isAbortedSerialization(error) && !isUniqueConstraintViolation(error)) throw error;
         if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
       }
@@ -1152,7 +1156,24 @@ export class ManagerService {
     return row;
   }
 
-  async completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
+  /** Setup completions still running for a band, keyed by artist id. */
+  private readonly intakeRuns = new Map<string, Promise<unknown>>();
+
+  completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
+    // Two members, or one member twice, can press "Get started" at the same moment.
+    // Queue the completions for a band so the second one saves after the first
+    // instead of racing it row by row. A failed run never blocks the next one.
+    const previous = this.intakeRuns.get(artistId) ?? Promise.resolve();
+    const run = previous.then(
+      () => this.runIntake(artistId, input, actorLabel, actorOperatorId),
+      () => this.runIntake(artistId, input, actorLabel, actorOperatorId)
+    );
+    this.intakeRuns.set(artistId, run);
+    const forget = () => { if (this.intakeRuns.get(artistId) === run) this.intakeRuns.delete(artistId); };
+    return run.finally(forget);
+  }
+
+  private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
     for (const member of input.members) await validateMemberAccountLink(this.prisma.client, artistId, actorOperatorId, member.linkedOperatorId);
     await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, true);
