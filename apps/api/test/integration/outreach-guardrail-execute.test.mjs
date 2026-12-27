@@ -214,7 +214,8 @@ test("scheduled follow-up mailbox consistency: matching mailbox approves, mismat
   await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
   const makeController = () => {
     const service = new ApprovalsService({ client }, { log: async () => {} },
-      { resolveForArtist: async () => ({ gmail: { mode: "real" }, gmailMailboxId: "live-mailbox-hash" }) },
+      { resolveForArtist: async () => ({ gmail: { mode: "real" }, gmailMailboxId: "live-mailbox-hash" }),
+        artistHasGoogleConnection: async () => true },
       { enqueueApprovalNotify: async () => {} });
     return new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
   };
