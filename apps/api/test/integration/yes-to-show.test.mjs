@@ -1,0 +1,83 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+import prismaMod from "../../dist/lib/prisma.js";
+import auditMod from "../../dist/audit/audit.service.js";
+import approvalsMod from "../../dist/approvals/approvals.service.js";
+import serviceMod from "../../dist/booking/booking-opportunities.service.js";
+import controllerMod from "../../dist/booking/booking-opportunities.controller.js";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+test("a venue yes confirms one local show and one draft kit even when tapped twice", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const prisma = { client };
+  const suffix = randomUUID();
+  const { id: artistId } = await client.artist.create({ data: { name: "Example Band", slug: "yes-" + suffix } });
+  const actor = await client.operator.create({ data: { email: suffix + "@example.test" } });
+  t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId } });
+    await client.bookingCampaign.deleteMany({ where: { artistId } });
+    await client.artist.delete({ where: { id: artistId } });
+    await client.operator.delete({ where: { id: actor.id } });
+    await client.$disconnect();
+  });
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "owner" } });
+  const audit = new auditMod.AuditService(prisma);
+  const outbound = [];
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, {
+    resolveForArtist() { outbound.push("provider"); }
+  }, { enqueueApprovalNotify() { outbound.push("notification"); } });
+  const service = new serviceMod.BookingOpportunitiesService(prisma, audit, approvals);
+  const controller = new controllerMod.BookingOpportunitiesController(service,
+    { resolveArtistId: () => artistId }, { assertCanMutateWorkflow: (id, band) => assert.deepEqual([id, band], [actor.id, artistId]) });
+  const campaign = await client.bookingCampaign.create({ data: {
+    artistId, name: "Spring", subjectTemplate: "Open dates", bodyTemplate: "Any June dates?"
+  } });
+  const prospect = await client.bookingProspect.create({ data: {
+    artistId, kind: "venue", status: "qualified", name: "June Hall", city: "Chicago"
+  } });
+  const pitch = await client.bookingCampaignRecipient.create({ data: {
+    campaignId: campaign.id, prospectId: prospect.id, status: "replied", followUpDueAt: new Date()
+  } });
+  const yes = (body) => controller.confirmPitch(campaign.id, pitch.id, body, actor, {});
+  const details = { localStart: "2041-06-15T21:30", timezone: "America/Chicago" };
+  await assert.rejects(yes({ timezone: details.timezone }), /date and time/i);
+  await assert.rejects(yes({ localStart: details.localStart }), /time zone/i);
+  await assert.rejects(yes({ ...details, localStart: "2041-03-10T02:30" }), { status: 400 });
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } })).status, "replied");
+
+  const first = await yes(details);
+  const auditCount = await client.auditEvent.count({ where: { artistId } });
+  assert.deepEqual(await yes(details), first);
+  assert.equal(await client.auditEvent.count({ where: { artistId } }), auditCount);
+  const shows = await client.bandEvent.findMany({ where: { artistId }, include: { venue: true } });
+  assert.equal(shows.length, 1);
+  const [show] = shows;
+  assert.equal(show.status, "confirmed");
+  assert.equal(show.venue.name, prospect.name);
+  assert.equal(show.venue.city, prospect.city);
+  assert.equal(show.startsAt.toISOString(), "2041-06-16T02:30:00.000Z");
+  assert.equal(show.timezone, details.timezone);
+  assert.equal(show.endsAt, null);
+  const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } });
+  assert.equal(saved.status, "booked");
+  assert.equal(saved.followUpDueAt, null);
+  assert.equal(saved.opportunityId, show.opportunityId);
+  const reviews = await client.approvalRequest.findMany({ where: { artistId, actionType: "show_promotion_review" } });
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].eventId, show.id);
+  assert.equal(reviews[0].status, "pending");
+  assert.equal(reviews[0].payload.kit.showOn, "2041-06-15");
+  assert.equal(reviews[0].payload.kit.steps.length, 4);
+  const history = await client.auditEvent.findMany({ where: { artistId } });
+  const transition = history.find(row => row.aggregateId === pitch.id && row.action === "booking_campaign_recipient.booked");
+  assert.equal(transition.metadata.from, "replied");
+  assert.equal(transition.metadata.to, "booked");
+  assert.equal(transition.metadata.eventId, show.id);
+  assert.ok(history.some(row => row.action === "promotion.draft_prepared" && row.aggregateId === show.id));
+  assert.deepEqual(outbound, []);
+});
