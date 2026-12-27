@@ -32,6 +32,25 @@ async function setup(page: Page) {
   return artistId;
 }
 
+test("a non-HTTPS media link can be corrected without losing the draft note", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createBand(page);
+  await page.goto("/social");
+  const note = page.getByLabel("Note", { exact: true });
+  const url = page.getByLabel("Optional public https URL");
+  const draft = page.getByRole("button", { name: "Draft captions", exact: true });
+  await note.fill("Doors at seven");
+  await url.fill("http://example.invalid/poster.png");
+  await draft.click();
+  const alert = page.getByRole("alert").filter({ hasText: "public HTTPS link" });
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(note).toHaveValue("Doors at seven");
+  await url.clear();
+  await draft.click();
+  await expect(page.getByRole("textbox", { name: "Facebook caption", exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
 for (const surface of ["Social", "Approvals"]) {
   test(`${surface} keeps approved captions in Download CSV with no connected account`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });

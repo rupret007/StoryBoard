@@ -450,3 +450,12 @@ test("overlong social titles are rejected before linked targets are updated", as
     /caption and title/);
   assert.deepEqual(h.writes, []);
 });
+
+test("drafting with an insecure media link explains how to correct it before any write", async () => {
+  const h = harness({ connected: false });
+  await assert.rejects(h.service.createDrop("artist", {
+    note: "Friday show", mediaUrl: "http://example.invalid/show.png"
+  }, actor), error => error.getStatus?.() === 400 && /public HTTPS link/.test(error.message));
+  assert.deepEqual(h.writes, []);
+  assert.deepEqual(h.calls, []);
+});
