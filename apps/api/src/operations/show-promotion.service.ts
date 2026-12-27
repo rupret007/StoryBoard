@@ -141,7 +141,7 @@ export class ShowPromotionService {
     now = new Date(), source: "manual" | "automatic" = "manual"
   ) {
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
+      const saved = await this.prisma.client.$transaction(async (tx) => {
         const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId, now);
         if (!workspace.timing.remaining.length) {
           throw new ConflictException("Check the show status before preparing a thank-you.");
@@ -196,6 +196,8 @@ export class ShowPromotionService {
         }, tx);
         return (await this.load(tx, artistId, eventId, now)).workspace;
       }, { isolationLevel: "Serializable" });
+      this.approvals.recordFirstDraft(artistId, "first_social_draft", actor.id);
+      return saved;
     } catch (error) {
       // Automatic preparation needs the original abort code to retry only the draft.
       if (typeof error === "object" && error !== null && "code" in error &&

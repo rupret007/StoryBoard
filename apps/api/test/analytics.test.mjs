@@ -202,7 +202,9 @@ test("band progress records each successful step once across members, with no na
     const analytics = newAnalytics();
     const manager = new ManagerController({ completeIntake: saved }, membership, roles, analytics);
     const social = new SocialController({ createDrop: saved }, {}, membership, roles, {}, analytics);
-    const plans = new SocialWeeklyPlanController(membership, roles, { draftPlan: saved }, analytics);
+    const plans = new SocialWeeklyPlanController(membership, roles, {
+      draftPlan: async (artistId, input) => ({ ...await saved(artistId, input), plans: [{ items: [{ caption: "Doors at seven" }] }] })
+    }, analytics);
     const booking = new BookingCampaignsController({ create: saved }, {}, membership, roles, analytics);
     const steps = [
       ["setup_completed", () => manager.intake({
