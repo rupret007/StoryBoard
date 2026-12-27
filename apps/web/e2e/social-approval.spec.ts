@@ -50,20 +50,25 @@ for (const surface of ["Social", "Approvals"]) {
     })));
 
     if (surface === "Social") {
-      await page.getByRole("button", { name: "Approve & post", exact: true }).click();
+      const postButton = page.getByRole("button", { name: "Approve & post", exact: true });
+      await postButton.click();
+      await expect(page.getByTestId("social-approve-and-post")).toHaveCount(0);
     } else {
       await page.goto("/approvals");
       await page.getByRole("button", { name: "Approve", exact: true }).click();
-      await page.getByRole("button", { name: "Carry out", exact: true }).click();
+      const carryOut = page.getByRole("button", { name: "Carry out", exact: true });
+      await carryOut.click();
+      await expect(carryOut).toHaveCount(0);
     }
-    const notice = page.getByText(/No .*account is connected.*Nothing was posted/i);
-    await expect.soft(notice).toBeInViewport();
-    await expect.soft(page.getByText(/Approval failed|Outcome unknown|Do not run this request again/i)).toHaveCount(0);
+    const notice = page.getByText("Captions approved. No social account is connected for this post. Nothing was posted.", { exact: true });
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(/Approval failed|Outcome unknown|Do not run this request again/i)).toHaveCount(0);
     await page.screenshot({ path: `e2e-artifacts/mobile-390/no-account-${surface}.png` });
 
     const post = await (await page.request.get(api + "/social/posts/" + draft.id, { headers: { "x-artist-id": artistId } })).json();
-    expect.soft(post.status).toBe("approved");
-    expect.soft(post.sendLogs).toEqual([]);
+    expect(post.status).toBe("approved");
+    expect(post.approvedWithoutAccount).toBe(true);
+    expect(post.sendLogs).toEqual([]);
     const day = bandInstantDay(post.approval.approvedAt, null)!;
     await page.goto("/social");
     await page.getByLabel("Approval month").fill(day.slice(0, 7));

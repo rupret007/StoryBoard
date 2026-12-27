@@ -153,11 +153,11 @@ for (const surface of ["Social", "Approvals"]) {
   });
 }
 
-test("a lost account or earlier send attempt cannot become a no-account approval", async () => {
-  for (const evidence of ["removed account", "send log", "post ID", "post URL", "sending"]) {
+test("a changed account or earlier send attempt cannot become a no-account approval", async () => {
+  for (const evidence of ["removed account", "added account", "send log", "post ID", "post URL", "sending"]) {
     const h = harness({ connected: evidence === "removed account" });
-    h.target.account = null;
-    h.target.accountId = null;
+    h.target.account = evidence === "added account" ? harness().target.account : null;
+    h.target.accountId = h.target.account?.id ?? null;
     if (evidence === "send log") h.post.sendLogs.push({ artistId: "artist", targetId: h.target.id, outcome: "unknown" });
     if (evidence === "post ID") h.target.externalPostId = "previous-post";
     if (evidence === "post URL") h.target.externalPostUrl = "https://provider.invalid/previous-post";
