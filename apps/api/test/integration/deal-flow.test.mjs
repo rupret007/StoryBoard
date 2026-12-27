@@ -46,14 +46,17 @@ async function band(label) {
   // The simulated mailbox stands in for Gmail: it records drafts and rejects any real provider call.
   const mailbox = new mailboxMod.SimulatedMailbox();
   const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox }), artistHasGoogleConnection: async () => false };
-  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const notifications = [];
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, {
+    async enqueueApprovalNotify({ approvalId }) { notifications.push(approvalId); }
+  });
   const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit);
   const deals = new dealFlowMod.DealFlowService(prisma, approvals, opportunities);
   const campaign = await client.bookingCampaign.create({
     data: { artistId: artist.id, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
   });
   const actor = { actorLabel: operator.email, actorOperatorId: operator.id };
-  return { artist, operator, mailbox, approvals, deals, opportunities, campaign, actor };
+  return { artist, operator, mailbox, approvals, deals, opportunities, campaign, actor, notifications };
 }
 
 /** A pitched venue with a booking, and its offer reply stored the way reply sync and analysis store it. */
@@ -848,3 +851,55 @@ for (const mode of ["automatic reply", "contact changed"]) {
     assert.equal(ctx.mailbox.realProviderCalls, 0);
   });
 }
+
+const ROUNDS = 12;
+
+async function confirmAcrossBands(prepare, confirm) {
+  const bands = await Promise.all(Array.from({ length: 5 }, (_, index) => band(`concurrent-${index}`)));
+  const refusals = [];
+  for (let round = 0; round < ROUNDS; round++) {
+    const targetDate = new Date(Date.UTC(2041, 6, round + 1, 12));
+    const ready = await Promise.all(bands.map(async ({ artist: { id: artistId } }) => {
+      const opportunity = await client.bookingOpportunity.create({ data: {
+        artistId, title: `Room ${round}`, stage: "offer", targetDate, proposedFeeMinor: 40000
+      } });
+      return prepare(opportunity);
+    }));
+    const results = await Promise.allSettled(bands.map((ctx, index) => confirm(ctx, ready[index])));
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") refusals.push(`round ${round} band ${index}: ${result.reason.message}`);
+    }
+  }
+  assert.equal(refusals.length, 0, refusals.join("\n"));
+  for (const { artist: { id: artistId } } of bands) {
+    assert.equal(await client.bookingOpportunity.count({ where: { artistId, stage: "confirmed" } }), ROUNDS);
+    assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), ROUNDS);
+    assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking.stage_changed" } }), ROUNDS);
+  }
+  return bands;
+}
+
+test("five bands moving bookings to Confirmed at once have no refusals", async () => {
+  await confirmAcrossBands(opportunity => opportunity, ({ opportunities, actor }, opportunity) =>
+    opportunities.updateStage(opportunity.artistId, opportunity.id, {
+      stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
+    }, actor.actorLabel, actor.actorOperatorId));
+});
+
+test("five bands accepting deals at once have no refusals", async () => {
+  const bands = await confirmAcrossBands(opportunity => client.dealOffer.create({ data: {
+    artistId: opportunity.artistId, opportunityId: opportunity.id, title: opportunity.title, status: "proposed",
+    performanceDate: opportunity.targetDate, offerAmountMinor: opportunity.proposedFeeMinor, buyerEmail: "buyer@example.test"
+  } }), ({ deals, actor }, deal) => deals.accept(deal.artistId, deal.id, {
+    basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
+  }, actor));
+  for (const { artist: { id: artistId }, notifications } of bands) {
+    assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted", eventId: { not: null } } }), ROUNDS);
+    assert.equal(await client.auditEvent.count({ where: { artistId, action: "deal.accepted" } }), ROUNDS);
+    const drafts = await client.approvalRequest.findMany({
+      where: { artistId, actionType: "outbound_email_batch", status: "pending" }, select: { id: true }
+    });
+    assert.equal(drafts.length, ROUNDS);
+    assert.deepEqual(notifications.sort(), drafts.map(draft => draft.id).sort());
+  }
+});
