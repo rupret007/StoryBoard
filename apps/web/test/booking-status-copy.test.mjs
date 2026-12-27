@@ -92,3 +92,34 @@ test("the dashboard directs the operator to review saved approval results", asyn
   const guidance = tree.find((node) => node.type === "p" && text(node).includes("will not retry"));
   assertRecovery(text(guidance), /Open Approvals to check what happened before preparing a new request/);
 });
+
+test("a manager can pause a pitch, choose a resume date and review cancelled drafts", async () => {
+  const requests = [];
+  function row(patch = {}, accessState = "manage") {
+    const render = campaignClient(async (path, init) => { requests.push([path, init.method, init.json.followUpDueAt]); });
+    const recipient = { id: "hall", status: "sent", sendEvidence: "verified", prospect: { id: "venue", name: "Riverside Hall" },
+      followUpDueAt: "2027-02-08T16:00:00Z", ...patch };
+    const tree = render({ accessState, initialCampaigns: [{ id: "run", name: "Spring", status: "active", recipients: [recipient] }] });
+    const card = elements(tree).find(({ type }) => type.name === "CampaignCard");
+    const item = elements(card.type(card.props)).find(({ type }) => type.name === "RecipientRow");
+    return elements(item.type(item.props));
+  }
+  const pause = nodes => nodes.find(node => node.type === "button" && text(node) === "Pause follow-ups");
+  assert.equal(pause(row({}, "read_only")), undefined);
+  pause(row()).props.onClick();
+  const paused = row({ followUpDueAt: null });
+  assert.ok(paused.some(node => text(node).includes("Follow-ups paused")));
+  assert.equal(pause(paused), undefined);
+  const input = paused.find(node => node.type === "input" && node.props.type === "date");
+  input.props.onChange({ target: { value: "2027-02-12" } });
+  input.props.onBlur({ currentTarget: { value: "2027-02-12" } });
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [
+    ["/booking-campaigns/run/recipients/hall", "PATCH", null],
+    ["/booking-campaigns/run/recipients/hall", "PATCH", "2027-02-12T12:00:00.000Z"]
+  ]);
+  const stopped = row({ status: "declined", followUpHistory: [{ step: 1, status: "expired", preparedAt: "2027-02-08T16:00:00Z" }] });
+  assert.equal(pause(stopped), undefined);
+  assert.ok(stopped.some(node => text(node).includes("Follow-up history")));
+  assert.ok(stopped.some(node => text(node).includes("Cancelled") && text(node).includes("Feb 8, 2027")));
+});

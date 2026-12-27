@@ -199,6 +199,8 @@ export type BookingCampaignRecipient = {
   outcomeNote?: string | null;
   outcomeKind?: string | null;
   followUpDueAt?: string | null;
+  followUpCount?: number;
+  followUpHistory?: { step: number; preparedAt: string; status: string }[];
   manualSendReportedAt?: string | null;
   sendEvidence?: "verified" | "simulation" | "unconfirmed";
   followUpTaskId?: string | null;
