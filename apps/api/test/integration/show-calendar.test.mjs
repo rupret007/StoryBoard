@@ -53,7 +53,7 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   const calendar = new MockGoogleCalendarAdapter();
   const providerCalls = [];
   const notifications = [];
-  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ calendar: {
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ calendarSource: "simulation", calendar: {
     mode: "mock", proposeHold(input) {
       providerCalls.push(input);
       return calendar.proposeHold(input);
