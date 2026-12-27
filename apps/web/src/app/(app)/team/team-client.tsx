@@ -66,6 +66,7 @@ export function TeamClient({
   artistId,
   selectedBandName = "This band",
   isOwner,
+  promotionsRequirePro,
   initialMembers,
   initialInvites,
   currentOperatorId,
@@ -75,6 +76,7 @@ export function TeamClient({
   artistId: string;
   selectedBandName?: string;
   isOwner: boolean;
+  promotionsRequirePro: boolean;
   initialMembers: MemberRow[];
   initialInvites: InviteRow[];
   currentOperatorId: string;
@@ -416,6 +418,10 @@ export function TeamClient({
               .map((m) => {
                 const policy = rolePolicy(m.role);
                 const open = inspectedId === m.id;
+                // ROLES runs from highest to lowest. Free bands can still lower access.
+                const roleIndex = ROLES.findIndex((role) => role === m.role);
+                const showPromotionHelp = promotionsRequirePro && roleIndex > 0 && m.operatorId !== currentOperatorId;
+                const choices = showPromotionHelp ? ROLES.slice(roleIndex + 1) : ROLES.filter((role) => role !== m.role);
                 return (
                   <li key={m.id} className="space-y-3 px-4 py-3 text-sm text-[var(--text-secondary)]">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -462,14 +468,19 @@ export function TeamClient({
                         <p className="font-medium text-[var(--text-primary)]">
                           {selectedBandName} · {m.operator.name ?? m.operator.email}
                         </p>
+                        {showPromotionHelp && (
+                          <p className="text-[var(--text-primary)]">
+                            Giving someone a higher role requires BandDuder Pro. On Free, remove them and invite them again with the right role.
+                          </p>
+                        )}
                         <p>{policy.summary}</p>
                         <p>{policy.view}</p>
                         <p>{policy.approve}</p>
                         <p>{policy.send}</p>
                         <p>{policy.settings}</p>
-                        {m.operatorId !== currentOperatorId ? (
+                        {m.operatorId !== currentOperatorId && choices.length > 0 ? (
                           <div className="flex flex-wrap gap-2 pt-1">
-                            {ROLES.filter((role) => role !== m.role).map((role) => (
+                            {choices.map((role) => (
                               <button
                                 key={role}
                                 type="button"
