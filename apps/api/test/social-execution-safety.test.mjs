@@ -1,18 +1,23 @@
-import { decisionFixture, reviewed } from "./helpers/approval-review.mjs";
+import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
 
 const require = createRequire(import.meta.url);
 const { SocialExecutionService } = require("../dist/social/social-execution.service.js");
 const { SocialService } = require("../dist/social/social.service.js");
 const { ApprovalsService } = require("../dist/approvals/approvals.service.js");
+const { presentApprovalResponse } = require("../dist/approvals/approval-response.js");
+const { SocialBandService } = require("../dist/social/social-band.service.js");
+const { parseCsv } = require("../dist/common/csv.js");
+const { socialApprovedWithoutAccount } = require("@storyboard/shared");
 
-function harness({ role = "owner", deliveryState = "published", mode = "real", publish, auditOwner = true } = {}) {
-  const account = { id: "account", adapterMode: "real", artistId: "artist", platform: "facebook", status: "active",
-    externalAccountId: "page", accountLabel: "Stalemate", voiceKey: "stalemate" };
-  const target = { id: "target", platform: "facebook", account, accountId: account.id, postId: "post",
+function harness({ role = "owner", deliveryState = "published", mode = "real", publish, auditOwner = true, connected = true } = {}) {
+  const account = connected ? { id: "account", adapterMode: "real", artistId: "artist", platform: "facebook", status: "active",
+    externalAccountId: "page", accountLabel: "Stalemate", voiceKey: "stalemate" } : null;
+  const target = { id: "target", platform: "facebook", account, accountId: account?.id ?? null, postId: "post",
     enabled: true, caption: "Approved words", title: null, tags: [], includeFacebookEvent: false,
     facebookEventName: null, facebookEventStartsAt: null, facebookEventPlace: null,
     captionVariants: [], selectedVariantIndex: 0, status: "pending", externalPostId: null,
@@ -21,7 +26,8 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
     sourceKey: "social_post:post", approvedAt: new Date(), approvedBy: "owner@example.invalid",
     executionAttemptedAt: new Date(), payload: { adapterMode: mode, postId: "post", voiceKey: "stalemate", targets: [{
       targetId: "target", platform: "facebook", enabled: true, caption: target.caption, tags: [],
-      includeFacebookEvent: false, accountExternalId: "page", accountLabel: "Stalemate", accountVoiceKey: "stalemate"
+      includeFacebookEvent: false,
+      ...(account && { accountExternalId: account.externalAccountId, accountLabel: account.accountLabel, accountVoiceKey: account.voiceKey })
     }] } };
   approval.revision = 1; approval.executionClaimId = null;
   approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
@@ -30,7 +36,11 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
     createdAt: new Date(), note: "note" };
   const writes = [], calls = [], audits = [];
   const matches = (row, where) => Object.entries(where).every(([key, value]) => {
+    if (key === "OR") return value.some(condition => matches(row, condition));
     if (value?.in) return value.in.includes(row[key]);
+    if (value?.equals) return isDeepStrictEqual(row[key], value.equals);
+    if (value?.none) return !row[key].some(item => matches(item, value.none));
+    if (value?.every) return row[key].every(item => matches(item, value.every));
     return row[key] === value;
   });
   const client = {
@@ -96,6 +106,67 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
 const actor = { label: "owner", operatorId: "operator" };
 const execute = (h) => h.execution.executeApproved("artist", "approval", actor, h.approval);
 const review = (h, extra = {}) => ({ postId: "post", reviewFingerprint: h.execution.presentPost(h.post).reviewFingerprint, ...extra });
+
+for (const surface of ["Social", "Approvals"]) {
+  test(`${surface} keeps the reviewed caption in CSV without a connected account`, async () => {
+    const h = harness({ connected: false });
+    const { client, post, approval, execution } = h;
+    post.status = "pending_approval";
+    h.target.status = "draft";
+    Object.assign(approval, boundFixture({ ...approval, status: "pending", approvedAt: null,
+      approvedBy: null, executionAttemptedAt: null }));
+    Object.assign(client, decisionFixture(client.approvalRequest.findFirst));
+    client.approvalRequest.findUniqueOrThrow = client.approvalRequest.findFirst;
+    client.approvalRequest.update = async ({ where, data }) => {
+      assert.equal((await client.approvalRequest.updateMany({ where, data })).count, 1);
+      return structuredClone(approval);
+    };
+    client.managerSettings = { findUnique: async () => ({ timezone: "UTC" }) };
+    client.socialPost.findMany = async ({ where }) =>
+      where.artistId === post.artistId && where.approval.status.in.includes(approval.status) ? [post] : [];
+    const approvals = new ApprovalsService({ client }, { log: async event => h.audits.push(event) },
+      { resolveForArtist: async () => ({}) }, { enqueueApprovalNotify: async () => {} }, execution);
+    const caption = surface === "Social" ? "Edited before approval" : h.target.caption;
+    if (surface === "Social") {
+      const social = new SocialService({ client }, approvals, {}, execution, {});
+      await social.approveAndPost("artist", review(h, { targets: [{ id: h.target.id, enabled: true, caption }] }), actor);
+    } else {
+      const actions = reviewed(approvals, actor.operatorId);
+      await actions.approve("artist", approval.id, actor.label);
+      await actions.executeApproved("artist", approval.id, actor.label);
+    }
+
+    const receipt = await execution.getPost("artist", post.id);
+    const day = approval.approvedAt.toISOString().slice(0, 10);
+    const csv = await new SocialBandService({ client }).exportMonth("artist", day.slice(0, 7));
+    assert.deepEqual({
+      approval: approval.status, execution: approval.executionState, post: receipt.status,
+      target: receipt.targets[0].status, rows: parseCsv(csv).slice(1)
+    }, {
+      approval: "executed", execution: "confirmed", post: "approved",
+      target: "approved", rows: [[day, "facebook", caption, ""]]
+    });
+    assert.equal(receipt.approvedWithoutAccount, true);
+    assert.equal(socialApprovedWithoutAccount(presentApprovalResponse(approval)), true);
+    assert.deepEqual(post.sendLogs, []);
+    assert.deepEqual(h.calls, []);
+  });
+}
+
+test("a lost account or earlier send attempt cannot become a no-account approval", async () => {
+  for (const evidence of ["removed account", "send log", "post ID", "post URL", "sending"]) {
+    const h = harness({ connected: evidence === "removed account" });
+    h.target.account = null;
+    h.target.accountId = null;
+    if (evidence === "send log") h.post.sendLogs.push({ artistId: "artist", targetId: h.target.id, outcome: "unknown" });
+    if (evidence === "post ID") h.target.externalPostId = "previous-post";
+    if (evidence === "post URL") h.target.externalPostUrl = "https://provider.invalid/previous-post";
+    if (evidence === "sending") h.target.status = "sending";
+    await assert.rejects(execute(h), /account is unavailable|posting attempt/, evidence);
+    assert.deepEqual(h.writes, [], evidence);
+    assert.deepEqual(h.calls, [], evidence);
+  }
+});
 
 for (const role of ["member", "viewer"]) {
   test(`${role} cannot approve or directly execute social work`, async () => {
@@ -229,7 +300,6 @@ test("a mock approval can never execute after switching to real mode", async () 
 
 
 test("approval HTTP projection removes legacy bearer URLs, raw errors and unproved posting claims", async () => {
-  const { presentApprovalResponse } = require("../dist/approvals/approval-response.js");
   const source = { id: "approval", actionType: "social_post_batch", payload: {
     postId: "post", mediaUrl: "https://api.invalid/public/synthetic-bearer", executionError: "synthetic-token",
     secret: "synthetic-secret", targets: [{ targetId: "target", platform: "facebook", caption: "Approved", accessToken: "synthetic-token" }],
