@@ -1,5 +1,6 @@
 import type { ApprovalsService } from "../approvals/approvals.service";
 import type { AuditService } from "../audit/audit.service";
+import { isAbortedSerialization } from "../lib/aborted-serialization";
 import type { PrismaService } from "../prisma/prisma.service";
 
 export async function prepareShowPromotionIfReady(
@@ -9,7 +10,8 @@ export async function prepareShowPromotionIfReady(
   artistId: string,
   eventId: string | null | undefined,
   actorId: string | null | undefined,
-  actorEmail: string | null | undefined
+  actorEmail: string | null | undefined,
+  options?: { rethrowSerializationAbort: boolean }
 ) {
   if (!approvals || !eventId || !actorId || !actorEmail) return;
   try {
@@ -17,7 +19,8 @@ export async function prepareShowPromotionIfReady(
     await new ShowPromotionService(prisma, approvals, audit).prepareIfReady(
       artistId, eventId, { id: actorId, email: actorEmail, name: null }
     );
-  } catch {
+  } catch (error) {
+    if (options?.rethrowSerializationAbort && isAbortedSerialization(error)) throw error;
     // The show stays saved. Promote this show can still request approval.
   }
 }

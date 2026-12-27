@@ -488,8 +488,11 @@ export class OperationsService {
     }
     return saved;
   }
-  private async afterEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
-    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
+  private async afterEventWrite(
+    artistId: string, eventId: string, actorLabel: string, actorOperatorId: string,
+    options?: { rethrowSerializationAbort: boolean }
+  ) {
+    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, options);
   }
   /** Runs one show write. Only a proven abort, which left nothing behind, replays it on a fresh snapshot. */
   private async saveShowOnce<T>(write: (tx: Prisma.TransactionClient) => Promise<T>, conflictMessage: string): Promise<T> {
@@ -508,7 +511,7 @@ export class OperationsService {
   private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId);
+        return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId, { rethrowSerializationAbort: true });
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
         if (attempt >= SHOW_SAVE_ATTEMPTS) return;
