@@ -133,10 +133,13 @@ export class ShowPromotionService {
     if (existing) return;
     const workspace = await this.get(artistId, eventId, now);
     if (!workspace.timing.remaining.length) return;
-    await this.prepare(artistId, eventId, { expectedRevision: workspace.revision, details: {} }, actor, now);
+    await this.prepare(artistId, eventId, { expectedRevision: workspace.revision, details: {} }, actor, now, "automatic");
   }
 
-  async prepare(artistId: string, eventId: string, input: ShowPromotionPrepare, actor: RequestOperator, now = new Date()) {
+  async prepare(
+    artistId: string, eventId: string, input: ShowPromotionPrepare, actor: RequestOperator,
+    now = new Date(), source: "manual" | "automatic" = "manual"
+  ) {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId, now);
@@ -194,7 +197,9 @@ export class ShowPromotionService {
         return (await this.load(tx, artistId, eventId, now)).workspace;
       }, { isolationLevel: "Serializable" });
     } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && ["P2002", "P2034"].includes(String(error.code))) {
+      // Automatic preparation needs the original abort code to retry only the draft.
+      if (typeof error === "object" && error !== null && "code" in error &&
+        (error.code === "P2002" || (source === "manual" && error.code === "P2034"))) {
         throw new ConflictException("Promotion changed while saving. Reload to review the latest draft.");
       }
       throw error;

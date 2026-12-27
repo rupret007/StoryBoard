@@ -1,10 +1,52 @@
-import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { compileFunction } from "node:vm";
 
 const require = createRequire(import.meta.url);
-const { OperationsService } = require("../dist/operations/operations.service.js");
+const OperationsService = loadOperationsService();
+
+function loadOperationsService() {
+  if (existsSync(new URL("../dist/operations/operations.service.js", import.meta.url))) {
+    require("reflect-metadata");
+    return require("../dist/operations/operations.service.js").OperationsService;
+  }
+
+  // A clean checkout has no Nest build or Prisma client. Run the source with
+  // the same transaction, Calendar and retry logic, without the Nest decorator.
+  function load(file, start, names, dependencies) {
+    const source = readFileSync(new URL(`../src/operations/${file}.ts`, import.meta.url), "utf8");
+    const index = source.indexOf(start);
+    assert.notEqual(index, -1, `Missing ${start} in ${file}.ts`);
+    const body = source.slice(index).replace(/^export /gm, "").replace(/^@Injectable\(\)/m, "");
+    // Resolve the lazy import to the source service in this unbuilt checkout.
+    const js = stripTypeScriptTypes(body, { mode: "transform" })
+      .replace('import("./show-promotion.service")', "promotionModule");
+    return compileFunction(`${js}\nreturn { ${names} };`, [], {
+      filename: `${file}.ts`, contextExtensions: [dependencies]
+    })();
+  }
+
+  const dates = load("member-unavailability", "export const dateOnly", "eventLocalDate", {
+    instantToDateTimeLocal: require("../../../packages/shared/src/zoned-date-time.ts").instantToDateTimeLocal
+  });
+  const logistics = load("event-logistics", "export const EVENT_LOGISTICS_POLICY_VERSION",
+    "EVENT_LOGISTICS_POLICY_VERSION, eventLogisticsCalendarInclude, planEventLogisticsApprovals, assessEventLogistics", { createHash });
+  const calendar = load("calendar-approval", "export async function queueShowCalendarApproval", "queueShowCalendarApproval", logistics);
+  const retry = require("../src/lib/aborted-serialization.ts");
+  const promotionModule = load("show-promotion.service", "const fingerprint", "ShowPromotionService", {
+    createHash, SHOW_PROMOTION_APPROVAL: "show_promotion_review"
+  });
+  const promotion = load("prepare-show-promotion", "export async function prepareShowPromotionIfReady",
+    "prepareShowPromotionIfReady", { ...retry, promotionModule });
+  return load("operations.service", "const dateFields", "OperationsService", {
+    ...dates, ...logistics, ...calendar,
+    ...retry, ...promotion,
+    ConflictException: class extends Error { getStatus() { return 409; } }
+  }).OperationsService;
+}
 
 const aborted = Object.assign(new Error("TransactionWriteConflict"), {
   name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" }
@@ -25,9 +67,9 @@ function setup(failures) {
       assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       // Every attempt reads the committed row; nothing from an aborted attempt survives.
-      const row = { ...existing };
+      const row = { ...(commits.at(-1)?.row ?? existing) };
       const tx = {
-        audits: [], approvals: [],
+        row, audits: [], approvals: [],
         // The driver's raw statement is where pg raises the conflict under Serializable.
         $executeRawUnsafe: async () => { if (failures.length) throw failures.shift(); },
         bandEvent: {
@@ -49,7 +91,65 @@ function setup(failures) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+}
+
+// Force an abort across the service boundary after a bandmate renames the show.
+// A replay would overwrite that edit or miss the title/start repeat check.
+// The readiness query tests below exercise the helper's own error handling.
+function promotionStep({ service, commits }, failures) {
+  const calls = [];
+  service.afterEventWrite = async (_artistId, eventId) => {
+    if (!calls.length) {
+      assert.equal(commits.length, 1);
+      assert.equal(commits[0].row.id, eventId);
+      commits[0].row.title = "Bandmate's title";
+    }
+    calls.push(eventId);
+    if (failures.length) throw failures.shift();
+  };
+  return calls;
+}
+
+function createSetup() {
+  const commits = [];
+  let attempts = 0;
+  let created = 0;
+  const client = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      attempts++;
+      const tx = {
+        audits: [],
+        bandEvent: {
+          findFirst: async ({ where, select }) => {
+            if (!select) return tx.row ?? commits.find(({ row }) => row.id === where.id)?.row;
+            const match = commits.find(({ row }) => row.title === where.title && +row.startsAt === +where.startsAt);
+            return match ? { id: match.row.id } : null;
+          },
+          create: async ({ data }) => {
+            created++;
+            tx.row = { ...existing, ...data, id: `show-${created + 1}` };
+            return tx.row;
+          }
+        }
+      };
+      const result = await work(tx);
+      commits.push(tx);
+      return result;
+    }
+  };
+  const service = new OperationsService({ client }, {
+    log: async (entry, tx) => tx.audits.push(entry)
+  }, {
+    createMany: async () => { throw new Error("a draft show queues no calendar approval"); }
+  });
+  const input = { type: "gig", status: "draft", title: "Test show", timezone: "America/Chicago", startsAt: "2040-06-10T18:00:00Z", endsAt: "2040-06-10T21:00:00Z" };
+  return {
+    service, client,
+    create: () => service.createEvent("band", input, "Owner", "op"),
+    attempts: () => attempts, commits, created: () => created
+  };
 }
 
 test("saving a show retries a proven pg serialization abort and saves it once", async () => {
@@ -130,4 +230,104 @@ test("a save that loses the race waits, then lands beside the winner", async () 
   assert.equal([left.title, right.title].sort().join("|"), "Left title|Right title");
   assert.deepEqual(commits.map((tx) => tx.audits.map((a) => a.action)), [["event.updated"], ["event.updated"]]);
   assert.deepEqual(commits.map((tx) => tx.approvals.length), [1, 1]);
+});
+
+test("a show change that went through is not saved again when promotion drafts hit a conflict", async () => {
+  const f = setup([]);
+  const promotion = promotionStep(f, [aborted]);
+  const saved = await f.patch();
+  assert.equal(f.commits.length, 1);
+  assert.equal(f.attempts(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-1", "event.updated"]]);
+  assert.deepEqual(f.commits[0].approvals.map((a) => [a.eventId, a.actionType]), [["show-1", "calendar_hold_batch"]]);
+  assert.equal(promotion.length, 2);
+  assert.equal(saved.title, "Test show renamed");
+  assert.equal(f.commits.at(-1).row.title, "Bandmate's title");
+});
+
+test("a show that was added is not added again when promotion drafts hit a conflict", async () => {
+  const f = createSetup();
+  const promotion = promotionStep(f, [aborted]);
+  const saved = await f.create();
+  assert.equal(f.commits.length, 1);
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.created(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => [a.aggregateId, a.action]), [["show-2", "event.created"]]);
+  assert.equal(promotion.length, 2);
+  assert.equal(saved.id, "show-2");
+});
+
+test("a committed show change is returned even if promotion conflicts on all three attempts", async () => {
+  const f = setup([]);
+  const promotion = promotionStep(f, Array(10).fill(aborted));
+  const save = f.patch();
+  await assert.doesNotReject(save, "the show change already committed");
+  const saved = await save;
+  assert.equal(f.commits.length, 1);
+  assert.equal(saved.id, "show-1");
+  assert.equal(saved.title, patch.title);
+  assert.equal(promotion.length, 3);
+  assert.equal(f.attempts(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => a.action), ["event.updated"]);
+  assert.deepEqual(f.commits[0].approvals.map((a) => a.actionType), ["calendar_hold_batch"]);
+});
+
+test("a newly added show is returned even if promotion conflicts on all three attempts", async () => {
+  const f = createSetup();
+  const promotion = promotionStep(f, Array(10).fill(aborted));
+  const save = f.create();
+  await assert.doesNotReject(save, "the new show already committed");
+  const saved = await save;
+  assert.equal(f.commits.length, 1);
+  assert.equal(saved.id, "show-2");
+  assert.equal(promotion.length, 3);
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.created(), 1);
+  assert.deepEqual(f.commits[0].audits.map((a) => a.action), ["event.created"]);
+});
+
+for (const operation of ["create", "patch"]) {
+  test(`${operation} retries a 40001 in the promotion readiness query without repeating the save`, async () => {
+    const f = operation === "create" ? createSetup() : setup([]);
+    const reads = [];
+    const reviews = [];
+    f.client.bandEvent = {
+      findFirst: async ({ where }) => {
+        reads.push({ where, commits: f.commits.length });
+        if (reads.length === 1) {
+          Object.assign(f.commits[0].row, { title: "Bandmate's title", status: "confirmed", locationName: "The Hall" });
+          throw aborted;
+        }
+        return f.commits[0].row;
+      }
+    };
+    // A bandmate may already have prepared the review when we read again.
+    f.client.approvalRequest = { findFirst: async ({ where }) => {
+      reviews.push(where);
+      return { id: "review" };
+    } };
+    const saved = await f[operation]();
+    const read = { where: { id: saved.id, artistId: "band" }, commits: 1 };
+    assert.deepEqual(reads, [read, read]);
+    assert.deepEqual(reviews, [{ artistId: "band", eventId: saved.id, actionType: "show_promotion_review" }]);
+    assert.equal(f.attempts(), 1);
+    assert.equal(f.commits.length, 1);
+    assert.equal(f.commits[0].row.title, "Bandmate's title");
+    assert.deepEqual(f.commits[0].audits.map((a) => a.action), [operation === "create" ? "event.created" : "event.updated"]);
+  });
+}
+
+test("promotion stops at three proven aborts and never retries an uncertain failure", async () => {
+  for (const [failure, attempts] of [
+    [aborted, 3], [{ code: "P2034" }, 3], [new Error("connection closed"), 1], [{ code: "P2002" }, 1]
+  ]) {
+    const f = setup([]);
+    let reads = 0;
+    f.client.bandEvent = { findFirst: async () => { reads++; throw failure; } };
+    const saved = await f.patch();
+    assert.equal(saved.title, patch.title);
+    assert.equal(reads, attempts);
+    assert.equal(f.commits.length, 1);
+    assert.equal(f.commits[0].audits.length, 1);
+  }
 });
