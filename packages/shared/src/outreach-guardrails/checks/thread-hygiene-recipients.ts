@@ -1,9 +1,11 @@
 import { detectAutomated } from "../../reply-signals";
 import { finding } from "../copy";
-import type { Check } from "../types";
+import { isPlaceholderRecipient, type Check } from "../types";
 
 export const replyRecipients: Check = ({ to, cc, bcc, replyTo, body, threadId, intent }, { reply }) => {
   const issues = [];
+  if (to.some(isPlaceholderRecipient))
+    issues.push(finding("placeholder_recipient", "This draft uses a placeholder address", "Reject this draft and add a valid venue email in Contacts."));
   const sender = reply?.from.trim().toLowerCase();
   if (to.length !== 1 || cc?.length || bcc?.length || (sender && to[0]?.trim().toLowerCase() !== sender) ||
       replyTo?.some(address => address.trim().toLowerCase() !== sender))

@@ -33,3 +33,14 @@ test("production sources cannot manufacture passing reports", () => {
     }
   }
 });
+
+test("an old outreach approval with the placeholder recipient cannot pass review or execution", async () => {
+  const guard = new guardrails.OutreachGuardrailService();
+  const row = { id: "old", artistId: "band", actionType: "outbound_email_batch",
+    payload: { proposedInCommand: true, drafts: ["buyer@hall.test", "booking@venue.mock"].map(to => ({
+      message: { to, subject: "Show inquiry", body: "Are you booking for June?" }
+    })) } };
+  const db = guardrailStore();
+  await assert.rejects(guard.enforce(db, row), error =>
+    error.getResponse().findings.some(f => f.code === "placeholder_recipient" && f.severity === "block"));
+});

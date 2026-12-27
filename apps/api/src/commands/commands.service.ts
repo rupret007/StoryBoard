@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
+import { z } from "zod";
 import {
   enqueueResearchRefreshPayloadSchema,
+  isPlaceholderRecipient,
   researchBookingIntelPayloadSchema
 } from "@storyboard/shared";
 import { ApprovalStatus } from "../generated/prisma/enums";
@@ -17,7 +19,7 @@ import type {
   StructuredCommandIntent
 } from "./execute-command.schema";
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const contactEmail = z.email().refine((email) => !isPlaceholderRecipient(email));
 
 function norm(s: string) {
   return s.trim().toLowerCase();
@@ -256,7 +258,7 @@ export class CommandsService {
         .map((contact) => contact.email?.trim())
         .find(
           (email): email is string =>
-            typeof email === "string" && emailPattern.test(email)
+            contactEmail.safeParse(email).success
         );
       if (!to) {
         skippedVenues.push({ venueId: v.id, name: v.name });

@@ -338,3 +338,12 @@ test("venue outreach makes no approval request for a band without venues", async
   assert.match(withNothing.result.note, /no venues/i);
   assert.deepEqual(shared.presentCommandResult(withNothing).records, []);
 });
+
+test("venue outreach skips a saved placeholder and malformed addresses before choosing a contact", async () => {
+  const { service, approvalsCreated } = makeOutreachService(
+    [{ id: "hall", name: "Example Hall" }],
+    [" Booking@Venue.Mock ", "booking@hall..test", " buyer@hall.test "].map(email => ({ venueId: "hall", email }))
+  );
+  await service.execute("artist-a", { text: "Draft venue emails" }, "operator@test.invalid");
+  assert.deepEqual(approvalsCreated[0].payload.drafts.map(d => d.message.to), ["buyer@hall.test"]);
+});
