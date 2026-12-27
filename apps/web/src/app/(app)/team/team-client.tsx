@@ -69,6 +69,12 @@ function freeRoleChangeAdvice(planTier: "FREE" | "PRO" | null | undefined, from:
   return `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again as ${productRole(to)}.`;
 }
 
+/** Same warning for the role panel, before a specific new role is tapped. */
+function freeRolePanelAdvice(planTier: "FREE" | "PRO" | null | undefined, currentRole: string, email: string) {
+  if (planTier !== "FREE" || !ROLES.some((role) => teamRoleChangeNeedsPro(currentRole, role))) return null;
+  return `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`;
+}
+
 function rolePolicy(role: string) {
   return TEAM_ROLE_POLICY[role as keyof typeof TEAM_ROLE_POLICY] ?? TEAM_ROLE_POLICY.viewer;
 }
@@ -487,11 +493,11 @@ export function TeamClient({
                         <p>{policy.settings}</p>
                         {m.operatorId !== currentOperatorId ? (
                           <div className="space-y-2 pt-1">
-                            {ROLES.filter((role) => role !== m.role).map((role) => freeRoleChangeAdvice(planTier, m.role, role, m.operator.email)).filter(Boolean).map((advice, index) => (
-                              <p key={index} role="note" className="text-sm text-[var(--text-primary)]">
-                                {advice}
+                            {freeRolePanelAdvice(planTier, m.role, m.operator.email) ? (
+                              <p role="note" className="text-sm text-[var(--text-primary)]">
+                                {freeRolePanelAdvice(planTier, m.role, m.operator.email)}
                               </p>
-                            ))}
+                            ) : null}
                             <div className="flex flex-wrap gap-2">
                             {ROLES.filter((role) => role !== m.role).map((role) => (
                               <button
