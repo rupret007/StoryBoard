@@ -160,3 +160,38 @@ test("a non-owner still cannot open Team role controls", () => {
   const tree = elements(component.render({ ...ownerProps, isOwner: false }));
   assert.equal(tree.some((node) => String(node.props?.["aria-label"] ?? "").startsWith("Role for ")), false);
 });
+
+test("Free Admin sees the reinvite route before a promotion and can still lower a role", async () => {
+  const { default: TeamPage } = loadWebModule("../src/app/(app)/team/page.tsx", {
+    imports: {
+      "@/app/(app)/team/team-client": { TeamClient: "team" },
+      "@storyboard/ui": {},
+      "@/lib/api-server": {
+        async serverApiFetch(path, options) {
+          if (path === "/auth/me") return {
+            operator: members[0].operator,
+            currentArtistId: "band-a",
+            memberships: [{ artistId: "band-a", artistName: "Night Shift", role: "owner" }]
+          };
+          assert.equal(options.artistId, "band-a");
+          if (path === "/plan") return { artistId: "band-a", tier: "FREE", features: [] };
+          if (path.startsWith("/memberships?")) return members;
+          return [];
+        }
+      }
+    }
+  });
+  const { props } = await TeamPage();
+  const component = loadTeam();
+  const render = () => elements(component.render(props));
+  const button = (name) => render().find((node) => node.props?.["aria-label"] === name);
+  button("Role for bandmate@example.test").props.onClick();
+  assert.match(text(render()), /higher role requires BandDuder Pro.*On Free, remove them and invite them again with the right role/i);
+  assert.equal(button("Change bandmate@example.test to Manager"), undefined);
+  assert.equal(button("Change bandmate@example.test to Admin"), undefined);
+  assert.equal(button("Remove bandmate@example.test").props.disabled, false);
+  button("Role for manager@example.test").props.onClick();
+  assert.equal(button("Change manager@example.test to Admin"), undefined);
+  button("Change manager@example.test to Bandmate").props.onClick();
+  assert.ok(button("Confirm role change"));
+});
