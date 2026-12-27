@@ -4,8 +4,11 @@
 // against the copy, then drop the throwaway database and role again.
 // It never connects to the database the dump came from. See docs/backup-restore.md.
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
+import { setImmediate as yieldToSignals } from "node:timers/promises";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,7 +112,7 @@ export function parseArguments(argv) {
 }
 
 function run(command, args, { input, env, timeout } = {}) {
-  const result = spawnSync(command, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, input, env: env ?? process.env, timeout });
+  const result = spawnSync(command, args, { detached: true, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, input, env: env ?? process.env, timeout });
   if (result.error || result.status !== 0) {
     // Child output can carry row data, connection strings or passwords; keep it out of the receipt.
     throw new Error(`${command} ${args[0] ?? ""} failed (${result.error?.code ?? `exit ${result.status}`}). Inspect it locally; output is suppressed.`);
@@ -130,11 +133,11 @@ function freePort() {
   });
 }
 
-async function waitForPort(port, timeoutMs) {
+async function waitForPort(port, timeoutMs, signal) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const open = await new Promise((done) => { const socket = connect(port, "127.0.0.1"); socket.once("connect", () => { socket.end(); done(true); }); socket.once("error", () => done(false)); });
-    if (open) return;
+    signal.throwIfAborted();
+    if (await portInUse(port)) return;
     await new Promise((done) => setTimeout(done, 250));
   }
   throw new Error("Throwaway Redis did not accept connections in time.");
@@ -198,20 +201,24 @@ export function healthSummary(body) {
   return { name: body.name, status: body.status };
 }
 
-export async function waitForHealth(port, child, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error("API exited before answering /health; inspect its log locally.");
-    let response = null;
-    try { response = await fetch(`http://127.0.0.1:${port}/health`); } catch { /* not listening yet */ }
+async function probeApi(port, child, endpoint, timeoutMs, signal) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  while (!stop.aborted) {
+    if (child.exitCode !== null || child.signalCode) throw new Error(`API exited before answering /${endpoint}.`);
+    const response = await fetch(`http://127.0.0.1:${port}/${endpoint}`, { signal: stop, redirect: "error" }).catch(() => null);
     if (response?.ok) {
-      // A server that already held this port would answer the same URL; only the drill's own child counts.
       if (!portBelongsTo(port, child.pid)) throw new Error("Another process is answering on the API port; refusing to count it as the drill's app.");
-      return healthSummary(await response.json().catch(() => null));
+      return response.json().catch(() => null);
     }
-    await new Promise((done) => setTimeout(done, 500));
+    await new Promise((done) => setTimeout(done, 250));
   }
-  throw new Error("API did not answer /health in time.");
+  signal?.throwIfAborted();
+  throw new Error(`API did not answer /${endpoint} in time.`);
+}
+
+export async function waitForHealth(port, child, timeoutMs, signal) {
+  return healthSummary(await probeApi(port, child, "health", timeoutMs, signal));
 }
 
 // Redis 7 accepts a SHA-256 password verifier in its ACL. Only the API needs
@@ -244,7 +251,7 @@ export function removeThrowawayContainer(name, runner = spawnSync, partial = fal
   return { ok: true };
 }
 
-// The drill never writes over anything: a receipt or API log pointed at a dump,
+// The drill never writes over anything: a receipt pointed at a dump,
 // or at a hard link or symlink to one, would replace the backup.
 export function assertFreshPath(path, what) {
   let parent;
@@ -258,6 +265,18 @@ export function assertFreshPath(path, what) {
 }
 
 export async function runDrill(options, { log = console.log } = {}) {
+  const controller = new AbortController();
+  const interrupt = (name) => controller.abort(new Error(`Drill interrupted by ${name}.`));
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  for (const name of signals) process.on(name, interrupt);
+  try {
+    return await drill(options, log, controller.signal);
+  } finally {
+    for (const name of signals) process.off(name, interrupt);
+  }
+}
+
+async function drill(options, log, signal) {
   const adminPrefix = options["--admin"] ?? "sudo -u postgres";
   // Before any tool runs or any database is created: nothing may be written over.
   assertFreshPath(options["--receipt"], "receipt");
@@ -266,7 +285,11 @@ export async function runDrill(options, { log = console.log } = {}) {
   const step = async (name, action) => {
     const at = Date.now();
     try {
+      // Let synchronous creation finish and record ownership before handling a signal.
+      await yieldToSignals();
+      signal.throwIfAborted();
       const detail = await action();
+      signal.throwIfAborted();
       steps.push({ step: name, seconds: Math.round((Date.now() - at) / 100) / 10, ok: true, ...detail });
       log(`ok   ${name} (${steps.at(-1).seconds}s)`);
     } catch (error) {
@@ -286,9 +309,7 @@ export async function runDrill(options, { log = console.log } = {}) {
   // The throwaway credential lives in the child environment only, never in argv.
   const targetEnv = { ...process.env, PGHOST: "127.0.0.1", PGPORT: "5432", PGUSER: role, PGPASSWORD: password };
   const databaseUrl = `postgresql://${role}:${password}@127.0.0.1:5432/${target}`;
-  const appLog = resolve(dirname(options["--receipt"]), `${target}.api.log`);
-  assertFreshPath(appLog, "API log");
-  let databaseCreated = false, roleCreated = false, redisAttempted = false, redisStarted = false, app = null, logFd;
+  let databaseCreated = false, roleCreated = false, redisAttempted = false, redisStarted = false, app = null, sandbox;
 
   try {
     await step("verify newest dump checksum", () => {
@@ -300,7 +321,7 @@ export async function runDrill(options, { log = console.log } = {}) {
 
     await step("create throwaway role and database", () => {
       const existing = admin(adminPrefix, ["psql", "-X", "-At", "-c", `SELECT count(*) FROM pg_database WHERE datname = '${target}'`]).trim();
-      if (existing !== "0") throw new Error("Target database already exists; choose a new throwaway name.");
+      if (existing !== "0") throw new Error("Target database already exists. Check for a previous unfinished drill before retrying.");
       admin(adminPrefix, ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: `CREATE ROLE "${role}" LOGIN PASSWORD '${password}';\n` });
       roleCreated = true;
       admin(adminPrefix, ["createdb", "--owner", role, target]);
@@ -344,27 +365,41 @@ export async function runDrill(options, { log = console.log } = {}) {
         redisAttempted = true;
         run("docker", redisRunArgs(redisName, redisPort, redisPassword));
         redisStarted = true;
-        await waitForPort(redisPort, 30_000);
+        await waitForPort(redisPort, 30_000, signal);
         if (await portInUse(port)) throw new Error("The API port is already in use by another process; pass a free --api-port.");
-        logFd = openSync(appLog, "wx", 0o600);
-        app = spawn("node", ["dist/main.js"], {
-          cwd: join(repositoryRoot, "apps/api"),
-          stdio: ["ignore", logFd, logFd],
+        // Nest loads .env and ../../.env relative to cwd. Keep both inside
+        // a new empty directory, even if this checkout has live credentials.
+        sandbox = mkdtempSync(join(tmpdir(), "storyboard-drill-"));
+        const cwd = join(sandbox, "apps/api");
+        mkdirSync(cwd, { recursive: true });
+        app = spawn("node", [join(repositoryRoot, "apps/api/dist/main.js")], {
+          cwd, stdio: "ignore",
           env: {
             PATH: process.env.PATH, NODE_ENV: "development", API_PORT: port, API_LISTEN_HOST: "127.0.0.1",
+            ENABLE_QUEUE_WORKER: "false", BOOKING_AGENT_SCHEDULER_ENABLED: "false",
             WEB_URL: "http://localhost:3000", API_URL: `http://127.0.0.1:${port}`,
             DATABASE_URL: databaseUrl, REDIS_URL: `redis://:${redisPassword}@127.0.0.1:${redisPort}`,
             SESSION_SECRET: randomBytes(24).toString("hex")
           }
         });
-        const health = await waitForHealth(port, app, 90_000);
-        return { health };
+        await once(app, "spawn").catch(() => { throw new Error("API failed to start."); });
+        const health = await waitForHealth(port, app, 90_000, signal);
+        const ready = await probeApi(port, app, "ready", 15_000, signal);
+        if (ready?.name !== health.name || ready.status !== "ready" || ready.database !== true ||
+            ready.redis !== true || ready.workerEnabled !== false || ready.workerRunning !== false) {
+          throw new Error("API did not confirm database and Redis readiness with workers disabled.");
+        }
+        return { health, ready: true };
       });
     }
   } finally {
-    // Always remove what the drill created, whatever happened above.
-    if (app) { app.kill("SIGTERM"); await new Promise((done) => setTimeout(done, 1500)); if (app.exitCode === null) app.kill("SIGKILL"); }
-    if (logFd !== undefined) closeSync(logFd);
+    if (app?.pid && app.exitCode === null && !app.signalCode) {
+      const exited = once(app, "exit");
+      app.kill("SIGTERM");
+      const force = setTimeout(() => app.kill("SIGKILL"), 1500);
+      await exited;
+      clearTimeout(force);
+    }
     const cleanup = [];
     if (redisAttempted) {
       const removed = removeThrowawayContainer(redisName, spawnSync, !redisStarted);
@@ -381,13 +416,17 @@ export async function runDrill(options, { log = console.log } = {}) {
       cleanup.push({ step: "drop throwaway role", ok: dropped.status === 0, error: dropped.status === 0 ? undefined : "DROP ROLE failed; inspect locally." });
       if (dropped.status === 0) roleCreated = false;
     }
-    for (const entry of cleanup) steps.push(entry);
+    if (sandbox) rmSync(sandbox, { recursive: true, force: true });
+    for (const entry of cleanup) {
+      steps.push(entry);
+      log(`${entry.ok ? "ok  " : "FAIL"} ${entry.step}`);
+    }
     if (databaseCreated || roleCreated || redisAttempted) {
       throw new Error("Throwaway database, role or Redis could not be removed; remove it by hand before retrying.");
     }
   }
 
-  if (logFd !== undefined && existsSync(appLog)) unlinkSync(appLog);
+  signal.throwIfAborted();
   const receipt = {
     format: "storyboard_restore_drill_v1",
     finishedAt: new Date().toISOString(),

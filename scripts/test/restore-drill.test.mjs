@@ -271,3 +271,75 @@ test("the drill accepts an allocated Redis port and refuses malformed or shared 
   }
   assert.throws(() => parseArguments(["--backups", "/b", "--target", "t", "--receipt", "/r", "--api-port", "4404@elsewhere"]), /port/);
 });
+
+async function appFixture(t, script) {
+  const fixture = drillFixture(t);
+  const { dir, args, env, stub } = fixture;
+  const redis = createServer();
+  await new Promise((done, fail) => {
+    redis.once("error", fail);
+    redis.listen(4405, "127.0.0.1", done);
+  });
+  t.after(() => redis.close());
+  args.push("--redis-port", "4405");
+  env.TMPDIR = dir;
+  env.PROVIDER_TOKEN = "synthetic";
+  stub("docker", 'echo "$1" >> "$DIR/actions"');
+  if (script) {
+    const main = join(dir, "app.cjs");
+    writeFileSync(main, `setTimeout(() => process.exit(2), 5000).unref();\n${script}`);
+    stub("node", `exec "${process.execPath}" "${main}"`);
+  }
+  const child = spawn(process.execPath, args, { env, timeout: 8000, killSignal: "SIGKILL" });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output += data; });
+  const [status, signal] = await once(child, "close");
+  assert.equal(signal, null);
+  assert.match(readFileSync(join(dir, "actions"), "utf8"), /rm\nps\ndropdb\npsql\n$/);
+  return { dir, status, output };
+}
+
+test("a missing API executable fails inside cleanup", async (t) => {
+  const { status, output } = await appFixture(t);
+  assert.equal(status, 1);
+  assert.match(output, /API.*start/);
+});
+
+for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+  test(`${signal} during a stalled health request stops the API and cleans up`, async (t) => {
+    const { dir, status, output } = await appFixture(t, `
+      process.on("SIGTERM", () => { require("fs").writeFileSync(__dirname + "/stopped", "yes"); process.exit(0); });
+      require("http").createServer(() => process.kill(process.ppid, "${signal}")).listen(4404, "127.0.0.1");`);
+    assert.equal(status, 1);
+    assert.match(output, new RegExp(signal));
+    assert.ok(existsSync(join(dir, "stopped")));
+    assert.equal(existsSync(join(dir, "receipt.json")), false);
+  });
+}
+
+test("the API starts outside dotenv paths with workers off and proves both dependencies are ready", async (t) => {
+  const { dir, status } = await appFixture(t, `
+    const e = process.env;
+    const isolated = process.cwd().startsWith(__dirname + "/") && !e.PROVIDER_TOKEN &&
+      e.API_LISTEN_HOST === "127.0.0.1" && e.ENABLE_QUEUE_WORKER === "false" &&
+      e.BOOKING_AGENT_SCHEDULER_ENABLED === "false" && new URL(e.REDIS_URL).password.length > 30 &&
+      new URL(e.DATABASE_URL).pathname === "/storyboard_restore_test_fixture";
+    require("http").createServer((req, res) => {
+      require("fs").appendFileSync(__dirname + "/probes", req.url + "\\n");
+      const ready = { status: "ready", database: isolated, redis: true, workerEnabled: false, workerRunning: false };
+      res.end(JSON.stringify({ name: "storyboard-api", private: "do-not-record", ...(req.url === "/ready" ? ready : {status:"ok"}) }));
+    }).listen(Number(e.API_PORT), e.API_LISTEN_HOST);`);
+  assert.equal(status, 0);
+  assert.match(readFileSync(join(dir, "probes"), "utf8"), /\/health\n\/ready/);
+  assert.doesNotMatch(readFileSync(join(dir, "receipt.json"), "utf8"), /do-not-record/);
+});
+
+test("a healthy API with no database connection cannot pass the drill", async (t) => {
+  const { dir, status } = await appFixture(t, `
+    require("http").createServer((req,res) => res.end(JSON.stringify({
+      name: "storyboard-api", status: req.url === "/health" ? "ok" : "ready",
+      database: false, redis: true, workerEnabled: false, workerRunning: false
+    }))).listen(4404, "127.0.0.1");`);
+  assert.equal(status, 1);
+  assert.equal(existsSync(join(dir, "receipt.json")), false);
+});
