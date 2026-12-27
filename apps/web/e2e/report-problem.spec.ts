@@ -34,6 +34,7 @@ for (const [name, url, route] of [
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
     await dialog.getByRole("button", { name: "Close" }).tap();
     await expect(dialog).toBeHidden();
+    if (name !== "stage") await expect(open).toBeFocused();
     expect(requests).toEqual([]);
   });
 }

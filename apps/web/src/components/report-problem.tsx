@@ -11,6 +11,7 @@ import { buildReportProblemText, reportProblemMailto } from "@/lib/report-proble
  */
 export function ReportProblem({ version }: { version: string }) {
   const pathname = usePathname();
+  const openerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
@@ -18,6 +19,13 @@ export function ReportProblem({ version }: { version: string }) {
   const [status, setStatus] = useState("");
   const text = buildReportProblemText({ pathname, version });
   const mailto = reportProblemMailto(text);
+
+  function closeReport() {
+    dialogRef.current?.close();
+    // close() restores focus before the queued close event. Free Space for the stage pedal immediately.
+    const opener = openerRef.current;
+    if (opener?.closest("[data-stage-view]")) opener.blur();
+  }
 
   async function copy() {
     try {
@@ -32,6 +40,7 @@ export function ReportProblem({ version }: { version: string }) {
   return (
     <>
       <button
+        ref={openerRef}
         type="button"
         className="inline-flex min-h-11 items-center text-sm text-[var(--text-secondary)] underline underline-offset-4 hover:text-[var(--text-primary)]"
         onClick={() => {
@@ -44,6 +53,10 @@ export function ReportProblem({ version }: { version: string }) {
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
+        onCancel={(event) => {
+          event.preventDefault();
+          closeReport();
+        }}
         onClose={() => setStatus("")}
         className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-1)] p-4 text-[var(--text-primary)] backdrop:bg-black/60"
       >
@@ -63,7 +76,7 @@ export function ReportProblem({ version }: { version: string }) {
               No support address is published yet, so copy the text and send it to whoever runs this app.
             </p>
           )}
-          <button type="button" className="sb-btn-secondary" onClick={() => dialogRef.current?.close()}>Close</button>
+          <button type="button" className="sb-btn-secondary" onClick={closeReport}>Close</button>
         </div>
       </dialog>
     </>

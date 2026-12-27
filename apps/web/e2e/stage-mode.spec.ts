@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
+test.use({ hasTouch: true });
+
 test("plays a saved set on a phone and restores the stage position after reload", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api}/auth/dev/login`);
@@ -49,12 +51,21 @@ test("plays a saved set on a phone and restores the stage position after reload"
   const stageLyrics = page.getByText("Example opening verse", { exact: false });
   await expect(stageLyrics).toBeVisible();
   await expect(stageLyrics).toHaveCSS("white-space", "pre-wrap");
-  await page.getByRole("button", { name: "Report a problem" }).click();
+  const openReport = page.getByRole("button", { name: "Report a problem" });
   const report = page.getByRole("dialog", { name: "Report a problem" });
-  await expect(report.getByLabel("Ready text")).toHaveValue(/Page: \/setlists\/\[id\]\/stage\n/);
-  await report.getByRole("button", { name: "Copy text" }).press("ArrowRight");
-  await page.keyboard.press("Escape");
-  await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
+  for (const dismiss of ["Escape", "Close"]) {
+    await openReport.tap();
+    await expect(report.getByLabel("Ready text")).toHaveValue(/Page: \/setlists\/\[id\]\/stage\n/);
+    await report.getByRole("button", { name: "Copy text" }).press("ArrowRight");
+    await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
+    if (dismiss === "Escape") await page.keyboard.press("Escape");
+    else await report.getByRole("button", { name: "Close" }).tap();
+    await page.keyboard.press("Space");
+    await expect(report).toBeHidden();
+    await expect(page.getByText("2 / 3", { exact: true })).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
+  }
   await page.getByRole("button", { name: "Increase text size" }).click();
   await expect(stageLyrics).toHaveCSS("font-size", "30px");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
