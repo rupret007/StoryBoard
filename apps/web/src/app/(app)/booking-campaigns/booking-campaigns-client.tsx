@@ -13,8 +13,9 @@ import { captureBandEvent } from "@/lib/observability/band-events";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import {
   bookingTemplateVariables, campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite,
-  bandDayLabel, describeTaskDueDate, operatorActionErrorMessage, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
+  showPromotionHref, bandDayLabel, describeTaskDueDate, operatorActionErrorMessage, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
 } from "@storyboard/shared";
+import { ConfirmPitchForm } from "./confirm-pitch-form";
 import { PitchTemplates } from "./pitch-templates";
 import type {
   BookingCampaign,
@@ -540,8 +541,32 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
     : manualAt && recipient.status === "drafted" ? "Manual send reported"
     : recipientStatusLabels[recipient.status] ?? "Status unavailable";
   const headingId = `campaign-recipient-${recipient.id}`;
+  const [confirming, setConfirming] = useState(false);
+  const [savedEventId, setSavedEventId] = useState<string | null>(null);
+  const eventId = savedEventId ?? (recipient.status === "booked" ? recipient.opportunity?.event?.id : null);
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex flex-wrap items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{label}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p>{recipient.contact?.email ? <p className="mt-1 text-xs text-[var(--text-muted)]">Check this saved email before using it.</p> : null}{recipient.status === "booked" ? <p className="mt-1 text-xs text-[var(--text-muted)]">Recorded as booked. Confirm the show in Band Operations before promoting it.</p> : null}</div><div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+  const showForm = confirming && canSetOutcome && !eventId;
+  const venuePitch = recipient.prospect.kind === "venue" || recipient.prospect.venueId || recipient.opportunity?.venueId;
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3">
+    <div className="min-w-0 wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-2">
+        <p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p>
+        {!showForm && <Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>
+          {eventId ? "Show confirmed" : label}
+        </Badge>}
+      </div>
+      {!showForm && !eventId && <>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p>
+        {recipient.contact?.email ? <p className="mt-1 text-xs text-[var(--text-muted)]">Check this saved email before using it.</p> : null}
+      </>}
+      {recipient.status === "booked" && !eventId ? <p className="mt-1 text-xs text-[var(--text-muted)]">Recorded as booked. Confirm the show in Band Operations before promoting it.</p> : null}
+    </div>
+    {eventId ? <a className="sb-btn-secondary min-h-11" href={showPromotionHref(eventId)}>Review promotion drafts</a>
+      : showForm ? (
+        <ConfirmPitchForm artistId={artistId} campaignId={campaign.id} recipient={recipient}
+          onCancel={() => setConfirming(false)}
+          onSaved={(id) => { setSavedEventId(id); setConfirming(false); router.refresh(); }} />
+      ) : <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
     {recipient.status === "sent" && recipient.sendEvidence !== "verified" && (
       <p className="text-sm text-[var(--text-secondary)]">
         {recipient.sendEvidence === "simulation" ? "This was a simulation. No email went out from this test."
@@ -566,7 +591,16 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
         </div>
       : <button type="button" aria-label={`Record manual send for ${recipient.prospect.name}`} className="sb-btn-secondary max-w-full" onClick={() => setConfirmManual(true)}>Record manual send</button>)}
     {manualError && <p role="alert" className="text-sm text-[var(--danger)]">{manualError}</p>}
-    {canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 min-w-0 max-w-full px-1! py-2 text-xs!" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {bandDayLabel(recipient.followUpDueAt.slice(0, 10))}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
+    {canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 min-w-0 max-w-full px-1! py-2 text-xs!" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {bandDayLabel(recipient.followUpDueAt.slice(0, 10))}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button>
+      {venuePitch ? (
+        <button type="button" className="sb-btn-secondary min-h-11 text-xs" disabled={busy === `recipient-${recipient.id}`}
+          aria-label={`${recipient.prospect.name} said yes`} onClick={() => setConfirming(true)}>Said yes</button>
+      ) : (
+        <button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs"
+          disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button>
+      )}
+    </> : null}</div>}
+  </article>;
 }
 
 function BookingPitchFactsForm({

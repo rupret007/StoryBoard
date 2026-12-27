@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards
 } from "@nestjs/common";
+import { dateTimeLocalToIso } from "@storyboard/shared";
 import { z } from "zod";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -159,6 +160,26 @@ export class BookingOpportunitiesController {
       this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "stage" });
     }
     return updated;
+  }
+
+  @Post("booking-campaigns/:campaignId/recipients/:recipientId/confirm-show")
+  async confirmPitch(
+    @Param("campaignId") campaignId: string, @Param("recipientId") recipientId: string,
+    @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = z.object({
+      localStart: z.string().trim().min(1), timezone: z.string().trim().min(1).max(100),
+      acknowledgeConflicts: z.boolean().optional()
+    }).strict().safeParse(body);
+    if (!parsed.success) throw new BadRequestException("Enter the show date and time and the venue’s time zone.");
+    const { localStart, timezone, acknowledgeConflicts } = parsed.data;
+    const start = dateTimeLocalToIso(localStart, timezone);
+    if (!start.ok) throw new BadRequestException(start.message);
+    return this.booking.confirmPitch(artistId, campaignId, recipientId,
+      { date: start.value, timezone, acknowledgeConflicts }, { actorLabel: operator.email, actorOperatorId: operator.id });
   }
 
   @Post("booking/opportunities/:id/booked")
