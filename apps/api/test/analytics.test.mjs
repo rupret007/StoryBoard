@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { bandProgressFixture } from "./helpers/band-progress.mjs";
 
 const require = createRequire(import.meta.url);
 const { AnalyticsService } = require("../dist/observability/analytics.service.js");
@@ -193,22 +194,12 @@ const membership = { resolveArtistId: async () => REAL };
 const roles = { assertCanMutateWorkflow: async () => {}, assertOwner: async () => {}, assertMinRole: async () => {}, getRole: async () => "owner" };
 
 test("band progress records each successful step once across members, with no names, contacts or copy", async () => {
-  const { sent, factory } = mockClient();
-  const prisma = prismaStub();
-  const claims = new Set();
-  prisma.client.bandProgressEvent = {
-    async createMany({ data, skipDuplicates }) {
-      const key = JSON.stringify([data.artistId, data.event]);
-      if (skipDuplicates && claims.has(key)) return { count: 0 };
-      claims.add(key);
-      return { count: 1 };
-    }
-  };
+  const { sent, newAnalytics } = bandProgressFixture();
   const saved = async (artistId, input) => ({ artistId, ...input, caption: "Come see the Midnight Pines!" });
   const expected = [];
   for (const actor of [operator, { id: ROW, name: "Sam", email: "sam@example.org" }]) {
     // A fresh API instance must see the same band's previous milestones.
-    const analytics = new AnalyticsService(config({ POSTHOG_KEY: "test" }), prisma, factory);
+    const analytics = newAnalytics();
     const manager = new ManagerController({ completeIntake: saved }, membership, roles, analytics);
     const social = new SocialController({ createDrop: saved }, {}, membership, roles, {}, analytics);
     const plans = new SocialWeeklyPlanController(membership, roles, { draftPlan: saved }, analytics);
