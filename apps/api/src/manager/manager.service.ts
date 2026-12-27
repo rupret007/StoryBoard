@@ -3,7 +3,7 @@ import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { assertDistinctAccountLinks, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
+import { assertDistinctAccountLinks, requireAccountLinkOwner, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
 import OpenAI from "openai";
 import type { ResponseFunctionToolCall, ResponseInputItem } from "openai/resources/responses/responses";
 import { z } from "zod";
@@ -16,7 +16,7 @@ import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
 import { loadUnsettledShows } from "../booking/unsettled-shows";
-import { isAbortedSerialization } from "../lib/aborted-serialization";
+import { isAbortedSerialization, isUniqueConstraintViolation } from "../lib/aborted-serialization";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -1030,7 +1030,11 @@ export class ManagerService {
         }, { isolationLevel: "Serializable" });
         break;
       } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
+        // Two members finishing setup at once: one transaction inserts the plan rows,
+        // the other loses the unique index on (artistId, sourceKey). Like a serialization
+        // abort, that rolls the whole transaction back, so the replay finds the committed
+        // rows and saves nothing twice.
+        if (!isAbortedSerialization(error) && !isUniqueConstraintViolation(error)) throw error;
         if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
       }
@@ -1152,7 +1156,41 @@ export class ManagerService {
     return row;
   }
 
+  private readonly intakeRuns = new Map<string, {
+    pending: Map<string, Promise<unknown>>;
+    tail: Promise<unknown>;
+  }>();
+
   async completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
+    // Authorize every caller, even when another operator is already saving this lineup.
+    // The queued save still validates the links against the roster at write time.
+    if (input.members.some((member) => member.linkedOperatorId !== undefined)) {
+      await requireAccountLinkOwner(this.prisma.client, artistId, actorOperatorId);
+    }
+
+    const key = JSON.stringify(input);
+    let queue = this.intakeRuns.get(artistId);
+    if (!queue) {
+      queue = { pending: new Map(), tail: Promise.resolve() };
+      this.intakeRuns.set(artistId, queue);
+    }
+    // A repeat can match any outstanding save, even after a different one queued.
+    const pending = queue.pending.get(key);
+    if (pending) return pending;
+
+    const save = () => this.runIntake(artistId, input, actorLabel, actorOperatorId);
+    const run = queue.tail.then(save, save);
+    queue.tail = run;
+    queue.pending.set(key, run);
+    try {
+      return await run;
+    } finally {
+      queue.pending.delete(key);
+      if (!queue.pending.size) this.intakeRuns.delete(artistId);
+    }
+  }
+
+  private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
     for (const member of input.members) await validateMemberAccountLink(this.prisma.client, artistId, actorOperatorId, member.linkedOperatorId);
     await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, true);

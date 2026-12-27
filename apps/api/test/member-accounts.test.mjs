@@ -148,3 +148,39 @@ test("intake rejects one account linked to two performers before writing any per
   );
   assert.deepEqual(writes, []);
 });
+
+function intakeFixture() {
+  const { manager, state } = fixture();
+  const saves = [];
+  manager.putProfile = async (_band, profile) => { saves.push(profile.homeCity); };
+  manager.ensurePlan = async () => {};
+  manager.generateBrief = async (_band, _cadence, _label, actor) => ({ actor });
+  const complete = (actor, member, homeCity = "Chicago") => manager.completeIntake(
+    "band-a", { profile: { homeCity }, members: [member] }, `${actor}@test`, actor
+  );
+  return { complete, saves, state };
+}
+
+for (const order of [["owner", "player"], ["player", "owner"]]) {
+  test(`overlapping account-link intake checks each caller when ${order[0]} submits first`, async () => {
+    const { complete, state } = intakeFixture();
+    const member = { name: "Drummer", linkedOperatorId: "player" };
+    const results = await Promise.allSettled(order.map((actor) => complete(actor, member)));
+    assert.deepEqual(results[order.indexOf("owner")], { status: "fulfilled", value: { actor: "owner" } });
+    const denied = results[order.indexOf("player")];
+    assert.equal(denied.status, "rejected");
+    assert.equal(denied.reason.getStatus(), 403);
+    assert.deepEqual(state().audits.map((entry) => entry.actorOperatorId), ["owner"]);
+  });
+}
+
+test("overlapping intake A, B, A saves each lineup once in order", async () => {
+  const { complete, saves, state } = intakeFixture();
+  await Promise.all([
+    complete("owner", { name: "Alex" }),
+    complete("player", { name: "Morgan" }, "Madison"),
+    complete("player", { name: "Alex" })
+  ]);
+  assert.deepEqual(saves, ["Chicago", "Madison"]);
+  assert.deepEqual(state().members.slice(2).map((member) => member.name), ["Alex", "Morgan"]);
+});
