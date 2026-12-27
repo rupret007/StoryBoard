@@ -91,10 +91,12 @@ closed enums or booleans. The catalog is
 | `hold_released` | `reason`, `status` | web |
 
 Setup finishes when Manager intake succeeds. A saved social drop counts as a
-social draft. A saved weekly plan counts as a campaign plan. Saving a show
+social draft, and so do the drafts of Promote this show, also when BandDuder
+prepares them as a show is confirmed. A saved weekly plan with at least one
+item counts as a campaign plan; an empty week does not. Saving a show
 campaign draft counts for both, previews count for neither. Booking drafts
-include short-notice campaigns and campaigns the Booking Agent saves for
-approval. Group these milestones by `band_id` across members. The existing web
+include short-notice campaigns, campaigns the Booking Agent saves for approval
+and venue emails Duder drafts when asked. Group these milestones by `band_id` across members. The existing web
 draft events still count every creation.
 
 The API claims each milestone in `BandProgressEvent` before capture. The

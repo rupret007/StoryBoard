@@ -14,6 +14,7 @@ import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBind
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
 import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -368,13 +369,19 @@ export class ApprovalsService {
     @Optional()
     @Inject(SOCIAL_SERVICE)
     private readonly social?: SocialPublisherPort,
-    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService()
+    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService(),
+    @Optional() private readonly analytics?: AnalyticsService
   ) {
     this.execution = new ApprovalExecutionService(prisma, (artistId, id) => this.get(artistId, id),
       (snapshot, label, options) => this.runExecution(snapshot, label, options));
     this.decisions = new ApprovalDecisionService(prisma, this.execution,
       (tx, row, actor, input) => this.applyDecision(tx, row, actor, input),
       row => this.notifyDecision(row));
+  }
+
+  /** Counts a band's first draft that was saved with its approval. Call it after the save has committed. */
+  recordFirstDraft(artistId: string, event: "first_social_draft" | "first_booking_draft", operatorId?: string | null) {
+    this.analytics?.captureFor({ id: operatorId ?? artistId, devBypass: currentRequestIsDevBypass() }, artistId, event, {});
   }
 
   readonly execution: ApprovalExecutionService;
