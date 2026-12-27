@@ -102,7 +102,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
     {error ? (
-      <div role="alert" className="sticky top-20 z-10 rounded-xl border border-red-500/30 bg-[var(--surface-1)] p-4 text-sm text-red-200 shadow-lg">
+      <div role="alert" className="sticky top-20 z-10 rounded-xl border border-[var(--danger)]/30 bg-[var(--surface-1)] p-4 text-sm text-[var(--danger)] shadow-lg">
         {error}
       </div>
     ) : null}
@@ -168,7 +168,7 @@ function useEventSave(create: Mutate) {
     }
   }
   const feedback = error ? (
-    <p role="alert" tabIndex={-1} ref={focusSaveError} className={schedulingWarning ? "text-sm text-amber-200" : "text-sm text-red-200"}>
+    <p role="alert" tabIndex={-1} ref={focusSaveError} className={schedulingWarning ? "text-sm text-[var(--warning)]" : "text-sm text-[var(--danger)]"}>
       {schedulingWarning ? error.message : saveFailureMessage(error)}
     </p>
   ) : null;
@@ -292,7 +292,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     event.preventDefault();
     await saveEvent(false);
   }
-  const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+  const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">
     <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Add another only if you mean to keep a second copy.</p>
     {feedback}
     <button type="button" disabled={busy} className="sb-btn-secondary mt-3 min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button>
