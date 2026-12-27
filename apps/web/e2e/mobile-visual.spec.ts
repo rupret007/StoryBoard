@@ -669,7 +669,11 @@ test("a manager can check pitch history, pause, resume and see an opt-out on a p
     await page.screenshot({ path: path.join(artifactDir, name + ".png"), scale: "css", animations: "disabled", caret: "hide" });
   }
   await expect(date).toHaveValue("2027-02-08");
-  await history.click();
+  await capture("07-follow-up-scheduled");
+  await history.focus();
+  await page.keyboard.press("Enter");
+  await expect(history).toBeFocused();
+  await expect(history).toHaveCSS("outline-style", "solid");
   const waiting = row.getByText("Draft 1 prepared Feb 8, 2027 · Waiting for review");
   await expect(waiting).toBeVisible();
   await capture("07-follow-up-history");
@@ -686,6 +690,7 @@ test("a manager can check pitch history, pause, resume and see an opt-out on a p
   await expect(date).toHaveValue("2027-02-12");
   await history.click();
   await expect(waiting).toBeVisible();
+  await expect(row.getByRole("listitem")).toHaveCount(1);
   const optOut = await page.request.post(`${api}/booking-agent/opt-outs`, { headers, data: { kind: "email", value: to } });
   expect(optOut.ok(), await optOut.text()).toBe(true);
   await page.reload();

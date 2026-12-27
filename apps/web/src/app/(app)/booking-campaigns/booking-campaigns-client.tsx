@@ -13,7 +13,7 @@ import { captureBandEvent } from "@/lib/observability/band-events";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import {
   bookingTemplateVariables, campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite,
-  showPromotionHref, bandDayLabel, bandShortDayLabel, BOOKING_MAX_FOLLOW_UPS, describeTaskDueDate, operatorActionErrorMessage, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
+  showPromotionHref, bandDay, bandDayLabel, bandShortDayLabel, BOOKING_MAX_FOLLOW_UPS, describeTaskDueDate, operatorActionErrorMessage, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
 } from "@storyboard/shared";
 import { ConfirmPitchForm } from "./confirm-pitch-form";
 import { PitchTemplates } from "./pitch-templates";
@@ -558,7 +558,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
   const showForm = confirming && canSetOutcome && !eventId;
   const venuePitch = recipient.prospect.kind === "venue" || recipient.prospect.venueId || recipient.opportunity?.venueId;
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] py-3">
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] py-3 first-of-type:border-t-0 first-of-type:pt-0">
     <div className="min-w-0 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
         <p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p>
@@ -579,7 +579,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
         <ol className="space-y-2">
           {history.map(item => (
             <li key={item.step}>
-              Draft {item.step} prepared {bandShortDayLabel(item.preparedAt.slice(0, 10))} · {draftHistoryLabels[item.status] ?? "Check Approvals"}
+              Draft {item.step} prepared {bandShortDayLabel(bandDay(new Date(item.preparedAt), campaign.followUpTimeZone))} · {draftHistoryLabels[item.status] ?? "Check Approvals"}
             </li>
           ))}
         </ol>

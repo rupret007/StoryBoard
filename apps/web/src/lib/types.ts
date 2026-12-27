@@ -212,6 +212,7 @@ export type BookingCampaignRecipient = {
 
 export type BookingCampaign = {
   id: string;
+  followUpTimeZone?: string | null;
   name: string;
   status: "draft" | "active" | "closed";
   subjectTemplate: string;
