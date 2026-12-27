@@ -20,6 +20,11 @@ const { ShowMoneyController } = require("../dist/operations/show-money.controlle
 const { DealFlowController } = require("../dist/booking/deal-flow.controller.js");
 const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 
+const { ManagerController } = require("../dist/manager/manager.controller.js");
+const { SocialController } = require("../dist/social/social.controller.js");
+const { SocialWeeklyPlanController } = require("../dist/manager/social-weekly-plan.controller.js");
+const { BookingCampaignsController } = require("../dist/booking/booking-campaigns.controller.js");
+
 const USER = "cm4qz8k2b0000abcd1234user";
 const DEMO = "cm4qz8k2b0000abcd1234demo";
 const REAL = "cm4qz8k2b0000abcd1234real";
@@ -185,6 +190,48 @@ const operator = { id: USER, email: "booker@venue.example", name: "Travis" };
 const req = { storyboardSession: null };
 const membership = { resolveArtistId: async () => REAL };
 const roles = { assertCanMutateWorkflow: async () => {}, assertOwner: async () => {}, assertMinRole: async () => {}, getRole: async () => "owner" };
+
+test("band progress records each successful step once across members, with no names, contacts or copy", async () => {
+  const { sent, factory } = mockClient();
+  const prisma = prismaStub();
+  const claims = new Set();
+  prisma.client.bandProgressEvent = {
+    async createMany({ data, skipDuplicates }) {
+      const key = JSON.stringify([data.artistId, data.event]);
+      if (skipDuplicates && claims.has(key)) return { count: 0 };
+      claims.add(key);
+      return { count: 1 };
+    }
+  };
+  const saved = async (artistId, input) => ({ artistId, ...input, caption: "Come see the Midnight Pines!" });
+  const expected = [];
+  for (const actor of [operator, { id: ROW, name: "Sam", email: "sam@example.org" }]) {
+    // A fresh API instance must see the same band's previous milestones.
+    const analytics = new AnalyticsService(config({ POSTHOG_KEY: "test" }), prisma, factory);
+    const manager = new ManagerController({ completeIntake: saved }, membership, roles, analytics);
+    const social = new SocialController({ createDrop: saved }, {}, membership, roles, {}, analytics);
+    const plans = new SocialWeeklyPlanController(membership, roles, { draftPlan: saved }, analytics);
+    const booking = new BookingCampaignsController({ create: saved }, {}, membership, roles, analytics);
+    const steps = [
+      ["setup_completed", () => manager.intake({
+        profile: { bandMode: "original", businessName: "Midnight Pines" },
+        members: [{ name: "Jo", email: "jo@example.org", phone: "555-0100" }]
+      }, actor, req, REAL)],
+      ["first_social_draft", () => social.createDrop({ note: "Doors at seven" }, actor, req, REAL)],
+      ["first_campaign_plan", () => plans.draft({}, actor, req, REAL)],
+      ["first_booking_draft", () => booking.create({
+        name: "Summer tour", subjectTemplate: "Open dates", bodyTemplate: "Call Jo at 555-0100"
+      }, actor, req, REAL)]
+    ];
+    for (const [event, run] of steps) {
+      await run();
+      await settle();
+      if (actor === operator) expected.push({ distinctId: USER, event, properties: { band_id: REAL, is_demo: false } });
+      assert.deepEqual(sent, expected, event);
+    }
+    await analytics.onApplicationShutdown();
+  }
+});
 
 test("sign-in, band created and band joined are recorded after the action succeeds", async () => {
   const { events, analytics } = recorder();
