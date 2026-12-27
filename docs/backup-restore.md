@@ -164,6 +164,23 @@ elapsed times. Never send dump SQL to the terminal or a log.
    `pg_database`. Stop the cluster, remove its private directory and stop
    the timer. Record restore time separately from the whole rehearsal.
 
+### December 27, 2026 rehearsal
+
+At 13:42:56 US Central on bobserver, the newest nightly dump
+(`20261227T091659Z`) passed its SHA-256 check. PostgreSQL 18.7 restored
+it in **2.350 seconds**. The full check took **26.829 seconds** from
+archive selection through removal of the cluster, excluding the app build.
+
+| Check | Result |
+| --- | --- |
+| Bands, users, shows and draft counts | All matched the dump before and after app startup |
+| Public tables | Same set and exact row count for every table |
+| BandDuder at `b19d878a` | Prisma counts matched. API `/ready` returned 200 with a session in the restored database, Redis ready and the worker off. Web `/login` returned 200 and pointed to the local API. |
+| Cleanup | Both apps stopped, Redis removed, database dropped and verified absent, private cluster stopped and removed |
+
+This checks database recovery and application startup. It does not exercise
+account sign-in, external services, media recovery or production cutover.
+
 ## One band extract and restore drill
 
 A full database backup includes every band. To prove that one artist can be
