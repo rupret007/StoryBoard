@@ -295,6 +295,7 @@ test("after a gig, Today asks to wrap up, then settle, then finalize, and never 
 
 test("Today links to the missing advance, exact offer and due promotion step", async () => {
   const ctx = await band("show-work");
+  await client.bandMember.create({ data: { artistId: ctx.artist.id, name: "Alex", active: true } });
   const artistId = ctx.artist.id;
   const now = new Date("2030-06-15T18:00:00.000Z");
   const show = await client.bandEvent.create({ data: {
@@ -323,6 +324,7 @@ test("Today links to the missing advance, exact offer and due promotion step", a
   await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
   const candidates = await ctx.today.candidates(artistId, now);
   const advance = candidates.find(({ kind }) => kind === "advance_due");
+  assert.equal(advance.key, `advance_due:${show.id}:availability_unresolved`);
   assert.equal(advance.dueOn, "2030-06-15", "the show day is the venue's calendar day");
   assert.match(advance.href, new RegExp(`event=${show.id}`));
   const showTask = candidates.find(({ kind }) => kind === "promotion_due");
