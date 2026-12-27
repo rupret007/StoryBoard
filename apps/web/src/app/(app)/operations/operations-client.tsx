@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, SHOW_STALE_WRITE_MESSAGE, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
 import { missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
@@ -24,7 +24,12 @@ import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact,
 
 type Tab = OpsWorkspaceTab;
 type EventTimeZones = { defaultZone: string; choices: string[] };
+type SaveShow = (fields: Record<string, unknown>) => Promise<unknown>;
 type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal) => Promise<unknown>;
+
+function isStaleShowError(err: unknown) {
+  return err instanceof ApiHttpError && err.status === 409 && err.message === SHOW_STALE_WRITE_MESSAGE;
+}
 
 function eventVersionFromWrite(result: unknown): string | null {
   if (!result || typeof result !== "object") return null;
@@ -94,7 +99,8 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
-      setError(message);
+      if (isStaleShowError(err)) reloadWorkspace();
+      else setError(message);
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
@@ -286,25 +292,57 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
 
 function EventCard({ accessState, children, event, eventTimeZones, readiness, members, everyoneInactive, contacts, venues, setlists, focusOpen, busy, create, openWorkspace }: { accessState: OperationsAccessState; children?: ReactNode; event: BandEvent; eventTimeZones: EventTimeZones; readiness: ShowReadiness | null; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; focusOpen: boolean; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [detailsOpen, setDetailsOpen] = useState(focusOpen);
+  const [rejectedVersion, setRejectedVersion] = useState<string>();
+  const [showConflict, setShowConflict] = useState(false);
+  // Reset both drafts only when the replacement facts arrive. Ordinary saves
+  // must keep corrections typed while the request was in flight.
+  const editorKey = rejectedVersion !== event.updatedAt ? rejectedVersion : undefined;
+  useEffect(() => {
+    if (showConflict && editorKey) document.getElementById(`show-conflict-${event.id}`)?.focus();
+  }, [event.id, showConflict, editorKey]);
+  async function saveShow(fields: Record<string, unknown>) {
+    setShowConflict(false);
+    try {
+      return await create(`/events/${event.id}`, { ...fields, expectedUpdatedAt: event.updatedAt }, "PATCH");
+    } catch (err) {
+      if (isStaleShowError(err)) {
+        setRejectedVersion(event.updatedAt);
+        setShowConflict(true);
+        setDetailsOpen(true);
+      }
+      throw err;
+    }
+  }
   useEffect(() => { if (focusOpen) setDetailsOpen(true); }, [focusOpen]);
   const available = members.filter((member) => event.participants.find((participant) => participant.bandMember.id === member.id)?.response === "available").length;
   const next = readiness ? eventReadinessNextAction(event.id, readiness.gaps) : null;
   return <article id={`event-${event.id}`} className="rounded-xl border border-[var(--border)] p-4">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)] [overflow-wrap:anywhere]">{event.type} · {formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
     {children}
+    {showConflict ? (
+      <div id={`show-conflict-${event.id}`} role="alert" tabIndex={-1} className="mt-3 space-y-1 text-sm">
+        <p className="text-[var(--warning)]">{SHOW_STALE_WRITE_MESSAGE}</p>
+        {editorKey ? (
+          <p className="[overflow-wrap:anywhere]">
+            {event.timezone && <>Show timezone: {event.timezone}. </>}
+            Load-in: {event.loadInAt ? formatRecordedShowTime(event.loadInAt, event.timezone || eventTimeZones.defaultZone) : "Not recorded"}
+          </p>
+        ) : <p>{busy ? "Loading the latest details…" : "Reload the page to see the latest details."}</p>}
+      </div>
+    ) : null}
     {event.type === "gig" && (event.status === "confirmed" || event.status === "completed") ? (
       <a className="sb-btn-secondary mt-3 min-h-11" href={showPromotionHref(event.id)}>
         {event.status === "completed" ? "Review show promotion" : "Promote this show"}
       </a>
     ) : null}
     {event.type === "gig" && event.status !== "cancelled" && event.status !== "completed" ? (
-      <ShowPromotionNextStep event={event} eventTimeZones={eventTimeZones} venues={venues} busy={busy} create={create} />
+      <ShowPromotionNextStep key={editorKey} event={event} eventTimeZones={eventTimeZones} venues={venues} busy={busy} saveShow={saveShow} />
     ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
     {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" data-testid={`event-next-action-${event.id}`}>Next: {lineupStepForAccess(next.code, accessState) ?? next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href="/band">{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
-    <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor accessState={accessState} event={event} eventTimeZones={eventTimeZones} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
+    <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor key={editorKey} saveShow={saveShow} accessState={accessState} event={event} eventTimeZones={eventTimeZones} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;
 }
 
@@ -312,7 +350,7 @@ function gigVenueLabel(event: BandEvent) {
   return event.locationName?.trim() || event.venue?.name.trim() || "";
 }
 
-function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: { event: BandEvent; eventTimeZones: EventTimeZones; venues: Venue[]; busy: boolean; create: Mutate }) {
+function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, saveShow }: { event: BandEvent; eventTimeZones: EventTimeZones; venues: Venue[]; busy: boolean; saveShow: SaveShow }) {
   const zoneDefault = event.timezone?.trim() && isValidIanaTimeZone(event.timezone) ? event.timezone : eventTimeZones.defaultZone;
   const [confirmed, setConfirmed] = useRecorded(event.status === "confirmed");
   const [venueId, setVenueId] = useRecorded(event.venueId ?? "");
@@ -338,7 +376,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
     setTimeError("");
     setLocationName(locationName.trim());
     try {
-      await create(`/events/${event.id}`, {
+      await saveShow({
         status: confirmed ? "confirmed" : event.status,
         venueId: venueId || null,
         locationName: locationName.trim() || null,
@@ -348,13 +386,13 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
         endsAt: times.value.endsAt,
         timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || startsAt || endsAt)),
         ...(schedulingWarning && { acknowledgeConflicts: true })
-      }, "PATCH");
+      });
       setSchedulingWarning("");
     } catch (err) {
       setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
     }
   }
-  return <form className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} data-testid={`show-promotion-next-${event.id}`}>
+  return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} data-testid={`show-promotion-next-${event.id}`}>
     <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
     <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
@@ -365,7 +403,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
     <label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault, zones.choices)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
     {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
-    <button className="sb-btn-primary min-h-11" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
+    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{schedulingWarning ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
   </form>;
 }
 
@@ -413,7 +451,7 @@ function convertEventTimes(values: EventDateTimeValues, timezone: string) {
   return { ok: true as const, value: converted };
 }
 
-function EventDetailsEditor({ accessState, event, eventTimeZones, members, everyoneInactive, contacts, venues, setlists, busy, create }: { accessState: OperationsAccessState; event: BandEvent; eventTimeZones: EventTimeZones; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; busy: boolean; create: Mutate }) {
+function EventDetailsEditor({ saveShow, accessState, event, eventTimeZones, members, everyoneInactive, contacts, venues, setlists, busy, create }: { saveShow: SaveShow; accessState: OperationsAccessState; event: BandEvent; eventTimeZones: EventTimeZones; members: BandMember[]; everyoneInactive: boolean; contacts: Contact[]; venues: Venue[]; setlists: Setlist[]; busy: boolean; create: Mutate }) {
   // A show with no recorded zone reads on the band's clock, so the times shown are the times saved.
   const recordedZone = event.timezone?.trim() || eventTimeZones.defaultZone;
   const [status, setStatus] = useRecorded(event.status);
@@ -453,13 +491,13 @@ function EventDetailsEditor({ accessState, event, eventTimeZones, members, every
     setTimeError("");
     setLocationName(locationName.trim());
     try {
-      const saved = await create(`/events/${event.id}`, {
+      const saved = await saveShow({
         status, venueId: venueId || null, locationName: locationName.trim() || null, address: address || null,
         contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || Object.values(times.value).some(Boolean))),
         guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null,
         stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null,
         ...(schedulingWarning && { acknowledgeConflicts: true })
-      }, "PATCH");
+      });
       setSchedulingWarning("");
       const next = eventVersionFromWrite(saved);
       if (next) setAfterShowReceipt(next);
@@ -489,7 +527,7 @@ function EventDetailsEditor({ accessState, event, eventTimeZones, members, every
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
       {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
-      <button className="sb-btn-primary" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : "Save event details"}</button>
+      <button className="sb-btn-primary" disabled={busy || !event.updatedAt}>{schedulingWarning ? "Save despite conflicts" : "Save event details"}</button>
     </form>
     {event.type === "gig" ? <EventAfterShowEditor event={event} expectedUpdatedAt={afterShowReceipt} onReceipt={setAfterShowReceipt} busy={busy} create={create} /> : null}
     {event.type === "gig" ? <EventLogistics event={event} busy={busy} create={create} /> : null}

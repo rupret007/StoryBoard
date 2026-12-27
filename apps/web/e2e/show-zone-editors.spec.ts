@@ -155,7 +155,9 @@ for (const button of ["Save show details", "Save event details"]) {
         response.request().method() === "PATCH" && /^\/events\/[^/]+$/.test(new URL(response.url()).pathname));
       await stale.getByRole("button", { name: button }).click();
       expect((await patch).status()).toBe(409);
-      await expect(stale.getByRole("alert").filter({ hasText: /bandmate changed this show/i })).toBeVisible();
+      const notice = stale.getByRole("alert").filter({ hasText: /bandmate changed this show/i });
+      await expect(notice).toContainText(/America\/Denver.*4:30\sPM/);
+      await expect(notice).toBeInViewport();
       await expect(zone).toHaveValue("America/Denver");
       await expect(stale.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
       await expect(loadIn).toHaveValue("2042-05-09T16:30");
