@@ -594,6 +594,11 @@ for (const count of [2, 3]) {
     assert.match(words(alert), /Gmail is not connected/);
     assert.doesNotMatch(words(alert), /Example Hall|Nothing was drafted or sent/);
     for (const pitch of pitches.slice(1)) assert.ok(words(alert).includes(pitch.title));
+    // The list of names may be taller than a phone. Reveal the explanation itself.
+    const explanation = all(alert).find(node => node.type === "p" && words(node).includes("Gmail is not connected"));
+    const scrolls = [];
+    explanation.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+    assert.deepEqual(scrolls, ["center"]);
     assert.deepEqual(calls.map(([path]) => path).filter(path => path.endsWith("/execute")), ["/approvals/a1/execute"]);
   });
 }

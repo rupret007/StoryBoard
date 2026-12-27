@@ -251,11 +251,12 @@ export function revealRefusal(node: HTMLElement | null) {
 }
 
 export function GmailRefusal({ batch }: { batch?: GmailBatch }) {
+  const mixed = batch && batch.refused.length < batch.total;
   return (
-    <div role="alert" ref={revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
-      {batch && batch.refused.length < batch.total ? (
+    <div role="alert" ref={mixed ? undefined : revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
+      {mixed ? (
         <>
-          <p>Gmail is not connected. Connect Gmail under Manage email accounts, then try these pitches again.</p>
+          <p ref={revealRefusal}>Gmail is not connected. Connect Gmail under Manage email accounts, then try these pitches again.</p>
           <ul className="mt-2 space-y-1">
             {batch.refused.map(({ id, title }) => (
               <li key={id} className="wrap-anywhere"><strong>Not sent</strong> · {title}</li>
