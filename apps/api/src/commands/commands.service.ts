@@ -244,6 +244,7 @@ export class CommandsService {
     }[] = [];
     const draftPreviews: { venueId: string; subject: string; preview: string }[] =
       [];
+    const draftedNames: string[] = [];
     const skippedVenues: { venueId: string; name: string }[] = [];
     for (const v of venues.slice(0, 3)) {
       const contacts = await this.prisma.client.contact.findMany({
@@ -268,15 +269,16 @@ export class CommandsService {
         venueId: v.id,
         message: { to, subject, body }
       });
+      draftedNames.push(v.name);
       draftPreviews.push({ venueId: v.id, subject, preview });
     }
-    const skippedNames = skippedVenues.map((v) => v.name).join(", ");
+    const names = new Intl.ListFormat("en");
     const leftOut = skippedVenues.length
-      ? ` Left out ${skippedNames}: no contact email. Add one on Contacts, then ask again.`
+      ? `I left out ${names.format(skippedVenues.map((v) => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`
       : "";
     if (!drafts.length) {
       const note = venues.length
-        ? `No drafts were prepared. ${skippedNames} ${skippedVenues.length === 1 ? "has" : "have"} no contact email. Add one on Contacts, then ask again.`
+        ? `No drafts were prepared. ${leftOut}`
         : "No drafts were prepared. This band has no venues yet. Add a venue, then ask again.";
       return {
         intent: "draft_venue_outreach",
@@ -307,7 +309,7 @@ export class CommandsService {
         draftPreviews,
         skippedVenues,
         approvalId: approval.id,
-        note: `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals. Nothing is emailed until a person approves.${leftOut}`,
+        note: `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.${leftOut ? `\n\n${leftOut}` : ""}\n\nNothing is emailed until you approve.`,
         gmailModeAtProposal: adapters.gmail.mode
       }
     };

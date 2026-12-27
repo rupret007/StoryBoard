@@ -279,6 +279,8 @@ test("venue outreach never addresses a made-up email and makes no request when n
     }
   ]);
   const shown = shared.presentCommandResult(withContact);
+  assert.match(shown.answer, /Example Hall/);
+  assert.ok(shown.answer.indexOf("Example Hall") < shown.answer.indexOf("Nothing is emailed"), shown.answer);
   assert.match(shown.answer, /The Blue Room/);
   assert.match(shown.answer, /Contacts/);
   assert.ok(
