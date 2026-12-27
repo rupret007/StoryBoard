@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { teamRoleChangeNeedsPro } from "../dist/index.js";
+import * as copy from "../src/operator-copy.ts";
 
 test("only raising a mate's access is the Pro-gated role change", () => {
-  // Free advice must match the server gate: promotions need Pro, demotions do not.
+  const { teamRoleChangeNeedsPro } = copy;
+  assert.equal(typeof teamRoleChangeNeedsPro, "function");
   assert.equal(teamRoleChangeNeedsPro("viewer", "member"), true);
   assert.equal(teamRoleChangeNeedsPro("viewer", "owner"), true);
   assert.equal(teamRoleChangeNeedsPro("member", "owner"), true);

@@ -95,6 +95,29 @@ test("Admin, Manager and Bandmate map to owner, member and viewer and keep owner
   assert.match(ownerView, /Can approve/);
 });
 
+test("only Free bands see the workaround before choosing and confirming a higher role", () => {
+  for (const planTier of ["FREE", "PRO", null]) {
+    const component = loadTeam();
+    const render = () => elements(component.render({ ...ownerProps, planTier }));
+    const click = (label) => render().find((node) => node.props?.["aria-label"] === label).props.onClick();
+    click("Role for bandmate@example.test");
+    const panel = text(render());
+    click("Change bandmate@example.test to Manager");
+    const dialog = text(elements(render().find((node) => node.props?.role === "dialog")));
+    if (planTier === "FREE") {
+      assert.match(panel, /Increasing access needs BandDuder Pro/);
+      assert.match(panel, /On Free, remove bandmate@example.test and invite them again with the right role/);
+      assert.match(dialog, /On Free, remove bandmate@example.test and invite them again as Manager/);
+      for (const message of [panel, dialog]) {
+        assert.match(message, /lose access immediately/);
+        assert.match(message, /Share the new invite link/i);
+      }
+    } else {
+      assert.doesNotMatch(panel + dialog, /BandDuder Pro|On Free, remove/);
+    }
+  }
+});
+
 test("a role change waits for confirmation and focuses the confirmation heading", async () => {
   let posted;
   const component = loadTeam(async (path, options) => {
