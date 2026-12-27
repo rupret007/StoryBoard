@@ -550,7 +550,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   const [savedEventId, setSavedEventId] = useState<string | null>(null);
   const eventId = savedEventId ?? (recipient.status === "booked" ? recipient.opportunity?.event?.id : null);
   const history = recipient.followUpHistory ?? [];
-  const canSchedule = canManage && campaign.status !== "closed" &&
+  const canSchedule = canManage && !recipient.followUpOptedOut && campaign.status !== "closed" &&
     (recipient.status === "drafted" || recipient.status === "sent") &&
     (recipient.followUpCount ?? 0) < BOOKING_MAX_FOLLOW_UPS && history.at(-1)?.status !== "expired";
   const saving = busy === `recipient-${recipient.id}`;
@@ -572,6 +572,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
       </>}
       {recipient.status === "booked" && !eventId ? <p className="mt-1 text-xs text-[var(--text-muted)]">Recorded as booked. Confirm the show in Band Operations before promoting it.</p> : null}
     </div>
+    {recipient.followUpOptedOut && <p className="w-full text-sm text-[var(--text-secondary)]">Follow-ups stopped. This contact opted out.</p>}
     {!showForm && history.length > 0 && (
       <details className="w-full text-sm text-[var(--text-secondary)]">
         <summary className="min-h-11 cursor-pointer content-center font-medium">Follow-up history</summary>

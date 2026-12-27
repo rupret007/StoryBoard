@@ -128,6 +128,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     </SurfaceCard>
   );
   // The campaign panel already lists these conversations with their next step.
+  const optedOut = new Set(followUps?.filter(row => row.reason === "opted_out").map(row => row.recipientId));
   const listedRecipients = new Set(followUps?.filter((row) =>
     row.due || row.dateCheck || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
   ).map((row) => row.recipientId));
@@ -171,7 +172,10 @@ export default async function BookingCampaignsPage({ searchParams }: {
         previewValues={previewValues}
         bookingProfile={bookingProfile}
         profileLoadError={profileLoadError}
-        initialCampaigns={campaigns}
+        initialCampaigns={campaigns.map(campaign => ({
+          ...campaign,
+          recipients: campaign.recipients.map(row => optedOut.has(row.id) ? { ...row, followUpOptedOut: true } : row)
+        }))}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}
         sprints={sprints}

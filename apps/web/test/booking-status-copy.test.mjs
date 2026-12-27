@@ -118,6 +118,9 @@ test("a manager can pause a pitch, choose a resume date and review cancelled dra
     ["/booking-campaigns/run/recipients/hall", "PATCH", null],
     ["/booking-campaigns/run/recipients/hall", "PATCH", "2027-02-12T12:00:00.000Z"]
   ]);
+  const optedOut = row({ followUpDueAt: null, followUpOptedOut: true });
+  assert.equal(optedOut.some(node => node.type === "input" && node.props.type === "date"), false);
+  assert.ok(optedOut.some(node => text(node).includes("opted out")));
   const stopped = row({ status: "declined", followUpHistory: [{ step: 1, status: "expired", preparedAt: "2027-02-08T16:00:00Z" }] });
   assert.equal(pause(stopped), undefined);
   assert.ok(stopped.some(node => text(node).includes("Follow-up history")));
