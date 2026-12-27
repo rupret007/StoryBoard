@@ -1,5 +1,5 @@
 import test from "node:test";
-import { socialApprovalNotice } from "@storyboard/shared";
+import { socialApprovalNotice, socialReceiptLabel } from "../../../packages/shared/src/social/receipt.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,7 +45,12 @@ test("post-approval TikTok inbox notice only applies to enabled draft-only targe
 });
 
 test("an export-only approval explains why nothing was posted", () => {
-  const notice = socialApprovalNotice([{ enabled: true, status: "approved_no_account", platform: "facebook",
-    isDraftOnly: false, externalPostId: null }]);
+  const approved = { enabled: true, status: "approved_no_account", platform: "facebook",
+    isDraftOnly: false, externalPostId: null };
+  const notice = socialApprovalNotice([approved]);
   assert.match(notice, /Captions approved.*No social account is connected for this drop.*Nothing was posted.*Download CSV/);
+  assert.equal(socialReceiptLabel(approved), "Caption approved for export");
+  const other = { ...approved, platform: "instagram", status: "unknown" };
+  assert.equal(socialApprovalNotice([approved, { ...other, enabled: false }]), notice);
+  assert.match(socialApprovalNotice([approved, other]), /Check each platform result/);
 });
