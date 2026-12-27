@@ -163,3 +163,13 @@ test("a post-show settle prompt is a plain link with no prepare button", () => {
   assert.ok(elements(tree).some(({ type, props }) => type === "a" && props?.href === "/operations/events/e1"));
   assert.equal(elements(tree).filter(({ type }) => type === "button").some((button) => /Prepare/.test(text(button))), false);
 });
+
+test("Today names Band profile for lineup links and keeps Open show for show details", () => {
+  const items = [
+    item({ kind: "advance_due", key: "advance_due:gig:no_active_lineup", href: "/band#band-members", title: "No people recorded" }),
+    item({ kind: "advance_due", key: "advance_due:other:start_missing", href: "/operations?tab=events&event=other", title: "Start missing", rank: 2 })
+  ];
+  const tree = load([], []).render({ today: today({ items }), loadError: false });
+  const links = elements(tree).filter(({ type }) => type === "a");
+  assert.deepEqual(links.map(text), ["Open Band profile", "Open show"]);
+});

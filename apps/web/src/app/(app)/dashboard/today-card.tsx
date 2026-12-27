@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BAND_MEMBERS_HREF,
   operatorActionErrorMessage,
   rankManagerTodayWorkspaces,
   TODAY_NEVER_BLOCKED_KINDS,
@@ -88,7 +89,7 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
     case "approval_decisions": case "reconcile_approvals": case "ready_to_execute": return "Review approval";
     case "offer_waiting": return "Review offer";
     case "follow_ups_due": return "Open follow-ups";
-    case "advance_due": return "Open show";
+    case "advance_due": return item.href === BAND_MEMBERS_HREF ? "Open Band profile" : "Open show";
     case "promotion_due": return "Open promotion kit";
     default: return "Open";
   }
