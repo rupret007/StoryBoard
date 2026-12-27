@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -230,4 +231,25 @@ test("a docker run that creates Redis then exits 125 still removes it and drops 
   assert.match(readFileSync(join(dir, "args"), "utf8"), /--bind 127\.0\.0\.1 /);
   assert.match(readFileSync(join(dir, "actions"), "utf8"), /rm\nps\ndropdb\npsql\n$/);
   assert.equal(existsSync(join(dir, "receipt.json")), false);
+});
+
+test("IPv6 localhost cannot answer IPv4 health but an IPv4-mapped listener can", async (t) => {
+  const port = await openPort();
+  const v6 = createServer();
+  await new Promise((done, fail) => {
+    v6.once("error", fail);
+    v6.listen(port, "::1", done);
+  });
+  t.after(() => v6.close());
+  for (const host of ["127.0.0.1", "::ffff:127.0.0.1"]) {
+    const child = spawn(process.execPath, ["-e", `require("node:http").createServer().listen(${port}, "${host}")`], { stdio: "ignore" });
+    try {
+      await untilOpen(port);
+      assert.equal(portBelongsTo(port, child.pid), true, host);
+      assert.equal(portBelongsTo(port, process.pid), false);
+    } finally {
+      child.kill("SIGKILL");
+      await once(child, "exit");
+    }
+  }
 });

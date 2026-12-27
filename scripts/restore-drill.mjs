@@ -158,7 +158,7 @@ function loopbackListeners(port) {
       if (Number.parseInt(hexPort, 16) !== port) continue;
       // Any address (0000…, ::) and loopback (0100007F, ::ffff:127.0.0.1); ::1 cannot answer 127.0.0.1.
       const any = /^0+$/.test(address);
-      const loopback = v6 ? address.endsWith("01000000") : address === "0100007F";
+      const loopback = v6 ? address === "0000000000000000FFFF00000100007F" : address === "0100007F";
       if (any || loopback) inodes.push(fields[9]);
     }
   }
