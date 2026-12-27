@@ -53,12 +53,22 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   const calendar = new MockGoogleCalendarAdapter();
   const providerCalls = [];
   const notifications = [];
-  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ calendar: {
-    mode: "mock", proposeHold(input) {
-      providerCalls.push(input);
-      return calendar.proposeHold(input);
+  let connected = false;
+  const approvals = new ApprovalsService(prisma, audit, {
+    resolveForArtist: async (id) => {
+      assert.equal(id, artistId);
+      return {
+        calendarArtistId: connected ? artistId : undefined,
+        calendar: {
+          mode: connected ? "real" : "mock",
+          proposeHold(input) {
+            providerCalls.push(input);
+            return calendar.proposeHold(input);
+          }
+        }
+      };
     }
-  } }) }, { enqueueApprovalNotify: async (entry) => notifications.push(entry) });
+  }, { enqueueApprovalNotify: async (entry) => notifications.push(entry) });
   const operations = new OperationsService(prisma, audit, approvals);
   const eventInput = {
     type: "gig", status: "confirmed", opportunityId: opportunity.id, title: opportunity.title, venueId: venue.id, currency: "USD", guaranteeMinor: 50000,
@@ -86,7 +96,20 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   await assert.rejects(afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id }));
   assert.deepEqual(providerCalls, []);
   await afterReview(approvals).approve(artistId, request.id, owner.email, owner.id);
-  const executed = await afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id });
+  const execute = () => afterReview(approvals).executeApproved(artistId, request.id, owner.email, { actorOperatorId: owner.id });
+  await assert.rejects(execute(), /No Google Calendar is connected/);
+  assert.deepEqual(providerCalls, []);
+  const queue = await approvals.workQueue(artistId, true, {}, true);
+  assert.ok(queue.readyToExecute.some((item) => item.id === request.id && item.capabilities.canExecute));
+  const refused = await client.approvalRequest.findUniqueOrThrow({ where: { id: request.id } });
+  assert.equal(refused.executionClaimId, null);
+  assert.equal(refused.executionAttemptedAt, null);
+  assert.equal(refused.payload.executionResult, undefined);
+  assert.equal(await client.approvalDecision.count({ where: { approvalId: request.id, kind: "execute" } }), 0);
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).calendarEventId, null);
+
+  connected = true;
+  const executed = await execute();
   assert.equal(executed.status, "executed");
   assert.deepEqual(providerCalls, [hold]);
   assert.match((await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).calendarEventId, /^mock-cal-/);

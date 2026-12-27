@@ -1331,7 +1331,17 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   const managerApprovals = new approvalsMod.ApprovalsService(
     prisma,
     audit,
-    { resolveForArtist: async () => mockAdaptersMod.mockAdapters },
+    { resolveForArtist: async (id) => ({
+      ...mockAdaptersMod.mockAdapters,
+      calendarArtistId: artist.id,
+      calendar: {
+        mode: "real",
+        proposeHold: (input) => {
+          assert.equal(id, artist.id);
+          return mockAdaptersMod.mockAdapters.calendar.proposeHold(input);
+        }
+      }
+    }) },
     managerQueue
   );
   const manager = new managerMod.ManagerService(prisma, audit, { get: () => false }, managerApprovals);
@@ -2008,7 +2018,7 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   assert.match(linkedLogisticsEvent.calendarEventId ?? "", /^mock-cal-/);
   assert.match(linkedLogisticsEvent.driveFolderUrl ?? "", /^https:\/\/drive\.mock\/folder\//);
   const simulatedLogisticsEvent = await operations.event(artist.id, logisticsEvent.id);
-  assert.equal(simulatedLogisticsEvent.logisticsAssessment.channels.calendar.state, "simulated");
+  assert.equal(simulatedLogisticsEvent.logisticsAssessment.channels.calendar.state, "complete");
   assert.equal(simulatedLogisticsEvent.logisticsAssessment.channels.drive.state, "simulated");
   assert.equal(simulatedLogisticsEvent.logisticsAssessment.complete, false);
   const completedLogistics = await client.managerRecommendation.findUniqueOrThrow({ where: { id: logisticsRecommendation.id } });

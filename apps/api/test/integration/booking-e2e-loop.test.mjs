@@ -83,7 +83,7 @@ async function loopApp(client, artistId, mailbox, sessionSecret, calendarInserts
   };
   const calendar = {
     id: "google-calendar",
-    mode: "mock",
+    mode: "real",
     async proposeHold(input) {
       const result = await mockAdapters.calendar.proposeHold(input);
       calendarInserts.push({ ...input, eventId: result.eventId, htmlLink: result.htmlLink });
@@ -97,6 +97,7 @@ async function loopApp(client, artistId, mailbox, sessionSecret, calendarInserts
       return {
         ...mockAdapters,
         calendar,
+        calendarArtistId: artistId,
         gmailReplyTracking: { kind: "band", mailboxId: createHash("sha256").update("band@example.test").digest("hex") },
         gmail: {
           id: "gmail",
