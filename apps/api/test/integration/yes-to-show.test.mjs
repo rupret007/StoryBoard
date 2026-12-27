@@ -100,6 +100,18 @@ test("a venue yes confirms one local show and one draft kit even when tapped twi
   assert.deepEqual(outbound, []);
 });
 
+test("confirming an unlinked pitch reuses the band's saved venue by name and city", async (t) => {
+  const { client, artistId, prospect, yes, details } = await setup(t);
+  const venue = await client.venue.create({ data: { artistId, name: prospect.name, city: prospect.city } });
+
+  const { eventId } = await yes(details);
+
+  assert.equal(await client.venue.count({ where: { artistId } }), 1);
+  const show = await client.bandEvent.findUniqueOrThrow({ where: { id: eventId } });
+  assert.equal(show.venueId, venue.id);
+  assert.equal(show.status, "confirmed");
+});
+
 test("confirming a linked pitch keeps the venue and hold without guessing a guarantee", async (t) => {
   const { client, artistId, pitch, yes, details } = await setup(t);
   const venue = await client.venue.create({ data: { artistId, name: "June Hall", city: "Chicago" } });
