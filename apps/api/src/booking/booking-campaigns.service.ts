@@ -608,11 +608,12 @@ export class BookingCampaignsService {
       }
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
-      const stopped = status !== current.status && signal;
+      const stopped = status !== current.status && (signal !== null || status === BookingCampaignRecipientStatus.booked);
       if (stopped) {
-        await cancelStoppedDrafts(tx, artistId, { recipientId });
-        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, stopped,
-          { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
+        const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
+        await cancelStoppedDrafts(tx, artistId, { recipientIds: [recipientId] }, actor);
+        if (signal) await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
+          actor, { campaignRecipientId: updated.id });
       }
       if (stopped || taskId) {
         return tx.bookingCampaignRecipient.findUniqueOrThrow({

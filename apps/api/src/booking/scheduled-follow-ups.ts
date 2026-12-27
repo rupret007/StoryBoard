@@ -1,5 +1,8 @@
-import { isBookingOptedOut, outboundEmailBatchPayloadSchema, type BookingOptOut } from "@storyboard/shared";
+import { hasMovedPastOutreach, isBookingOptedOut, outboundEmailBatchPayloadSchema, type BookingOptOut } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
+import { currentStages } from "./follow-up-guard";
+import type { StageSignalActor } from "./stage-automation";
+import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 export const SCHEDULED_ACTOR = "campaign follow-up scheduler";
@@ -7,7 +10,8 @@ export const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 /** Retire only unclaimed scheduler drafts. Retain their source keys and delivery links for retries and history. */
 export async function cancelStoppedDrafts(
   tx: Prisma.TransactionClient, artistId: string,
-  stop: { recipientId: string } | { optOut: BookingOptOut } | { scan: readonly BookingOptOut[] }
+  stop: { recipientIds: string[] } | { optOut: BookingOptOut } | { scan: readonly BookingOptOut[] },
+  actor?: StageSignalActor
 ) {
   const optOuts = "scan" in stop ? stop.scan : "optOut" in stop ? [stop.optOut] : [];
   const open = {
@@ -19,7 +23,7 @@ export async function cancelStoppedDrafts(
   const rows = await tx.bookingCampaignRecipient.findMany({
     where: {
       campaign: { artistId }, prospect: { artistId },
-      ...("recipientId" in stop && { id: stop.recipientId }),
+      ...("recipientIds" in stop && { id: { in: stop.recipientIds } }),
       OR: [
         { deliveries: { some: waiting } },
         // At recording time the first reminder may still be days away.
@@ -30,17 +34,24 @@ export async function cancelStoppedDrafts(
       ]
     },
     select: {
-      id: true, campaignId: true, status: true, followUpTaskId: true,
+      id: true, campaignId: true, status: true, followUpTaskId: true, opportunityId: true,
+      prospect: { select: { opportunityId: true } },
       replies: { where: { artistId }, take: 1, select: { id: true } },
       contact: { where: { artistId }, select: { email: true } },
       deliveries: { where: waiting, select: { approval: { select: { id: true, sourceKey: true, payload: true } } } }
     }
   });
+  // The worker also catches changes made outside the campaign, using the
+  // same opportunity and venue links checked when a draft is claimed.
+  const stages = "scan" in stop ? await currentStages(tx, artistId, rows) : null;
+  const blocked = "scan" in stop ? await doNotContactRecipients(tx, artistId, rows.map(row => row.id)) : null;
   for (const row of rows) {
     const email = row.contact?.email;
     const reason = email && isBookingOptedOut(email, optOuts) ? "opted_out"
-      : row.status === "declined" ? "declined"
-      : row.status === "replied" || row.replies.length ? "replied" : null;
+      : row.status === "declined" || row.status === "booked" ? row.status
+      : row.status === "replied" || row.replies.length ? "replied"
+      : blocked?.has(row.id) ? "do_not_contact"
+      : hasMovedPastOutreach(stages?.get(row.id)) ? "pipeline_moved_on" : null;
     let stopped = Boolean(reason);
     for (const { approval } of row.deliveries) {
       const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
@@ -58,7 +69,8 @@ export async function cancelStoppedDrafts(
       stopped = true;
       await tx.auditEvent.create({ data: {
         artistId, aggregateType: "BookingCampaignRecipient", aggregateId: row.id,
-        action: "booking_campaign.follow_up_cancelled", actorLabel: SCHEDULED_ACTOR,
+        action: "booking_campaign.follow_up_cancelled",
+        actorLabel: actor?.actorLabel ?? SCHEDULED_ACTOR, actorOperatorId: actor?.actorOperatorId ?? null,
         metadata: { approvalId: approval.id, step: followUp.step, reason: draftReason }
       } });
     }

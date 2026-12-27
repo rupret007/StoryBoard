@@ -99,6 +99,10 @@ const REPLIED = new Set(["replied"]);
 const CLOSED_OUT = new Set(["declined", "booked"]);
 const MOVED_ON = new Set(["conversation", "nurture", "offer", "hold", "confirmed", "closed"]);
 
+export function hasMovedPastOutreach(stage: string | null | undefined) {
+  return !!stage && MOVED_ON.has(stage);
+}
+
 /**
  * Stop conditions independent of the clock and approval context. Both
  * preparation and execution use followUpDecision to check the due date.
@@ -107,7 +111,7 @@ export function followUpStopReason(candidate: FollowUpCandidate): FollowUpStopRe
   if (REPLIED.has(candidate.status)) return "replied";
   if (CLOSED_OUT.has(candidate.status)) return "closed_out";
   if (!PITCHED.has(candidate.status)) return "not_pitched";
-  if (candidate.opportunityStage && MOVED_ON.has(candidate.opportunityStage)) return "pipeline_moved_on";
+  if (hasMovedPastOutreach(candidate.opportunityStage)) return "pipeline_moved_on";
   if (candidate.followUpCount >= BOOKING_MAX_FOLLOW_UPS) return "sequence_complete";
   if (!candidate.contactEmail?.trim()) return "no_email";
   if (candidate.doNotContact) return "do_not_contact";

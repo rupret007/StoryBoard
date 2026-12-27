@@ -434,7 +434,7 @@ export class BookingRepliesService {
                 actorLabel, actorOperatorId
               });
             }
-            await cancelStoppedDrafts(tx, artistId, { recipientId: delivery.recipientId });
+            await cancelStoppedDrafts(tx, artistId, { recipientIds: [delivery.recipientId] }, { actorLabel, actorOperatorId });
             if (read.kind === "offer" && resolvedOpportunityId) {
               await this.deals.captureTrackedOffer(tx, artistId, reply, read, { actorLabel, actorOperatorId });
             }
