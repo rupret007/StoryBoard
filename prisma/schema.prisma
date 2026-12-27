@@ -698,6 +698,7 @@ model Artist {
   socialSendLogs              SocialSendLog[]
   socialInboxItems            SocialInboxItem[]
   socialWeeklyPlans           SocialWeeklyPlan[]
+  progressEvents              BandProgressEvent[]
   socialAnalyticsSnapshots    SocialAnalyticsSnapshot[]
   socialPageSelections        SocialPageSelection[]
   grokBotEscalations          GrokBotEscalation[]
@@ -707,6 +708,15 @@ model Artist {
   networkLedgerEntries        NetworkLedgerEntry[]
 
   @@index([deletionScheduledFor])
+}
+
+/// One PostHog capture claim per band and milestone, independent of the operator.
+model BandProgressEvent {
+  artistId String
+  event    String
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([artistId, event])
 }
 
 model ArtistOperatingProfile {

@@ -22,7 +22,7 @@ async function openShows(page: Page, name: string, timezone?: string) {
   await page.goto("/operations?tab=events");
 }
 
-async function saveShow(page: Page, button: string) {
+async function saveShow(page: Page, button: string | RegExp) {
   const saved = page.waitForResponse((response) =>
     ["POST", "PATCH"].includes(response.request().method()) && /^\/events(\/[^/]+)?$/.test(new URL(response.url()).pathname));
   await page.getByRole("button", { name: button }).click();
@@ -263,3 +263,62 @@ for (const button of ["Save show details", "Save event details"]) {
     await expect(card.getByLabel("Attendance for Past Night")).toHaveValue("84");
   });
 }
+
+test("a saved show offers a retry during a stalled refresh without saving twice", async ({ page }) => {
+  await openShows(page, "Stalled Refresh");
+  await page.locator("#ops-add-event").getByLabel("Title").fill("Lake Night");
+  await saveShow(page, "Add event");
+  await page.getByLabel("Starts for Lake Night").fill("2042-05-09T20:00");
+
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && new URL(request.url()).pathname.startsWith("/events/")) writes++;
+  });
+  // Hold only the first reload. The retry must work even if that request never returns.
+  await page.route((url) => url.pathname === "/operations", () => {}, { times: 1 });
+  await saveShow(page, "Save show details");
+  const save = page.getByRole("button", { name: "Save show details" });
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: "Show saved" })).toBeInViewport();
+  const venue = page.getByLabel("Venue name for Lake Night");
+  await venue.fill("New draft");
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toBeInViewport();
+  const card = page.locator("article").filter({ hasText: "Lake Night" });
+  await card.getByText("Lake Night", { exact: true }).evaluate((title) => title.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-refresh-stalled.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const recordedDate = card.getByText(/Date not recorded/i);
+  await expect(recordedDate).toBeInViewport();
+  // A trial click would scroll the line out from under a fixed banner.
+  expect(await recordedDate.evaluate((line) => {
+    const rect = line.getBoundingClientRect();
+    return line.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(card.getByText(/8:00\sPM/)).toBeVisible();
+  await expect(save).toBeEnabled();
+  await expect(venue).toHaveValue("New draft");
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
+  expect(writes).toBe(1);
+});
+
+test("choosing a different date on the show card drops the hold conflict acknowledgement", async ({ page }) => {
+  await openShows(page, "New Date");
+  await page.locator("#ops-add-event").getByLabel("Title").fill("River Night");
+  await saveShow(page, "Add event");
+  const start = page.getByLabel("Starts for River Night");
+  await start.fill("2042-05-09T20:00");
+  await page.route("**/events/*", (route) => route.fulfill({
+    status: 409, json: { message: "Conflicts on that date: Main Hall hold." }
+  }), { times: 1 });
+  await page.getByRole("button", { name: "Save show details" }).click();
+  await expect(page.getByRole("button", { name: "Save despite conflicts" })).toBeVisible();
+  await start.fill("2042-05-10T20:00");
+  await page.getByTestId(/^show-promotion-next-/).evaluate((form) => form.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-card-date.png" });
+  const conflictButtons = await page.getByRole("button", { name: "Save despite conflicts" }).count();
+  const body = await saveShow(page, /^Save (show details|despite conflicts)$/);
+  expect(body.startsAt).toBe("2042-05-11T01:00:00.000Z");
+  expect(body).not.toHaveProperty("acknowledgeConflicts");
+  expect(conflictButtons).toBe(0);
+});

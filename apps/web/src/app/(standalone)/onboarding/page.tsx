@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 import { SignInGate } from "@/components/sign-in-gate";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
+import { appVersion } from "@/lib/app-version";
 import { InviteClient } from "./invite-client";
 
 export default async function StandaloneOnboardingPage({ searchParams }: {
@@ -22,5 +23,5 @@ export default async function StandaloneOnboardingPage({ searchParams }: {
       <a href={inviteToken ? `/onboarding?invite=${encodeURIComponent(inviteToken)}` : "/onboarding"}>Try again</a>
     </main>;
   }
-  return <Suspense fallback={null}><InviteClient email={me.operator.email} /></Suspense>;
+  return <Suspense fallback={null}><InviteClient email={me.operator.email} version={appVersion} /></Suspense>;
 }
