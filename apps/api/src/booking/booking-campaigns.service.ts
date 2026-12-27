@@ -7,6 +7,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
+  BOOKING_MAX_FOLLOW_UPS,
   outboundEmailBatchPayloadSchema,
   renderBookingPitch,
   type BookingCampaignCreateInput,
@@ -145,7 +146,7 @@ function campaignReadInclude(artistId: string) {
         deliveries: {
           ...receipts,
           // Keep room for both scheduled steps without displacing any sent receipts.
-          take: receipts.take + 2,
+          take: receipts.take + BOOKING_MAX_FOLLOW_UPS,
           where: { artistId, OR: [
             { status: "sent" },
             { approval: { artistId, proposedBy: SCHEDULED_ACTOR, sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX } } }
@@ -163,9 +164,10 @@ function campaignReadInclude(artistId: string) {
 type CampaignReadRow = Prisma.BookingCampaignGetPayload<{ include: ReturnType<typeof campaignReadInclude> }>;
 
 function projectCampaignRead(campaign: CampaignReadRow) {
+  const receiptLimit = receiptDeliveries(campaign.artistId).take;
   const recipients = (campaign.recipients ?? []).map(row => {
     const deliveries = row.deliveries ?? [];
-    const sent = deliveries.filter(item => item.status === "sent").slice(0, 8);
+    const sent = deliveries.filter(item => item.status === "sent").slice(0, receiptLimit);
     const recipient = recipientSendEvidence({ ...row, deliveries: sent }, campaign.artistId, campaign.id);
     const followUpHistory = deliveries.flatMap(({ artistId, approval, createdAt }) => {
       if (artistId !== campaign.artistId || approval.artistId !== artistId || approval.proposedBy !== SCHEDULED_ACTOR ||
@@ -573,18 +575,25 @@ export class BookingCampaignsService {
       },
       include: campaignInclude.recipients.include
       });
-      if (input.followUpDueAt !== undefined && updated.followUpTaskId) {
+      const taskId = input.followUpDueAt !== undefined ? updated.followUpTaskId : null;
+      if (taskId) {
         await tx.task.updateMany({
-          where: { id: updated.followUpTaskId, artistId, status: { not: "done" } },
+          where: { id: taskId, artistId, status: { not: "done" } },
           data: { dueAt: updated.followUpDueAt }
         });
       }
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
-      if (status !== current.status && signal) {
-        await cancelStoppedDrafts(tx, artistId, [], recipientId);
-        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
+      const stopped = status !== current.status && signal;
+      if (stopped) {
+        await cancelStoppedDrafts(tx, artistId, { recipientId });
+        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, stopped,
           { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
+      }
+      if (stopped || taskId) {
+        return tx.bookingCampaignRecipient.findUniqueOrThrow({
+          where: { id: recipientId, campaignId }, include: campaignInclude.recipients.include
+        });
       }
       return updated;
     });

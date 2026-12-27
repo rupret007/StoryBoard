@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "./scheduled-follow-ups";
 import { normalizeBookingAddress } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingOptOutKind, BookingOptOutSource } from "../generated/prisma/enums";
@@ -24,6 +25,7 @@ export async function blockReplyAddress(
     },
     update: {}
   });
+  await cancelStoppedDrafts(tx, artistId, { optOut: entry });
   await tx.auditEvent.create({
     data: {
       artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked",

@@ -1382,3 +1382,46 @@ test("scheduled pitch pause holds the linked reminder and resume keeps one draft
   assert.deepEqual(await history(), [{ ...entry, status: "expired" }]);
   assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
 });
+
+test("scheduled pitch stops before the first draft also retire the linked reminder", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, venue, patch, run } = ctx;
+  const other = await pitchedVenue(ctx, "Stone Room", { email: "buyer@stone.example" });
+  const declined = await patch({ status: "declined" });
+  assert.equal(declined.followUpDueAt, null);
+  assert.equal(declined.followUpTask.status, "done");
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  await new BookingAgentService(prisma, audit).addOptOut(artistId, ctx.operator, { kind: "email", value: other.contact.email });
+  for (const item of [venue, other]) {
+    const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({
+      where: { id: item.recipient.id }, include: { followUpTask: true }
+    });
+    assert.equal(saved.followUpDueAt, null);
+    assert.equal(saved.followUpTask.status, "done");
+  }
+  assert.equal((await run()).prepared, 0);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+test("scheduled pitch day 7 and day 14 each produce one draft, with no third step or send", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run } = ctx;
+  for (const step of [1, 2]) {
+    const due = new Date(now.getTime() + (step - 1) * 7 * DAY);
+    t.mock.timers.setTime(due.getTime());
+    assert.equal((await run(new Date(due.getTime() - 1))).prepared, 0);
+    const result = await run(due);
+    assert.equal(result.prepared, 1);
+    assert.equal((await run(due)).prepared, 0);
+    const { approval } = result.approvals[0];
+    assert.equal(approval.payload.followUp.step, step);
+    assert.equal(approval.payload.followUp.deliveryMode, "draft_only");
+    assert.equal(ctx.gmail.drafted.length, step - 1);
+    await approveAndExecute(ctx, approval.id);
+    assert.equal(ctx.gmail.drafted.length, step);
+    assert.equal(ctx.gmail.sent.length, 0);
+  }
+  assert.equal((await run(new Date(now.getTime() + 90 * DAY))).prepared, 0);
+  const [campaign] = await ctx.campaigns.list(artistId);
+  assert.deepEqual(campaign.recipients[0].followUpHistory.map(item => [item.step, item.status]), [[1, "executed"], [2, "executed"]]);
+});

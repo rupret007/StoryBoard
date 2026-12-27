@@ -473,7 +473,7 @@ export class BookingFollowUpsService {
     return this.prisma.client.$transaction(async (tx) => {
       // A reply can remove the last checked thread. Stops also apply outside drafting hours.
       const optOuts = await tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
-      await cancelStoppedDrafts(tx, artistId, optOuts);
+      await cancelStoppedDrafts(tx, artistId, { scan: optOuts });
       if (!checked.length) return { approvals: [], prepared: 0 };
       const limit = await this.remainingScheduledDrafts(tx, artistId, now);
       if (!limit) return { approvals: [], prepared: 0 };

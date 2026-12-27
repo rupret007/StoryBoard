@@ -498,6 +498,7 @@ export class BookingAgentService {
         where: { artistId_kind_value: entry },
         create: { ...entry, source }, update: { source }
       });
+      await cancelStoppedDrafts(tx, artistId, { optOut: entry });
       await this.log(tx, artistId, actor, suppression.id, "opt_out_added", { source, kind: entry.kind, value: entry.value, replyId: reply.id });
       if (bounce) {
         await tx.bookingAgentAction.update({
@@ -871,7 +872,7 @@ export class BookingAgentService {
         data: { ...entry, reason: entry.reason ?? null, artistId, source: "manual" }, skipDuplicates: true
       });
       if (!row) throw new ConflictException("This address or domain is already suppressed.");
-      await cancelStoppedDrafts(tx, artistId, [entry]);
+      await cancelStoppedDrafts(tx, artistId, { optOut: entry });
       await this.log(tx, artistId, actor, row.id, "opt_out_added", { kind: row.kind, value: row.value });
       return row;
     });
