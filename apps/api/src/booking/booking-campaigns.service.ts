@@ -1,4 +1,4 @@
-import { cancelStoppedDrafts } from "./scheduled-follow-ups";
+import { cancelStoppedDrafts, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -128,6 +128,7 @@ function projectCampaign(campaign: CampaignRow) {
 // Read receipts only on the campaign views. Do not widen the recipient
 // mutation responses with approval payloads or provider identifiers.
 function campaignReadInclude(artistId: string) {
+  const receipts = receiptDeliveries(artistId);
   return {
     ...campaignInclude,
     recipients: {
@@ -141,7 +142,19 @@ function campaignReadInclude(artistId: string) {
             event: { where: { artistId, type: "gig", status: "confirmed" }, select: { id: true } }
           }
         },
-        deliveries: receiptDeliveries(artistId)
+        deliveries: {
+          ...receipts,
+          // Keep room for both scheduled steps without displacing any sent receipts.
+          take: receipts.take + 2,
+          where: { artistId, OR: [
+            { status: "sent" },
+            { approval: { artistId, proposedBy: SCHEDULED_ACTOR, sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX } } }
+          ] },
+          select: {
+            ...receipts.select, createdAt: true,
+            approval: { select: { ...receipts.select.approval.select, sourceKey: true, proposedBy: true } }
+          }
+        }
       }
     }
   } satisfies Prisma.BookingCampaignInclude;
@@ -150,7 +163,18 @@ function campaignReadInclude(artistId: string) {
 type CampaignReadRow = Prisma.BookingCampaignGetPayload<{ include: ReturnType<typeof campaignReadInclude> }>;
 
 function projectCampaignRead(campaign: CampaignReadRow) {
-  const recipients = (campaign.recipients ?? []).map(row => recipientSendEvidence(row, campaign.artistId, campaign.id));
+  const recipients = (campaign.recipients ?? []).map(row => {
+    const deliveries = row.deliveries ?? [];
+    const sent = deliveries.filter(item => item.status === "sent").slice(0, 8);
+    const recipient = recipientSendEvidence({ ...row, deliveries: sent }, campaign.artistId, campaign.id);
+    const followUpHistory = deliveries.flatMap(({ artistId, approval, createdAt }) => {
+      if (artistId !== campaign.artistId || approval.artistId !== artistId || approval.proposedBy !== SCHEDULED_ACTOR ||
+          approval.actionType !== "outbound_email_batch") return [];
+      const step = [1, 2].find(n => approval.sourceKey === `${SCHEDULED_SOURCE_PREFIX}${row.id}:${n}`);
+      return step ? [{ step, preparedAt: createdAt, status: approval.status }] : [];
+    }).sort((a, b) => a.step - b.step);
+    return followUpHistory.length ? { ...recipient, followUpHistory } : recipient;
+  });
   return { ...projectCampaign(campaign), recipients };
 }
 
@@ -545,10 +569,16 @@ export class BookingCampaignsService {
                 : null
             }
           : {}),
-        status
+        ...(input.status !== undefined || input.contactId !== undefined ? { status } : {})
       },
       include: campaignInclude.recipients.include
       });
+      if (input.followUpDueAt !== undefined && updated.followUpTaskId) {
+        await tx.task.updateMany({
+          where: { id: updated.followUpTaskId, artistId, status: { not: "done" } },
+          data: { dueAt: updated.followUpDueAt }
+        });
+      }
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
       if (status !== current.status && signal) {

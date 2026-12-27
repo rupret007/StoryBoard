@@ -1359,3 +1359,26 @@ for (const stop of ["reply", "declined", "opt-out"]) {
     assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
   });
 }
+
+test("scheduled pitch pause holds the linked reminder and resume keeps one draft in campaign history", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run, patch, venue } = ctx;
+  const task = () => client.task.findUniqueOrThrow({ where: { id: venue.task.id } });
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  assert.equal((await task()).dueAt, null);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.deepEqual((await task()).dueAt, now);
+  assert.equal((await run()).prepared, 1);
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.equal((await run()).prepared, 0);
+  const history = async () => (await ctx.campaigns.get(artistId, ctx.campaign.id)).recipients[0].followUpHistory;
+  const [entry] = await history();
+  assert.deepEqual(entry, { step: 1, status: "pending", preparedAt: entry.preparedAt });
+  assert.ok(entry.preparedAt instanceof Date);
+  await patch({ status: "replied" });
+  assert.deepEqual(await history(), [{ ...entry, status: "expired" }]);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
