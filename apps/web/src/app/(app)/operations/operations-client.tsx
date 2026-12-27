@@ -1,8 +1,8 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
+import { Badge, EmptyState, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { HOLD_CONFLICT_PREFIX, SHOW_STALE_WRITE_MESSAGE, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
-import { missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
+import { APP_NAV_LABELS, parseOpsWorkspaceTab, missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
@@ -16,7 +16,7 @@ import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 import { OperationsShowControl } from "./operations-show-control";
 import { SetlistBuilder } from "./setlist-builder";
 import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { ApiHttpError, apiFetch, publicApiBaseUrl } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
@@ -48,6 +48,18 @@ function eventVersionFromWrite(result: unknown): string | null {
 }
 type OpenWorkspace = (tab: Tab, eventId?: string, focus?: OpsWorkspaceFocus) => void;
 const tabs: { id: Tab; label: string; icon: typeof CalendarDays }[] = [{ id: "events", label: "Shows", icon: CalendarDays }, { id: "music", label: "Music & setlists", icon: ListMusic }, { id: "projects", label: "Projects", icon: Rocket }, { id: "deals", label: "Deals", icon: BriefcaseBusiness }];
+
+// Tabs update the address in place so switching workspaces keeps unfinished edits.
+export function OperationsHeader() {
+  const tab = parseOpsWorkspaceTab(useSearchParams().get("tab"));
+  const headers = {
+    events: { title: APP_NAV_LABELS["/operations"], description: "Your gigs, setlists, and show money." },
+    music: { title: APP_NAV_LABELS["/operations?tab=music"], description: "Organize your songs and build setlists for shows." },
+    projects: { title: "Projects", description: "Plan projects around target dates and track milestones." },
+    deals: { title: "Deals", description: "Track offers, invoices, expenses and show payouts." }
+  };
+  return <PageHeader {...headers[tab]} />;
+}
 
 function replaceOpsWorkspaceUrl(tab: Tab, eventId?: string, focus?: OpsWorkspaceFocus) {
   if (typeof window === "undefined") return;
@@ -145,7 +157,11 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
         {error}
       </div>
     ) : null}
-    <OperationsShowControl
+    {tab === "events" ? <OperationsShowControl
+      emptyEvents={!initialEvents.length && eventsAvailable ? <EmptyState title="No events yet"
+        description={canManage ? "Add a show or rehearsal." : "Your band’s shows and rehearsals will appear here."}
+        action={canManage ? <a data-testid="ops-show-control-primary" className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a> : null}
+      /> : null}
       eventsAvailable={eventsAvailable}
       readinessAvailable={readinessAvailable}
       setlistsAvailable={setlistsAvailable}
@@ -158,7 +174,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       settlements={initialSettlements}
       accessState={showAccess}
       onOpenWorkspace={openWorkspace}
-    />
+    /> : null}
     <div className="flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
@@ -348,7 +364,9 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
-    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    {events.length || !eventsAvailable ? (
+      <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!eventsAvailable ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    ) : null}
   </div>;
 }
 

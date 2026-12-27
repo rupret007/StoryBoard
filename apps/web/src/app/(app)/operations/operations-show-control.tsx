@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import {
   NO_AUTO_PITCH_COPY,
@@ -52,6 +53,7 @@ function phaseLabel(phase: OpsShowControl["show"]["phase"]) {
 }
 
 export function OperationsShowControl({
+  emptyEvents,
   eventsAvailable,
   readinessAvailable,
   setlistsAvailable,
@@ -65,6 +67,7 @@ export function OperationsShowControl({
   accessState,
   onOpenWorkspace
 }: {
+  emptyEvents: ReactNode;
   eventsAvailable: boolean;
   readinessAvailable: boolean;
   setlistsAvailable: boolean;
@@ -92,6 +95,14 @@ export function OperationsShowControl({
   });
   const next = control.nextAction;
   const canManage = accessState === "manage";
+  if (emptyEvents && next?.code === "record_gig") {
+    return (
+      <section id="upcoming-shows" tabIndex={-1} data-testid="ops-show-control" aria-label="Upcoming and active">
+        <div data-testid="ops-show-control-action">{emptyEvents}</div>
+        <p data-testid="ops-show-control-posture" className="mt-3 text-sm text-[var(--text-muted)]">{control.booking.nextAction}</p>
+      </section>
+    );
+  }
   const lineupStep = lineupStepForAccess(next?.code, accessState);
   const workspaceTarget = next?.tab
     ? (() => {
@@ -111,8 +122,7 @@ export function OperationsShowControl({
       className="rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)]"
     >
       <header className="mb-4">
-        <p className="sb-kicker">Shows</p>
-        <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
+        <h2 id="ops-show-control-heading" className="text-xl font-semibold text-[var(--text-primary)]">
           One clear next move
         </h2>
       </header>
@@ -186,6 +196,7 @@ export function OperationsShowControl({
       </div>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
+        {emptyEvents ? <div id="upcoming-shows" tabIndex={-1} className="lg:col-span-2">{emptyEvents}</div> : <>
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
@@ -298,6 +309,7 @@ export function OperationsShowControl({
             </>
           )}
         </SurfaceCard>
+        </>}
 
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">

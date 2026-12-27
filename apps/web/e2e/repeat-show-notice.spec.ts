@@ -55,6 +55,40 @@ async function openShows(page: Page, existing = shows) {
   return artistId as string;
 }
 
+test("empty Shows offers one way to add the first event", async ({ page }) => {
+  await openShows(page, []);
+  const add = page.getByRole("link", { name: "Add an event", exact: true });
+  await expect(page.getByText("No events yet", { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/No upcoming or live gig is recorded|Waiting for a show/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add an event", exact: true })).toHaveCount(0);
+  await expect(add).toHaveCount(1);
+  await expect(add).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/shows-empty.png" });
+  await add.click();
+  await expect(page.locator("#ops-add-event").getByLabel("Title")).toBeInViewport({ ratio: 1 });
+});
+
+test("workspace headers explain each tab on direct entry and after switching tabs", async ({ page }) => {
+  await openShows(page, []);
+  for (const [tab, title, purpose] of [
+    ["deals", "Deals", /offers.*invoices/i],
+    ["music", "Setlists", /songs.*setlists/i],
+    ["projects", "Projects", /projects.*milestones/i]
+  ] as const) {
+    await page.goto(`/operations?tab=${tab}`);
+    const header = page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) });
+    await expect(header).toContainText(purpose);
+    await expect(header).not.toContainText(/will not send a pitch/i);
+    await page.screenshot({ path: `e2e-artifacts/mobile-390/operations-${tab}.png` });
+    await page.getByRole("tab", { name: "Shows" }).click();
+    await expect(header.getByRole("heading", { level: 1 })).toHaveText("Shows");
+    await page.getByRole("tab", { name: tab === "music" ? "Music & setlists" : title }).click();
+    await expect(header.getByRole("heading", { level: 1 })).toHaveText(title);
+    await expect(header).toContainText(purpose);
+  }
+});
+
 test("a repeated show says so, with Add another, where the phone lands", async ({ page }) => {
   await openShows(page);
   const harborNights = page.locator("article").filter({ hasText: "Harbor Night" });

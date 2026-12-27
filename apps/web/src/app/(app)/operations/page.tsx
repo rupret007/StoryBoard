@@ -1,6 +1,5 @@
 import { bookingSource } from "@/components/booking-source";
-import { APP_NAV_LABELS, bandTimeZone, isValidIanaTimeZone, NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
-import { PageHeader } from "@storyboard/ui";
+import { bandTimeZone, isValidIanaTimeZone, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
 import { serverApiFetch, serverBandZone } from "@/lib/api-server";
 import type {
   ArtistProject,
@@ -22,7 +21,7 @@ import type {
   Venue
 } from "@/lib/types";
 import { CalendarFeedCard, type FeedStatus } from "../calendar/calendar-feed-card";
-import { OperationsClient } from "./operations-client";
+import { OperationsClient, OperationsHeader } from "./operations-client";
 import { MerchInventory, type MerchItem } from "./merch-cards";
 
 type OperationsAccessState = "manage" | "read_only" | "unavailable";
@@ -199,10 +198,7 @@ export default async function OperationsPage({
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title={tab === "music" ? APP_NAV_LABELS["/operations?tab=music"] : tab === "projects" ? "Projects" : tab === "deals" ? "Deals" : APP_NAV_LABELS["/operations"]}
-        description={tab === "events" ? "Your gigs, setlists, and show money." : NO_AUTO_PITCH_COPY}
-      />
+      <OperationsHeader />
       {artistId && tab === "events" ? (
         <CalendarFeedCard
           key={`${currentOperatorId ?? ""}:${artistId}`}
