@@ -80,7 +80,7 @@ export function canApproveSocialPost(input: {
 }
 
 export const SOCIAL_NO_ACCOUNT_NOTICE =
-  "Captions approved. No social account is connected. Nothing was posted. Use Download CSV in Social to get your captions.";
+  "Captions approved. No social account is connected for this drop. Nothing was posted. Use Download CSV in Social to get your captions.";
 
 export const SOCIAL_APPROVAL_UNCERTAIN =
   "The approval response could not be confirmed. A send may have started. Refresh status and check the platform before approving another post.";

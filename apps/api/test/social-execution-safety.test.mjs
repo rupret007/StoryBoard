@@ -132,7 +132,7 @@ for (const surface of ["Social", "Approvals"]) {
       await actions.approve("artist", "approval", actor.label);
       await actions.executeApproved("artist", "approval", actor.label);
     }
-    assert.equal(h.approval.status, "executed");
+    assert.equal(h.approval.status, "executed", h.approval.payload.executionError);
     assert.equal(h.approval.executionState, "confirmed");
     assert.equal(h.post.status, "approved");
     const { presentApprovalResponse } = require("../dist/approvals/approval-response.js");

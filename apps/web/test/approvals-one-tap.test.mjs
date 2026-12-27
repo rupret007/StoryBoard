@@ -633,5 +633,5 @@ test("Carry out explains a social approval completed without a connected account
   }) });
   button(render(component, { ...queue([]), readyToExecute: [row] }), "Carry out").props.onClick();
   await settle();
-  assert.match(words(render(component, queue([]))), /Captions approved.*No social account is connected.*Nothing was posted.*Download CSV/);
+  assert.match(words(render(component, queue([]))), /Captions approved.*No social account is connected for this drop.*Nothing was posted.*Download CSV/);
 });
