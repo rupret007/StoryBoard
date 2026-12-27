@@ -457,7 +457,7 @@ for (const link of ["reply", "recipient", "prospect", "changed"]) {
     const { mockAdapters } = await load("integrations/adapters/mock/mock-adapters");
     const gmail = new SimulatedMailbox();
     const executor = new ApprovalsService(prisma, audit, {
-      resolveForArtist: async () => ({ ...mockAdapters, gmail }), artistHasGoogleConnection: async () => false
+      resolveForArtist: async () => ({ ...mockAdapters, gmailSimulation: true, gmail }), artistHasGoogleConnection: async () => false
     }, { enqueueApprovalNotify: async () => undefined });
     await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 42737, approvedAt: now } });
     const flat = await offer(artistId, { name: "Example Room", feeMinor: 30000, snippet: "We can do $300 flat." });

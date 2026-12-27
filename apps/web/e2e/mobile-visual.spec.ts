@@ -568,3 +568,87 @@ test("Duder links skipped venues to Contacts and only offers review for a real d
     await expect(page.locator("#contact-venue")).toHaveValue(blue.id);
   }
 });
+
+test("a venue yes fits a phone through conflict review and confirmation", async ({ page }) => {
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Lake Street Trio" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const selected = await page.request.post(`${api}/auth/session/artist`, {
+    headers: { origin: web }, data: { artistId }
+  });
+  expect(selected.ok(), await selected.text()).toBe(true);
+
+  // Start after a reply, with a competing hold. Both confirmation attempts go through the API.
+  const requireFixture = createRequire(__filename);
+  const { requireTestDatabaseUrl } = requireFixture("../../../scripts/test-database.mjs");
+  const { Client } = requireFixture("pg");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  await db.connect();
+  try {
+    await db.query(`INSERT INTO "BookingProspect" (id, "artistId", kind, name, city, "updatedAt")
+      VALUES ($1, $1, 'venue', 'June Hall', 'Chicago', NOW())`, [artistId]);
+    await db.query(`INSERT INTO "BookingCampaign" (id, "artistId", name, status, "subjectTemplate", "bodyTemplate", "updatedAt")
+      VALUES ($1, $1, 'Chicago summer dates', 'active', 'June dates', 'Any June dates available?', NOW())`, [artistId]);
+    await db.query(`INSERT INTO "BookingCampaignRecipient" (id, "campaignId", "prospectId", status, "updatedAt")
+      VALUES ($1, $1, $1, 'replied', NOW())`, [artistId]);
+    await db.query(`INSERT INTO "BookingOpportunity" (id, "artistId", title, stage, "targetDate", "updatedAt")
+      VALUES ($1, $1, 'River Room', 'hold', '2041-06-15', NOW())`, [artistId]);
+  } finally {
+    await db.end();
+  }
+
+  await page.goto("/booking-campaigns");
+  const row = page.getByRole("article", { name: "June Hall", exact: true });
+  async function capture(name: string) {
+    // Keep the campaign heading below the fixed phone header in each capture.
+    await page.getByRole("heading", { name: "Saved campaigns" }).evaluate(node => node.scrollIntoView());
+    const tabsTop = await page.getByTestId("band-tab-bar").evaluate(node => node.getBoundingClientRect().top);
+    expect(await row.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabsTop);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page, name);
+    expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    for (const control of await row.locator("input, select, button, a").all()) {
+      await expectMinTapTarget(control, name);
+    }
+    await page.screenshot({ path: path.join(artifactDir, name + ".png"), scale: "css", animations: "disabled", caret: "hide" });
+  }
+  const yes = row.getByRole("button", { name: "June Hall said yes" });
+  await expectMinTapTarget(yes, "Said yes");
+  await yes.click();
+  const date = row.getByLabel("Show date");
+  const time = row.getByLabel("Start time at the venue");
+  const zone = row.getByLabel("Venue time zone");
+  await expect(date).toHaveValue("");
+  await expect(time).toHaveValue("");
+  await capture("07-yes-empty");
+  await date.fill("2041-06-15");
+  await time.fill("21:30");
+  await zone.selectOption("America/Chicago");
+  const conflict = page.waitForResponse(response =>
+    response.url().endsWith("/confirm-show") && response.request().method() === "POST");
+  await row.getByRole("button", { name: "Confirm show" }).click();
+  expect((await conflict).status()).toBe(409);
+  await expect(row.getByRole("alert")).toContainText("River Room");
+  const proceed = row.getByRole("button", { name: "Confirm anyway" });
+  await expect(proceed).toBeVisible();
+  await capture("07-yes-conflict");
+  await proceed.click();
+  await expect(row.getByText("Show confirmed")).toBeVisible();
+  await page.reload();
+  await expect(row.getByText("Show confirmed")).toBeVisible();
+  const review = row.getByRole("link", { name: "Review promotion drafts" });
+  await expect(review).toBeVisible();
+  await capture("07-yes-confirmed");
+  await review.click();
+  await expect(page.getByRole("heading", { name: "Campaign drafts" })).toBeVisible();
+  for (const summary of await page.getByRole("region", { name: "Other steps" }).locator("summary").all()) {
+    await summary.click();
+  }
+  await expect(page.getByRole("heading", { name: "Instagram draft" })).toHaveCount(4);
+});

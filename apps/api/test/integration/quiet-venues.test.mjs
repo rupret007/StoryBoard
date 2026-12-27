@@ -46,7 +46,7 @@ async function band(label, { voice = true } = {}) {
   created.operators.push(owner.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: owner.id, role: "owner" } });
   const mailbox = new mailboxMod.SimulatedMailbox();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const quiet = new quietMod.QuietVenuesService(prisma, approvals);
   const actor = { actorLabel: owner.email, actorOperatorId: owner.id };
@@ -267,7 +267,7 @@ test("quiet nudges stop when the original reply mailbox changes", async () => {
     fromEmail: reply.fromEmail, receivedAt: new Date(), analysisMode: "logged"
   } });
   ctx.registry.resolveForArtist = async () => ({
-    ...mockMod.mockAdapters, gmail: ctx.mailbox, gmailReplyTracking: { kind: "band", mailboxId: mailboxId(other) }
+    ...mockMod.mockAdapters, gmailSimulation: true, gmail: ctx.mailbox, gmailReplyTracking: { kind: "band", mailboxId: mailboxId(other) }
   });
   await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, prepared.approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
     /original reply mailbox cannot be verified/);

@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
@@ -26,6 +27,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { z } from "zod";
 import { BookingCampaignsService } from "./booking-campaigns.service";
 import { BookingFollowUpsService } from "./booking-follow-ups.service";
@@ -43,7 +45,8 @@ export class BookingCampaignsController {
     private readonly campaigns: BookingCampaignsService,
     private readonly followUps: BookingFollowUpsService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private artistId(operatorId: string, req: FastifyRequest, headerArtistId?: string) {
@@ -152,7 +155,9 @@ export class BookingCampaignsController {
     if (parsed.data.deliveryMode === "send_on_execution") {
       await this.roles.assertOwner(operator.id, artistId);
     }
-    return this.campaigns.create(artistId, parsed.data, operator.email, operator.id);
+    const result = await this.campaigns.create(artistId, parsed.data, operator.email, operator.id);
+    this.analytics?.captureFor(operator, artistId, "first_booking_draft", {});
+    return result;
   }
 
   @Patch(":id")

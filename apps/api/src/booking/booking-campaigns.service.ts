@@ -133,6 +133,13 @@ function campaignReadInclude(artistId: string) {
       ...campaignInclude.recipients,
       include: {
         ...campaignInclude.recipients.include,
+        opportunity: {
+          where: { artistId },
+          include: {
+            venue: { where: { artistId } },
+            event: { where: { artistId, type: "gig", status: "confirmed" }, select: { id: true } }
+          }
+        },
         deliveries: receiptDeliveries(artistId)
       }
     }

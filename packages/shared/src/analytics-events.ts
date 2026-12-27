@@ -76,9 +76,18 @@ export const BAND_EVENT_NAMES = [
   "show_settled"
 ] as const satisfies readonly (keyof typeof BAND_EVENT_SPECS)[];
 
+/** These milestones are claimed once per band, across all operators. */
+export const BAND_PROGRESS_EVENTS = {
+  setup_completed: { band_id: id },
+  first_social_draft: { band_id: id },
+  first_campaign_plan: { band_id: id },
+  first_booking_draft: { band_id: id }
+} as const;
+
 /** Every event also carries `is_demo`, added below. */
 const EVENT_SPECS = {
   ...BAND_EVENT_SPECS,
+  ...BAND_PROGRESS_EVENTS,
   sign_in_succeeded: { method: oneOf("google", "dev") },
   band_created: { band_id: id, first: bool },
   band_joined: { band_id: id, role: oneOf("owner", "member", "viewer") },
