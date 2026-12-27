@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "../booking/scheduled-follow-ups";
 import { manualCampaignOverlap } from "./manual-campaign-overlap";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
@@ -716,6 +717,7 @@ export class NetworkingService {
           create: { artistId, kind: "email", value: optOut.data.value, source: "manual" },
           update: {}
         });
+        await cancelStoppedDrafts(tx, artistId, { optOut: optOut.data }, actor);
         await tx.auditEvent.create({
           data: {
             artistId, aggregateType: "booking_agent", aggregateId: row.id, action: "opt_out_added",

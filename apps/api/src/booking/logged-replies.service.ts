@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "./scheduled-follow-ups";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   LOGGED_REPLY_CHANNEL_LABELS,
@@ -94,6 +95,7 @@ export class LoggedRepliesService {
       });
       // Same rule as Gmail sync: a sent pitch becomes replied. A pitch still waiting in Approvals is left for the band to decide.
       await tx.bookingCampaignRecipient.updateMany({ where: { id: recipient.id, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });
+      await cancelStoppedDrafts(tx, artistId, { recipientIds: [recipient.id] }, actor);
       // The booking moves like it does for a Gmail reply. "Try us again in the spring" parks it in nurture with a
       // re-pitch date instead of closing it. A pitch still waiting in Approvals never went out, so its booking stays put.
       const repitch = intent === "decline" && reading.repitch ? reading.repitch : null;
