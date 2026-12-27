@@ -274,9 +274,9 @@ function executionFixture(existingReceipt, disconnect = false) {
     }
   };
   approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
-  const post = { id: "post-1", artistId: "artist-1", status: "approved",
-    approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null };
   const sends = [], writes = [], logs = [];
+  const post = { id: "post-1", artistId: "artist-1", status: "approved",
+    approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null, sendLogs: logs };
   const matches = (row, where) => Object.entries(where).every(([key, value]) =>
     value?.in ? value.in.includes(row[key]) : row[key] === value);
   const client = {
