@@ -66,6 +66,8 @@ test("Admin Home names a confirmed show 21 days out with its recorded date and l
     await expect(comingUp).toHaveAttribute("href", `/operations/events/${hold.id}`);
     await expect.soft(today).toContainText("Show on hold");
     await expect.soft(comingUp).toContainText("Show on hold");
+    await card.evaluate(node => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: testInfo.outputPath("home-hold-and-show-390x844.png") });
   });
 });
 
@@ -100,6 +102,8 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
   await expect(comingUp.getByRole("heading", { name: "Coming up" })).toBeVisible();
   const showLink = comingUp.getByRole("link", { name: /Example Home Show/ });
   await expect(showLink).toBeVisible();
+  await expect.soft(showLink).toContainText("Draft");
+  await expect.soft(page.getByTestId("today-next-show")).toContainText("Draft");
   await expect(showLink).toHaveAttribute("href", `/operations/events/${show.id}`);
   await expect(comingUp.getByRole("link", { name: /Example Rehearsal/ })).toBeVisible();
   await expect(comingUp.getByRole("link", { name: /Test Away Member/ })).toBeVisible();

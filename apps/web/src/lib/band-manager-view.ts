@@ -199,6 +199,12 @@ export function showClock(value: string | null | undefined, timezone: string | n
   return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(instant);
 }
 
+// The two-week schedule can include a hold or draft before the next confirmed gig.
+export function homeShowLabel(status: string, confirmedLabel: string) {
+  if (status === "confirmed") return confirmedLabel;
+  return status === "hold" ? "Show on hold" : showDayStatus(status).label;
+}
+
 export function showDayKicker(startsAt: string | null | undefined, timezone: string | null | undefined, now: Date) {
   if (!startsAt) return "Show day";
   const showDay = zonedDay(startsAt, timezone);

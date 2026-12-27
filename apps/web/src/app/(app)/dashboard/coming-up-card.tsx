@@ -1,6 +1,7 @@
 import { formatRecordedShowTime } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
+import { homeShowLabel } from "@/lib/band-manager-view";
 import type { DashboardBandWeek } from "@/lib/types";
 
 const row = "flex min-h-11 flex-col justify-center py-2 wrap-anywhere hover:text-[var(--accent)]";
@@ -37,7 +38,9 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
                 <Link className={action} href="/rehearsals">Plan a rehearsal</Link>
               </div>
             ) : null}
-            {week.nextShow ? <EventRow event={week.nextShow} label="Next show" href={`/operations/events/${week.nextShow.id}`} /> : null}
+            {week.nextShow ? (
+              <EventRow event={week.nextShow} label={homeShowLabel(week.nextShow.status, "Next show")} href={`/operations/events/${week.nextShow.id}`} />
+            ) : null}
             {week.nextRehearsal ? <EventRow event={week.nextRehearsal} label="Next rehearsal" href="/rehearsals" /> : null}
             {week.away.length > 0 ? (
               <div className="pt-2">

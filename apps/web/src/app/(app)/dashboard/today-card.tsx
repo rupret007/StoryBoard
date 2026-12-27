@@ -20,6 +20,7 @@ import {
   commandDateValue,
   countTodayHolds,
   HOME_COMMAND_ZONE,
+  homeShowLabel,
   showDayDate,
   showDayKicker,
   soonestNextShow,
@@ -265,7 +266,8 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasUpc
 
   const nextShowHref = nextShow ? `/show-day?event=${encodeURIComponent(nextShow.id)}` : null;
   const nextShowWhenLabel = nextShow ? showDayDate(nextShow.startsAt, nextShow.timezone) : null;
-  const nextShowKicker = nextShow ? showDayKicker(nextShow.startsAt, nextShow.timezone, now) : null;
+  const nextShowKicker = nextShow
+    ? homeShowLabel(nextShow.status, showDayKicker(nextShow.startsAt, nextShow.timezone, now)) : null;
 
   return (
     <SurfaceCard elevated padding="sm">
