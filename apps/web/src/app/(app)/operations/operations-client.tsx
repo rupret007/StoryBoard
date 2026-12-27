@@ -60,7 +60,7 @@ function SavedShowRefresh({ retry }: { retry: () => void }) {
     return () => window.clearTimeout(timer);
   }, []);
   if (!slow) return null;
-  return <div className="fixed inset-x-4 top-20 z-40 mx-auto flex max-w-lg items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm">
+  return <div className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4 z-40 mx-auto mb-0 flex max-w-lg items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm">
     <p role="status">Show saved. Waiting for this page to refresh before you can save again.</p>
     <button type="button" className="sb-btn-secondary shrink-0" onClick={retry}>Retry refresh</button>
   </div>;

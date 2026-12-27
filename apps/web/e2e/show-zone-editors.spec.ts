@@ -147,9 +147,19 @@ test("a saved show offers a retry during a stalled refresh without saving twice"
   const venue = page.getByLabel("Venue name for Lake Night");
   await venue.fill("New draft");
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeInViewport();
+  const card = page.locator("article").filter({ hasText: "Lake Night" });
+  await card.getByText("Lake Night", { exact: true }).evaluate((title) => title.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: "e2e-artifacts/mobile-390/show-refresh-stalled.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const recordedDate = card.getByText(/Date not recorded/i);
+  await expect(recordedDate).toBeInViewport();
+  // A trial click would scroll the line out from under a fixed banner.
+  expect(await recordedDate.evaluate((line) => {
+    const rect = line.getBoundingClientRect();
+    return line.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
   await page.getByRole("button", { name: "Retry refresh" }).click();
-  await expect(page.locator("article").filter({ hasText: "Lake Night" }).getByText(/8:00\sPM/)).toBeVisible();
+  await expect(card.getByText(/8:00\sPM/)).toBeVisible();
   await expect(save).toBeEnabled();
   await expect(venue).toHaveValue("New draft");
   await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
