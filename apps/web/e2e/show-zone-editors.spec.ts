@@ -296,3 +296,32 @@ test("choosing a different date on the show card drops the hold conflict acknowl
   expect(body).not.toHaveProperty("acknowledgeConflicts");
   expect(conflictButtons).toBe(0);
 });
+
+test("a date conflict after leaving Shows tells the user on Deals that the show was not saved", async ({ page }) => {
+  await openShows(page, "Delayed Conflict");
+  await page.locator("#ops-add-event").getByLabel("Title").fill("River Night");
+  await saveShow(page, "Add event");
+  await page.getByLabel("Starts for River Night").fill("2042-05-09T20:00");
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/events/*", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await pending;
+    await route.fulfill({ status: 409, json: { message: "Conflicts on that date: Main Hall hold." } });
+  });
+  const saving = page.waitForRequest((request) => request.method() === "PATCH" && /\/events\/[^/]+$/.test(request.url()));
+  await page.getByRole("button", { name: "Save show details" }).click();
+  const request = await saving;
+  const deals = page.getByRole("tab", { name: "Deals" });
+  await deals.click();
+  await expect(deals).toHaveAttribute("aria-selected", "true");
+  release();
+  expect((await request.response())?.status()).toBe(409);
+
+  const warning = page.getByRole("alert").filter({ hasText: /show (was )?not saved/i });
+  await expect(warning).toBeVisible();
+  await expect(warning).toBeInViewport();
+  await expect(deals).toHaveAttribute("aria-selected", "true");
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-conflict-on-deals.png" });
+});
