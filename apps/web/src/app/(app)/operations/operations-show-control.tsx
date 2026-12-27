@@ -104,6 +104,10 @@ export function OperationsShowControl({
       })()
     : null;
   const nextContext = next ? showControlActionContextLabel(next.code) : "Next step";
+  // Booking instructions can include the safety note. Keep it with the record below.
+  const nextInstruction = next?.code === control.booking.code
+    ? next.nextAction.replace(` ${NO_AUTO_PITCH_COPY}.`, "")
+    : next?.nextAction;
 
   return (
     <section
@@ -136,7 +140,7 @@ export function OperationsShowControl({
               className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next"
             >
-              {lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
+              {lineupStep ?? nextInstruction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
             </p>
             {!canManage && !lineupStep ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -186,10 +190,7 @@ export function OperationsShowControl({
         </div>
       </div>
 
-      <div className="mt-5">
-        <p className="sb-kicker">The details</p>
-        <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Show, set, and booking details</h3>
-      </div>
+      <h3 className="mt-5 text-base font-semibold text-[var(--text-primary)]">Show, set, and booking details</h3>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <SurfaceCard padding="sm" className="flex flex-col">
@@ -205,12 +206,7 @@ export function OperationsShowControl({
               </p>
             </>
           ) : control.show.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                Add a dated draft, hold, or confirmed gig when the date is known.
-              </p>
-            </>
+            <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
           ) : (
             <>
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -270,10 +266,7 @@ export function OperationsShowControl({
               </p>
             </>
           ) : control.set.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">Record the next gig first. Its exact assigned set will appear here.</p>
-            </>
+            <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
           ) : control.set.availability === "unassigned" ? (
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
@@ -335,7 +328,6 @@ export function OperationsShowControl({
               <p className="mt-3 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
             </>
           )}
-          {/* The record comes first; the no-send note follows it and is dropped when the record already says it. */}
           {control.booking.nextAction.includes(NO_AUTO_PITCH_COPY) ? null : (
             <p className="mt-3 text-sm text-[var(--text-muted)]">{NO_AUTO_PITCH_COPY}.</p>
           )}
