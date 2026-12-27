@@ -334,7 +334,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
   }, [event.id, showConflict, editorKey]);
   // A workspace refresh can replace event while either form still holds an unsaved edit.
   // Hold each one against the facts it started from, not updatedAt, which also moves for this person's after-show save.
-  const drafts = useRef<Partial<Record<ShowEditor, { version: string; shown?: string }>>>({});
+  const drafts = useRef<Partial<Record<ShowEditor, { version: string; shown: string | undefined }>>>({});
   const localSave = useRef<{ from: string; to: string } | null>(null);
   // Both editors start over when the key changes, so nothing typed before that is still on the page.
   useEffect(() => { drafts.current = {}; }, [editorKey]);
