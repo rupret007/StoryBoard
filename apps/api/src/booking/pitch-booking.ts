@@ -33,7 +33,12 @@ export async function linkPitch(tx: Prisma.TransactionClient, artistId: string, 
     if (kind !== "venue" || !name.trim() || !city.trim()) {
       throw new BadRequestException("Add the venue name and city to this pitch before confirming the show.");
     }
-    venue = await tx.venue.create({ data: { artistId, name, city, region, country, capacity, notes } });
+    const saved = await tx.venue.findFirst({
+      where: { artistId, name, city },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, name: true }
+    });
+    venue = saved ?? await tx.venue.create({ data: { artistId, name, city, region, country, capacity, notes } });
   }
   const opportunityId = id ?? (await tx.bookingOpportunity.create({ data: {
     artistId, venueId: venue.id, title: venue.name, stage: "conversation",
