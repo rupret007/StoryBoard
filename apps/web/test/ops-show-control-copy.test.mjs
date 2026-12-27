@@ -5,6 +5,7 @@ import { elements, loadWebModule } from "./component-harness.mjs";
 
 const icon = () => null;
 const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
+  globals: { URL },
   imports: {
     "@storyboard/shared": shared,
     "@storyboard/ui": { Badge: "span", SurfaceCard: "surface-card" },
@@ -33,7 +34,7 @@ function render(overrides = {}) {
         title: "Example Visual Show",
         startsAt: "2030-06-16T01:00:00Z",
         timezone: "UTC",
-        locationName: "Example Visual Hall"
+        locationName: "Riverside Park"
       }
     ],
     readiness: [],
@@ -47,75 +48,68 @@ function render(overrides = {}) {
   });
 }
 
-function bookingCardText(tree) {
-  const cards = elements(tree).filter((element) => element.type === "surface-card");
-  const bookingCard = cards.find((card) => texts(card).includes("Booking"));
-  assert.ok(bookingCard, "Shows must render a Booking card");
-  return texts(bookingCard).join(" ");
+function assertBookingOrder(tree, title) {
+  const card = elements(tree).find((element) => element.type === "surface-card" && texts(element).includes("Booking"));
+  assert.ok(card, "Shows must render a Booking card");
+  const heading = elements(card).find((element) => element.type === "h3");
+  assert.equal(texts(heading).join(""), title);
+
+  const note = shared.NO_AUTO_PITCH_COPY;
+  const cardText = texts(card).join(" ");
+  assert.ok(cardText.includes(title), cardText);
+  assert.equal(cardText.split(note).length - 1, 1, cardText);
+  assert.ok(cardText.indexOf(note) > cardText.indexOf(title), cardText);
+  const pageText = texts(tree).join(" ");
+  assert.ok(pageText.indexOf(note) > pageText.indexOf(title), pageText);
 }
 
-function headerText(tree) {
+test("the Shows header leaves the no-send note to the Booking card", () => {
+  const tree = render();
   const header = elements(tree).find((element) => element.type === "header");
   assert.ok(header, "Shows must render a header");
-  return texts(header).join(" ");
-}
-
-test("the Shows header carries no no-send disclaimer ahead of the next action and the record", () => {
-  const disclaimer = shared.NO_AUTO_PITCH_COPY;
-  const tree = render();
-
-  assert.ok(!headerText(tree).includes(disclaimer), `disclaimer still rendered in the Shows header: ${headerText(tree)}`);
-
-  // Conversation-stage next action does not repeat the note, so the first one on the page is the
-  // Booking card note. It must come after the venue or pitch name, never before it.
-  const pageText = texts(tree).join(" ");
-  assert.ok(
-    pageText.indexOf(disclaimer) > pageText.indexOf("Example Visual Hall"),
-    `disclaimer rendered before the booking title: ${pageText}`
-  );
+  assert.ok(!texts(header).join(" ").includes(shared.NO_AUTO_PITCH_COPY));
+  assertBookingOrder(tree, "Example Visual Hall");
 });
 
-test("with no recorded gig the empty Show and Set cards stay separate", () => {
-  const cards = elements(render({ events: [] })).filter((element) => element.type === "surface-card");
-  const showCard = cards.find((card) => texts(card).includes("Show"));
-  const setCard = cards.find((card) => texts(card).includes("Set"));
-  assert.ok(showCard && setCard, "the empty Show and Set cards must both still render");
-  assert.notEqual(showCard, setCard);
-  assert.match(texts(showCard).join(" "), /No upcoming or live gig is recorded/);
-  assert.match(texts(setCard).join(" "), /Waiting for a show/);
+test("with no gig, only the primary action asks the band to add one", () => {
+  const empty = render({ events: [], bookings: [] });
+  const actions = elements(empty).filter((element) => element.type === "button" || element.type === "a");
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].props["data-testid"], "ops-show-control-primary");
+  assert.ok(texts(actions[0]).includes("Add an event"));
+
+  for (const tree of [empty, render({ events: [] })]) {
+    const cards = elements(tree).filter((element) => element.type === "surface-card");
+    const showCard = cards.find((card) => texts(card).includes("Show"));
+    const setCard = cards.find((card) => texts(card).includes("Set"));
+    assert.ok(showCard && setCard, "the empty Show and Set cards must both still render");
+    assert.notEqual(showCard, setCard);
+    assert.match(texts(showCard).join(" "), /No upcoming or live gig is recorded/);
+    assert.match(texts(setCard).join(" "), /Waiting for a show/);
+    assert.doesNotMatch(texts([showCard, setCard]).join(" "), /\b(?:add|record)\b/i);
+  }
 });
 
-test("Shows drops the robotic heading block and leads the Booking card with the real record", () => {
+test("Shows names the cards in plain language", () => {
   const pageText = texts(render()).join(" ");
   assert.doesNotMatch(pageText, /what['’]s recorded/i);
   assert.doesNotMatch(pageText, /why this action is first/i);
+  assert.doesNotMatch(pageText, /show, set, and booking records support the priority above/i);
   assert.doesNotMatch(pageText, /these cards are evidence/i);
   assert.match(pageText, /Show, set, and booking details/);
 });
 
-test("the no-send disclaimer never renders before the booking title", () => {
-  const disclaimer = shared.NO_AUTO_PITCH_COPY;
+test("booking actions keep their instructions and show the no-send note only after the title", () => {
+  for (const stage of ["outreach", "target", "hold", "offer"]) {
+    const tree = render({ bookings: [{ id: "booking-1", title: "Example Visual Hall", stage }] });
+    assertBookingOrder(tree, "Example Visual Hall");
+    const next = elements(tree).find((element) => element.props["data-testid"] === "ops-show-control-next");
+    const instruction = shared.bookingStageNextAction(stage).nextAction.split(shared.NO_AUTO_PITCH_COPY)[0].trim();
+    assert.equal(texts(next).join(" ").trim(), instruction);
+  }
+});
 
-  // A stage whose next action does not repeat the note: the card note must follow the title.
-  const withCardNote = bookingCardText(render());
-  assert.ok(withCardNote.includes(disclaimer), "the Booking card must still carry the no-send note");
-  assert.ok(
-    withCardNote.indexOf(disclaimer) > withCardNote.indexOf("Example Visual Hall"),
-    `disclaimer rendered before the booking title: ${withCardNote}`
-  );
-
-  // A stage whose next action already says it: the note is not duplicated, and still follows the title.
-  const outreach = bookingCardText(
-    render({ bookings: [{ id: "booking-1", title: "Example Visual Hall", stage: "outreach" }] })
-  );
-  assert.equal(outreach.split(disclaimer).length - 1, 1, `note rendered twice: ${outreach}`);
-  assert.ok(outreach.indexOf(disclaimer) > outreach.indexOf("Example Visual Hall"));
-
-  // No open booking work: the fallback title still comes first.
-  const empty = bookingCardText(render({ bookings: [] }));
-  assert.ok(empty.indexOf(disclaimer) > empty.indexOf("No open pipeline work"), empty);
-
-  // Booking list unavailable: same rule.
-  const unavailable = bookingCardText(render({ bookingsAvailable: false }));
-  assert.ok(unavailable.indexOf(disclaimer) > unavailable.indexOf("Booking list couldn't be loaded"), unavailable);
+test("empty and unavailable bookings still put their status before the no-send note", () => {
+  assertBookingOrder(render({ bookings: [] }), "No open pipeline work");
+  assertBookingOrder(render({ bookingsAvailable: false }), "Booking list couldn't be loaded");
 });
