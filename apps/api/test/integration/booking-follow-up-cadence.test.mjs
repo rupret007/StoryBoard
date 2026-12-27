@@ -1294,3 +1294,68 @@ test("reminder dates preserve both recipients when returning an unclaimed send b
   await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
+
+async function scheduledPitch(t) {
+  const now = new Date("2027-02-08T16:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Riverside Hall", { daysAgo: 7 });
+  const recipientId = venue.recipient.id;
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId } });
+  const checked = [{ deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>" }];
+  const run = (at = now, pitches = checked) => ctx.followUps.prepareScheduled(artistId, pitches, at);
+  const patch = input => ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, recipientId, input, ctx.operator.email, ctx.operator.id);
+  return { ...ctx, artistId, venue, recipientId, now, run, patch };
+}
+
+test("scheduled pitch retries after an interrupted write and a lost job result leave exactly one draft", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run } = ctx;
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const create = ctx.approvals.createMany.bind(ctx.approvals);
+  ctx.approvals.createMany = async (...args) => {
+    await create(...args);
+    throw new Error("interrupted before delivery");
+  };
+  await assert.rejects(run(), /interrupted before delivery/);
+  ctx.approvals.createMany = create;
+  assert.equal((await run()).prepared, 1);
+  assert.equal((await run()).prepared, 0);
+  const rows = await client.approvalRequest.findMany({
+    where: { artistId, sourceKey: { startsWith: "campaign_follow_up_schedule:" } },
+    include: { campaignDeliveries: true }
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].campaignDeliveries.length, 1);
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].actionType, "outbound_email_batch");
+  assert.equal(rows[0].payload.followUp.deliveryMode, "draft_only");
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+for (const stop of ["reply", "declined", "opt-out"]) {
+  test(`scheduled pitch cancels the waiting draft after a recorded ${stop}, even with no checked threads`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, venue, recipientId, now, run } = ctx;
+    const { approvals: [{ approval }] } = await run();
+    if (stop === "reply") {
+      await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+      await client.bookingReply.create({ data: { artistId, recipientId, fromEmail: venue.contact.email,
+        providerMessageId: "reply", providerThreadId: "thread", receivedAt: now } });
+    } else if (stop === "declined") {
+      await ctx.patch({ status: "declined" });
+    } else {
+      await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "example.com", source: "manual" } });
+    }
+    assert.equal((await run(new Date("2027-02-09T04:00:00Z"), [])).prepared, 0);
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+    assert.equal(saved.status, "expired");
+    assert.equal(saved.executionAttemptedAt, null);
+    assert.equal((await run(new Date(now.getTime() + 14 * DAY))).prepared, 0);
+    assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: recipientId,
+      action: "booking_campaign.follow_up_cancelled" } }), 1);
+    assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}
