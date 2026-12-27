@@ -320,7 +320,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)] [overflow-wrap:anywhere]">{event.type} · {formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
     {children}
     {showConflict ? (
-      <div id={`show-conflict-${event.id}`} role="alert" tabIndex={-1} className="mt-3 space-y-1 text-sm">
+      <div id={`show-conflict-${event.id}`} role="alert" tabIndex={-1} className="mt-3 space-y-1 text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[var(--accent)]">
         <p className="text-[var(--warning)]">{SHOW_STALE_WRITE_MESSAGE}</p>
         {editorKey ? (
           <p className="[overflow-wrap:anywhere]">
