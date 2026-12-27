@@ -2,6 +2,7 @@ import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
+import { ApprovalsWaitingCard } from "./approvals-waiting-card";
 import { HomeHub } from "./home-hub";
 import type { CommentAlerts, HomeAutomationSummary, HomeScorecard, NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
 import type {
@@ -241,6 +242,7 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
+      {access?.canManage ? <ApprovalsWaitingCard count={approvalAttention?.pendingDecision ?? 0} /> : null}
       {setupCard}
       {hub}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
