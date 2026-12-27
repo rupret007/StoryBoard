@@ -35,6 +35,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { answerSelect, assertLatest, contactAddress, replyAfter, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
+import { saveBookingConfirmation } from "./booking-confirmation";
 import { releaseBookingHold } from "./booking-holds.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
 import { applyStageSignal, type StageSignalActor } from "./stage-automation";
@@ -599,8 +600,9 @@ export class DealFlowService {
     artistId: string, dealId: string, input: DealAcceptInput, actor: Actor, now = new Date(),
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
-    const createdIds: string[] = [];
-    const result = await this.serializable(async (tx) => {
+    const { result, createdIds, newlyConfirmed } = await saveBookingConfirmation(this.prisma.client, "deal", async (tx) => {
+      const createdIds: string[] = [];
+      let newlyConfirmed = false;
       const deal = await this.lockDeal(tx, artistId, dealId);
       if (deal.status === DealStatus.accepted) throw new ConflictException("This deal is already accepted.");
       if (!isOpenDealStatus(deal.status)) throw new BadRequestException(`This deal is already ${deal.status}.`);
@@ -629,7 +631,7 @@ export class DealFlowService {
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
         date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
         acknowledgeConflicts: input.acknowledgeConflicts
-      }, actor, onConfirmed);
+      }, actor, (value) => { newlyConfirmed = value; });
 
       // Show the venue's date refusal first. A stale decision still rolls back
       // this whole transaction even when no email would be prepared.
@@ -704,8 +706,10 @@ export class DealFlowService {
         select: { id: true, title: true, dueAt: true, status: true, sourceKey: true },
         orderBy: [{ dueAt: "asc" }, { sourceKey: "asc" }]
       });
-      return { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview, draftSkipped };
+      const result = { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview, draftSkipped };
+      return { result, createdIds, newlyConfirmed };
     });
+    onConfirmed?.(newlyConfirmed);
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     await prepareShowPromotionIfReady(
       this.prisma, this.approvals, new AuditService(this.prisma), artistId, result.event?.id,

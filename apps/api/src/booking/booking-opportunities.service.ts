@@ -10,6 +10,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
+import { saveBookingConfirmation } from "./booking-confirmation";
 import { linkPitch } from "./pitch-booking";
 import { bookedDetails, finishBooking } from "./booked-checklist";
 import { assertVenueHoldCanConfirm } from "./venue-hold-review";
@@ -137,13 +138,12 @@ export class BookingOpportunitiesService {
     if (!Number.isFinite(expectedVersion.getTime())) {
       throw new BadRequestException("A valid opportunity version is required");
     }
-    let confirmedEventId: string | undefined;
-    const updated = await this.stageTransaction(async (tx) => {
+    const move = async (tx: Prisma.TransactionClient) => {
       const existing = await this.loadForStage(tx, artistId, id);
       if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
       }
-      if (existing.stage === input.stage) return existing;
+      if (existing.stage === input.stage) return { updated: existing, changed: false };
       if (!nextBookingStages(existing.stage).includes(input.stage)) throw new BadRequestException("Invalid booking stage transition");
       const linked = input.stage === "confirmed" ? await this.linkedEvent(tx, artistId, id) : undefined;
       const eventDay = linked && linked.status !== "cancelled" ? eventLocalDate(linked) : null;
@@ -152,14 +152,17 @@ export class BookingOpportunitiesService {
         ? await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: id }, input.acknowledgeConflicts) : [];
       const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
       const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts, day) ?? linked;
-      // An unchanged stage returned above, so reaching here is a real move.
-      onConfirmed?.(input.stage === BookingStage.confirmed);
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
-      if (input.stage === BookingStage.confirmed) confirmedEventId = event?.id;
-      return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
-    });
-    if (input.stage === BookingStage.confirmed) {
-      await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, confirmedEventId, actorOperatorId, actorLabel);
+      const updated = await tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
+      return { updated, changed: true, eventId: event?.id };
+    };
+    const confirming = input.stage === BookingStage.confirmed;
+    const { updated, changed, eventId } = confirming
+      ? await saveBookingConfirmation(this.prisma.client, "stage", move)
+      : await this.stageTransaction(move);
+    if (changed) onConfirmed?.(confirming);
+    if (confirming) {
+      await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
     }
     return updated;
   }
