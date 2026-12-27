@@ -43,6 +43,7 @@ test("four setup completions at once for one new band never answer Internal serv
   t.after(async () => {
     try {
       await app?.close();
+      await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
     } finally {
