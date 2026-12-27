@@ -12,6 +12,7 @@ import { ApprovalExecutionService, type ExecutionOptions } from "./approval-exec
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
+import { assertCalendarProviderReady } from "./calendar-connection-guard";
 import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
@@ -2429,6 +2430,19 @@ export class ApprovalsService {
       }
       assertReadonlyGrantDoesNotSimulate(approvalRow.actionType, readiness, artistConnection);
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
+    }
+
+    if (approvalRow.actionType === "calendar_hold_batch") {
+      // Checked before the one-shot claim so a refused execute leaves the approval executable after Google Calendar is connected.
+      // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
+      const calendarAdapters = await this.registryResolver.resolveForArtist(artistId);
+      // Test doubles that only stub resolveForArtist are mock providers with no
+      // stored grant. A missing lookup is not a connected calendar.
+      const lookupCalendarConnection = this.registryResolver.artistHasGoogleConnection;
+      const calendarConnected = typeof lookupCalendarConnection === "function"
+        ? await lookupCalendarConnection.call(this.registryResolver, artistId)
+        : false;
+      assertCalendarProviderReady(approvalRow.actionType, { mode: calendarAdapters.calendar.mode, connected: calendarConnected });
     }
 
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
