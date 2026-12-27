@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -551,6 +552,7 @@ export class BookingCampaignsService {
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
       if (status !== current.status && signal) {
+        await cancelStoppedDrafts(tx, artistId, [], recipientId);
         await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
           { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
       }

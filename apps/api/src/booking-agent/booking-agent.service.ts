@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "../booking/scheduled-follow-ups";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
@@ -870,6 +871,7 @@ export class BookingAgentService {
         data: { ...entry, reason: entry.reason ?? null, artistId, source: "manual" }, skipDuplicates: true
       });
       if (!row) throw new ConflictException("This address or domain is already suppressed.");
+      await cancelStoppedDrafts(tx, artistId, [entry]);
       await this.log(tx, artistId, actor, row.id, "opt_out_added", { kind: row.kind, value: row.value });
       return row;
     });

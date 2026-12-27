@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import {
@@ -40,8 +41,6 @@ import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
 const OPEN_APPROVAL_STATUSES = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
-const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
-const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
   campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true, dateWindowStart: true, dateWindowEnd: true } },
@@ -470,20 +469,22 @@ export class BookingFollowUpsService {
 
   /** Queue drafts only, using sent pitches that the reply worker just checked. */
   async prepareScheduled(artistId: string, checked: readonly CheckedCampaignPitch[], now = new Date()) {
-    if (!checked.length) return { approvals: [], prepared: 0 };
     const checkedById = new Map(checked.map((pitch) => [pitch.deliveryId, pitch]));
     return this.prisma.client.$transaction(async (tx) => {
+      // A reply can remove the last checked thread. Stops also apply outside drafting hours.
+      const optOuts = await tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
+      await cancelStoppedDrafts(tx, artistId, optOuts);
+      if (!checked.length) return { approvals: [], prepared: 0 };
       const limit = await this.remainingScheduledDrafts(tx, artistId, now);
       if (!limit) return { approvals: [], prepared: 0 };
-      const [artist, rows, optOuts] = await Promise.all([
+      const [artist, rows] = await Promise.all([
         tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, followUpFirstDays: true, followUpSecondDays: true } }),
         this.rows(tx, artistId, {
           status: BookingCampaignRecipientStatus.sent, manualSendReportedAt: null, followUpDueAt: { lte: now },
           campaign: { status: { not: BookingCampaignStatus.closed } },
           contact: { artistId },
           deliveries: { some: { artistId, id: { in: [...checkedById.keys()] }, status: BookingCampaignDeliveryStatus.sent } }
-        }),
-        tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } })
+        })
       ]);
       const cadence = parseBookingFollowUpCadence({ firstDays: artist.followUpFirstDays, secondDays: artist.followUpSecondDays });
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
