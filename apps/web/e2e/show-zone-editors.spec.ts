@@ -147,6 +147,7 @@ test("a saved show offers a retry during a stalled refresh without saving twice"
   const venue = page.getByLabel("Venue name for Lake Night");
   await venue.fill("New draft");
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeInViewport();
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-refresh-stalled.png" });
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(page.locator("article").filter({ hasText: "Lake Night" }).getByText(/8:00\sPM/)).toBeVisible();
   await expect(save).toBeEnabled();
@@ -167,8 +168,11 @@ test("choosing a different date on the show card drops the hold conflict acknowl
   await page.getByRole("button", { name: "Save show details" }).click();
   await expect(page.getByRole("button", { name: "Save despite conflicts" })).toBeVisible();
   await start.fill("2042-05-10T20:00");
-  await expect.soft(page.getByRole("button", { name: "Save despite conflicts" })).toHaveCount(0);
+  await page.getByTestId(/^show-promotion-next-/).evaluate((form) => form.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-card-date.png" });
+  const conflictButtons = await page.getByRole("button", { name: "Save despite conflicts" }).count();
   const body = await saveShow(page, /^Save (show details|despite conflicts)$/);
   expect(body.startsAt).toBe("2042-05-11T01:00:00.000Z");
   expect(body).not.toHaveProperty("acknowledgeConflicts");
+  expect(conflictButtons).toBe(0);
 });
