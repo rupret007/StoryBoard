@@ -111,8 +111,14 @@ export function parseArguments(argv) {
   return options;
 }
 
-function run(command, args, { input, env, timeout } = {}) {
-  const result = spawnSync(command, args, { detached: true, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, input, env: env ?? process.env, timeout });
+// Do not inherit libpq routing (especially PGHOSTADDR and PGSERVICE) or
+// provider credentials. Let the parent handle terminal signals between commands.
+function localTool(command, args, options) {
+  return spawnSync(command, args, { detached: true, encoding: "utf8", env: { PATH: process.env.PATH }, ...options });
+}
+
+function run(command, args, options) {
+  const result = localTool(command, args, { maxBuffer: 256 * 1024 * 1024, ...options });
   if (result.error || result.status !== 0) {
     // Child output can carry row data, connection strings or passwords; keep it out of the receipt.
     throw new Error(`${command} ${args[0] ?? ""} failed (${result.error?.code ?? `exit ${result.status}`}). Inspect it locally; output is suppressed.`);
@@ -125,11 +131,11 @@ function admin(adminPrefix, args, options) {
   return run(command, [...prefix, ...args], options);
 }
 
-function freePort() {
+function freePort(requested = 0) {
   return new Promise((done, fail) => {
     const probe = createServer();
-    probe.once("error", fail);
-    probe.listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
+    probe.once("error", () => fail(new Error("Redis port is in use or unavailable.")));
+    probe.listen(requested, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
   });
 }
 
@@ -233,7 +239,7 @@ export function redisRunArgs(name, port, password) {
 
 // Removes the throwaway container and proves it is gone. A failed or
 // unconfirmable removal is reported, never ignored.
-export function removeThrowawayContainer(name, runner = spawnSync, partial = false) {
+export function removeThrowawayContainer(name, runner = localTool, partial = false) {
   let id = name;
   if (partial) {
     // A failed start can leave a created container. Never remove a name collision.
@@ -307,7 +313,7 @@ async function drill(options, log, signal) {
   const port = options["--api-port"] ?? "4317";
   const redisName = `${target}_${randomBytes(12).toString("hex")}_redis`;
   // The throwaway credential lives in the child environment only, never in argv.
-  const targetEnv = { ...process.env, PGHOST: "127.0.0.1", PGPORT: "5432", PGUSER: role, PGPASSWORD: password };
+  const targetEnv = { PATH: process.env.PATH, PGHOST: "127.0.0.1", PGPORT: "5432", PGUSER: role, PGPASSWORD: password };
   const databaseUrl = `postgresql://${role}:${password}@127.0.0.1:5432/${target}`;
   let databaseCreated = false, roleCreated = false, redisAttempted = false, redisStarted = false, app = null, sandbox;
 
@@ -359,7 +365,7 @@ async function drill(options, log, signal) {
     if (options["--skip-app"] !== "true") {
       await step("start the app against the restored copy", async () => {
         // Host networking: published bridge ports are not available on every drill host.
-        const redisPort = Number(options["--redis-port"] ?? await freePort());
+        const redisPort = await freePort(Number(options["--redis-port"] ?? 0));
         // No --rm: the container stays until the drill removes it and confirms that.
         const redisPassword = randomBytes(32).toString("hex");
         redisAttempted = true;
@@ -402,17 +408,17 @@ async function drill(options, log, signal) {
     }
     const cleanup = [];
     if (redisAttempted) {
-      const removed = removeThrowawayContainer(redisName, spawnSync, !redisStarted);
+      const removed = removeThrowawayContainer(redisName, localTool, !redisStarted);
       cleanup.push({ step: "remove throwaway Redis", ...removed });
       if (removed.ok) redisAttempted = false;
     }
     if (databaseCreated) {
-      const dropped = spawnSync(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "dropdb", target], { encoding: "utf8" });
+      const dropped = localTool(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "dropdb", target], { encoding: "utf8" });
       cleanup.push({ step: "drop throwaway database", ok: dropped.status === 0, error: dropped.status === 0 ? undefined : "dropdb failed; inspect locally." });
       if (dropped.status === 0) databaseCreated = false;
     }
     if (roleCreated) {
-      const dropped = spawnSync(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "psql", "-X", "-q", "-c", `DROP ROLE IF EXISTS "${role}"`], { encoding: "utf8" });
+      const dropped = localTool(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "psql", "-X", "-q", "-c", `DROP ROLE IF EXISTS "${role}"`], { encoding: "utf8" });
       cleanup.push({ step: "drop throwaway role", ok: dropped.status === 0, error: dropped.status === 0 ? undefined : "DROP ROLE failed; inspect locally." });
       if (dropped.status === 0) roleCreated = false;
     }

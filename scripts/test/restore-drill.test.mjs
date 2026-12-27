@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,11 +15,14 @@ import {
 
 const quiet = { log: () => {} };
 
-function openPort() {
+const apiTestPort = Number(process.env.RESTORE_TEST_PORT ?? 0);
+const redisTestPort = apiTestPort ? apiTestPort + 1 : 0;
+
+function openPort(preferred = apiTestPort) {
   return new Promise((done, fail) => {
     const probe = createServer();
     probe.once("error", fail);
-    probe.listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
+    probe.listen(preferred, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
   });
 }
 
@@ -200,12 +203,16 @@ function drillFixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const target = "storyboard_restore_test_fixture";
   const args = ["scripts/restore-drill.mjs", "--backups", dir, "--receipt", join(dir, "receipt.json"),
-    "--target", target, "--confirm-disposable", target, "--admin", "admin", "--api-port", "4404"];
-  const env = { PATH: dir, DIR: dir };
+    "--target", target, "--confirm-disposable", target, "--admin", "admin"];
+  const env = { PATH: dir };
   writeFileSync(join(dir, "test.dump"), "test");
   writeFileSync(join(dir, "test.dump.sha256"), createHash("sha256").update("test").digest("hex") + "  test.dump\n");
   function stub(name, script) {
-    writeFileSync(join(dir, name), "#!/bin/sh\nset -eu\n" + script, { mode: 0o700 });
+    writeFileSync(join(dir, name), `#!/bin/sh
+set -eu
+DIR=\${0%/*}
+if [ -n "\${PGHOSTADDR-}\${PGSERVICE-}" ]; then : > "$DIR/redirect"; fi
+${script}`, { mode: 0o700 });
   }
   stub("admin", 'echo "$1" >> "$DIR/actions"; echo 0');
   const tables = ["Artist", "Operator", "ArtistMembership", "BandEvent", "SocialReplyDraft"];
@@ -225,6 +232,7 @@ function drillFixture(t) {
 
 test("a docker run that creates Redis then exits 125 still removes it and drops the database and role", (t) => {
   const { dir, args, env } = drillFixture(t);
+  if (redisTestPort) args.push("--redis-port", String(redisTestPort));
   const result = spawnSync(process.execPath, args, { env, encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /docker run failed/);
@@ -275,16 +283,19 @@ test("the drill accepts an allocated Redis port and refuses malformed or shared 
 async function appFixture(t, script) {
   const fixture = drillFixture(t);
   const { dir, args, env, stub } = fixture;
+  const redisPort = await openPort(redisTestPort);
   const redis = createServer();
-  await new Promise((done, fail) => {
-    redis.once("error", fail);
-    redis.listen(4405, "127.0.0.1", done);
+  const watcher = watch(dir, (_, file) => {
+    if (file === "start") {
+      watcher.close();
+      redis.listen(redisPort, "127.0.0.1");
+    }
   });
-  t.after(() => redis.close());
-  args.push("--redis-port", "4405");
+  t.after(() => { watcher.close(); redis.close(); });
+  args.push("--redis-port", String(redisPort), "--api-port", String(await openPort()));
   env.TMPDIR = dir;
   env.PROVIDER_TOKEN = "synthetic";
-  stub("docker", 'echo "$1" >> "$DIR/actions"');
+  stub("docker", 'echo "$1" >> "$DIR/actions"; if [ "$1" = run ]; then : > "$DIR/start"; fi');
   if (script) {
     const main = join(dir, "app.cjs");
     writeFileSync(main, `setTimeout(() => process.exit(2), 5000).unref();\n${script}`);
@@ -309,7 +320,7 @@ for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
   test(`${signal} during a stalled health request stops the API and cleans up`, async (t) => {
     const { dir, status, output } = await appFixture(t, `
       process.on("SIGTERM", () => { require("fs").writeFileSync(__dirname + "/stopped", "yes"); process.exit(0); });
-      require("http").createServer(() => process.kill(process.ppid, "${signal}")).listen(4404, "127.0.0.1");`);
+      require("http").createServer(() => process.kill(process.ppid, "${signal}")).listen(Number(process.env.API_PORT), "127.0.0.1");`);
     assert.equal(status, 1);
     assert.match(output, new RegExp(signal));
     assert.ok(existsSync(join(dir, "stopped")));
@@ -339,7 +350,28 @@ test("a healthy API with no database connection cannot pass the drill", async (t
     require("http").createServer((req,res) => res.end(JSON.stringify({
       name: "storyboard-api", status: req.url === "/health" ? "ok" : "ready",
       database: false, redis: true, workerEnabled: false, workerRunning: false
-    }))).listen(4404, "127.0.0.1");`);
+    }))).listen(Number(process.env.API_PORT), "127.0.0.1");`);
   assert.equal(status, 1);
   assert.equal(existsSync(join(dir, "receipt.json")), false);
+});
+
+test("a reserved Redis port already in use cannot steer the API to an existing service", async (t) => {
+  const { args, env, dir } = drillFixture(t);
+  const other = createServer();
+  other.listen(redisTestPort, "127.0.0.1");
+  await once(other, "listening");
+  t.after(() => other.close());
+  const result = spawnSync(process.execPath, [...args, "--redis-port", String(other.address().port)], { env, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /port.*in use/i);
+  assert.doesNotMatch(readFileSync(join(dir, "actions"), "utf8"), /run/);
+});
+
+test("ambient libpq settings cannot redirect the restore or its cleanup", (t) => {
+  const { dir, args, env } = drillFixture(t);
+  env.PGHOSTADDR = "192.0.2.1";
+  env.PGSERVICE = "foreign";
+  const result = spawnSync(process.execPath, [...args, "--skip-app", "true"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.equal(existsSync(join(dir, "redirect")), false);
 });
