@@ -37,7 +37,8 @@ test("Shows opens Band profile with Add member in view on a phone", async ({ pag
   await expect(add).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("heading", { name: "Band members" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await testInfo.attach("band-members-390", { body: await page.screenshot(), contentType: "image/png" });
+  const screenshot = await page.screenshot({ path: "e2e-artifacts/mobile-390/band-members.png" });
+  await testInfo.attach("band-members-390", { body: screenshot, contentType: "image/png" });
   await add.click();
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
 });
