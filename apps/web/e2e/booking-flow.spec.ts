@@ -1434,6 +1434,17 @@ test.describe("Calendar approvals on a phone", () => {
     await expect(page.getByRole("button", { name: "Create private link" })).toBeInViewport();
     await page.goto("/approvals");
     await expect(carry).toBeEnabled();
+
+    // Following the link keeps the approval. Only an explicit decision can close it.
+    const undo = card.getByRole("button", { name: "Return to review" });
+    await expect(undo).toBeEnabled();
+    await undo.tap();
+    await expect(carry).toHaveCount(0);
+    await card.getByRole("button", { name: "Reject", exact: true }).tap();
+    await card.getByRole("button", { name: "Confirm reject" }).tap();
+    await expect(card).toHaveCount(0);
+    await page.reload();
+    await expect(card).toHaveCount(0);
   });
 });
 
