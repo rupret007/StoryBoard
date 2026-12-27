@@ -67,6 +67,20 @@ test("phone shows the band and member before changing access and Cancel makes no
     await capture("changed");
     await role.press("Enter");
     const promote = page.getByRole("button", { name: "Change " + email + " to Manager" });
+    const guidance = page.getByText(/higher role requires BandDuder Pro.*On Free, remove them and invite them again with the right role/);
+    await expect(guidance).toBeInViewport({ ratio: 1 });
+    await expect(promote).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toBe(1);
+    await capture("free-promotion");
+
+    // Exercise the existing stale-role and revoked-access checks with promotions enabled.
+    const plan = await db.query(`UPDATE "ArtistPlan" SET plan = 'pro' WHERE "artistId" = $1 AND plan = 'free'`, [artistId]);
+    expect(plan.rowCount).toBe(1);
+    await page.reload();
+    await role.press("Enter");
+    await expect(promote).toBeVisible();
+    await expect(guidance).toHaveCount(0);
     await promote.press("Enter");
     await expect(dialog.getByRole("heading")).toBeFocused();
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE "operatorId"=$2 AND "artistId"=$3', ["owner", id, artistId]);
@@ -89,6 +103,7 @@ test("phone shows the band and member before changing access and Cancel makes no
     expect(stored.rows[0].role).toBe("owner");
   } finally {
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE "operatorId"<>$2 AND "artistId"=$3', ["owner", id, artistId]);
+    await db.query(`UPDATE "ArtistPlan" SET plan = 'free' WHERE "artistId" = $1 AND plan = 'pro'`, [artistId]);
     await db.end();
     await page.request.post(api + "/auth/session/artist", { headers: { origin }, data: { artistId: sourceArtistId } });
   }
