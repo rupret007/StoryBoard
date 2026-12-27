@@ -21,8 +21,7 @@ function setup(failures, blockSecond = false) {
   const empty = { findMany: async () => [] };
   const client = {
     $transaction: async (work, options) => {
-      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
-      assert.equal(options.isolationLevel, "ReadCommitted");
+      assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       const tx = {
         $executeRaw: async (strings, ...values) => { locks.push([strings.join("?"), ...values]); return 0; },
@@ -55,7 +54,7 @@ function setup(failures, blockSecond = false) {
   return { create: () => service.createEvent("band", gig, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
 
-test("a show save queues on its own band's lock, which no other band's save takes", async () => {
+test("the first attempt queues only on its own band's lock", async () => {
   const f = setup([]);
   await f.create();
   assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
@@ -84,6 +83,11 @@ test("event creation stops at three aborts and never replays an uncertain commit
   const f = setup([aborted, aborted, aborted]);
   await assert.rejects(f.create(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
+  assert.deepEqual(f.locks, [
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ['LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE']
+  ]);
   assert.equal(f.commits.length, 0);
   for (const error of [
     new Error("connection closed"), { code: "P2002" },

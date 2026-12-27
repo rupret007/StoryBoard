@@ -481,7 +481,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // Repeat the date review on a fresh snapshot only after a proven abort.
-    const saved = await this.saveShowOnce(artistId, create, "The calendar changed while saving. Review the date and try again.");
+    const saved = await this.saveShowOnce(artistId, create);
     // The show is committed. A conflict in the step that follows can no longer add it a second time.
     if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
       await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
@@ -494,24 +494,24 @@ export class OperationsService {
   ) {
     await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, options);
   }
-  /**
-   * Runs one show write. Only a proven abort, which left nothing behind, replays it on a fresh snapshot.
-   *
-   * Serializable let one band's save abort on another band's save, because pg shares read
-   * locks across rows and pages the two bands never touch. A band's own saves queue on a
-   * per-band transaction lock instead, so the checks that read before they write still see
-   * one save at a time, and two bands never meet.
-   */
-  private async saveShowOnce<T>(artistId: string, write: (tx: Prisma.TransactionClient) => Promise<T>, conflictMessage: string): Promise<T> {
+  // Keep the same serializable date review as Booking, including shared musicians.
+  private async saveShowOnce<T>(artistId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.prisma.client.$transaction(async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+          if (attempt === SHOW_SAVE_ATTEMPTS) {
+            // Predicate locks can span unrelated shows. After two proven aborts,
+            // queue behind event writers before taking this last snapshot. LOCK
+            // must precede any SELECT (even an advisory lock) for that to work.
+            await tx.$executeRaw`LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE`;
+          } else {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+          }
           return write(tx);
-        }, { isolationLevel: "ReadCommitted" });
+        }, { isolationLevel: "Serializable" });
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException(conflictMessage);
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("Could not save the show. Try again.");
         await pauseBeforeReplay(attempt);
       }
     }
@@ -559,7 +559,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
-    const saved = await this.saveShowOnce(artistId, patch, "The show changed while it was being saved. Try again.");
+    const saved = await this.saveShowOnce(artistId, patch);
     // The save is committed. A conflict in the step that follows can no longer replay it.
     await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     return saved;

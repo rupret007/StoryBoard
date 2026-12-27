@@ -65,8 +65,7 @@ function setup(failures) {
   let attempts = 0;
   const client = {
     $transaction: async (work, options) => {
-      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
-      assert.equal(options.isolationLevel, "ReadCommitted");
+      assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       // Every attempt reads the committed row; nothing from an aborted attempt survives.
       const row = { ...(commits.at(-1)?.row ?? existing) };
@@ -97,7 +96,7 @@ function setup(failures) {
   return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
 
-test("a show save queues on its own band's lock, which no other band's save takes", async () => {
+test("the first attempt queues only on its own band's lock", async () => {
   const f = setup([]);
   await f.patch();
   assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
@@ -127,8 +126,7 @@ function createSetup() {
   let created = 0;
   const client = {
     $transaction: async (work, options) => {
-      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
-      assert.equal(options.isolationLevel, "ReadCommitted");
+      assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       const tx = {
         $executeRaw: async () => 0,
@@ -181,6 +179,11 @@ test("saving a show stops at three aborts and asks the band to try again", async
   const f = setup([aborted, aborted, aborted]);
   await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
+  assert.deepEqual(f.locks, [
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ['LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE']
+  ]);
   assert.equal(f.commits.length, 0);
 });
 
