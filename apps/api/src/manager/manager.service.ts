@@ -524,7 +524,7 @@ export class ManagerService {
     const inactive = members.length ? 0 : await this.prisma.client.bandMember.count({ where: { artistId, active: false } });
     const eventsWithSignals = events.map((event) => event.type === "gig" ? { ...event, readiness: deterministicShowReadiness(event, members, new Date(), inactive) } : { ...event, readiness: null });
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
-    return deterministicManagerEvidenceHealth({ members, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
+    return deterministicManagerEvidenceHealth({ members, inactivePeople: inactive, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
   }
 
   async patchMemory(artistId: string, id: string, input: ManagerMemoryPatchInput, canManageSensitive: boolean, actorLabel: string, actorOperatorId: string) {
@@ -1270,8 +1270,8 @@ export class ManagerService {
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
     const contextHealth = deterministicManagerContextHealth({ profile, members, goals, events, projects, opportunities });
     const commitmentHealth = deterministicManagerCommitmentHealth(tasks);
-    const teamLoad = deterministicManagerTeamLoad({ members: members.map((member) => ({ ...member, checkIn: member.checkIns[0] ?? null })), tasks });
-    const evidenceHealth = deterministicManagerEvidenceHealth({ members, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
+    const teamLoad = deterministicManagerTeamLoad({ inactivePeople, members: members.map((member) => ({ ...member, checkIn: member.checkIns[0] ?? null })), tasks });
+    const evidenceHealth = deterministicManagerEvidenceHealth({ members, inactivePeople, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
     const workSequence = deterministicManagerWorkSequence(tasks);
     const goalPath = deterministicManagerGoalPath({ goals, measurements: goalMeasurements, initiatives, tasks, workSequence });
     return {
@@ -1280,6 +1280,7 @@ export class ManagerService {
       moneyRecord: { finalizedSettlementCount, unsettled },
       profile,
       members,
+      inactivePeople,
       goals,
       goalMeasurements,
       initiatives,
@@ -2534,7 +2535,7 @@ export class ManagerService {
     const workSequenceRoute = managerQuestionAsksAboutWorkSequence(input.message);
     const goalPathRoute = managerQuestionAsksAboutGoalPath(input.message);
     const planHealthRoute = managerQuestionAsksAboutPlanHealth(input.message);
-    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message);
+    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message, !facts.members.length);
     const followThroughRoute = managerQuestionAsksAboutFollowThrough(input.message);
     const continuityRoute = continuity.status !== "not_follow_up";
     const subjectRoute = subjectReference.status !== "not_requested";

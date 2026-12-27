@@ -142,7 +142,13 @@ function availabilityRank(status: "available" | "limited" | "unavailable" | "unk
   return status === "available" ? 0 : status === "unknown" ? 1 : status === "limited" ? 2 : 3;
 }
 
-export function deterministicManagerTeamLoad(input: { members: ManagerTeamLoadMemberInput[]; tasks: ManagerTeamLoadTaskInput[]; now?: Date; horizonDays?: number }): ManagerTeamLoad {
+export function lineupNextStep(inactivePeople = 0) {
+  return inactivePeople
+    ? "Open Band profile and tap Reactivate for each person who plays."
+    : "Open Band profile and add each person who plays.";
+}
+
+export function deterministicManagerTeamLoad(input: { inactivePeople?: number; members: ManagerTeamLoadMemberInput[]; tasks: ManagerTeamLoadTaskInput[]; now?: Date; horizonDays?: number }): ManagerTeamLoad {
   const now = input.now ?? new Date();
   const horizonDays = input.horizonDays ?? MANAGER_TEAM_LOAD_HORIZON_DAYS;
   const horizon = new Date(now.getTime() + horizonDays * DAY_MS);
@@ -211,7 +217,7 @@ export function deterministicManagerTeamLoad(input: { members: ManagerTeamLoadMe
   const confidenceLabel = confidence >= 0.75 ? "high" as const : confidence >= 0.5 ? "medium" as const : "low" as const;
   const status = !members.length ? "needs_context" as const : unassigned.length ? "needs_owners" as const : concentrated ? "concentrated" as const : "distributed" as const;
   const gaps: ManagerTeamLoad["gaps"] = [
-    ...(!members.length ? [{ code: "lineup_missing", detail: "No active working lineup is recorded.", nextAction: "Add the real working members and their responsibilities in Manager.", evidenceIds: [] }] : []),
+    ...(!members.length ? [{ code: "lineup_missing", detail: input.inactivePeople ? "Everyone in the lineup is inactive." : "No active working lineup is recorded.", nextAction: lineupNextStep(input.inactivePeople), evidenceIds: [] }] : []),
     ...(unassigned.length ? [{ code: "ownership_missing", detail: `${unassigned.length} open task${unassigned.length === 1 ? " does" : "s do"} not resolve to an active band member.`, nextAction: "Review the suggested match when one exists; otherwise choose an owner in Tasks.", evidenceIds: unassigned.map((task) => task.taskId).slice(0, 8) }] : []),
     ...(members.some((member) => !(member.roles?.length || member.instruments?.length)) ? [{ code: "responsibilities_missing", detail: "At least one member has no recorded responsibilities or instruments.", nextAction: "Record what each person actually handles before relying on assignment suggestions.", evidenceIds: members.filter((member) => !(member.roles?.length || member.instruments?.length)).map((member) => member.id).slice(0, 8) }] : []),
     ...((missingCheckIns.length || expiredCheckIns.length) ? [{ code: "capacity_check_ins_missing", detail: `${missingCheckIns.length} active member${missingCheckIns.length === 1 ? " has" : "s have"} no capacity check-in and ${expiredCheckIns.length} check-in${expiredCheckIns.length === 1 ? " has" : "s have"} expired.`, nextAction: "Ask for a simple available, limited, or unavailable check-in; no private explanation is required.", evidenceIds: [...missingCheckIns.map((member) => member.memberId), ...expiredCheckIns.map((member) => member.availabilityCheckInId).filter((id): id is string => Boolean(id))].slice(0, 8) }] : []),
