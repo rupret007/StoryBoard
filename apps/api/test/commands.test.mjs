@@ -287,7 +287,43 @@ test("venue outreach never addresses a made-up email and makes no request when n
     ),
     JSON.stringify(shown.records)
   );
+});
 
+test("venue outreach names every venue with missing or invalid contact emails without requesting approval", async () => {
+  const shared = await loadShared("manager-assistant.js");
+  const { service, approvalsCreated } = makeOutreachService(
+    [
+      { id: "blue", name: "The Blue Room" },
+      { id: "hall", name: "Example Hall" }
+    ],
+    [
+      { venueId: "blue", email: null },
+      { venueId: "blue", email: "   " },
+      { venueId: "hall", email: "booking@" }
+    ]
+  );
+  const response = await service.execute(
+    "artist-a",
+    { intent: "draft_venue_outreach", dryRun: true },
+    "operator@test.invalid",
+    "operator-a"
+  );
+  assert.deepEqual(approvalsCreated, []);
+  assert.equal(response.result.approvalId, null);
+  assert.deepEqual(response.result.draftPreviews, []);
+  const shown = shared.presentCommandResult(response);
+  assert.match(shown.answer, /No drafts/i);
+  assert.match(shown.answer, /The Blue Room/);
+  assert.match(shown.answer, /Example Hall/);
+  assert.match(shown.answer, /Contacts/);
+  assert.deepEqual(shown.records.map((record) => record.href), [
+    "/contacts?venue=blue",
+    "/contacts?venue=hall"
+  ]);
+});
+
+test("venue outreach makes no approval request for a band without venues", async () => {
+  const shared = await loadShared("manager-assistant.js");
   const empty = makeOutreachService([], []);
   const withNothing = await empty.service.execute(
     "artist-a",
