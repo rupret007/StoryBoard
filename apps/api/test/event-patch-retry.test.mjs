@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire, stripTypeScriptTypes } from "node:module";
+import { setImmediate } from "node:timers";
+import { URL } from "node:url";
 import { compileFunction } from "node:vm";
 
 const require = createRequire(import.meta.url);
