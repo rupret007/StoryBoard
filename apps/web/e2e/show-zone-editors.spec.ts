@@ -127,3 +127,48 @@ test("a time corrected while the first save is still on its way stays", async ({
   await expect(page.locator("article").filter({ hasText: "Late Fair" }).getByText(/8:00\sPM/)).toBeVisible();
   await expect(start).toHaveValue("2042-05-09T20:30");
 });
+
+for (const button of ["Save show details", "Save event details"]) {
+  test(`an outdated page shows the bandmate's changes after ${button}`, async ({ page, browser }) => {
+    await openShows(page, "Two phones", "America/Chicago");
+    await page.locator("#ops-add-event").getByLabel("Title").fill("River Night");
+    await saveShow(page, "Add event");
+    await page.getByText("Manage readiness details").click();
+
+    const other = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
+    try {
+      const stale = await other.newPage();
+      await stale.goto(`${web}/operations?tab=events`);
+      const zone = stale.getByLabel("Timezone for River Night", { exact: true });
+      const loadIn = stale.getByLabel("Load-in for River Night");
+      await expect(zone).toHaveValue("America/Chicago");
+      await stale.getByText("Manage readiness details").click();
+      if (button === "Save show details") await zone.selectOption("America/New_York");
+      else await loadIn.fill("2042-05-09T15:00");
+
+      await page.getByLabel("Event timezone for River Night").selectOption("America/Denver");
+      await page.getByLabel("Load-in for River Night").fill("2042-05-09T16:30");
+      await page.getByLabel("Production notes for River Night").fill("Use the side door");
+      await saveShow(page, "Save event details");
+
+      const patch = stale.waitForResponse((response) =>
+        response.request().method() === "PATCH" && /^\/events\/[^/]+$/.test(new URL(response.url()).pathname));
+      await stale.getByRole("button", { name: button }).click();
+      expect((await patch).status()).toBe(409);
+      await expect(stale.getByRole("alert").filter({ hasText: /bandmate changed this show/i })).toBeVisible();
+      await expect(zone).toHaveValue("America/Denver");
+      await expect(stale.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
+      await expect(loadIn).toHaveValue("2042-05-09T16:30");
+      await expect(stale.getByLabel("Production notes for River Night")).toHaveValue("Use the side door");
+
+      await saveShow(stale, button);
+      await page.reload();
+      await page.getByText("Manage readiness details").click();
+      await expect(page.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
+      await expect(page.getByLabel("Load-in for River Night")).toHaveValue("2042-05-09T16:30");
+      await expect(page.getByLabel("Production notes for River Night")).toHaveValue("Use the side door");
+    } finally {
+      await other.close();
+    }
+  });
+}
