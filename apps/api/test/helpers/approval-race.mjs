@@ -22,7 +22,7 @@ export async function fixture(t, provider) {
     await client.artistMembership.create({ data: { artistId: id, operatorId: actor.id, role: "owner" } });
   }
   const service = new api.ApprovalsService({ client }, { log: async () => {} }, {
-    resolveForArtist: async () => ({ gmail: { mode: "mock", draftMessage: provider } })
+    resolveForArtist: async () => ({ gmailSimulation: true, gmail: { mode: "mock", draftMessage: provider } })
   }, { enqueueApprovalNotify: async () => {} });
   const { id } = await client.approvalRequest.create({ data: { artistId, title: "Draft", status: "pending", actionType: "outbound_email_batch",
     payload: { drafts: [{ message: { to: "to@example.test", subject: "A date", body: "Friday?" } }] } } });
