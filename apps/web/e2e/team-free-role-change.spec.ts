@@ -45,11 +45,15 @@ test("Free band warns before Confirm that increasing access needs Pro, and remov
 
     // Before the tap on a new role: the panel already says what works on Free.
     await role.click();
-    await expect(page.getByRole("note")).toHaveText(
+    const advice = page.getByRole("note");
+    await expect(advice).toHaveText(
       `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`
     );
     const change = page.getByRole("button", { name: "Change " + email + " to Manager" });
     await expect(change).toBeVisible();
+    await advice.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(advice).toBeInViewport({ ratio: 1 });
+    await expect(change).toBeInViewport({ ratio: 1 });
     await capture("panel");
 
     // Before the tap on Confirm: the dialog repeats it for the chosen role.
@@ -58,9 +62,12 @@ test("Free band warns before Confirm that increasing access needs Pro, and remov
     await expect(dialog.getByRole("note")).toHaveText(
       `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again as Manager.`
     );
-    await expect(dialog.getByRole("button", { name: "Confirm role change" })).toBeVisible();
+    const confirm = dialog.getByRole("button", { name: "Confirm role change" });
+    await expect(confirm).toBeVisible();
     expect(writes).toBe(0);
     await dialog.evaluate(el => window.scrollBy({ top: el.getBoundingClientRect().top - 124, behavior: "instant" }));
+    await expect(dialog.getByRole("note")).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
     await capture("confirm");
     await dialog.getByRole("button", { name: "Cancel role change" }).click();
     await expect(dialog).toHaveCount(0);
@@ -98,6 +105,8 @@ test("Free band warns before Confirm that increasing access needs Pro, and remov
     await page.reload();
     await expect(role).toHaveText("Manager");
     expect(writes).toBe(0);
+    await role.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(role).toBeInViewport({ ratio: 1 });
     await capture("reinvited");
   } finally {
     await db.query('DELETE FROM "ArtistMembership" WHERE "operatorId"=$1 AND "artistId"=$2', [id, artistId]);
