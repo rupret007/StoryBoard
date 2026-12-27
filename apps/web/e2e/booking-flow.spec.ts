@@ -1399,6 +1399,43 @@ test("manager task proposals remain idempotent, assignable, and reviewable", asy
   await expect(page.getByTestId("manager-follow-through-item").filter({ hasText: capturedTaskTitle }).first()).toHaveAttribute("data-state", "completed");
 });
 
+test.describe("Calendar approvals on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 1 });
+
+  test("a disconnected Calendar leaves the approval visible and offers the private link on Shows", async ({ page }) => {
+    const artistId = await createBrowserTestWorkspace(page, "The Blue Pines");
+    await artistApi(page, artistId, "/events", "POST", {
+      type: "gig", status: "confirmed", title: "Friday at The Mill", timezone: "America/Chicago",
+      startsAt: "2031-02-15T02:00:00Z", endsAt: "2031-02-15T05:00:00Z"
+    });
+    await page.goto("/approvals");
+    const card = page.getByRole("article", { name: "Add Friday at The Mill to Google Calendar" });
+    await card.getByRole("button", { name: "Approve", exact: true }).tap();
+    const carry = card.getByRole("button", { name: "Carry out", exact: true });
+    await expect(carry).toBeEnabled();
+    await carry.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/calendar-before.png" });
+    await carry.tap();
+
+    const alert = page.getByRole("alert").filter({ hasText: "No Google Calendar is connected" });
+    await expect(alert).toContainText("nothing was added");
+    await expect(page.getByText(/Result saved/)).toHaveCount(0);
+    await expect(carry).toBeEnabled();
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/calendar-after.png" });
+    // A sticky phone header or bottom tab bar must not cover the refusal or its link.
+    await expect.poll(() => alert.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return [box.top + 8, box.bottom - 8].every(y => node.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await alert.getByRole("link", { name: /private calendar link on Shows/ }).tap();
+    await expect(page).toHaveURL(/\/operations#subscribe-calendar$/);
+    await expect(page.getByRole("button", { name: "Create private link" })).toBeInViewport();
+    await page.goto("/approvals");
+    await expect(carry).toBeEnabled();
+  });
+});
+
 test("confirmed event logistics move through approvals before provider execution", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const eventTitle = `E2E logistics ${suffix}`;
