@@ -31,7 +31,8 @@ function fakeHarness({
   timeOffRows = [],
   prospectRows = [],
   optOutRows = [],
-  venueRows = [{ id: "venue-1", artistId: "artist-1" }]
+  venueRows = [{ id: "venue-1", artistId: "artist-1" }],
+  googleConnected = true
 } = {}) {
   const approvals = new Map(approval ? [[approval.id, approval]] : []);
   const events = new Map(event ? [[event.id, event]] : []);
@@ -241,7 +242,7 @@ function fakeHarness({
   };
   const adapters = {
     gmail: { mode: "mock", draftMessage: async () => { throw new Error("unused"); }, sendMessage: async () => { throw new Error("unused"); } },
-    calendar: { mode: "mock", proposeHold: async () => (providerCalls.calendar += 1, { eventId: "calendar-1", htmlLink: "https://calendar.test/1" }) },
+    calendar: { mode: googleConnected ? "real" : "mock", proposeHold: async () => (providerCalls.calendar += 1, { eventId: "calendar-1", htmlLink: "https://calendar.test/1" }) },
     drive: { mode: "mock", ensureStoryboardFolder: async () => {
       providerCalls.drive += 1;
       if (driveExecution) return driveExecution();
@@ -255,7 +256,7 @@ function fakeHarness({
       auditEvents.push(input);
       return input;
     } },
-    { resolveForArtist: async () => adapters },
+    { resolveForArtist: async () => adapters, artistHasGoogleConnection: async () => googleConnected },
     { enqueueApprovalNotify: async (input) => notifications.push(input) },
     social
   );
@@ -825,8 +826,8 @@ test("an audit failure after event finalization never reverses executed provider
   const result = await harness.service.executeApproved("artist-1", approval.id, "owner@test.invalid");
   assert.equal(result.status, "executed");
   assert.equal(event.calendarEventId, "calendar-1");
-  assert.equal(recommendation.outcome, "blocked");
-  assert.equal(recommendation.outcomeReason, "approval_simulated");
+  assert.equal(recommendation.outcome, "completed");
+  assert.equal(recommendation.outcomeReason, "action_executed");
   assert.equal(harness.providerCalls.calendar, 1);
   assert.ok(harness.auditEvents.some((row) => row.action === "approval.execution.started"));
   assert.ok(harness.auditEvents.some((row) => row.action === "event.calendar_linked"));
