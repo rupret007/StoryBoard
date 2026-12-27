@@ -9,9 +9,10 @@ export function isAbortedSerialization(error: unknown): boolean {
   // aborted; unknown COMMIT/connection failures must never be replayed.
   if (!("name" in error) || error.name !== "DriverAdapterError" || !("cause" in error)) return false;
   const cause = error.cause;
-  return Boolean(cause && typeof cause === "object" &&
-    "originalCode" in cause && cause.originalCode === "40001" &&
-    "kind" in cause && cause.kind === "TransactionWriteConflict");
+  if (!cause || typeof cause !== "object" || !("originalCode" in cause)) return false;
+  // 40P01: PostgreSQL ended a deadlock by rolling this transaction back. The adapter does not map it.
+  return cause.originalCode === "40P01" ||
+    (cause.originalCode === "40001" && "kind" in cause && cause.kind === "TransactionWriteConflict");
 }
 
 /** A show save runs at most this many times, counting the first attempt. */

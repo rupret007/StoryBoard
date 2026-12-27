@@ -7,6 +7,7 @@ import prismaMod from "../../dist/lib/prisma.js";
 import auditMod from "../../dist/audit/audit.service.js";
 import approvalsMod from "../../dist/approvals/approvals.service.js";
 import campaignsMod from "../../dist/booking/booking-campaigns.service.js";
+import replayMod from "../../dist/lib/aborted-serialization.js";
 import serviceMod from "../../dist/booking/booking-opportunities.service.js";
 import controllerMod from "../../dist/booking/booking-opportunities.controller.js";
 
@@ -171,4 +172,26 @@ test("Booked in the pipeline is never refused because other bands save at the sa
     service.booked(artistId, id, { date: `${localStart(round)}:00.000Z` }, actor.email, actor.id));
   assert.deepEqual(refusals, []);
   for (const band of bands) await assertOneShowAndKitEach(band);
+});
+
+test("a save that PostgreSQL picks to end a deadlock runs again instead of failing", async (t) => {
+  const [a, b] = [await setup(t), await setup(t)];
+  const bothWrote = Promise.withResolvers();
+  let first = 0;
+  const cross = (own, other, name) => {
+    let attempts = 0;
+    return replayMod.saveShowOnce(own.client, own.artistId, async (tx) => {
+      const rename = (artistId) => tx.artist.update({ where: { id: artistId }, data: { name } });
+      attempts++;
+      await rename(own.artistId);
+      if (attempts === 1) {
+        if (++first === 2) bothWrote.resolve();
+        await bothWrote.promise;
+      }
+      await rename(other.artistId);
+      return attempts;
+    });
+  };
+  const attempts = await Promise.all([cross(a, b, "First"), cross(b, a, "Second")]);
+  assert.ok(Math.max(...attempts) > 1, "one save lost the deadlock and ran again");
 });
