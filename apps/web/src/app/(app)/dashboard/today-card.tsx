@@ -12,6 +12,7 @@ import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { lineupStepForAccess } from "../operations/lineup-step";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import { track } from "@/lib/observability/analytics";
@@ -325,6 +326,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
               {items.map((item) => {
                 const band = bandById.get(item.artistId)!;
                 const canPrepare = band.list.canPrepare;
+                const viewerStep = !canPrepare && item.href === BAND_MEMBERS_HREF
+                  ? lineupStepForAccess(item.key.split(":").at(-1), "read_only")
+                  : null;
                 const key = `${item.artistId}:${item.key}`;
                 const action = item.action;
                 const preparing = Boolean(action && canPrepare);
@@ -340,7 +344,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                         <time dateTime={item.dueOn}>{dueDate.format(new Date(`${item.dueOn}T00:00:00Z`))}</time>
                       </span> : null}
                     </p> : null}
-                    <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.detail}</p>
+                    <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{viewerStep ?? item.detail}</p>
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                       {preparing ? (
                         <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busyKey !== null} onClick={() => void prepare(item.artistId, item)}>

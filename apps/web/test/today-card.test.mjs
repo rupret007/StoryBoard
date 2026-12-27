@@ -173,3 +173,17 @@ test("Today names Band profile for lineup links and keeps Open show for show det
   const links = elements(tree).filter(({ type }) => type === "a");
   assert.deepEqual(links.map(text), ["Open Band profile", "Open show"]);
 });
+
+test("Today directs viewers to someone who can update the lineup on Band profile", () => {
+  for (const [code, action] of [["no_active_lineup", "add"], ["lineup_all_inactive", "reactivate"]]) {
+    const items = [item({
+      kind: "advance_due", key: `advance_due:gig:${code}`, href: "/band#band-members",
+      title: action === "add" ? "No people recorded" : "Everyone is inactive",
+      detail: action === "add" ? "Open Band profile and add each person who plays." : "Open Band profile and tap Reactivate for each person who plays."
+    })];
+    const tree = load([], []).render({ today: today({ canPrepare: false, items }), loadError: false });
+    assert.match(text(tree), new RegExp(`Ask an owner or member to ${action}`));
+    assert.doesNotMatch(text(tree), /Open Band profile and|tap Reactivate/);
+    assert.ok(elements(tree).some((node) => node.type === "a" && node.props.href === "/band#band-members"));
+  }
+});
