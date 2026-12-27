@@ -1425,8 +1425,29 @@ for (const outcome of ["opted_out", "paused", "replied", "declined"]) {
     assert.equal(rows[0].campaignDeliveries[0].status, "drafted");
     assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
     if (outcome === "paused") {
-      await patch({ followUpDueAt: later.toISOString() });
+      // Use the actual Resume button on the reloaded campaign, including the
+      // original pause and the receipt that advanced the sequence while paused.
+      const { campaignRecipientRow } = await import("../../../web/test/campaign-client-harness.mjs");
+      const [campaign] = await ctx.campaigns.list(artistId, { followUpHistory: true });
+      const requests = [];
+      const row = campaignRecipientRow(JSON.parse(JSON.stringify(campaign)), async (path, init) => requests.push({ path, ...init }));
+      row.find(node => node.props["aria-label"] === "Resume follow-ups for River Room").props.onClick();
+      assert.equal(requests.length, 1);
+      const [{ path, method, json }] = requests;
+      assert.equal(path, `/booking-campaigns/${ctx.campaign.id}/recipients/${recipientId}`);
+      assert.equal(method, "PATCH");
+      const day14 = new Date(now.getTime() + 7 * DAY);
+      assert.equal(json.followUpDueAt, day14.toISOString());
+      const resumed = await patch(json);
+      assert.equal(resumed.followUpDueAt.toISOString(), day14.toISOString());
+      assert.equal(resumed.followUpTask?.dueAt?.toISOString(), day14.toISOString());
+      assert.equal(resumed.followUpTask.opportunityId, venue.opportunity.id);
+      assert.equal((await patch(json)).followUpTaskId, resumed.followUpTaskId);
+      assert.equal(await client.task.count({ where: { artistId, opportunityId: venue.opportunity.id, status: { not: "done" } } }), 1);
+      assert.equal((await run(new Date(day14.getTime() - 1))).prepared, 0);
       assert.equal((await run(later)).approvals[0].approval.payload.followUp.step, 2);
+      assert.equal((await run(later)).prepared, 0);
+      assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
     }
   });
 }

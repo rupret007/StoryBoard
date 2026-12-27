@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
-import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { campaignClient, campaignRecipientRow } from "./campaign-client-harness.mjs";
+import { elements, loadWebModule } from "./component-harness.mjs";
 
 function assertRecovery(copy, nextStep) {
   assert.match(copy, nextStep);
@@ -11,27 +12,6 @@ function assertRecovery(copy, nextStep) {
 
 const text = (node) => [node?.props.children].flat()
   .filter((child) => typeof child === "string").join(" ");
-
-function campaignClient(respond) {
-  let mounted;
-  const { BookingCampaignsClient } = loadWebModule("../src/app/(app)/booking-campaigns/booking-campaigns-client.tsx", {
-    imports: {
-      "@storyboard/ui": { SurfaceCard: "section", Badge: "span", EmptyState: "div" },
-      "@/components/buyer-contact-linker": { BuyerContactLinker: "contact-linker" },
-      "./pitch-templates": { PitchTemplates: "pitch-templates" },
-      "@/lib/api": { scopedApiFetch: () => respond },
-      "next/navigation": { useRouter: () => ({ refresh() {} }) },
-      react: { useState: (initial) => mounted.useState(initial), useEffect: () => {} }
-    }
-  });
-  mounted = mountComponent(BookingCampaignsClient);
-  const defaults = {
-    artistId: "example-band", accessState: "manage", campaignsLoaded: true, loadError: null,
-    bookingProfile: { profile: { genres: ["rock"] }, ready: true, missing: [] },
-    initialCampaigns: [], qualifiedProspects: [], contacts: [], sprints: []
-  };
-  return (props = {}) => mounted.render({ ...defaults, ...props });
-}
 
 for (const [actionType, modeCopy] of [
   ["outbound_email_send_batch", /Choose Approve and send to send the batch now, or Approve only and choose Carry out when ready/],
@@ -99,12 +79,9 @@ test("campaign recipients show follow-up history and only managers can pause or 
   const prepared = { kind: "prepared", step: 1, at: dueAt };
   const paused = { kind: "paused", dueAt, at: dueAt };
   function row(followUpDueAt, followUpHistory, accessState = "manage") {
-    const render = campaignClient(async (path, init) => calls.push([path, init.method, init.json.followUpDueAt]));
     const recipient = { id: "r", status: "sent", prospect: { id: "p", name: "River Hall" }, followUpDueAt, followUpHistory };
     const campaign = { id: "c", status: "active", name: "Spring", recipients: [recipient] };
-    const card = elements(render({ initialCampaigns: [campaign], accessState })).find(node => node.type?.name === "CampaignCard");
-    const item = elements(card.type(card.props)).find(node => node.type?.name === "RecipientRow");
-    return elements(item.type(item.props));
+    return campaignRecipientRow(campaign, async (path, init) => calls.push([path, init.method, init.json.followUpDueAt]), accessState);
   }
   const button = (nodes, label) => nodes.find(node => node.type === "button" && text(node).includes(label));
   const active = row(dueAt, [prepared]);
