@@ -35,17 +35,23 @@ test("asking Manager who is available on a band with nobody recorded points at B
 });
 
 test("a question about a venue contact or dates is not a question about who is available", () => {
-  for (const question of ["Who is the contact at Harbor Hall, and which dates are available?", "Who is the promoter, and is the venue available?"]) {
+  for (const question of [
+    "Who is the contact at Harbor Hall, and which dates are available?",
+    "Who is the promoter, and is the venue available?", "What’s our next available date?"
+  ]) {
     assert.equal(managerQuestionAsksWhoIsAvailable(question), false, question);
   }
-  for (const question of ["Who is available?", "Who's available for Saturday?", "Who is available for Harbor Night?", "Who is not available?", "Who is in the lineup?", "Who is on our lineup?"]) {
+  for (const question of [
+    "Who is available?", "Who's available for Saturday?", "Who is available for Harbor Night?", "Who is not available?",
+    "Who is in the lineup?", "Who is on our lineup?", "Who’s in the active lineup?", "What is our current lineup?", "What's the lineup?"
+  ]) {
     assert.equal(managerQuestionAsksWhoIsAvailable(question), true, question);
   }
 });
 
 test("an availability question on a band with active people still reaches the provider", () => {
   const active = { ...band, members: [{ id: "m1", name: "Alex Player" }, { id: "m2", name: "Sam Player" }] };
-  for (const question of ["Who is available?", "Who is available for Saturday?", "Who is in the lineup?"]) {
+  for (const question of ["Who is available?", "Who is available for Saturday?", "Who is in the lineup?", "Who is in our active lineup?", "What’s our lineup?"]) {
     assert.equal(managerQuestionNeedsRecordedLineupAnswer(question, active), false, question);
     assert.equal(managerQuestionNeedsRecordedDeskAnswer(question), false, question);
   }

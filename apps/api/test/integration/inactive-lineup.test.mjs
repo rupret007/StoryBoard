@@ -86,8 +86,6 @@ test("Manager tells a band whose recorded people are all inactive to reactivate 
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: actor.id, role: "owner" } });
   // Manager AI is on, so these answers have to come from records because the question is routed there.
   await client.managerSettings.create({ data: { artistId: artist.id, aiEnabled: true, timezone: "America/Chicago" } });
-  await client.bandMember.create({ data: { artistId: artist.id, name: "Alex Player", active: true } });
-  await client.bandMember.create({ data: { artistId: artist.id, name: "Sam Player", active: true } });
   await client.bandEvent.create({
     data: {
       artistId: artist.id, type: "gig", status: "confirmed", title: "Harbor Night",
@@ -102,6 +100,29 @@ test("Manager tells a band whose recorded people are all inactive to reactivate 
   });
   const ask = (question) => manager.chat(artist.id, { message: question }, actor.email, actor.id, true);
 
+  const questions = ["Who is available?", "Who is in the lineup?", "Who is in our active lineup?", "What’s our lineup?", "Package Harbor Hall"];
+  const create = t.mock.fn(async () => ({ output: [] }));
+  manager.openAiClient = () => ({ responses: { create } });
+  async function recordedAnswer(question) {
+    create.mock.resetCalls();
+    const { message } = await ask(question);
+    const run = await client.managerRun.findUniqueOrThrow({ where: { id: message.managerRunId } });
+    assert.equal(create.mock.callCount(), 0, question);
+    assert.equal(run.trace.recordedDesk.providerBypassed, true, question);
+    assert.equal(run.trace.providerContext.attempted, false, question);
+    return message.content;
+  }
+
+  for (const question of questions) {
+    await t.test(`nobody recorded: ${question}`, async () => {
+      const answer = await recordedAnswer(question);
+      assert.match(answer, /Open Band profile and add each person who plays/);
+      assert.doesNotMatch(answer, /lineup in Manager|performers in Manager|Reactivate/i);
+    });
+  }
+
+  await client.bandMember.create({ data: { artistId: artist.id, name: "Alex Player", active: true } });
+  await client.bandMember.create({ data: { artistId: artist.id, name: "Sam Player", active: true } });
   const before = (await ask("Who is in the lineup?")).message.content;
   assert.match(before, /Alex Player/);
   assert.match(before, /Sam Player/);
@@ -109,14 +130,13 @@ test("Manager tells a band whose recorded people are all inactive to reactivate 
   // Every recorded person is deactivated.
   await client.bandMember.updateMany({ where: { artistId: artist.id }, data: { active: false } });
 
-  for (const question of ["Who is available?", "Who is in the lineup?", "Package Harbor Hall"]) {
-    const answer = (await ask(question)).message.content;
-    assert.match(answer, /inactive/i, question);
-    assert.match(answer, /Open Band profile and tap Reactivate for each person who plays/, question);
-    assert.doesNotMatch(answer, /add (?:the|your) lineup|add performers|add the real performers|add each person who plays|no active lineup is recorded/i, question);
-    const run = await client.managerRun.findFirst({ where: { artistId: artist.id }, orderBy: { createdAt: "desc" } });
-    assert.equal(run.trace.recordedDesk.providerBypassed, true, question);
-    assert.equal(run.trace.providerContext.attempted, false, question);
+  for (const question of questions) {
+    await t.test(`all inactive: ${question}`, async () => {
+      const answer = await recordedAnswer(question);
+      assert.match(answer, /inactive/i, question);
+      assert.match(answer, /Open Band profile and tap Reactivate for each person who plays/, question);
+      assert.doesNotMatch(answer, /add (?:the|your) lineup|add performers|add the real performers|add each person who plays|no active lineup is recorded/i, question);
+    });
   }
 
   // A question about a venue contact and its dates is not a question about who plays,

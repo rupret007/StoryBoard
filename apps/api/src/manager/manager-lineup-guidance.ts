@@ -23,7 +23,7 @@ export function managerLineupGuidance(facts: ManagerLineupFacts): { reason: stri
 }
 
 /**
- * "Who is available?" and "Who is in the lineup?", however the person words the rest.
+ * "Who is available?", "Who is in our active lineup?" and "What’s our lineup?"
  *
  * "Available" has to be what the who-clause says. "Who is the contact at Harbor
  * Hall, and which dates are available?" asks about a venue, not about who plays.
@@ -31,7 +31,7 @@ export function managerLineupGuidance(facts: ManagerLineupFacts): { reason: stri
 export function managerQuestionAsksWhoIsAvailable(question: string) {
   const text = question.replaceAll("’", "'");
   return /\bwho(?:'s| is| are)\s+(?:(?:all|also|actually|really|still|not|even|definitely|probably|likely|going to be)\s+)*(?:available|availability)\b/i.test(text)
-    || /\bwho(?:'s| is| are)\b[^?]*\b(?:in|on)\s+(?:the|our|this)\s+lineup\b/i.test(text);
+    || /\b(?:who(?:'s| is| are)\b[^?]*\b(?:in|on)|what(?:'s| is))\s+(?:the|our|this)\s+(?:(?:active|current)\s+)?lineup\b/i.test(text);
 }
 
 /**
