@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bandToday } from "@storyboard/shared";
+import { bandToday, bookingCampaignRecipientPatchSchema } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -1393,6 +1393,47 @@ test("scheduled pitch drafts stop before the due date and stay scoped to the opt
   assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
 });
 
+async function resumeButtonRequest(ctx, recipientId) {
+  const { campaignRecipientRow } = await import("../../../web/test/campaign-client-harness.mjs");
+  const [campaign] = await ctx.campaigns.list(ctx.artist.id, { followUpHistory: true });
+  const requests = [];
+  const row = campaignRecipientRow(JSON.parse(JSON.stringify(campaign)), async (path, init) => requests.push({ path, ...init }));
+  row.find(node => node.props["aria-label"] === "Resume follow-ups for River Room").props.onClick();
+  assert.equal(requests.length, 1);
+  const [{ path, method, json }] = requests;
+  assert.equal(path, `/booking-campaigns/${ctx.campaign.id}/recipients/${recipientId}`);
+  assert.equal(method, "PATCH");
+  return bookingCampaignRecipientPatchSchema.parse(json);
+}
+
+test("Resume from a tab left open during draft completion uses the new step on both taps", async t => {
+  const { ctx, recipientId, run, patch, now } = await scheduledFixture(t);
+  await client.artist.update({ where: { id: ctx.artist.id }, data: { followUpSecondDays: 12 } });
+  const { approval } = (await run()).approvals[0];
+  const draft = ctx.gmail.adapter.draftMessage;
+  let request;
+  t.mock.method(ctx.gmail.adapter, "draftMessage", async input => {
+    await patch({ followUpDueAt: null });
+    request = await resumeButtonRequest(ctx, recipientId);
+    return draft(input);
+  });
+  assert.equal((await approveAndExecute(ctx, approval.id)).status, "executed");
+  assert.equal(request.followUpDueAt, now.toISOString());
+  const day12 = new Date(now.getTime() + 5 * DAY);
+  const resumed = await patch(request);
+  assert.deepEqual(resumed.followUpDueAt, day12);
+  assert.deepEqual(resumed.followUpTask.dueAt, day12);
+  const retried = await patch(request);
+  assert.deepEqual(retried.followUpDueAt, day12);
+  assert.equal(retried.followUpTaskId, resumed.followUpTaskId);
+  const manual = new Date(day12.getTime() + DAY);
+  await patch({ followUpDueAt: manual.toISOString() });
+  assert.deepEqual((await patch(request)).followUpTask.dueAt, manual);
+  await patch({ status: "replied" });
+  await assert.rejects(patch(request), /stopped/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+});
+
 for (const outcome of ["opted_out", "paused", "replied", "declined"]) {
   test("scheduled pitch stays " + outcome + " when the first draft finishes in flight", async t => {
     const { ctx, artistId, venue, recipientId, run, patch, scheduled, now } = await scheduledFixture(t);
@@ -1427,15 +1468,7 @@ for (const outcome of ["opted_out", "paused", "replied", "declined"]) {
     if (outcome === "paused") {
       // Use the actual Resume button on the reloaded campaign, including the
       // original pause and the receipt that advanced the sequence while paused.
-      const { campaignRecipientRow } = await import("../../../web/test/campaign-client-harness.mjs");
-      const [campaign] = await ctx.campaigns.list(artistId, { followUpHistory: true });
-      const requests = [];
-      const row = campaignRecipientRow(JSON.parse(JSON.stringify(campaign)), async (path, init) => requests.push({ path, ...init }));
-      row.find(node => node.props["aria-label"] === "Resume follow-ups for River Room").props.onClick();
-      assert.equal(requests.length, 1);
-      const [{ path, method, json }] = requests;
-      assert.equal(path, `/booking-campaigns/${ctx.campaign.id}/recipients/${recipientId}`);
-      assert.equal(method, "PATCH");
+      const json = await resumeButtonRequest(ctx, recipientId);
       const day14 = new Date(now.getTime() + 7 * DAY);
       assert.equal(json.followUpDueAt, day14.toISOString());
       const resumed = await patch(json);

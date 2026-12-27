@@ -496,6 +496,7 @@ export const bookingCampaignRecipientPatchSchema = z
     outcomeNote: nullableText,
     outcomeKind: z.enum(bookingRecipientOutcomeKinds).nullable().optional(),
     followUpDueAt: isoDate.nullable().optional(),
+    resumeFollowUps: z.literal(true).optional(),
     status: z.enum(["replied", "declined", "booked"]).optional()
   })
   .strict();

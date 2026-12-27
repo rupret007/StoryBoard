@@ -606,7 +606,9 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
           <button type="button" className="sb-btn-secondary min-h-11 text-xs"
             aria-label={`${recipient.followUpDueAt ? "Pause" : "Resume"} follow-ups for ${recipient.prospect.name}`}
             disabled={busy === `recipient-${recipient.id}`}
-            onClick={() => void onUpdate(campaign.id, recipient.id, { followUpDueAt: recipient.followUpDueAt ? null : resumeDate })}>
+            onClick={() => void onUpdate(campaign.id, recipient.id, recipient.followUpDueAt
+              ? { followUpDueAt: null }
+              : { followUpDueAt: resumeDate, resumeFollowUps: true })}>
             {recipient.followUpDueAt ? "Pause follow-ups" : "Resume follow-ups"}
           </button>
         )}

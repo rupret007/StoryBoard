@@ -1,5 +1,5 @@
 import { campaignFollowUpHistory, FOLLOW_UP_TIMING } from "./campaign-follow-up-history";
-import { createLastFollowUpTask } from "./campaign-follow-up-reminder";
+import { createLastFollowUpTask, pausedFollowUpDueAt } from "./campaign-follow-up-reminder";
 import { cancelCampaignFollowUps, FOLLOW_UP_STOPPED } from "./cancel-follow-ups";
 import { createHash } from "node:crypto";
 import {
@@ -534,7 +534,7 @@ export class BookingCampaignsService {
     );
     const recipient = await this.prisma.client.$transaction(async (tx) => {
       const timing = input.followUpDueAt !== undefined && !input.status;
-      const dueAt = input.followUpDueAt ? new Date(input.followUpDueAt) : null;
+      let dueAt = input.followUpDueAt ? new Date(input.followUpDueAt) : null;
       let newTaskId: string | undefined;
       if (timing) {
         // Re-read after locking so a stale date edit cannot undo a stop or a new step.
@@ -546,7 +546,14 @@ export class BookingCampaignsService {
               where: { artistId, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId, action: FOLLOW_UP_STOPPED },
               select: { id: true }
             })) throw new BadRequestException("Follow-ups have stopped for this pitch.");
-        if (locked.followUpCount !== current.followUpCount) throw new ConflictException("The follow-up changed. Refresh the campaign.");
+        if (input.resumeFollowUps) {
+          // The open tab can still show step one's pause after its receipt.
+          // A retry must also leave an already resumed or edited date alone.
+          dueAt = locked.followUpDueAt ?? await pausedFollowUpDueAt(tx, artistId, recipientId);
+          if (!dueAt) throw new ConflictException("The follow-up changed. Refresh the campaign.");
+        } else if (locked.followUpCount !== current.followUpCount) {
+          throw new ConflictException("The follow-up changed. Refresh the campaign.");
+        }
         if (locked.followUpDueAt?.getTime() !== dueAt?.getTime()) {
           if (locked.followUpTaskId) {
             await tx.task.updateMany({
