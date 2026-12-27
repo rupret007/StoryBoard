@@ -162,7 +162,6 @@ export function OperationsShowControl({
                 aria-describedby="ops-show-control-next-description"
               >
                 {next.label}
-                <ArrowRight className="h-4 w-4" />
               </a>
             )
           ) : canManage && (!next || next.code === "record_gig") ? (
