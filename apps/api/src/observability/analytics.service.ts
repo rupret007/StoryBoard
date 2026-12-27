@@ -71,7 +71,7 @@ export class AnalyticsService implements OnApplicationShutdown {
   }
 
   /**
-   * Records one catalog event for the signed-in person. `is_demo` is set from
+   * Records one catalog event for the operator or scheduled agent. `is_demo` is set from
    * the workspace and Dev login, and `band_id` from `artistId`.
    */
   captureFor<N extends AnalyticsEventName>(

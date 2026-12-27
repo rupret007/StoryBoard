@@ -93,8 +93,9 @@ closed enums or booleans. The catalog is
 Setup finishes when Manager intake succeeds. A saved social drop counts as a
 social draft. A saved weekly plan counts as a campaign plan. Saving a show
 campaign draft counts for both, previews count for neither. Booking drafts
-include short-notice campaigns. Group these milestones by `band_id` across
-members. The existing web draft events still count every creation.
+include short-notice campaigns and campaigns the Booking Agent saves for
+approval. Group these milestones by `band_id` across members. The existing web
+draft events still count every creation.
 
 The API claims each milestone in `BandProgressEvent` before capture. The
 migration marks existing work without sending events. Capture is best effort.
@@ -104,8 +105,8 @@ A failed delivery after a claim is not retried by repeating the action.
 `hold_confirmed` and `booking_confirmed` record what the API saved; do not add
 them together. Both are sent only when the state changes: a hold that is newly
 placed (not moved or extended), and a booking that was not already confirmed. A
-repeated request sends nothing. Server events count the action routes, so
-background jobs (such as the scheduled Gmail reply check) are not counted.
+repeated request sends nothing. These two events count actions on the API
+routes and exclude background jobs such as the scheduled Gmail reply check.
 
 `invoice_draft_viewed` is sent each time a member or owner opens an invoice or
 deposit draft, not when one is created: drafts are computed on read and not
@@ -113,8 +114,9 @@ saved. Viewers cannot open drafts, so they send nothing.
 
 #### PII rules
 
-- Identify with the internal user id only. No person properties. Sign-out calls
-  `posthog.reset()`.
+- Identify people only by internal user id. A scheduled Booking Agent run has
+  no signed-in user, so its first booking draft uses the internal band id as
+  the distinct id. No person properties. Sign-out calls `posthog.reset()`.
 - Never send email, name, phone, venue contacts, message bodies, subject lines,
   venue, artist or band names, free text, or money amounts.
 - A property is sent only if the event lists its key and the value matches: a
