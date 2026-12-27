@@ -7,7 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus }
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
-import { isAbortedSerialization } from "../lib/aborted-serialization";
+import { isAbortedSerialization, pauseBeforeReplay, SHOW_SAVE_ATTEMPTS } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -490,7 +490,8 @@ export class OperationsService {
         return saved;
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= 3) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+        await pauseBeforeReplay(attempt);
       }
     }
   }
@@ -503,7 +504,7 @@ export class OperationsService {
     }
     await this.validateEventRelations(artistId, input);
     const { acknowledgeConflicts, ...fields } = input;
-    return this.prisma.client.$transaction(async (tx) => {
+    const patch = async (tx: Prisma.TransactionClient) => {
       const existing = await tx.bandEvent.findFirst({ where: { id, artistId } });
       if (!existing) throw new NotFoundException("Record not found");
       validateEventTimeline(fields, existing);
@@ -524,10 +525,20 @@ export class OperationsService {
         metadata: { fields: Object.keys(fields), status: row.status, ...(acknowledgedConflicts.length && { acknowledgedConflicts }) } }, tx);
       if (this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, row, { actorLabel, actorOperatorId });
       return this.event(artistId, id, tx);
-    }, { isolationLevel: "Serializable" }).then(async (saved) => {
-      await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
-      return saved;
-    });
+    };
+    // All writes, including the audit and pending Calendar approval, use tx.
+    // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const saved = await this.prisma.client.$transaction(patch, { isolationLevel: "Serializable" });
+        await this.afterEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
+        return saved;
+      } catch (error) {
+        if (!isAbortedSerialization(error)) throw error;
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("The show changed while it was being saved. Try again.");
+        await pauseBeforeReplay(attempt);
+      }
+    }
   }
   async setLiveSetPosition(artistId: string, eventId: string, input: EventLiveSetPosition, actorLabel: string, actorOperatorId: string) {
     const event = await this.prisma.client.bandEvent.findFirst({
