@@ -235,7 +235,7 @@ const undated = { id: "tba", title: "Date to come", type: "gig", status: "draft"
 
 const showDraft = { ...undated, updatedAt: "2027-09-01T00:00:00.000Z" };
 
-test("a saved show explains a stalled refresh and retries without a second write", async () => {
+async function checkStalledRefresh(save) {
   let refreshes = 0;
   let expire;
   const window = {
@@ -247,9 +247,7 @@ test("a saved show explains a stalled refresh and retries without a second write
     events: [showDraft], globals: { URL, window }, holdRefresh: true,
     router: { refresh() { refreshes++; } }
   });
-  const show = form.showEditor("ShowPromotionNextStep");
-  show.fill("Starts for", "2027-09-11T20:00");
-  await show.submit();
+  await save(form);
   assert.equal(refreshes, 1);
   assert.equal(form.workspace().busy, true);
   const notice = form.pageChild("SavedShowRefresh");
@@ -261,16 +259,30 @@ test("a saved show explains a stalled refresh and retries without a second write
   retry.props.onClick();
   assert.equal(refreshes, 2);
   assert.equal(form.requests.length, 1);
-});
+}
 
-test("changing the show card date after a hold conflict sends a fresh save", async () => {
-  const form = addEventForm({
+test("a saved show explains a stalled refresh and retries without a second write", () =>
+  checkStalledRefresh(async (form) => {
+    const show = form.showEditor("ShowPromotionNextStep");
+    show.fill("Starts for", "2027-09-11T20:00");
+    await show.submit();
+  }));
+
+test("saved after-show facts also offer a retry during a stalled refresh", () =>
+  checkStalledRefresh((form) => form.workspace().create("/events/tba/after-show", { attendance: 40 })));
+
+function firstSaveConflicts() {
+  return addEventForm({
     events: [showDraft], globals: { Error },
     createImpl(_path, _init, requests) {
       if (requests.length === 1) throw Object.assign(new Error("Conflicts on that date: Main Hall hold."), { status: 409 });
       return { id: showDraft.id };
     }
   });
+}
+
+test("changing the show card date after a hold conflict sends a fresh save", async () => {
+  const form = firstSaveConflicts();
   const show = form.showEditor("ShowPromotionNextStep");
   show.fill("Starts for", "2027-09-11T20:00");
   await show.submit();
@@ -288,6 +300,21 @@ test("changing the show card date after a hold conflict sends a fresh save", asy
 const editors = [["ShowPromotionNextStep", "Starts for", "Venue name for"], ["EventDetailsEditor", "Event start for", "Location name for"]];
 
 for (const [editor, startLabel] of editors) {
+  test(`${editor}: a late hold conflict cannot authorize the date typed during the save`, async () => {
+    const form = firstSaveConflicts();
+    const show = form.showEditor(editor);
+    show.fill(startLabel, "2027-09-11T20:00");
+    const saving = show.submit();
+    show.fill(startLabel, "2027-09-12T20:00");
+    await saving;
+    const label = show.saveButton().children;
+    await show.submit();
+    assert.equal(form.requests[0].init.json.startsAt, "2027-09-12T01:00:00.000Z");
+    assert.equal(form.requests[1].init.json.startsAt, "2027-09-13T01:00:00.000Z");
+    assert.equal(Object.hasOwn(form.requests[1].init.json, "acknowledgeConflicts"), false);
+    assert.notEqual(label, "Save despite conflicts");
+  });
+
   test(`${editor}: a date filled in later is saved on the London band's own clock`, async () => {
     const form = await bandEventForm("london-band", "Europe/London", null, { events: [undated] });
     const show = form.showEditor(editor);
