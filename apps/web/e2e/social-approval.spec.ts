@@ -1,12 +1,14 @@
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Page } from "@playwright/test";
+import { bandInstantDay } from "@storyboard/shared";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createHmac, randomUUID } from "node:crypto";
 
 const api = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
 const web = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
 
-async function setup(page: Page) {
+async function createBand(page: Page) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const result = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -17,12 +19,61 @@ async function setup(page: Page) {
   const fresh = await (await page.request.get(`${api}/auth/me`)).json();
   const artistId = fresh.currentArtistId;
   expect(artistId).toBeTruthy();
+  return artistId as string;
+}
+
+async function setup(page: Page) {
+  const artistId = await createBand(page);
   const demo = await page.request.post(`${api}/social/demo-accounts`, {
     headers: { origin: web, "x-artist-id": artistId }
   });
   expect(demo.ok(), await demo.text()).toBe(true);
   await page.goto("/social");
-  return artistId as string;
+  return artistId;
+}
+
+for (const surface of ["Social", "Approvals"]) {
+  test(`${surface} keeps approved captions in Download CSV with no connected account`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const artistId = await createBand(page);
+    await page.goto("/social");
+    await page.getByLabel("Note", { exact: true }).fill("Friday at the room");
+    const created = page.waitForResponse(response => response.url() === api + "/social/drops" && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+    const draft = await (await created).json();
+    const facebook = page.getByRole("textbox", { name: "Facebook caption", exact: true });
+    await expect(facebook).toBeVisible();
+    if (surface === "Social") await facebook.fill("See you at the show on Friday.");
+    const captions = await Promise.all(["Facebook", "Instagram", "YouTube"].map(async platform => ({
+      platform: platform.toLowerCase(),
+      caption: await page.getByRole("textbox", { name: platform + " caption", exact: true }).inputValue()
+    })));
+
+    if (surface === "Social") {
+      await page.getByRole("button", { name: "Approve & post", exact: true }).click();
+    } else {
+      await page.goto("/approvals");
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await page.getByRole("button", { name: "Carry out", exact: true }).click();
+    }
+    const notice = page.getByText(/No .*account is connected.*Nothing was posted/i);
+    await expect.soft(notice).toBeInViewport();
+    await expect.soft(page.getByText(/Approval failed|Outcome unknown|Do not run this request again/i)).toHaveCount(0);
+    await page.screenshot({ path: `e2e-artifacts/mobile-390/no-account-${surface}.png` });
+
+    const post = await (await page.request.get(api + "/social/posts/" + draft.id, { headers: { "x-artist-id": artistId } })).json();
+    expect.soft(post.status).toBe("approved");
+    expect.soft(post.sendLogs).toEqual([]);
+    const day = bandInstantDay(post.approval.approvedAt, null)!;
+    await page.goto("/social");
+    await page.getByLabel("Approval month").fill(day.slice(0, 7));
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download CSV" }).click();
+    const csv = await readFile(await (await download).path(), "utf8");
+    for (const { platform, caption } of captions) {
+      expect(csv).toContain(`"${day}","${platform}","${caption.replaceAll('"', '""')}",""`);
+    }
+  });
 }
 
 test("owner approval with a lost response remains a single simulated send after refresh and replay", async ({ page }) => {
