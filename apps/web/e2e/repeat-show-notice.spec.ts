@@ -112,9 +112,9 @@ for (const action of ["Add event", "Save show details", "Save event details"]) {
     await input.fill("Park stage");
     const save = form.getByRole("button", { name: action, exact: true });
     const path = adding ? "/events" : "/events/" + (await form.getAttribute("id"))!.slice("event-".length);
-    await page.route(api + path, route => route.fulfill({ status: 503, json: { message: "Show service unavailable." } }), { times: 1 });
+    await page.route(api + path, route => route.fulfill({ status: 422, json: { message: "Check the show details." } }), { times: 1 });
     await save.click();
-    const alert = page.getByRole("alert").filter({ hasText: "Show service unavailable." });
+    const alert = page.getByRole("alert").filter({ hasText: "Check the show details." });
     await expect(alert).toBeVisible();
     await expect.poll(() => readableNow(alert), "the failure is readable without scrolling").toBe(true);
     await expect(alert).toContainText(/not saved|couldn.t save/i);
@@ -134,6 +134,10 @@ function showDay(days: number) {
 }
 
 const tabSaves = {
+  "Record expense": { tab: "Deals", field: "Expense description", path: "/expenses" },
+  "Create invoice": { tab: "Deals", field: "Invoice number", path: "/invoices" },
+  "Create reviewed version": { tab: "Deals", field: "Template name", path: "/document-templates" },
+  "Add": { tab: "Music & setlists", field: "Song title", path: "/songs" },
   "Create project": { tab: "Projects", field: "Project name", path: "/projects" },
   "Record offer": { tab: "Deals", field: "Show or deal", path: "/deals" },
   "Create setlist": { tab: "Music & setlists", field: "Friday headline set", path: "/setlists" }
@@ -161,6 +165,16 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
     if (form) {
       await page.getByRole("tab", { name: form.tab }).click();
       await page.getByPlaceholder(form.field).fill("River night");
+      if (action === "Record expense") {
+        await page.getByLabel("Expense event or project").selectOption({ label: "Next month" });
+        await page.getByLabel("Expense amount (USD)").fill("25");
+      } else if (action === "Create invoice") {
+        await page.getByLabel("Invoice recipient").fill("River Hall");
+        await page.getByLabel("Invoice amount (USD)").fill("500");
+      } else if (action === "Add") {
+        await page.getByPlaceholder("3:45").fill("4:12");
+        await page.getByLabel("Lyric doc URL", { exact: true }).fill("https://example.test/lyrics");
+      }
       control = page.getByRole("button", { name: action, exact: true });
       path = form.path;
     } else if (action === "Generate advance checklist") {
@@ -178,7 +192,19 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
     const submit = () => action === "Availability" ? control.selectOption("available") : control.click();
     await page.route(api + path, route => route.abort("failed"), { times: 1 });
     await submit();
-    const alert = page.getByRole("alert").filter({ hasText: /failed to fetch|couldn.t save|not saved/i });
+    if (form) await expect(page.getByPlaceholder(form.field)).toHaveValue("River night");
+    if (action === "Add") {
+      await expect(page.getByPlaceholder("3:45")).toHaveValue("4:12");
+      await expect(page.getByLabel("Lyric doc URL", { exact: true })).toHaveValue("https://example.test/lyrics");
+    }
+    await expectUnconfirmedSave(page);
+    expect(await readableNow(control), "the control stays on screen").toBe(true);
+
+    // The aborted request never reached the server. A definite refusal can safely offer a retry.
+    await page.route(api + path, route => route.fulfill({ status: 422, json: { message: "Check the details." } }), { times: 1 });
+    await submit();
+    const alert = page.getByRole("alert").filter({ hasText: "Check the details." });
+    await expect(alert).toContainText(/couldn.t save|not saved/i);
     await expect(alert).toBeVisible();
     await expect.poll(() => readableNow(alert), "the error is on screen without scrolling").toBe(true);
     await expect(alert).toContainText(/try again/i);
@@ -204,6 +230,50 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
     } else {
       expect(response.ok(), await response.text()).toBe(true);
       await expect(alert).toHaveCount(0);
+      if (form) await expect(page.getByPlaceholder(form.field)).toHaveValue("");
     }
   });
 }
+
+async function expectUnconfirmedSave(page: Page) {
+  const alert = page.getByRole("alert").filter({ hasText: /save|confirm|connection|failed|gateway|unavailable/i });
+  await expect(alert).toBeVisible();
+  await expect(alert).not.toContainText(/couldn.t save|not saved|try again/i);
+  await expect(alert).toContainText(/couldn.t confirm.*save/i);
+  await expect(alert).toContainText(/check your connection/i);
+  await expect(alert).toContainText(/refresh.*check the list/i);
+  await expect.poll(() => readableNow(alert), "the warning is readable without scrolling").toBe(true);
+}
+
+for (const outcome of ["lost response", "gateway timeout"]) {
+  test(`Record offer after a ${outcome} directs the phone to check for the saved deal`, async ({ page }) => {
+    const artistId = await openShows(page);
+    await page.getByRole("tab", { name: "Deals" }).click();
+    await page.getByPlaceholder("Show or deal").fill("River night");
+    await page.route(api + "/deals", async route => {
+      const saved = await route.fetch();
+      expect(saved.ok(), await saved.text()).toBe(true);
+      if (outcome === "lost response") await route.abort("failed");
+      else await route.fulfill({ status: 504, body: "Gateway Timeout" });
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Record offer" }).click();
+    await expectUnconfirmedSave(page);
+    await expect(page.getByPlaceholder("Show or deal")).toHaveValue("River night");
+    await page.reload();
+    await expect(page.locator('[id^="deal-"]').filter({ hasText: "River night" })).toHaveCount(1);
+    const deals = await page.request.get(api + "/deals", { headers: { "x-artist-id": artistId } });
+    expect((await deals.json()).filter((deal: { title: string }) => deal.title === "River night")).toHaveLength(1);
+  });
+}
+
+test("Add event keeps an unconfirmed 503 on screen beside the entered title", async ({ page }) => {
+  await openShows(page);
+  const add = page.locator("#ops-add-event");
+  await add.getByLabel("Title").fill("Park stage");
+  await page.route(api + "/events", route => route.fulfill({ status: 503, json: { message: "Show service unavailable." } }), { times: 1 });
+  const save = add.getByRole("button", { name: "Add event" });
+  await save.click();
+  await expectUnconfirmedSave(page);
+  await expect(add.getByLabel("Title")).toHaveValue("Park stage");
+  expect(await readableNow(save)).toBe(true);
+});
