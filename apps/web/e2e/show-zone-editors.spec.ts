@@ -144,9 +144,14 @@ test("a saved show offers a retry during a stalled refresh without saving twice"
   const save = page.getByRole("button", { name: "Save show details" });
   await expect(save).toBeDisabled();
   await expect(page.getByRole("status").filter({ hasText: "Show saved" })).toBeInViewport();
+  const venue = page.getByLabel("Venue name for Lake Night");
+  await venue.fill("New draft");
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toBeInViewport();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(page.locator("article").filter({ hasText: "Lake Night" }).getByText(/8:00\sPM/)).toBeVisible();
   await expect(save).toBeEnabled();
+  await expect(venue).toHaveValue("New draft");
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
   expect(writes).toBe(1);
 });
 

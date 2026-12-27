@@ -53,10 +53,25 @@ function repeatedEventId(saved: unknown) {
   return saved && typeof saved === "object" && "alreadyRecorded" in saved && saved.alreadyRecorded && "id" in saved && typeof saved.id === "string" ? saved.id : null;
 }
 
+function SavedShowRefresh({ retry }: { retry: () => void }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return <div className="fixed inset-x-4 top-20 z-40 mx-auto flex max-w-lg items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 text-sm">
+    <p role="status">Show saved. Waiting for this page to refresh before you can save again.</p>
+    <button type="button" className="sb-btn-secondary shrink-0" onClick={retry}>Retry refresh</button>
+  </div>;
+}
+
 export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
-  const [refreshingWorkspace, startWorkspaceRefresh] = useTransition();
+  const [refreshingOther, startWorkspaceRefresh] = useTransition();
+  const [refreshingShow, startShowRefresh] = useTransition();
+  const refreshingWorkspace = refreshingShow || refreshingOther;
   const [lastConfirmedArtistId, setLastConfirmedArtistId] = useState(artistId);
   if (artistId && artistId !== lastConfirmedArtistId) setLastConfirmedArtistId(artistId);
   const musicArtistId = artistId ?? lastConfirmedArtistId;
@@ -90,7 +105,9 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
-      reloadWorkspace();
+      if (/^\/events(?:\/[^/]+)?$/.test(path) && !repeatedEventId(result)) {
+        startShowRefresh(() => refreshWorkspace(tab, focusEvent, focus));
+      } else reloadWorkspace();
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
@@ -99,6 +116,10 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     } finally { setBusy(false); }
   }
   return <div className="space-y-6">
+    {tab === "events" && refreshingShow && <SavedShowRefresh retry={() => {
+      // Reopening Shows interrupts the pending refresh so the retry can start without losing drafts.
+      openWorkspace(tab, focusEvent ?? undefined, focus ?? undefined);
+    }} />}
     {loadError ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">{loadError}</div> : null}
     {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
     {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
