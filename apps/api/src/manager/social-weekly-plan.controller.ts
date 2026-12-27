@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Optional, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { SocialWeeklyPlanService } from "./social-weekly-plan.service";
 
 @Controller("manager/social-weekly-plans")
@@ -13,7 +14,8 @@ export class SocialWeeklyPlanController {
   constructor(
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
-    private readonly plans: SocialWeeklyPlanService
+    private readonly plans: SocialWeeklyPlanService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   @Post("campaign")
@@ -26,7 +28,13 @@ export class SocialWeeklyPlanController {
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.plans.campaign(artistId, body, { label: operator.email, operatorId: operator.id });
+    const result = await this.plans.campaign(artistId, body, { label: operator.email, operatorId: operator.id });
+    // Only a saved campaign returns a single preview. Options and previews are read-only.
+    if (result.preview) {
+      this.analytics?.captureFor(operator, artistId, "first_social_draft", {});
+      this.analytics?.captureFor(operator, artistId, "first_campaign_plan", {});
+    }
+    return result;
   }
 
   /** Writes a local draft from confirmed shows and saved media. Does not approve or post. */
@@ -40,7 +48,9 @@ export class SocialWeeklyPlanController {
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.plans.draftPlan(artistId, body, { label: operator.email, operatorId: operator.id });
+    const result = await this.plans.draftPlan(artistId, body, { label: operator.email, operatorId: operator.id });
+    this.analytics?.captureFor(operator, artistId, "first_campaign_plan", {});
+    return result;
   }
 
   /** Saved Monday drafts for the open band. Viewers may read. Nothing is posted. */

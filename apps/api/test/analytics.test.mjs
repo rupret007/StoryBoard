@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { bandProgressFixture } from "./helpers/band-progress.mjs";
 
 const require = createRequire(import.meta.url);
 const { AnalyticsService } = require("../dist/observability/analytics.service.js");
@@ -19,6 +20,12 @@ const { SettlementsController } = require("../dist/operations/operations.control
 const { ShowMoneyController } = require("../dist/operations/show-money.controller.js");
 const { DealFlowController } = require("../dist/booking/deal-flow.controller.js");
 const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
+
+const { ManagerController } = require("../dist/manager/manager.controller.js");
+const { SocialController } = require("../dist/social/social.controller.js");
+const { SocialWeeklyPlanController } = require("../dist/manager/social-weekly-plan.controller.js");
+const { BookingCampaignsController } = require("../dist/booking/booking-campaigns.controller.js");
+const { ShortNoticeController } = require("../dist/booking/short-notice.controller.js");
 
 const USER = "cm4qz8k2b0000abcd1234user";
 const DEMO = "cm4qz8k2b0000abcd1234demo";
@@ -185,6 +192,62 @@ const operator = { id: USER, email: "booker@venue.example", name: "Travis" };
 const req = { storyboardSession: null };
 const membership = { resolveArtistId: async () => REAL };
 const roles = { assertCanMutateWorkflow: async () => {}, assertOwner: async () => {}, assertMinRole: async () => {}, getRole: async () => "owner" };
+
+test("band progress records each successful step once across members, with no names, contacts or copy", async () => {
+  const { sent, newAnalytics } = bandProgressFixture();
+  const saved = async (artistId, input) => ({ artistId, ...input, caption: "Come see the Midnight Pines!" });
+  const expected = [];
+  for (const actor of [operator, { id: ROW, name: "Sam", email: "sam@example.org" }]) {
+    // A fresh API instance must see the same band's previous milestones.
+    const analytics = newAnalytics();
+    const manager = new ManagerController({ completeIntake: saved }, membership, roles, analytics);
+    const social = new SocialController({ createDrop: saved }, {}, membership, roles, {}, analytics);
+    const plans = new SocialWeeklyPlanController(membership, roles, { draftPlan: saved }, analytics);
+    const booking = new BookingCampaignsController({ create: saved }, {}, membership, roles, analytics);
+    const steps = [
+      ["setup_completed", () => manager.intake({
+        profile: { bandMode: "original", businessName: "Midnight Pines" },
+        members: [{ name: "Jo", email: "jo@example.org", phone: "555-0100" }]
+      }, actor, req, REAL)],
+      ["first_social_draft", () => social.createDrop({ note: "Doors at seven" }, actor, req, REAL)],
+      ["first_campaign_plan", () => plans.draft({}, actor, req, REAL)],
+      ["first_booking_draft", () => booking.create({
+        name: "Summer tour", subjectTemplate: "Open dates", bodyTemplate: "Call Jo at 555-0100"
+      }, actor, req, REAL)]
+    ];
+    for (const [event, run] of steps) {
+      await run();
+      await settle();
+      if (actor === operator) expected.push({ distinctId: USER, event, properties: { band_id: REAL, is_demo: false } });
+      assert.deepEqual(sent, expected, event);
+    }
+    await analytics.onApplicationShutdown();
+  }
+});
+
+test("band progress counts saved show campaigns and short-notice drafts, never previews or failed saves", async () => {
+  const { events, analytics } = recorder();
+  const plans = new SocialWeeklyPlanController(membership, roles, {
+    campaign: async (_, input) => {
+      if (input.action === "preview") return { previews: [] };
+      if (!input.binding) throw new Error("stale");
+      return { preview: { caption: input.caption, currentRevision: true } };
+    }
+  }, analytics);
+  const show = { eventId: ROW, goal: "attendance" };
+  await plans.campaign({ ...show, action: "preview" }, operator, req, REAL);
+  const save = { ...show, action: "save", caption: "Thursday at seven", accountId: ROW };
+  await assert.rejects(plans.campaign(save, operator, req, REAL), /stale/);
+  assert.deepEqual(events, []);
+  await plans.campaign({ ...save, binding: "a".repeat(64) }, operator, req, REAL);
+  const notice = new ShortNoticeController({ create: async () => ({ campaign: { id: ROW } }) }, membership, roles, analytics);
+  await notice.create({ city: "Austin", weeks: 1, prospectIds: [ROW] }, operator, req, REAL);
+  assert.deepEqual(events, [
+    ["first_social_draft", REAL, {}],
+    ["first_campaign_plan", REAL, {}],
+    ["first_booking_draft", REAL, {}]
+  ]);
+});
 
 test("sign-in, band created and band joined are recorded after the action succeeds", async () => {
   const { events, analytics } = recorder();
