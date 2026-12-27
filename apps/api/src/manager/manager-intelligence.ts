@@ -1969,6 +1969,7 @@ export function deterministicManagerChat(
   responsePolicy: ManagerResponseAdaptationPolicy = managerResponseAdaptationPolicy(facts.profile?.decisionStyle ?? "guided")
 ): ManagerChatResult {
   const calibrated = calibrateManagerChatResult(deterministicManagerChatBase(facts, question, now, continuity, subjectReference, responsePolicy), facts, question);
+  if (!facts.members.length && calibrated.answer === lineupGuidance(facts)) return calibrated;
   const area = managerEvidenceAreaForQuestion(question);
   const missingPremiseQuestion = area
     ? facts.evidenceHealth?.areas.find((item) => item.area === area && item.state !== "current")?.nextQuestion ?? null

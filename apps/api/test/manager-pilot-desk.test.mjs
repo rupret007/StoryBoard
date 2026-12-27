@@ -5,6 +5,8 @@ const require = createRequire(import.meta.url);
 const { deterministicManagerChat, managerQuestionNeedsRecordedDeskAnswer } = require("../dist/manager/manager-intelligence.js");
 const { recordedPilotDesk, managerEvidenceLinks, readManagerEvidenceLinks } = require("../dist/manager/manager-pilot-desk.js");
 const { projectManagerConversationMessages } = require("../dist/manager/manager-conversation-visibility.js");
+const { managerResponseAdaptationPolicy } = require("../dist/manager/manager-response-quality.js");
+const { deterministicManagerEvidenceHealth } = require("../dist/manager/manager-evidence-health.js");
 const { ManagerService } = require("../dist/manager/manager.service.js");
 
 const now = new Date("2030-10-01T18:00:00Z");
@@ -61,6 +63,14 @@ test("next-show answer includes a blocked task even when the show assessment has
   assert.match(answer.answer, /blocked: Need input list; waiting on Engineer/);
   assert.match(answer.answer, /Owner: Sample Member/);
   assert.ok(answer.citations.includes("rider"));
+});
+
+test("missing-context feedback does not ask for the lineup again after Band profile guidance", () => {
+  const policy = managerResponseAdaptationPolicy("guided", [{ helpful: false, reason: "missing_context" }]);
+  const facts = { ...empty, evidenceHealth: deterministicManagerEvidenceHealth(empty, now) };
+  const { answer } = deterministicManagerChat(facts, "Who is available?", now, undefined, undefined, policy);
+  assert.match(answer, /Open Band profile/);
+  assert.doesNotMatch(answer, /Before leaning on that|performing and operating lineup/);
 });
 
 test("availability names no-answer, tentative, and unavailable separately for the next recorded event", () => {

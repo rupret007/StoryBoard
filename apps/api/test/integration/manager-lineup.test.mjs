@@ -43,7 +43,7 @@ test("a venue package tells an empty band where to add people", async (t) => {
 
 test("availability directs a band with nobody recorded to Band profile", async (t) => {
   const { ask } = await lineupDesk(t);
-  for (const question of ["Who is available?", "Who has not responded?"]) {
+  for (const question of ["Who is available?", "So who is available?", "Who has not responded?"]) {
     await t.test(question, async () => {
       const answer = await ask(question);
       assert.match(answer, /open Band profile and add each person who plays/i);
@@ -57,7 +57,7 @@ test("Manager directs an all-inactive band to reactivate people for availability
   await client.bandMember.createMany({ data: ["Alex", "Sam"].map((name) => ({ artistId, name, active: true })) });
   const changed = await client.bandMember.updateMany({ where: { artistId }, data: { active: false } });
   assert.equal(changed.count, 2);
-  for (const question of ["Who is available?", "Who has not responded?", "Who is in the lineup?", "Package Example Hall"]) {
+  for (const question of ["Who is available?", "Who has not responded?", "Who is in the lineup?", "Can you tell me who’s in the lineup?", "Package Example Hall"]) {
     await t.test(question, async () => {
       const answer = await ask(question);
       assert.match(answer, /Band profile.*Reactivate/i);

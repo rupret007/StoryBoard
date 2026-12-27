@@ -8,7 +8,9 @@ export function lineupGuidance(facts: ManagerFacts) {
 }
 
 export function needsLineupGuidance(facts: ManagerFacts, question: string) {
-  return !facts.members.length && /^(?:who(?: is|['’]s) (?:available|(?:in|on) (?:our|the) lineup)|what(?: is|['’]s) (?:our|the) lineup)\b/i.test(question.trim());
+  if (facts.members.length) return false;
+  const prompt = question.trim().replace(/^(?:so[ ,]+|(?:can|could) you tell me )/i, "");
+  return /^(?:who(?: is|['’]s) (?:available|(?:in|on) (?:our|the) lineup)|what(?: is|['’]s) (?:our|the) lineup)\b/i.test(prompt);
 }
 
 // Read-only answers about recorded band work. Facts are loaded for
