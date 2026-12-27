@@ -43,3 +43,9 @@ test("post-approval TikTok inbox notice only applies to enabled draft-only targe
   assert.doesNotMatch(socialApprovalNotice([simulated, { ...draft, status: "posted", platform: "facebook" }]),
     /Simulation only|published|TikTok/);
 });
+
+test("an export-only approval explains why nothing was posted", () => {
+  const notice = socialApprovalNotice([{ enabled: true, status: "approved_no_account", platform: "facebook",
+    isDraftOnly: false, externalPostId: null }]);
+  assert.match(notice, /Captions approved.*No social account is connected.*Nothing was posted.*Download CSV/);
+});
