@@ -1,14 +1,16 @@
 # Where the real users stopped · 2026-12-26
 
+**Check approvals first.** At the snapshot, 16 of 21 requests (76%) were
+pending. Band 3 had 6 requests, 0 approvals and 0 recorded pitch sends.
+Band 1 had 5 approvals and 5 sends, with 0 holds recorded.
+
 Counts only. No name, email, contact, note or amount was read or written down.
 
 **Source.** The nightly backup of the live database taken 2026-12-26 03:21 CT
 (`storyboard_demo-20261226T092125Z.dump`), restored into a scratch database that
 was dropped afterwards. Counts come from the app's own tables and its activity
-log (`AuditEvent`), read with `scripts/funnel-counts.mjs` and re-run against
-the same dump on 2026-12-26 after the script was corrected. PostHog has no key
-in this environment, so there is no per-visit data; this is what the app itself
-recorded.
+log (`AuditEvent`), counted with `scripts/funnel-counts.mjs`. PostHog was
+disabled, so these counts cannot identify the last screen anyone visited.
 
 Bands are numbered in creation order. Band 2 is the seeded demo band and is left
 out of the step counts.
@@ -38,7 +40,7 @@ out of the step counts.
 | Approval requested | 2 | 21 |
 | Approval approved | 1 | 5 (16 of 21 still pending) |
 | Pitch sent | 1 | 5 (11 of 16 deliveries still pending) |
-| Reply received | 2 | 2 |
+| Reply recorded | 2 | 2 |
 | Opportunity created | 1 | 73 (70 still at `target`, 3 at `outreach`) |
 | Hold placed | 0 | 0 |
 | Show created | 1 | 2 (both `completed`) |
@@ -55,8 +57,7 @@ out of the step counts.
 | 3 | 2 | 2 | 54 | 0 | 0 | 48 | 1 | 6 | 0 | 0 | 1 | 0 | 0 | 0 | 49 |
 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Band 2 is the demo band: 74 events, 1 gig (a calendar event of another type is
-not counted as a show), 1 hold placed, 1 invoice.
+The demo band (Band 2) had 74 events, 1 gig, 1 hold placed and 1 invoice.
 
 ## Per person
 
@@ -66,35 +67,33 @@ not counted as a show), 1 hold placed, 1 invoice.
 | 2 | 3 | 143 | 7 |
 | 3 | 1 | 2 | 1 |
 
+These account totals include the demo band. Two accounts recorded activity
+on multiple days. The third recorded just 2 events on 1 day. The counts below
+show where each band stopped. They cannot assign a last action to either
+active account.
+
 ## Where they stopped
 
-1. **At the approval step.** 21 approvals were asked for and 16 were never
-   decided. Band 3 asked for 6 and approved none, so it never sent a pitch.
-   Band 1 asked for 15 and approved 5.
-2. **At pitch to booking.** 5 pitches went out and 2 replies came back. No hold
-   was ever placed. 70 of 73 opportunities never left `target`.
-3. **Before money.** Band 1 has 2 completed shows and 0 invoices and 0
-   settlements. No real band ever opened an invoice or settled a show.
-4. **At the first step, once.** Band 4 exists with no member and no activity,
-   created 2026-12-13.
-5. **In time.** The last activity-log event is 2026-12-22 (UTC). Nothing in the
-   four days since.
+- **Approvals.** Band 3 had 6 of 6 requests pending. Band 1 had 10 of 15
+  pending and 5 approved. Requests cover all approval types.
+- **Outreach.** Band 1 sent 5 pitches and Band 3 sent 0. Each band recorded
+  1 reply. The report counts replies independently of deliveries, so these
+  counts cannot establish a response rate.
+- **Booking.** All 73 opportunities belonged to Band 1. At the snapshot,
+  70 were at `target` and 3 at `outreach`. No real band logged a hold.
+- **After a show.** Band 1 had 2 completed gigs, 0 invoices and 0 settlements.
+- **Setup.** Band 4 had 0 members and 0 activity events.
 
-Person 3 accepted one invite (2 events on 2026-12-17) and did nothing else.
+The last recorded activity was on 2026-12-22 UTC. The log shows no further
+events through the backup cutoff.
 
-## What this suggests for what to fix next
+## What to check next
 
-- **Approvals are the biggest stop.** Two thirds of approvals are still
-  pending, and one band never got past them. Finding out why an approval is not
-  decided (the card, the notice, or the person not coming back) is the first
-  thing to look at.
-- **The money step is unused.** Shows were completed and never invoiced or
-  settled. Either nobody found it or it is too much work.
-- **A band with no member is a bug to chase.** A band row with no owner matches
-  the known "Get started" server error.
-- **The numbers are small.** Three login accounts and four bands. One of the
-  two active people did most of the work (143 of 260 events), so treat this as
-  a lead, not a pattern.
+Start with whether a returning owner can find a pending request and approve
+or reject it. Both active bands had pending requests, and one had no approvals
+at all. The counts cannot tell whether anyone saw the requests or chose to
+leave them pending. With only 2 accounts active on multiple days, check that
+flow before changing it.
 
 ## How to repeat this
 
@@ -103,12 +102,11 @@ Person 3 accepted one invite (2 events on 2026-12-17) and did nothing else.
 DATABASE_URL=postgresql://... node scripts/funnel-counts.mjs
 ```
 
-`DATABASE_URL` is required: with no fallback to the PostgreSQL defaults, the
-command cannot count a database other than the one it names.
+The script requires `DATABASE_URL`, ignores ambient PostgreSQL connection
+settings and runs read-only. It checks output labels and counts and suppresses
+database error details. Approved requests include `approved`, `executed` and
+`failed`. Holds include placements later released. Shows count only gigs,
+and creator counts require a matching gig in the same band. Every step
+excludes the demo band.
 
-The script runs read-only, selects only counts and fixed labels, and refuses to
-print a row that holds anything else. An approval counts as approved only when
-its status is `approved`, `executed` or `failed`; a hold counts when the
-activity log says it was placed, not only while it is still held; a show is a
-gig; the demo band is left out of every step. Its test is
-`node --test scripts/test/funnel-counts.test.mjs`.
+Run `node --test scripts/test/funnel-counts.test.mjs` to check the report.
