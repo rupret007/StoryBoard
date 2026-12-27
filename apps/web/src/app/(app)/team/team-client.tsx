@@ -66,13 +66,13 @@ function productRole(role: string) {
  */
 function freeRoleChangeAdvice(planTier: "FREE" | "PRO" | null | undefined, from: string, to: string, email: string) {
   if (planTier !== "FREE" || !teamRoleChangeNeedsPro(from, to)) return null;
-  return `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again as ${productRole(to)}.`;
+  return `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again as ${productRole(to)}.`;
 }
 
 /** Same warning for the role panel, before a specific new role is tapped. */
 function freeRolePanelAdvice(planTier: "FREE" | "PRO" | null | undefined, currentRole: string, email: string) {
   if (planTier !== "FREE" || !ROLES.some((role) => teamRoleChangeNeedsPro(currentRole, role))) return null;
-  return `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`;
+  return `Increasing access needs BandDuder Pro. On Free, remove ${email} and invite them again with the right role.`;
 }
 
 function rolePolicy(role: string) {
