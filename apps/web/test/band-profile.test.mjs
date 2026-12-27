@@ -32,7 +32,8 @@ const control = (nodes, label) => elements(nodes.find((node) => node.type === "l
 const submit = (nodes) => nodes.find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
 const hasText = (nodes, text) => nodes.some((node) => node.props?.children === text);
 
-function fixture(fetch) {
+function fixture(fetch, hash = "") {
+  const scrolled = [];
   const globals = { Headers, fetch, process: { env: { API_URL: "https://api.example.com" } } };
   const api = loadWebModule("../src/lib/api.ts", { globals });
   const serverApi = loadWebModule("../src/lib/api-server.ts", {
@@ -48,10 +49,16 @@ function fixture(fetch) {
     "@storyboard/ui": { Badge: "span", SurfaceCard: "section", PageHeader: "header" },
     "next/navigation": { useRouter: () => ({ refresh() { refreshes++; } }) },
     "next/link": { default: "a" },
-    react: { useState: (initial) => mounted.useState(initial) }
+    react: { useState: (initial) => mounted.useState(initial), useEffect: (fn) => mounted.useEffect(fn) }
   };
   const { BookingProfileForm } = loadWebModule(profilePath, { imports });
-  const { BandMembers } = loadWebModule("../src/app/(app)/band/band-members.tsx", { imports });
+  const { BandMembers } = loadWebModule("../src/app/(app)/band/band-members.tsx", {
+    imports,
+    globals: {
+      window: { location: { hash } },
+      document: { getElementById: (id) => ({ scrollIntoView: () => scrolled.push(id) }) }
+    }
+  });
   const { default: BandPage } = loadWebModule("../src/app/(app)/band/page.tsx", {
     imports: {
       ...imports,
@@ -81,9 +88,20 @@ function fixture(fetch) {
     },
     mountProfile: () => mount(BookingProfileForm),
     mountRoster: () => mount(BandMembers),
+    scrolled,
     refreshCount: () => refreshes
   };
 }
+
+test("Band profile scrolls to the rendered roster only for the Band members link", () => {
+  for (const hash of ["", "#band-members"]) {
+    const { mountRoster, scrolled } = fixture(undefined, hash);
+    const nodes = mountRoster()({ artistId, initialMembers: [] });
+    const card = nodes.find((node) => node.props?.id === "band-members");
+    assert.ok(hasText(elements(card), "Add member"));
+    assert.deepEqual(scrolled, hash ? [card.props.id] : []);
+  }
+});
 
 test("Band profile keeps the booking draft through a failed profile refresh and resets it for a different artist", async () => {
   let currentArtistId = artistId;
