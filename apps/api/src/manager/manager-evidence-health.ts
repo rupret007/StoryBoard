@@ -1,3 +1,4 @@
+import { lineupNextStep } from "./manager-team-load";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -179,6 +180,7 @@ export function calibrateManagerChatResult(result: ManagerChatResult, facts: Man
       ? health.areas.filter((item) => item.state !== "current").sort((left, right) => stateOrder[left.state] - stateOrder[right.state])[0]
       : null;
   if (!assessment || assessment.state === "current" || result.answer.includes("Record check:")) return result;
+  if (assessment.area === "team" && assessment.state === "missing" && result.answer.includes(lineupNextStep(facts.inactivePeople))) return result;
   return {
     ...result,
     answer: `${result.answer}\n\nRecord check: ${assessment.summary}${assessment.nextQuestion ? ` ${assessment.nextQuestion}` : ""}`,
