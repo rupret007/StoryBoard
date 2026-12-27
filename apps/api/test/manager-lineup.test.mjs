@@ -6,7 +6,7 @@ const { ManagerService } = manager;
 const { deterministicManagerChat } = intelligence;
 
 const artistId = "harbor-band";
-const venue = { id: "hall", artistId, name: "Harbor Hall", city: "Austin" };
+const gig = { id: "gig", type: "gig", status: "confirmed", title: "Harbor Night", startsAt: new Date(Date.now() + 86_400_000), participants: [] };
 const packageQuestion = 'Package "Harbor Hall"';
 
 async function lineupFacts(people = []) {
@@ -19,7 +19,7 @@ async function lineupFacts(people = []) {
         return people.filter((person) => !person.active).length;
       }
     },
-    bookingOpportunity: { findMany: async () => [{ id: "op", title: "Summer dates", stage: "target", targetDate: null, venueName: venue.name }] }
+    bookingOpportunity: { findMany: async () => [{ id: "op", title: "Summer dates", stage: "target", targetDate: null, venueName: "Harbor Hall" }] }
   }, { get: (models, key) => models[key] ?? {
     findMany: async () => [], findUnique: async () => null, count: async () => 0
   } });
@@ -40,8 +40,8 @@ test("venue packaging sends a band with no people to Band profile", async () => 
 
 test("availability sends a band with no people to Band profile", async () => {
   const facts = await lineupFacts();
-  facts.events = [{ id: "gig", type: "gig", status: "confirmed", title: "Harbor Night", startsAt: new Date(Date.now() + 86400000), participants: [] }];
-  for (const question of ["Who is available?", "Who has not responded?"]) {
+  facts.events = [gig];
+  for (const question of ["Who is available?", "Who is available for our next show?", "Who has not responded?"]) {
     const { answer } = deterministicManagerChat(facts, question);
     assert.match(answer, /open Band profile and add each person who plays/i);
     assert.doesNotMatch(answer, /add .*in Manager/i);
@@ -53,10 +53,11 @@ test("after everyone is deactivated, Manager recommends Reactivate across lineup
   assert.equal((await lineupFacts(people)).members.length, 2);
   for (const person of people) person.active = false;
   const facts = await lineupFacts(people);
-  const answers = ["Who is available?", "Who is in the lineup?", packageQuestion]
+  facts.events = [gig];
+  const answers = ["Who is available?", "Who is available for our next show?", "Who has not responded?", "Who is in the lineup?", packageQuestion]
     .map((question) => deterministicManagerChat(facts, question).answer);
   for (const answer of answers) {
     assert.match(answer, /Band profile.*Reactivate/i);
-    assert.doesNotMatch(answer, /add .*(performers|lineup|members|each person)/i);
+    assert.doesNotMatch(answer, /no active (working )?lineup|add .*(performers|lineup|members|each person)/i);
   }
 });

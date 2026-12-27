@@ -29,7 +29,7 @@ export type ManagerEvidenceHealth = {
   evidenceIds: string[];
 };
 
-type EvidenceInput = Pick<ManagerFacts, "members" | "goals" | "goalMeasurements" | "events" | "projects" | "opportunities" | "deals" | "invoices" | "settlements" | "bookingReplies" | "prospects">;
+type EvidenceInput = Pick<ManagerFacts, "members" | "inactivePeople" | "goals" | "goalMeasurements" | "events" | "projects" | "opportunities" | "deals" | "invoices" | "settlements" | "bookingReplies" | "prospects">;
 
 const confidenceByState: Record<ManagerEvidenceState, number> = {
   current: 1,
@@ -115,7 +115,9 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
         : area("goals", "Goals and progress", "current", `${input.goals.length} active goal${input.goals.length === 1 ? " is" : "s are"} available with no detected source drift.`, null, unique([...input.goals.map((goal) => goal.id), ...input.goalMeasurements.flatMap((measurement) => measurement.evidenceIds)]));
 
   const team = !input.members.length
-    ? area("team", "Working team", "missing", "No active working lineup is recorded.", "Who is actually in the current performing and operating lineup?", [])
+    ? area("team", "Working team", "missing",
+      input.inactivePeople ? "Everyone in the lineup is inactive." : "No active working lineup is recorded.",
+      input.inactivePeople ? "Who still plays in this band?" : "Who is actually in the current performing and operating lineup?", [])
     : area("team", "Working team", "current", `${input.members.length} active working member${input.members.length === 1 ? " is" : "s are"} recorded. Availability still belongs to each event and voluntary check-in.`, null, input.members.map((member) => member.id));
 
   const areas = [live, booking, projects, money, goals, team];
