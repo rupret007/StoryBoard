@@ -304,7 +304,8 @@ test("Duder keeps unchecked drafts visible and manages remembered facts on a pho
     return response.json();
   }
   await post("/auth/session/artist", { artistId });
-  await post("/venues", { name: "Weekly Review Hall", city: "Example City" });
+  const venue = await post("/venues", { name: "Weekly Review Hall", city: "Example City" });
+  await post("/contacts", { venueId: venue.id, fullName: "Morgan Reed", email: "morgan@weekly-review.test" });
   const first = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
   const second = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
   const memory = await post("/manager/assistant", { message: "Remember that Morgan handles production advances" });
