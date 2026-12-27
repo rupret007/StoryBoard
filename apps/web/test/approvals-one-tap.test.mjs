@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outboundEmailBatchPayloadSchema, approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import * as shared from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
+const { approvalAge, approvalEmailPreviews, bookingCopyLintViolations, GROKBOT_RESULT_REVIEW_ACTION } = shared;
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
@@ -23,7 +24,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": shared,
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
