@@ -44,7 +44,7 @@ async function fixture(sendMessage, emails, gmailReplyTracking, deliveryMode = "
   await profiles.put(artistId, {
     homeCity: "Oklahoma City", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Is there an open January date?"
   });
-  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage, draftMessage: sendMessage }, ...(gmailReplyTracking ? { gmailReplyTracking } : {}) }) },
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmailSimulation: true, gmail: { mode: "mock", sendMessage, draftMessage: sendMessage }, ...(gmailReplyTracking ? { gmailReplyTracking } : {}) }) },
     { enqueueApprovalNotify: async () => {} });
   const campaigns = new BookingCampaignsService(prisma, audit, profiles, approvals);
   const contacts = new ContactsService(prisma, audit);

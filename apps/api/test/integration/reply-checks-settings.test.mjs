@@ -93,6 +93,7 @@ test("this band's first recorded pitch enables the prompt; only its owner can op
 
   let messagesSent = 0;
   const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({
+    gmailSimulation: true,
     gmail: {
       mode: "mock",
       sendMessage: async (message) => {

@@ -1047,7 +1047,7 @@ test("database integration: prospect conversion and approved campaign drafts sta
   const approvals = new approvalsMod.ApprovalsService(
     prisma,
     profileAudit,
-    { resolveForArtist: async () => mockAdaptersMod.mockAdapters },
+    { resolveForArtist: async () => ({ ...mockAdaptersMod.mockAdapters, gmailSimulation: true }) },
     queue
   );
   const campaigns = new campaignsMod.BookingCampaignsService(

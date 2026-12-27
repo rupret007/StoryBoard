@@ -31,6 +31,7 @@ import {
   campaignFollowUpMalformedMessage,
   campaignFollowUpRepairNeeded,
   campaignFollowUpUnresolvedMessage,
+  GMAIL_NOT_CONNECTED,
   isCampaignOutboundActionType,
   outboundPayloadInvalidMessage,
   outboundPayloadIssueSummary,
@@ -60,7 +61,7 @@ import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
 import type { CalendarHoldRequest } from "../integrations/adapters/adapter.types";
-import type { GmailDraft } from "../integrations/adapters/adapter.types";
+import type { GmailDraft, StoryboardAdapterRegistry } from "../integrations/adapters/adapter.types";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import {
   EVENT_LOGISTICS_POLICY_VERSION,
@@ -2077,6 +2078,20 @@ export class ApprovalsService {
       { ...review, decision: "reject", surface: "web_approvals", reason }));
   }
 
+  private async checkGmailProvider(
+    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry, campaign: boolean
+  ) {
+    const { mode } = registry.gmail;
+    // A shared adapter stays ineligible even if a grant appears after resolution.
+    const connected = registry.gmailReplyTracking?.kind !== "untracked" &&
+      (await this.registryResolver.artistHasGoogleConnection?.(artistId, operatorId) ?? false);
+    const readiness = { mode, source: classifyGmailSource(connected, mode) };
+    assertReadonlyGrantDoesNotSimulate(actionType, readiness, connected);
+    const simulated = registry.gmailSimulation && mode === "mock" && process.env.NODE_ENV !== "production";
+    assertGmailProviderReady(actionType, readiness, gmailRealRequired() || (campaign && !simulated),
+      campaign ? GMAIL_NOT_CONNECTED : undefined);
+  }
+
   private async applyDecision(tx: Prisma.TransactionClient, approvalRow: ApprovalRequest, actor: Actor,
     options: ApprovalDecisionInput & { mailbox?: string; send?: boolean; batchKey?: string }) {
     const { id, artistId, revision, contentHash } = approvalRow;
@@ -2112,6 +2127,11 @@ export class ApprovalsService {
     if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const registry = !reject && gmailAction(outbound)
       ? await this.registryResolver.resolveForArtist(artistId, actor.id) : undefined;
+    // An approval freezes the mailbox. Refuse a disconnected pitch before saving
+    // either the decision or a draft-to-send conversion.
+    if (registry && isRecord(outbound.payload) && isRecord(outbound.payload.campaign)) {
+      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, true);
+    }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
       if (outbound.payload.quietNudgeFor !== outbound.opportunityId) throw new ConflictException(mailboxChanged);
@@ -2417,17 +2437,7 @@ export class ApprovalsService {
           ("campaign" in approvalRow.payload || "followUp" in approvalRow.payload)) {
         throw new BadRequestException("Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.");
       }
-      // Test doubles that only stub resolveForArtist are mock providers with no
-      // stored grant. A missing lookup is not a read-only connection.
-      const lookupConnection = this.registryResolver.artistHasGoogleConnection;
-      const artistConnection = typeof lookupConnection === "function"
-        ? await lookupConnection.call(this.registryResolver, artistId, options?.actorOperatorId)
-        : false;
-      const readiness = { mode: gmailAdapters.gmail.mode, source: classifyGmailSource(artistConnection, gmailAdapters.gmail.mode) };
-      if (gmailRealRequired()) {
-        assertGmailProviderReady(approvalRow.actionType, readiness, true);
-      }
-      assertReadonlyGrantDoesNotSimulate(approvalRow.actionType, readiness, artistConnection);
+      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters, !!followUpContext?.campaign);
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
     }
 

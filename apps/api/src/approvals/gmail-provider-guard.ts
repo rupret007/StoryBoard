@@ -52,18 +52,17 @@ export function classifyGmailSource(artistConnectionReady: boolean, gmailMode: s
 export function assertGmailProviderReady(
   actionType: string,
   readiness: GmailReadiness,
-  requireReal: boolean
+  requireReal: boolean,
+  refusal = "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."
 ): void {
   if (!requireReal || !GMAIL_ACTIONS.has(actionType) || readiness.source === "artist") return;
-  throw new BadRequestException(
-    "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."
-  );
+  throw new BadRequestException(refusal);
 }
 
 /**
  * A band that connected Gmail for reading only still has a stored grant, but
  * the adapter is mock because compose is missing. Executing must not record a
- * successful draft. Bands with no Google connection keep the simulated path.
+ * successful draft.
  */
 export function assertReadonlyGrantDoesNotSimulate(
   actionType: string,
