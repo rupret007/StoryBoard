@@ -27,9 +27,17 @@ export type GmailCredentialSource = "artist" | "env" | "mock";
 export type GmailReadiness = {
   mode: string;
   source: GmailCredentialSource;
-  campaign?: boolean;
+  /** A venue pitch, see isVenuePitch. */
+  pitch?: boolean;
   simulation?: boolean;
 };
+
+/** A campaign pitch, one of its follow-ups, or a pitch Duder prepared when asked to draft venue outreach. */
+export function isVenuePitch(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const saved = payload as { campaign?: unknown; followUp?: unknown; proposedInCommand?: unknown };
+  return Boolean(saved.campaign || saved.followUp) || saved.proposedInCommand === true;
+}
 
 /** True when the deployment refuses to run Gmail approvals against anything but the band's own connection. */
 export function gmailRealRequired(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -58,10 +66,10 @@ export function assertGmailProviderReady(
   requireReal: boolean
 ): void {
   if (!GMAIL_ACTIONS.has(actionType) || readiness.source === "artist") return;
-  // A mock receipt would mark a real campaign recipient as drafted or sent.
+  // A mock receipt would mark a real pitch as drafted or sent.
   const simulated = readiness.simulation && readiness.mode === "mock" && process.env.NODE_ENV !== "production";
-  if (!requireReal && (!readiness.campaign || simulated)) return;
-  throw new BadRequestException(readiness.campaign
+  if (!requireReal && (!readiness.pitch || simulated)) return;
+  throw new BadRequestException(readiness.pitch
     ? GMAIL_NOT_CONNECTED
     : "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.");
 }

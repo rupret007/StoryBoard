@@ -1,6 +1,6 @@
 "use client";
 
-import type { ApprovalCard, ApprovalDecisionInput, ApprovalMessage } from "@storyboard/shared";
+import { GMAIL_NOT_CONNECTED, type ApprovalCard, type ApprovalDecisionInput, type ApprovalMessage } from "@storyboard/shared";
 import { useEffect, useRef, useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -88,6 +88,11 @@ export function useApprovalDecision(artistId: string, approvalId: string) {
       }
       setNeedsRefresh(false);
     } catch (failure) {
+      // The API refuses before it records anything, so the reviewed draft is still current.
+      if (failure instanceof ApiHttpError && failure.status === 400 && failure.message === GMAIL_NOT_CONNECTED) {
+        setNotice(GMAIL_NOT_CONNECTED);
+        return;
+      }
       const stale = failure instanceof ApiHttpError && failure.status === 409;
       setNeedsRefresh(true);
       try {
