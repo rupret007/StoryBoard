@@ -5,6 +5,6 @@ export function lineupStepForAccess(code: string | undefined, accessState: Opera
   if (accessState === "manage") return null;
   if (accessState === "unavailable") return "Refresh to check your access to this band.";
   return code === "lineup_all_inactive"
-    ? "Ask an owner or member to reactivate the people who play in this band."
-    : "Ask an owner or member to add the people who play in this band.";
+    ? "Ask an Admin or Manager to reactivate the people who play in this band."
+    : "Ask an Admin or Manager to add the people who play in this band.";
 }

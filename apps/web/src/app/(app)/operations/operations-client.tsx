@@ -26,6 +26,8 @@ type Tab = OpsWorkspaceTab;
 type EventTimeZones = { defaultZone: string; choices: string[] };
 type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal, errorPlacement?: "inline") => Promise<unknown>;
 
+const ACCESS_UNVERIFIED = "Changes are disabled until BandDuder can verify Admin or Manager access. Refresh to check your access.";
+
 function eventVersionFromWrite(result: unknown): string | null {
   if (!result || typeof result !== "object") return null;
   if ("updatedAt" in result && typeof result.updatedAt === "string") return result.updatedAt;
@@ -84,9 +86,8 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
   }
   async function create(path: string, json: unknown, method = "POST", signal?: AbortSignal, errorPlacement?: "inline") {
     if (!canManage) {
-      const message = "Operations changes are disabled until BandDuder can verify member or owner access.";
-      if (errorPlacement !== "inline") setError(message);
-      throw new Error(message);
+      if (errorPlacement !== "inline") setError(ACCESS_UNVERIFIED);
+      throw new Error(ACCESS_UNVERIFIED);
     }
     setBusy(true); setError("");
     try {
@@ -100,7 +101,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
   }
   return <div className="space-y-6">
     {loadError ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">{loadError}</div> : null}
-    {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
+    {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have view-only access. An Admin or Manager must make changes.</div> : null}
     {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
     {loadError || accessState === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
       <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => reloadWorkspace()}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
@@ -146,9 +147,15 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
 }
 
 function saveFailureMessage(error: unknown) {
+  if (error instanceof Error && error.message === ACCESS_UNVERIFIED) return ACCESS_UNVERIFIED;
   // A dropped response, timeout or server error can follow a committed write.
   if (!(error instanceof ApiHttpError) || error.status === 408 || error.status >= 500) {
-    return "We couldn’t confirm the save. Check your connection, then refresh and check the list before saving again.";
+    // Keep a short outage reason, but never pass on a server's instruction to retry an uncertain write.
+    const outage = error instanceof ApiHttpError && error.status === 503
+      ? error.message.match(/^[A-Za-z ]{1,60} unavailable\./i)?.[0]
+      : null;
+    const warning = "We couldn’t confirm the save. Check your connection, then refresh and check the list before saving again.";
+    return outage ? `${outage} ${warning}` : warning;
   }
   const { message } = error;
   const recovery = /try again|refresh|reload|retry/i.test(message) ? "" : " Try again.";

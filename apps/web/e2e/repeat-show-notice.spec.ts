@@ -98,6 +98,7 @@ test("adding a show lands on its next readiness step without scrolling", async (
   const next = page.getByTestId(`event-next-action-${id}`);
   await expect(next).toHaveText(/^Next: .+/);
   await expect.poll(() => readableNow(next), "the saved show's next step is on screen").toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-next-step.png" });
 });
 
 for (const action of ["Add event", "Save show details", "Save event details"]) {
@@ -121,6 +122,7 @@ for (const action of ["Add event", "Save show details", "Save event details"]) {
     await expect(alert).toContainText(/try again/i);
     expect(await readableNow(save), "the retry button is also on screen").toBe(true);
     await expect(input).toHaveValue("Park stage");
+    if (adding) await page.screenshot({ path: "e2e-artifacts/mobile-390/show-save-failed.png" });
     const retry = page.waitForResponse(response =>
       response.url() === api + path && response.request().method() === (adding ? "POST" : "PATCH"));
     await save.click();
@@ -270,10 +272,11 @@ test("Add event keeps an unconfirmed 503 on screen beside the entered title", as
   await openShows(page);
   const add = page.locator("#ops-add-event");
   await add.getByLabel("Title").fill("Park stage");
-  await page.route(api + "/events", route => route.fulfill({ status: 503, json: { message: "Show service unavailable." } }), { times: 1 });
+  await page.route(api + "/events", route => route.fulfill({ status: 503, json: { message: "Show service unavailable. Try again." } }), { times: 1 });
   const save = add.getByRole("button", { name: "Add event" });
   await save.click();
   await expectUnconfirmedSave(page);
+  await expect(add.getByRole("alert")).toContainText("Show service unavailable.");
   await expect(add.getByLabel("Title")).toHaveValue("Park stage");
   expect(await readableNow(save)).toBe(true);
 });
