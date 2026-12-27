@@ -121,6 +121,7 @@ test("a Gmail account switch fails before claim for band and personal senders", 
   for (const kind of ["band", "manual"]) {
     const { service, id, artistId, actor, decide } = await fixture(t);
     let mailboxId = "first";
+    service.registryResolver.artistHasGoogleConnection = async (id, operatorId) => id === artistId && operatorId === actor.id;
     service.registryResolver.resolveForArtist = async () => ({
       gmail: { mode: "real", draftMessage: () => assert.fail("sent") },
       gmailReplyTracking: { kind, mailboxId }, gmailMailboxId: mailboxId
