@@ -253,3 +253,21 @@ test("IPv6 localhost cannot answer IPv4 health but an IPv4-mapped listener can",
     }
   }
 });
+
+test("the receipt counts user accounts separately from memberships and keeps counts off stdout", (t) => {
+  const { dir, args, env } = drillFixture(t);
+  const result = spawnSync(process.execPath, [...args, "--skip-app", "true"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0);
+  const { steps } = JSON.parse(readFileSync(join(dir, "receipt.json"), "utf8"));
+  assert.equal(steps.find(step => step.proof).proof.users.table, "Operator");
+  assert.doesNotMatch(result.stdout, /Counts|->/);
+});
+
+test("the drill accepts an allocated Redis port and refuses malformed or shared ports", () => {
+  const required = ["--backups", "/b", "--target", "t", "--receipt", "/r", "--api-port", "4404"];
+  assert.equal(parseArguments([...required, "--redis-port", "4405"])["--redis-port"], "4405");
+  for (const port of ["4404", "0", "65536", "4405@elsewhere"]) {
+    assert.throws(() => parseArguments([...required, "--redis-port", port]), /port/);
+  }
+  assert.throws(() => parseArguments(["--backups", "/b", "--target", "t", "--receipt", "/r", "--api-port", "4404@elsewhere"]), /port/);
+});

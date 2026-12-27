@@ -13,9 +13,8 @@ import { fileURLToPath } from "node:url";
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const disposableName = /^storyboard_restore_test_[a-z0-9_]+$/;
 
-// Counts the proof asks for. "users" is the membership table: a dump that has
-// no User table still carries the people who can open each band.
-const proofTables = { bands: ["Artist"], users: ["User", "ArtistMembership"], shows: ["BandEvent"], drafts: ["SocialReplyDraft"] };
+// An Operator can belong to several bands. Memberships are counted separately.
+const proofTables = { bands: ["Artist"], users: ["Operator", "User"], shows: ["BandEvent"], drafts: ["SocialReplyDraft"] };
 
 export function parseSha256(text) {
   const match = /^([a-f0-9]{64})\s+\*?(\S.*)$/m.exec(text ?? "");
@@ -89,7 +88,7 @@ export function compareCounts(restored, dumped) {
 }
 
 export function parseArguments(argv) {
-  const allowed = new Set(["--backups", "--target", "--confirm-disposable", "--receipt", "--admin", "--api-port", "--skip-app"]);
+  const allowed = new Set(["--backups", "--target", "--confirm-disposable", "--receipt", "--admin", "--api-port", "--redis-port", "--skip-app"]);
   const options = {};
   // `pnpm run` forwards a "--" separator to the script; accept it so the habit cannot break the drill.
   const tokens = argv.filter((token) => token !== "--");
@@ -101,6 +100,10 @@ export function parseArguments(argv) {
   }
   if (!options["--backups"] || !options["--target"] || !options["--receipt"]) {
     throw new Error("--backups, --target and --receipt are required.");
+  }
+  const ports = [options["--api-port"] ?? "4317", options["--redis-port"]].filter(Boolean);
+  if (ports.some(port => !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) || ports[0] === ports[1]) {
+    throw new Error("Choose distinct API and Redis port numbers from 1 to 65535.");
   }
   return options;
 }
@@ -335,7 +338,7 @@ export async function runDrill(options, { log = console.log } = {}) {
     if (options["--skip-app"] !== "true") {
       await step("start the app against the restored copy", async () => {
         // Host networking: published bridge ports are not available on every drill host.
-        const redisPort = await freePort();
+        const redisPort = Number(options["--redis-port"] ?? await freePort());
         // No --rm: the container stays until the drill removes it and confirms that.
         const redisPassword = randomBytes(32).toString("hex");
         redisAttempted = true;
@@ -400,9 +403,7 @@ export async function runDrill(options, { log = console.log } = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const receipt = await runDrill(parseArguments(process.argv.slice(2)));
-    const proof = receipt.steps.find((entry) => entry.proof)?.proof;
-    console.log(`Counts dump -> restored: ${Object.entries(proof).map(([label, row]) => `${label} ${row.dump}->${row.restored}`).join(", ")}`);
+    await runDrill(parseArguments(process.argv.slice(2)));
   } catch (error) {
     console.error(`Restore drill refused or failed: ${error.message}`);
     process.exitCode = 1;
