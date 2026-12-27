@@ -10,7 +10,7 @@ const TONE: Record<ReadinessTone, string> = {
 const pillClass = "inline-flex min-h-[44px] min-w-0 max-w-full items-center rounded-full border bg-[var(--surface-subtle)] px-3 text-sm font-medium [overflow-wrap:anywhere]";
 const ctaClass = "sb-btn-secondary inline-flex min-h-[44px] min-w-0 max-w-full items-center whitespace-normal";
 
-export function NextShowEmpty() {
+export function NextShowEmpty({ planRehearsal }: { planRehearsal: boolean }) {
   return (
     <section
       aria-labelledby="next-show-empty-heading"
@@ -22,6 +22,7 @@ export function NextShowEmpty() {
       <div className="mt-3 flex flex-wrap gap-2">
         <Link href="/operations?tab=events#ops-add-event" className={ctaClass}>Add a show</Link>
         <Link href="/operations" className={ctaClass}>Open Shows</Link>
+        {planRehearsal ? <Link href="/rehearsals" className={ctaClass}>Plan a rehearsal</Link> : null}
       </div>
     </section>
   );

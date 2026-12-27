@@ -1,11 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
 
-test("Command center shows the selected band's work and fits a phone", async ({ page }) => {
+async function openBand(page: Page) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -24,11 +24,50 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
     expect(result.ok(), await result.text()).toBe(true);
     return result.json();
   };
+  return { artistId, post };
+}
+
+test("Admin Home names a confirmed show 21 days out with its recorded date and linked venue", async ({ page }, testInfo) => {
+  const { artistId, post } = await openBand(page);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  expect(me.memberships.find((row: { artistId: string }) => row.artistId === artistId)?.role).toBe("owner");
+  const venue = await post("/venues", { name: "Harbor Room", city: "Chicago" });
+  const startsAt = new Date(Date.now() + 21 * 86_400_000);
+  const timezone = "America/Chicago";
+  const show = await post("/events", {
+    type: "gig", status: "confirmed", title: "Winter Sessions", startsAt: startsAt.toISOString(), timezone, venueId: venue.id
+  });
+
+  await page.goto("/dashboard");
+  const card = page.getByTestId("next-show-readiness");
+  await expect(card.getByText("Winter Sessions", { exact: true })).toBeVisible();
+  await expect(card.getByTestId("next-show-readiness-when")).toContainText(
+    startsAt.toLocaleDateString("en-US", { timeZone: timezone, month: "short", day: "numeric", year: "numeric" })
+  );
+  await expect(card.getByTestId("next-show-readiness-venue")).toHaveText("Harbor Room");
+  await expect(card.getByRole("link", { name: "Show Day" })).toHaveAttribute("href", `/show-day?eventId=${show.id}`);
+  await expect(page.getByTestId("next-show-empty")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Add a show", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("today-kpis").locator('[data-kpi="upcoming"]')).toContainText("1");
+  await card.evaluate(node => node.scrollIntoView({ block: "center" }));
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("home-21-days-390x844.png") });
+});
+
+test("Command center shows the selected band's work and fits a phone", async ({ page }, testInfo) => {
+  const { post } = await openBand(page);
   // A band with nothing started is asked what it wants first. The question goes once it has a show.
   await page.goto("/");
   const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
   await expect(dismiss).toBeVisible();
   expect((await dismiss.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const empty = page.getByTestId("next-show-empty");
+  await expect(empty).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add a show", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Coming up" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Plan a rehearsal" })).toBeVisible();
+  await empty.evaluate(node => node.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: testInfo.outputPath("home-empty-390x844.png") });
   const member = await post("/manager/members", { name: "Test Away Member" });
   const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const show = await post("/events", {

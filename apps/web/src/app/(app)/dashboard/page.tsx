@@ -92,6 +92,9 @@ export default async function DashboardPage() {
   const commandCenterUnavailable = statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError;
   const bandWeek = home?.bandWeek ?? null;
   const readiness = home?.readiness ?? null;
+  const emptyWeek = bandWeek !== null && !readiness && !bandWeek.nextShow && !bandWeek.nextRehearsal
+    && !bandWeek.away.length && !bandWeek.conflicts && !bandWeek.lowStock.length
+    && !bandWeek.unsettledShows && !bandWeek.myOpenTasks;
   const next = bandWeek?.nextShow;
   const nextShows: TodayNextShow[] = next && access
     ? [{ ...next, artistId: access.artistId, artistName: access.artistName }] : [];
@@ -179,9 +182,9 @@ export default async function DashboardPage() {
           >
             {setupCard}
             {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
+            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} hasUpcomingShow={gig?.state === "ready"} />
+            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty planRehearsal={emptyWeek} />}
+            {!emptyWeek ? <ComingUpCard week={bandWeek} /> : null}
             <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
               <div className="flex gap-3">
                 <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -197,9 +200,9 @@ export default async function DashboardPage() {
           <>
             {setupCard}
             {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
+            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} hasUpcomingShow={gig?.state === "ready"} />
+            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty planRehearsal={emptyWeek} />}
+            {!emptyWeek ? <ComingUpCard week={bandWeek} /> : null}
             <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
               <div className="flex gap-3">
                 <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -243,9 +246,9 @@ export default async function DashboardPage() {
       >
       {setupCard}
       {hub}
-      <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-      <ComingUpCard week={bandWeek} />
+      <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} hasUpcomingShow={gig?.state === "ready"} />
+      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty planRehearsal={emptyWeek} />}
+      {!emptyWeek ? <ComingUpCard week={bandWeek} /> : null}
 
       {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
         <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">

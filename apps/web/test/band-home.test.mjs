@@ -25,7 +25,11 @@ test("Coming up separates unavailable and empty schedules and links to planning"
   assert.match(card, /week \? \(/);
   assert.match(card, /!week.nextShow && !week.nextRehearsal && week.away.length === 0/);
   assert.match(card, /Nothing scheduled in the next two weeks\./);
-  assert.match(card, /href="\/operations">Add a show/);
+  const nextShow = read("../src/app/(app)/dashboard/next-show-readiness.tsx");
+  assert.match(nextShow, /href="\/operations\?tab=events#ops-add-event" className=\{ctaClass\}>Add a show/);
+  assert.match(nextShow, /href="\/operations" className=\{ctaClass\}>Open Shows/);
+  assert.match(nextShow, /planRehearsal \? <Link href="\/rehearsals" className=\{ctaClass\}>Plan a rehearsal/);
+  assert.doesNotMatch(card, /Add a show/);
   assert.match(card, /href="\/rehearsals">Plan a rehearsal/);
   assert.match(card, /Couldn't load what's coming up\./);
 });

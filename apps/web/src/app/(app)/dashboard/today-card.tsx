@@ -118,7 +118,12 @@ function cardAccent(kind: string) {
   return "border-l-[var(--border-strong)]";
 }
 
-export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { today: ManagerToday | null; loadError: boolean; nextShows?: TodayNextShow[] }) {
+export function TodayCard({ today: fromServer, loadError, nextShows = [], hasUpcomingShow = false }: {
+  today: ManagerToday | null;
+  loadError: boolean;
+  nextShows?: TodayNextShow[];
+  hasUpcomingShow?: boolean;
+}) {
   const router = useRouter();
   const marks = useSyncExternalStore(subscribeTodayMarks, todayMarksSnapshot, todayMarksServerSnapshot);
   const [filter, setFilter] = useState("");
@@ -252,7 +257,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   const now = new Date();
   const holdCount = countTodayHolds(filtered.map((band) => ({ artistId: band.artistId, items: band.list.items })), showing);
   const upcomingPool = showing ? nextShows.filter((show) => show.artistId === showing) : nextShows;
-  const kpis = todayKpis(items.length, holdCount, upcomingPool.length);
+  // The weekly preview can be empty even with a confirmed gig on the calendar.
+  const upcoming = upcomingPool.length || (hasUpcomingShow && (!showing || showing === activeArtistId) ? 1 : 0);
+  const kpis = todayKpis(items.length, holdCount, upcoming);
   const nextShow = soonestNextShow(nextShows, showing);
   const waitingTotal = items.length + hiddenCount;
 
