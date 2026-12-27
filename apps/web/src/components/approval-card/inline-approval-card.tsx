@@ -1,6 +1,7 @@
 "use client";
 
 import { ApprovalEmailPreview } from "@/app/(app)/approvals/approval-email-preview";
+import { GMAIL_NOT_CONNECTED } from "@storyboard/shared";
 import { GuardrailFindings } from "./guardrail-badge";
 import { useApprovalDecision } from "./use-approval-decision";
 
@@ -11,7 +12,7 @@ const secondary = "sb-btn-secondary min-h-11 min-w-11";
 // Never show the raw mailbox id (a SHA-256 hash for a connected Gmail account) to a
 // human. The raw value still travels on `card.mailbox` for the revision/mailbox binding.
 function mailboxLabel(mailbox: string) {
-  if (mailbox === "mock") return "Simulated mailbox";
+  if (mailbox === "mock") return "No Gmail to send from";
   if (mailbox === "env") return "Configured mailbox";
   return "Connected Gmail";
 }
@@ -26,7 +27,9 @@ export function InlineApprovalCard({ artistId, approvalId }: { artistId: string;
     {needsRefresh && card ? <p role="alert" className="rounded-lg border border-[var(--warning)] p-2">
       {notice}{" "}
       <button type="button" className="min-h-11 min-w-11 underline" disabled={busy} onClick={acknowledgeRefresh}>I&apos;ve reviewed this</button>
-    </p> : <p role="status">{notice || (busy ? "Checking…" : !card ? "Loading draft…" : "")}</p>}
+    </p> : notice === GMAIL_NOT_CONNECTED
+      ? <p role="alert" className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-2">{notice}</p>
+      : <p role="status">{notice || (busy ? "Checking…" : !card ? "Loading draft…" : "")}</p>}
     {card && <>
       {card.mailboxChanged && <p role="alert">The Gmail account for this band changed. Review it again before sending. Reject is still available.</p>}
       <p>Mailbox · {mailboxLabel(card.mailbox)}<br />Thread · {card.threadId ?? "New conversation"}</p>

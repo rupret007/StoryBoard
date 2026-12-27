@@ -20,7 +20,7 @@ import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guard
 import { scopedApiFetch } from "@/lib/api";
 import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -86,6 +86,7 @@ export function ApprovalsClient({
     failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
+    sends.setNeedsGmail(null);
     setActionError(null);
     setNotice(null);
     try {
@@ -94,6 +95,7 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
+      if (initialQueue?.pendingDecision.some(row => row.id === id) && sends.showGmailRefusal(id, error)) return false;
       const reconnect = mailboxReconnectStep(error);
       setActionError(reconnect ? `Nothing was sent. ${reconnect}`
         : savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
@@ -115,13 +117,16 @@ export function ApprovalsClient({
 
   async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
+    sends.setNeedsGmail(null);
     setActionError(null);
     setNotice(null);
     let approved: ApprovalRequest;
     try {
       approved = await apiFetch<ApprovalRequest>(`/approvals/${approval.id}/approve`, reviewedAction(approval, "approve"));
     } catch (error) {
-      setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
+      if (!sends.showGmailRefusal(approval.id, error)) {
+        setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
+      }
       setBusyId(null);
       return;
     }
@@ -384,6 +389,7 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
+                      {sends.needsGmail === approval.id ? <GmailRefusal /> : null}
                       {sendChoices.includes(approval) ? (
                         <>
                           <button type="button" className="sb-btn-primary min-h-11" disabled={busy || blocked(approval)}

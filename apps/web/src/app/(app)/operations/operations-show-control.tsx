@@ -2,9 +2,9 @@
 
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import {
+  NO_AUTO_PITCH_COPY,
   catalogSourceLabel,
   formatRecordedShowTime,
-  NO_AUTO_PITCH_COPY,
   projectOpsShowControl,
   showControlActionContextLabel,
   type OpsShowControl,
@@ -132,7 +132,7 @@ export function OperationsShowControl({
             </h3>
             <p
               id="ops-show-control-next-description"
-              className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
+              className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
               data-testid="ops-show-control-next"
             >
               {lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}

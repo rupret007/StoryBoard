@@ -64,7 +64,7 @@ async function setup(deliveryMode = "send_on_execution") {
   created.operators.push(operator.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   const gmail = recordingGmail();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
@@ -643,6 +643,27 @@ test("a personal-mailbox pitch is never checked in the band inbox or followed up
   assert.deepEqual(await replies.sync(artistId), { checkedThreads: 0, created: 0, failed: 0 });
 });
 
+test("a follow-up stays put when the band has no Gmail connected", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const refused = error => error.getStatus?.() === 400 && /Gmail is not connected\. Nothing was drafted or sent/.test(error.message);
+  for (const approvedFirst of [false, true]) {
+    const simulated = ctx.registry.resolveForArtist;
+    const venue = await pitchedVenue(ctx, "Example Unplugged Room " + approvedFirst);
+    const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+    const id = prepared.approvals[0].approval.id;
+    if (approvedFirst) await afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id);
+    ctx.registry.resolveForArtist = async () => ({ gmail: ctx.gmail.adapter });
+    await assert.rejects(approvedFirst
+      ? afterReview(ctx.approvals).executeApproved(artistId, id, ctx.operator.email, { actorOperatorId: ctx.operator.id })
+      : afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id), refused);
+    const row = await client.approvalRequest.findUniqueOrThrow({ where: { id } });
+    assert.deepEqual([row.status, row.executionState, row.executionAttemptedAt], [approvedFirst ? "approved" : "pending", "none", null]);
+    ctx.registry.resolveForArtist = simulated;
+  }
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
 test("changing the band Google connection blocks a previously prepared follow-up", async () => {
   const ctx = await setup();
   const artistId = ctx.artist.id;
@@ -656,7 +677,7 @@ test("changing the band Google connection blocks a previously prepared follow-up
     payload: { ...pitch.payload, executionResult: { gmailReplyTracking: { kind: "band", mailboxId: "old" } } }
   } });
   ctx.registry.resolveForArtist = async () => ({
-    gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
+    gmailSimulation: true, gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
   });
   await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /sender does not match.*Nothing was sent/);
@@ -929,7 +950,7 @@ for (const variant of ["verified", "missing at preparation", "missing at claim"]
     const original = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId }, include: { approval: true } });
     const mailboxId = randomUUID();
     // Synthetic stored outcome, no saved tracking on legacy approvals. Only the local recording adapter runs.
-    ctx.registry.resolveForArtist = async () => ({ gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId } });
+    ctx.registry.resolveForArtist = async () => ({ gmailSimulation: true, gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId } });
     async function receipt(messageId) {
       const executionResult = { gmailMode: "real", sent: [{ recipientId, messageId, status: "sent" }] };
       await client.approvalRequest.update({ where: { id: original.approvalId }, data: {

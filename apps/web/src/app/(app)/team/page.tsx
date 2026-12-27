@@ -1,4 +1,5 @@
 import { TeamClient } from "@/app/(app)/team/team-client";
+import type { BandPlan } from "@storyboard/shared";
 import { EmptyState, PageHeader } from "@storyboard/ui";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
 import { BAND_SHOW_TIME_ZONE, nextBandShowTimeZone } from "@/lib/band-local-time";
@@ -78,13 +79,14 @@ export default async function TeamPage() {
   const isOwner = currentRole === "owner";
   const bandName = currentMembership?.artistName ?? "This band";
 
+  let promotionsRequirePro = false;
   let loadError = false;
   let members: MemberRow[] = [];
   let invites: InviteRow[] = [];
   let timeZone = BAND_SHOW_TIME_ZONE;
 
   if (isOwner) {
-    const [membersResult, invitesResult, eventsResult] = await Promise.allSettled([
+    const [membersResult, invitesResult, eventsResult, planResult] = await Promise.allSettled([
       serverApiFetch<MemberRow[]>(
         `/memberships?artistId=${encodeURIComponent(activeArtistId)}`,
         { cache: "no-store", artistId: activeArtistId }
@@ -96,8 +98,12 @@ export default async function TeamPage() {
       serverApiFetch<Array<{ type?: string | null; status?: string | null; startsAt?: string | null; timezone?: string | null }>>(
         "/events",
         { cache: "no-store", artistId: activeArtistId }
-      )
+      ),
+      serverApiFetch<BandPlan>("/plan", { cache: "no-store", artistId: activeArtistId })
     ]);
+    if (planResult.status === "fulfilled" && planResult.value.artistId === activeArtistId) {
+      promotionsRequirePro = !planResult.value.features.includes("multi_member_roles");
+    }
     if (membersResult.status === "fulfilled") members = membersResult.value;
     else {
       loadError = true;
@@ -118,6 +124,7 @@ export default async function TeamPage() {
       artistId={activeArtistId}
       selectedBandName={bandName}
       isOwner={isOwner}
+      promotionsRequirePro={promotionsRequirePro}
       loadError={loadError}
       initialMembers={members}
       initialInvites={invites}

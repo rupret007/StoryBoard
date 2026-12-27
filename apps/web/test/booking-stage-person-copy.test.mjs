@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(webRoot, "../..");
@@ -72,3 +74,27 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   );
   assert.match(showControl, />\s*Add an event\s*</);
 });
+
+const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
+  imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
+});
+
+for (const stage of ["outreach", "conversation"]) {
+  test(`Shows names the booking before any no-send note for ${stage}`, () => {
+    const html = renderToStaticMarkup(OperationsShowControl({
+      accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+      bookingsAvailable: true, events: [], readiness: [], setlists: [], invoices: [], settlements: [],
+      bookings: [{ id: "pitch", title: "The Lantern Room", stage }]
+    }));
+    const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes(">Booking<"));
+    assert.ok(booking, "Expected a Booking card");
+    const title = booking.indexOf("The Lantern Room");
+    const note = booking.indexOf(shared.NO_AUTO_PITCH_COPY);
+    assert.ok(title >= 0, "Expected the booking title");
+    assert.ok(note < 0 || title < note, "Booking title must precede the first no-send note");
+    assert.ok(booking.includes(shared.bookingStageNextAction(stage).nextAction), "Expected the stage's next step");
+    const firstNote = html.indexOf(shared.NO_AUTO_PITCH_COPY);
+    assert.ok(firstNote < 0 || html.indexOf("The Lantern Room") < firstNote, "Nothing on Shows may put the no-send note ahead of the booking");
+    assert.doesNotMatch(html, /What(?:&#x27;|')s recorded|Why this action is first|Show, set, and booking records support the priority above/i);
+  });
+}

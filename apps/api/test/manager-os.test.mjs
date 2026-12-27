@@ -4252,12 +4252,15 @@ test("event creation rejects a cross-artist relation before write or audit", asy
 
 test("event patches validate the merged schedule before write or audit", async () => {
   let updates = 0; let audits = 0;
+  const locks = [];
   const existing = {
     startsAt: new Date("2026-09-18T18:00:00.000Z"), endsAt: null,
     loadInAt: new Date("2026-09-18T18:00:00.000Z"), soundcheckAt: null,
     doorsAt: new Date("2026-09-18T20:00:00.000Z"), setAt: new Date("2026-09-18T21:00:00.000Z"), curfewAt: null
   };
   const db = {
+    // Every show save takes its own band's transaction lock first, as the real client does.
+    $executeRaw: async (_strings, ...values) => { locks.push(values[0]); return 0; },
     bandEvent: {
       findFirst: async ({ where }) => where.artistId === "artist-a" ? existing : null,
       update: async () => { updates += 1; return { id: "event-a", status: "confirmed" }; }
@@ -4276,6 +4279,8 @@ test("event patches validate the merged schedule before write or audit", async (
     () => service.patchEvent("artist-b", "event-a", { locationName: "Foreign edit" }, "owner@test", "operator-b"),
     (error) => error?.getStatus?.() === 404
   );
+  // The foreign edit queued on its own band's lock, never on artist-a's.
+  assert.deepEqual(locks, ["artist-a", "artist-a", "artist-b"]);
   assert.equal(updates, 0);
   assert.equal(audits, 0);
 });

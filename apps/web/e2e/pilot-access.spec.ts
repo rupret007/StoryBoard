@@ -76,6 +76,34 @@ test("phone invitation survives sign-in and joins the separately created band", 
   await expect(recipient.locator("header").getByText(band, { exact: true })).toBeVisible();
   expect(await recipient.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await recipient.screenshot({ path: test.info().outputPath("pilot-band-phone.png"), fullPage: true });
+
+  // Correct the same account's role without upgrading the newly created Free band.
+  const plan = await (await page.request.get(`${api}/plan`)).json();
+  expect(plan).toMatchObject({ artistId: recipientMe.currentArtistId, tier: "FREE" });
+  await page.reload();
+  const role = page.getByRole("button", { name: `Role for ${memberEmail}` });
+  await expect(role).toHaveText("Manager");
+  await role.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await role.click();
+  await expect(page.getByText(/higher role requires BandDuder Pro.*On Free, remove them and invite them again/)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: `Change ${memberEmail} to Admin` })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Confirm role change" })).toHaveCount(0);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/team-free-before-reinvite.png" });
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: `Remove ${memberEmail}` }).click();
+  await expect(role).toHaveCount(0);
+  await page.getByLabel("Email", { exact: true }).fill(memberEmail);
+  await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Admin" });
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const replacement = await page.getByLabel("Invitation link").inputValue();
+  expect(replacement).not.toBe(inviteUrl);
+  await recipient.goto(replacement);
+  await recipient.getByRole("button", { name: `Join ${band}`, exact: true }).click();
+  await expect(recipient).toHaveURL(/\/dashboard$/);
+  await page.reload();
+  await expect(role).toHaveText("Admin");
+  await role.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/team-free-reinvited.png" });
   await signedOut.close();
   await page.request.post(`${api}/auth/session/artist`, { headers: { origin: web }, data: { artistId: source } });
 });
