@@ -51,6 +51,10 @@ function canReturnToReview(row: ApprovalLifecycleItem) {
     Array.isArray(data.drafts) && data.drafts.length === 1;
 }
 
+function revealCalendarActions(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: "nearest" });
+}
+
 export function ApprovalsClient({
   artistId,
   initialQueue,
@@ -77,7 +81,7 @@ export function ApprovalsClient({
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [calendarLinkOffer, setCalendarLinkOffer] = useState(false);
+  const [calendarErrorId, setCalendarErrorId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function runAction(
@@ -88,7 +92,7 @@ export function ApprovalsClient({
   ): Promise<boolean> {
     setBusyId(id);
     setActionError(null);
-    setCalendarLinkOffer(false);
+    setCalendarErrorId(null);
     setNotice(null);
     try {
       await action();
@@ -98,8 +102,7 @@ export function ApprovalsClient({
     } catch (error) {
       const reconnect = mailboxReconnectStep(error);
       if (calendarNotConnected(error)) {
-        setActionError(CALENDAR_NOT_CONNECTED_MESSAGE);
-        setCalendarLinkOffer(true);
+        setCalendarErrorId(id);
         return false;
       }
       setActionError(reconnect ? `Nothing was sent. ${reconnect}`
@@ -123,6 +126,7 @@ export function ApprovalsClient({
   async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
     setActionError(null);
+    setCalendarErrorId(null);
     setNotice(null);
     let approved: ApprovalRequest;
     try {
@@ -268,11 +272,6 @@ export function ApprovalsClient({
             className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
           >
             {actionError}
-            {calendarLinkOffer ? (
-              <a className="sb-btn-secondary mt-3 inline-flex min-h-11" href="/operations#subscribe-calendar">
-                Open the private calendar link on Shows
-              </a>
-            ) : null}
           </p>
         ) : null}
         {notice ? (
@@ -470,7 +469,18 @@ export function ApprovalsClient({
               waitingSince={queue.observedAt}
             >
               {queue.capabilities.canExecute && approval.capabilities.canExecute ? (
-                <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
+                <div
+                  ref={calendarErrorId === approval.id ? revealCalendarActions : undefined}
+                  className="flex shrink-0 scroll-my-20 flex-col gap-2 lg:w-48 lg:items-stretch"
+                >
+                  {calendarErrorId === approval.id ? (
+                    <div role="alert" className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3 text-sm text-[var(--text-primary)]">
+                      {CALENDAR_NOT_CONNECTED_MESSAGE}
+                      <a className="sb-btn-secondary mt-3 w-full text-center" href="/operations#subscribe-calendar">
+                        Open the private calendar link on Shows
+                      </a>
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     disabled={busy || blocked(approval)}
