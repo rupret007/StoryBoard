@@ -223,3 +223,80 @@ test("booking intel searches Ticketmaster only when the real adapter is configur
   assert.equal(result.result.ticketmasterVenues.length, 1);
   assert.match(result.result.note, /requested city/i);
 });
+
+function makeOutreachService(venues, contacts) {
+  const calls = { resolved: [], events: [], venueCities: [], eventCities: [], commandRuns: 0, audits: 0 };
+  const approvalsCreated = [];
+  const service = new commandsMod.CommandsService(
+    {
+      client: {
+        venue: { findMany: async () => venues },
+        contact: {
+          findFirst: async ({ where }) => contacts.find((c) => c.venueId === where.venueId) ?? null,
+          findMany: async ({ where }) => contacts.filter((c) => c.venueId === where.venueId)
+        },
+        commandRun: { create: async ({ data }) => ({ id: "run-1", ...data }) }
+      }
+    },
+    { log: async () => { calls.audits += 1; } },
+    { create: async (artistId, input) => { approvalsCreated.push({ artistId, ...input }); return { id: "approval-1" }; } },
+    {},
+    { resolveForArtist: async () => makeAdapters(calls) },
+    {}
+  );
+  return { service, approvalsCreated };
+}
+
+test("venue outreach never addresses a made-up email and makes no request when no venue has a contact", async () => {
+  const shared = await loadShared("manager-assistant.js");
+
+  const mixed = makeOutreachService(
+    [
+      { id: "venue-none", name: "The Blue Room" },
+      { id: "venue-real", name: "Example Hall" }
+    ],
+    [{ venueId: "venue-real", email: "booking@example-hall.test" }]
+  );
+  const withContact = await mixed.service.execute(
+    "artist-a",
+    { intent: "draft_venue_outreach", dryRun: true },
+    "operator@test.invalid",
+    "operator-a"
+  );
+  assert.doesNotMatch(JSON.stringify(withContact.result), /venue\.mock/);
+  assert.deepEqual(
+    withContact.result.draftPreviews.map((d) => d.venueId),
+    ["venue-real"]
+  );
+  assert.deepEqual(mixed.approvalsCreated[0].payload.drafts, [
+    {
+      venueId: "venue-real",
+      message: {
+        to: "booking@example-hall.test",
+        subject: "Show inquiry for Example Hall",
+        body: withContact.result.draftPreviews[0].preview.split("\n\n").slice(1).join("\n\n")
+      }
+    }
+  ]);
+  const shown = shared.presentCommandResult(withContact);
+  assert.match(shown.answer, /The Blue Room/);
+  assert.match(shown.answer, /Contacts/);
+  assert.ok(
+    shown.records.some(
+      (r) => r.label === "Add a contact for The Blue Room" && r.href === "/contacts?venue=venue-none"
+    ),
+    JSON.stringify(shown.records)
+  );
+
+  const empty = makeOutreachService([], []);
+  const withNothing = await empty.service.execute(
+    "artist-a",
+    { intent: "draft_venue_outreach", dryRun: true },
+    "operator@test.invalid",
+    "operator-a"
+  );
+  assert.deepEqual(empty.approvalsCreated, []);
+  assert.equal(withNothing.result.approvalId, null);
+  assert.match(withNothing.result.note, /no venues/i);
+  assert.deepEqual(shared.presentCommandResult(withNothing).records, []);
+});

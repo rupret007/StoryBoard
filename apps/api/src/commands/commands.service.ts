@@ -17,6 +17,8 @@ import type {
   StructuredCommandIntent
 } from "./execute-command.schema";
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function norm(s: string) {
   return s.trim().toLowerCase();
 }
@@ -242,12 +244,23 @@ export class CommandsService {
     }[] = [];
     const draftPreviews: { venueId: string; subject: string; preview: string }[] =
       [];
+    const skippedVenues: { venueId: string; name: string }[] = [];
     for (const v of venues.slice(0, 3)) {
-      const contact =
-        (await this.prisma.client.contact.findFirst({
-          where: { artistId, venueId: v.id }
-        })) ?? null;
-      const to = contact?.email ?? "booking@venue.mock";
+      const contacts = await this.prisma.client.contact.findMany({
+        where: { artistId, venueId: v.id },
+        orderBy: { createdAt: "asc" }
+      });
+      // A venue with no contact email is left out. Never address a draft to an address nobody gave us.
+      const to = contacts
+        .map((contact) => contact.email?.trim())
+        .find(
+          (email): email is string =>
+            typeof email === "string" && emailPattern.test(email)
+        );
+      if (!to) {
+        skippedVenues.push({ venueId: v.id, name: v.name });
+        continue;
+      }
       const subject = `Show inquiry for ${v.name}`;
       const body = `Hi, we're routing dates through BandDuder. Interested in ${v.name} for a future date. Can we grab 15 minutes?\n\n${actorLabel}`;
       const preview = `To: ${to}\nSubject: ${subject}\n\n${body}`;
@@ -256,6 +269,25 @@ export class CommandsService {
         message: { to, subject, body }
       });
       draftPreviews.push({ venueId: v.id, subject, preview });
+    }
+    const skippedNames = skippedVenues.map((v) => v.name).join(", ");
+    const leftOut = skippedVenues.length
+      ? ` Left out ${skippedNames}: no contact email. Add one on Contacts, then ask again.`
+      : "";
+    if (!drafts.length) {
+      const note = venues.length
+        ? `No drafts were prepared. ${skippedNames} ${skippedVenues.length === 1 ? "has" : "have"} no contact email. Add one on Contacts, then ask again.`
+        : "No drafts were prepared. This band has no venues yet. Add a venue, then ask again.";
+      return {
+        intent: "draft_venue_outreach",
+        result: {
+          draftPreviews,
+          skippedVenues,
+          approvalId: null,
+          note,
+          gmailModeAtProposal: adapters.gmail.mode
+        }
+      };
     }
     const approval = await this.approvals.create(artistId, {
       title: "Draft outreach emails (do not send)",
@@ -273,8 +305,9 @@ export class CommandsService {
       intent: "draft_venue_outreach",
       result: {
         draftPreviews,
+        skippedVenues,
         approvalId: approval.id,
-        note: "Structured drafts stored for execution after approval. No Gmail calls until you approve and execute.",
+        note: `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals. Nothing is emailed until a person approves.${leftOut}`,
         gmailModeAtProposal: adapters.gmail.mode
       }
     };
