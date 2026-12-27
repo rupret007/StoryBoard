@@ -170,7 +170,8 @@ async function preparePromotion(db, show, details) {
     createMany: async (artistId, [input]) => {
       approvals.push({ ...JSON.parse(JSON.stringify(input)), artistId, id: "promo", revision: 1, status: "pending" });
       return approvals;
-    }
+    },
+    recordFirstDraft() {}
   }, { log: async () => {} });
   const { revision } = await promotions.get("band", show.id);
   await promotions.prepare("band", show.id, { expectedRevision: revision, details }, { id: "op" });
