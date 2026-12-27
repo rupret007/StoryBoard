@@ -7,6 +7,7 @@ import prismaMod from "../../dist/lib/prisma.js";
 import auditMod from "../../dist/audit/audit.service.js";
 import approvalsMod from "../../dist/approvals/approvals.service.js";
 import campaignsMod from "../../dist/booking/booking-campaigns.service.js";
+import replayMod from "../../dist/lib/aborted-serialization.js";
 import serviceMod from "../../dist/booking/booking-opportunities.service.js";
 import controllerMod from "../../dist/booking/booking-opportunities.controller.js";
 
@@ -43,9 +44,10 @@ async function setup(t) {
   const pitch = await client.bookingCampaignRecipient.create({ data: {
     campaignId: campaign.id, prospectId: prospect.id, status: "replied", followUpDueAt: new Date()
   } });
-  const yes = (body) => controller.confirmPitch(campaign.id, pitch.id, body, actor, {});
+  const yesTo = (pitchId, body) => controller.confirmPitch(campaign.id, pitchId, body, actor, {});
+  const yes = (body) => yesTo(pitch.id, body);
   const details = { localStart: "2041-06-15T21:30", timezone: "America/Chicago" };
-  return { client, artistId, campaign, prospect, pitch, yes, details, prisma, audit, approvals, outbound };
+  return { client, artistId, campaign, prospect, pitch, yes, yesTo, details, prisma, audit, approvals, outbound, service, actor };
 }
 
 test("a venue yes confirms one local show and one draft kit even when tapped twice", async (t) => {
@@ -130,4 +132,78 @@ test("confirming a linked pitch keeps the venue and hold without guessing a guar
   assert.equal(show.status, "confirmed");
   await assert.rejects(yes({ ...details, localStart: "2041-06-16T21:30" }), { status: 409 });
   assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+});
+
+// Bands that share nothing still meet on PostgreSQL's page-level predicate locks. A refusal then
+// tells the manager that the booking changed when nobody touched it, and saves nothing.
+const BANDS = 5;
+const ROUNDS = 12;
+const localStart = (round) => `2041-07-${String(round + 1).padStart(2, "0")}T21:30`;
+
+async function refusedAcrossBands(bands, prepare, confirm) {
+  const refusals = [];
+  for (let round = 0; round < ROUNDS; round++) {
+    const ready = await Promise.all(bands.map((band) => prepare(band, round)));
+    const results = await Promise.allSettled(bands.map((band, index) => confirm(band, ready[index], round)));
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") refusals.push(`round ${round} band ${index}: ${result.reason?.message}`);
+    }
+  }
+  return refusals;
+}
+
+async function assertOneShowAndKitEach({ client, artistId }) {
+  assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), ROUNDS);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking.booked" } }), ROUNDS);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, actionType: "show_promotion_review" } }), ROUNDS);
+}
+
+test("a venue yes is never refused because other bands save at the same moment", async (t) => {
+  const bands = [];
+  for (let i = 0; i < BANDS; i++) bands.push(await setup(t));
+  const refusals = await refusedAcrossBands(bands, async ({ client, artistId, campaign }, round) => {
+    const prospect = await client.bookingProspect.create({ data: {
+      artistId, kind: "venue", status: "qualified", name: `Room ${round}`, city: "Chicago"
+    } });
+    return client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id, status: "replied" } });
+  }, ({ yesTo }, pitch, round) => yesTo(pitch.id, { localStart: localStart(round), timezone: "America/Chicago" }));
+  assert.deepEqual(refusals, []);
+  for (const band of bands) {
+    await assertOneShowAndKitEach(band);
+    assert.equal(await band.client.bookingCampaignRecipient.count({ where: { campaignId: band.campaign.id, status: "booked" } }), ROUNDS);
+  }
+});
+
+test("Booked in the pipeline is never refused because other bands save at the same moment", async (t) => {
+  const bands = [];
+  for (let i = 0; i < BANDS; i++) bands.push(await setup(t));
+  const refusals = await refusedAcrossBands(bands, async ({ client, artistId }, round) => {
+    const venue = await client.venue.create({ data: { artistId, name: `Room ${round}`, city: "Chicago" } });
+    return client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: venue.name, stage: "hold" } });
+  }, ({ service, artistId, actor }, { id }, round) =>
+    service.booked(artistId, id, { date: `${localStart(round)}:00.000Z` }, actor.email, actor.id));
+  assert.deepEqual(refusals, []);
+  for (const band of bands) await assertOneShowAndKitEach(band);
+});
+
+test("a save that PostgreSQL picks to end a deadlock runs again instead of failing", async (t) => {
+  const [a, b] = [await setup(t), await setup(t)];
+  const bothWrote = Promise.withResolvers();
+  let first = 0;
+  const cross = (own, other, name) => {
+    let attempts = 0;
+    return replayMod.saveShowOnce(own.client, own.artistId, async (tx) => {
+      const rename = (artistId) => tx.artist.update({ where: { id: artistId }, data: { name } });
+      attempts++;
+      await rename(own.artistId);
+      if (attempts === 1) {
+        if (++first === 2) bothWrote.resolve();
+        await bothWrote.promise;
+      }
+      await rename(other.artistId);
+      return attempts;
+    });
+  };
+  const attempts = await Promise.all([cross(a, b, "First"), cross(b, a, "Second")]);
+  assert.ok(Math.max(...attempts) > 1, "one save lost the deadlock and ran again");
 });

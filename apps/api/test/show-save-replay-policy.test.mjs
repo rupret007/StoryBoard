@@ -14,6 +14,7 @@ test("a show save replays at most three attempts, and only after a proven abort"
   assert.equal(policy.SHOW_SAVE_ATTEMPTS, 3);
   assert.equal(policy.isAbortedSerialization(aborted), true);
   assert.equal(policy.isAbortedSerialization({ code: "P2034" }), true);
+  assert.equal(policy.isAbortedSerialization({ name: "DriverAdapterError", cause: { originalCode: "40P01", kind: "postgres" } }), true);
   for (const error of [new Error("connection closed"), { code: "P2002" }, { name: "DriverAdapterError", cause: { originalCode: "08006", kind: "TransactionWriteConflict" } }]) {
     assert.equal(policy.isAbortedSerialization(error), false);
   }

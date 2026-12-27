@@ -16,6 +16,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
 import type { Prisma } from "../generated/prisma/client";
+import { queueBehindShowWriters } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -142,6 +143,9 @@ export class ShowPromotionService {
   ) {
     try {
       const saved = await this.prisma.client.$transaction(async (tx) => {
+        // This runs right after a show save. Out of the queue, it can commit inside another
+        // band's booking and abort it.
+        if (source === "automatic") await queueBehindShowWriters(tx);
         const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId, now);
         if (!workspace.timing.remaining.length) {
           throw new ConflictException("Check the show status before preparing a thank-you.");
