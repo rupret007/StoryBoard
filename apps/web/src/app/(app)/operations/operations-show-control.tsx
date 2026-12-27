@@ -16,7 +16,7 @@ import {
   type OpsWorkspaceFocus,
   type OpsWorkspaceTab
 } from "@storyboard/shared";
-import { ArrowRight, CalendarDays, ListMusic, Ticket } from "lucide-react";
+import { CalendarDays, ListMusic, Ticket } from "lucide-react";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
@@ -152,7 +152,6 @@ export function OperationsShowControl({
                 onClick={() => onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
               >
                 {next.label}
-                <ArrowRight className="h-4 w-4" />
               </button>
             ) : (
               <a
@@ -162,7 +161,6 @@ export function OperationsShowControl({
                 aria-describedby="ops-show-control-next-description"
               >
                 {next.label}
-                <ArrowRight className="h-4 w-4" />
               </a>
             )
           ) : canManage && (!next || next.code === "record_gig") ? (
@@ -178,7 +176,6 @@ export function OperationsShowControl({
               }}
             >
               Add an event
-              <ArrowRight className="h-4 w-4" />
             </button>
           ) : null}
         </div>

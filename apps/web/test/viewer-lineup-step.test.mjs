@@ -71,7 +71,7 @@ for (const { code, members, help } of [
     assert.match(html, /data-testid="event-next-action-night">Next: Ask an owner or member/i);
     assert.match(html, /Recorded lineup availability.*Ask an owner or member/i);
     assert.doesNotMatch(html, managerInstructions);
-    assert.doesNotMatch(html, /href="\/band"/);
+    assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
   });
 
   test(`the day-of lineup step asks a viewer to get help for ${code}`, () => {
@@ -85,7 +85,7 @@ for (const { code, members, help } of [
   test(`owners and members still get the Band profile action for ${code}`, () => {
     const html = shows("manage", members, readiness);
     assert.ok(html.includes(gap.nextAction));
-    assert.match(html, members.length ? /href="\/band">Reactivate on Band profile/ : /href="\/band">Add people on Band profile/);
+    assert.match(html, members.length ? /href="\/band#band-members">Reactivate on Band profile/ : /href="\/band#band-members">Add people on Band profile/);
     assert.ok(dayOfView("manage", readiness, dayOf).includes(gap.nextAction));
   });
 
@@ -93,7 +93,7 @@ for (const { code, members, help } of [
     const html = shows("unavailable", members, readiness);
     assert.doesNotMatch(html, /ask an owner or member/i);
     assert.doesNotMatch(html, managerInstructions);
-    assert.doesNotMatch(html, /href="\/band"/);
+    assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
     assert.match(html, /data-testid="ops-show-control-next">Refresh/i);
     assert.match(html, /data-testid="event-next-action-night">Next: Refresh/i);
   });
