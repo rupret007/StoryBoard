@@ -24,6 +24,13 @@ export function BandMembers({
   artistId: string | null;
   initialMembers: RosterMember[] | null;
 }) {
+  // The browser can follow the fragment before the profile finishes streaming.
+  useEffect(() => {
+    if (window.location.hash === "#band-members") {
+      document.getElementById("band-members")?.scrollIntoView({ block: "start" });
+    }
+  }, []);
+
   const [roster, setRoster] = useState({ snapshot: initialMembers, pending: new Map<string, RosterMember>() });
   const [editing, setEditing] = useState<RosterMember | "new" | null>(null);
   const [busy, setBusy] = useState(false);
