@@ -5,6 +5,7 @@ import { csvTable } from "../common/csv";
 import { zipStore } from "../common/zip-store";
 import { PrismaService } from "../prisma/prisma.service";
 import {
+  ARTIST_EXPORT_CHILD_TABLES,
   ARTIST_EXPORT_REDACTED_FIELDS,
   ARTIST_EXPORT_TABLES,
   artistExportDelegate
@@ -48,6 +49,7 @@ export class ArtistExportService {
       data: Buffer.from(tableCsv([artist]), "utf8")
     }];
     const counts: Record<string, number> = { Artist: 1 };
+    const rowsByModel: Record<string, Record<string, unknown>[]> = {};
 
     for (const model of ARTIST_EXPORT_TABLES) {
       const delegate = db[artistExportDelegate(model)];
@@ -55,7 +57,45 @@ export class ArtistExportService {
       const rows = await delegate.findMany({ where: { artistId } });
       const scoped = rows.filter((row) => row.artistId === artistId);
       counts[model] = scoped.length;
+      rowsByModel[model] = scoped;
       files.push({ name: `${model}.csv`, data: Buffer.from(tableCsv(scoped), "utf8") });
+    }
+
+    const namesById = (model: string, field: string) =>
+      new Map((rowsByModel[model] ?? []).map((row) => [String(row.id), row[field] == null ? null : String(row[field])]));
+    const songTitles = namesById("Song", "title");
+    const memberNames = namesById("BandMember", "name");
+
+    for (const child of ARTIST_EXPORT_CHILD_TABLES) {
+      const parentIds = new Set((rowsByModel[child.parent] ?? []).map((row) => String(row.id)));
+      let rows: Record<string, unknown>[] = [];
+      if (parentIds.size) {
+        const delegate = db[artistExportDelegate(child.model)];
+        if (!delegate?.findMany) throw new Error(`Export table ${child.model} is unavailable`);
+        rows = await delegate.findMany({
+          where: { [child.foreignKey]: { in: [...parentIds] } },
+          orderBy: child.orderBy
+        });
+      }
+      const scoped = rows
+        .filter((row) => parentIds.has(String(row[child.foreignKey])))
+        .sort((a, b) => {
+          // Keep the band's own order even if the database returns rows unsorted.
+          for (const field of child.orderBy.flatMap((entry) => Object.keys(entry))) {
+            const left = a[field];
+            const right = b[field];
+            if (left === right) continue;
+            return String(left).localeCompare(String(right), undefined, { numeric: true });
+          }
+          return 0;
+        })
+        .map((row) => {
+          if (child.model === "SetlistItem") return { ...row, songTitle: songTitles.get(String(row.songId)) ?? null };
+          if (child.model === "EventParticipant") return { ...row, bandMemberName: memberNames.get(String(row.bandMemberId)) ?? null };
+          return row;
+        });
+      counts[child.model] = scoped.length;
+      files.push({ name: `${child.model}.csv`, data: Buffer.from(tableCsv(scoped), "utf8") });
     }
 
     await this.audit.log({

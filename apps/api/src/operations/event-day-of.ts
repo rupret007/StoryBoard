@@ -1,4 +1,4 @@
-import { isTaskOverdueByUtcDay } from "@storyboard/shared";
+import { formatRecordedShowTime, isTaskOverdueByUtcDay } from "@storyboard/shared";
 import type { ShowReadiness } from "./event-readiness";
 
 export type DayOfTimelineItem = {
@@ -40,6 +40,7 @@ export type EventDayOfInput = {
   id: string;
   status: string;
   startsAt: Date | null;
+  timezone?: string | null;
   endsAt?: Date | null;
   loadInAt?: Date | null;
   soundcheckAt?: Date | null;
@@ -92,17 +93,18 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
     ...fixedTimeline(event),
     ...event.schedule.map((item) => ({ id: item.id, label: item.title, at: item.startsAt, endsAt: item.endsAt, location: item.location, notes: item.notes }))
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const nextIndex = rawTimeline.findIndex((item) => item.at >= now);
+  const upcomingStart = nextIndex === -1 && event.startsAt && now < event.startsAt ? event.startsAt : null;
   const recordedEnd = event.curfewAt ?? event.endsAt ?? null;
   const mode: EventDayOfView["mode"] = ["completed", "cancelled"].includes(event.status)
     ? "closed"
     : !event.startsAt
       ? "date_missing"
-      : now < (rawTimeline[0]?.at ?? event.startsAt)
+      : upcomingStart || (rawTimeline[0] && now < rawTimeline[0].at)
         ? "pre_show"
         : recordedEnd && now <= recordedEnd
           ? "in_progress"
           : "post_show";
-  const nextIndex = rawTimeline.findIndex((item) => item.at >= now);
   const timeline: DayOfTimelineItem[] = rawTimeline.map((item, index) => ({
     id: item.id,
     label: item.label,
@@ -143,14 +145,16 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const headline = mode === "closed"
     ? `This event is ${event.status}; no live checkpoint is active.`
     : mode === "date_missing"
-    ? "The show date is missing, so a reliable day-of sequence cannot be built."
-    : nextCheckpoint
-      ? `Next checkpoint: ${nextCheckpoint.label} in ${nextCheckpoint.minutesUntil} minute${Math.abs(nextCheckpoint.minutesUntil) === 1 ? "" : "s"}.`
-      : mode === "in_progress"
-        ? "The recorded checkpoints have passed; stay on the event until curfew."
-        : !recordedEnd && event.startsAt && now >= event.startsAt
-          ? "This gig is still open after its recorded start. Review or complete it; BandDuder will not assume it is live without an end."
-          : "The recorded show-day sequence is complete; finish the post-show work.";
+      ? "The show date is missing, so a reliable day-of sequence cannot be built."
+      : upcomingStart
+        ? `Show starts ${formatRecordedShowTime(upcomingStart.toISOString(), event.timezone)}.`
+        : nextCheckpoint
+          ? `Next checkpoint: ${nextCheckpoint.label} in ${nextCheckpoint.minutesUntil} minute${Math.abs(nextCheckpoint.minutesUntil) === 1 ? "" : "s"}.`
+          : mode === "in_progress"
+            ? "The recorded checkpoints have passed; stay on the event until curfew."
+            : !recordedEnd && event.startsAt && now >= event.startsAt
+              ? "This gig is still open after its recorded start. Review or complete it; BandDuder will not assume it is live without an end."
+              : "The recorded show-day sequence is complete; finish the post-show work.";
   return {
     eventId: event.id,
     mode,
