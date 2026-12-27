@@ -656,7 +656,7 @@ test("changing the band Google connection blocks a previously prepared follow-up
     payload: { ...pitch.payload, executionResult: { gmailReplyTracking: { kind: "band", mailboxId: "old" } } }
   } });
   ctx.registry.resolveForArtist = async () => ({
-    gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
+    gmailSimulation: true, gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
   });
   await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
     /sender does not match.*Nothing was sent/);
@@ -929,7 +929,7 @@ for (const variant of ["verified", "missing at preparation", "missing at claim"]
     const original = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId }, include: { approval: true } });
     const mailboxId = randomUUID();
     // Synthetic stored outcome, no saved tracking on legacy approvals. Only the local recording adapter runs.
-    ctx.registry.resolveForArtist = async () => ({ gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId } });
+    ctx.registry.resolveForArtist = async () => ({ gmailSimulation: true, gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId } });
     async function receipt(messageId) {
       const executionResult = { gmailMode: "real", sent: [{ recipientId, messageId, status: "sent" }] };
       await client.approvalRequest.update({ where: { id: original.approvalId }, data: {

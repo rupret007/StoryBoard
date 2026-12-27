@@ -234,7 +234,7 @@ test("a pitch prepared by asking Duder, or a campaign follow-up, stays put witho
   assert.deepEqual(rows.map(row => [row.status, row.executionState, row.executionAttemptedAt, row.payload.executionResult]),
     [["pending", "none", null, undefined], ["approved", "none", null, undefined]]);
 
-  const { isVenuePitch } = await import("../../dist/approvals/gmail-provider-guard.js");
+  const { isVenuePitch } = (await import("../../dist/approvals/gmail-provider-guard.js")).default;
   assert.equal(isVenuePitch({ drafts: [], followUp: { campaignId: "c", step: 1 } }), true);
   assert.equal(isVenuePitch({ drafts: [], networkIdentityKey: "k" }), false);
 });
