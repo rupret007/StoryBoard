@@ -69,11 +69,16 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     setFocusEvent(eventId ?? null);
     setFocus(nextFocus ?? null);
     replaceOpsWorkspaceUrl(nextTab, eventId, nextFocus);
+    // Changing the address drops a reload that is still on its way, and the forms would keep what was there before the save.
+    if (refreshingWorkspace) reloadWorkspace(nextTab, eventId ?? null, nextFocus ?? null);
   }
-  function refreshWorkspace() {
+  function reloadWorkspace(shownTab = tab, shownEvent = focusEvent, shownFocus = focus) {
+    startWorkspaceRefresh(() => refreshWorkspace(shownTab, shownEvent, shownFocus));
+  }
+  function refreshWorkspace(shownTab: Tab, shownEvent: string | null, shownFocus: OpsWorkspaceFocus | null) {
     // Opening a tab or show changes the address without asking the server. A plain refresh then jumps to the top
     // or reloads the page and drops what was typed, so load the new address in place.
-    if (tab === initialTab && focusEvent === focusEventId && focus === focusField) router.refresh();
+    if (shownTab === initialTab && shownEvent === focusEventId && shownFocus === focusField) router.refresh();
     else router.replace(`${window.location.pathname}${window.location.search}`, { scroll: false });
   }
   async function create(path: string, json: unknown, method = "POST", signal?: AbortSignal) {
@@ -85,7 +90,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
-      startWorkspaceRefresh(refreshWorkspace);
+      reloadWorkspace();
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
@@ -98,7 +103,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
     {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
     {loadError || accessState === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => startWorkspaceRefresh(refreshWorkspace)}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
+      <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => reloadWorkspace()}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
     {error ? <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</div> : null}
@@ -129,10 +134,10 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
-    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={refreshWorkspace} />}
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={() => reloadWorkspace()} />}
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}-${focusEvent ?? ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} initialEventId={focusEvent} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
-    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={refreshWorkspace} />}
+    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => reloadWorkspace()} />}
   </div>;
 }
 
