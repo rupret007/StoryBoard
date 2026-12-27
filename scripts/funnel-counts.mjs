@@ -14,6 +14,7 @@
  * command can never count a different database than the one it names.
  */
 import { spawnSync } from "node:child_process";
+import console from "node:console";
 import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 
