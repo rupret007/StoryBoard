@@ -61,7 +61,8 @@ async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, i
     const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
     const reminder = batch.success && batch.data.followUp &&
       ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType);
-    if (!reply && !reminder) throw new ConflictException(messages.stale_revision);
+    const showCalendar = row.actionType === "calendar_hold_batch" && row.eventId;
+    if (!reply && !reminder && !showCalendar) throw new ConflictException(messages.stale_revision);
     const next = { ...payload };
     delete next.dryRunPreview;
     return next as Prisma.InputJsonObject;

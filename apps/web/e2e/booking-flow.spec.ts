@@ -1423,6 +1423,11 @@ test.describe("Calendar approvals on a phone", () => {
     await expect(page.getByText(/Result saved/)).toHaveCount(0);
     await expect(carry).toBeEnabled();
     await page.screenshot({ path: "e2e-artifacts/mobile-390/calendar-after.png" });
+    // Keep the request title visible above the refusal in this phone view.
+    await expect.poll(() => card.getByRole("heading").evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 4));
+    })).toBe(true);
     // A sticky phone header or bottom tab bar must not cover the refusal or its link.
     await expect.poll(() => alert.evaluate(node => {
       const box = node.getBoundingClientRect();

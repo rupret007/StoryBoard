@@ -42,6 +42,7 @@ function canReturnToReview(row: ApprovalLifecycleItem) {
   const data = row.payload;
   if (row.status !== "approved" || row.executionAttemptedAt ||
       !["none", "pending"].includes(row.executionState) || !isRecord(data) || data.bookingAgentCompliance || data.campaign) return false;
+  if (row.actionType === "calendar_hold_batch") return Boolean(row.eventId);
   if (data.followUp) {
     const batch = outboundEmailBatchPayloadSchema.safeParse(data);
     return batch.success && !!batch.data.followUp && ["outbound_email_batch", "outbound_email_send_batch"].includes(row.actionType);
@@ -160,9 +161,11 @@ export function ApprovalsClient({
   async function returnToReview(row: ApprovalLifecycleItem) {
     if (!canReturnToReview(row)) return;
     const failure = "Refresh Approvals to check this draft before trying again.";
-    const message = isRecord(row.payload) && row.payload.followUp
-      ? "Back in review. Set aside the old reminder, then check the campaign dates in Booking."
-      : "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.";
+    const message = row.actionType === "calendar_hold_batch"
+      ? "Back in review. Choose Reject to set aside the calendar request. Your show won’t change."
+      : isRecord(row.payload) && row.payload.followUp
+        ? "Back in review. Set aside the old reminder, then check the campaign dates in Booking."
+        : "Back in review. Reject an outdated draft, then open the latest reply in Booking. The show is unchanged.";
     await runAction(row.id, message, async () => {
       const result = await apiFetch<{ outcome: string; approval?: ApprovalRequest }>(`/approvals/${row.id}/content`, {
         ...reviewedAction(row, "return-to-review", { returnToReview: true }), method: "PATCH"
@@ -491,20 +494,22 @@ export function ApprovalsClient({
                   >
                     Carry out
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void executeApproval(approval.id, true)}
-                    className="sb-btn-secondary min-h-11 text-xs"
-                  >
-                    Preview only
-                  </button>
-                  {artistId && !viewer && queue.capabilities.canDecide && canReturnToReview(approval) ? (
-                    <button type="button" disabled={busy} className="sb-btn-secondary min-h-11 text-xs"
-                      onClick={() => void returnToReview(approval)}>
-                      Return to review
+                  <div className={approval.actionType === "calendar_hold_batch" ? "flex gap-2 lg:flex-col [&>button]:flex-1" : "contents"}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void executeApproval(approval.id, true)}
+                      className="sb-btn-secondary min-h-11 text-xs"
+                    >
+                      Preview only
                     </button>
-                  ) : null}
+                    {artistId && !viewer && queue.capabilities.canDecide && canReturnToReview(approval) ? (
+                      <button type="button" disabled={busy} className="sb-btn-secondary min-h-11 text-xs"
+                        onClick={() => void returnToReview(approval)}>
+                        Return to review
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : viewer ? null : (
                 <ReadOnlyNote />
