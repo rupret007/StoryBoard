@@ -2126,10 +2126,10 @@ export class ApprovalsService {
     if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const registry = !reject && gmailAction(outbound)
       ? await this.registryResolver.resolveForArtist(artistId, actor.id) : undefined;
-    // An approval freezes the mailbox. Refuse a disconnected pitch before saving
+    // An approval freezes the mailbox. Refuse any disconnected email before saving
     // either the decision or a draft-to-send conversion.
-    if (registry && isVenuePitch(outbound.payload)) {
-      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, true);
+    if (registry) {
+      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, isVenuePitch(outbound.payload));
     }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {

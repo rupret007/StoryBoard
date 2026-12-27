@@ -56,9 +56,10 @@ export function classifyGmailSource(artistConnectionReady: boolean, gmailMode: s
 }
 
 /**
- * Fail closed before any delivery row is touched: when real Gmail is required and the
- * band has no connected Gmail of its own, executing would send through a shared mailbox
- * or only simulate drafts/sends while recording recipients as drafted/sent.
+ * Fail closed before any delivery row is touched: when the band has no connected Gmail
+ * of its own, approving or executing would send through a shared mailbox or only
+ * simulate drafts/sends while recording recipients as drafted/sent. Only an explicit
+ * non-production simulation may proceed.
  */
 export function assertGmailProviderReady(
   actionType: string,
@@ -66,12 +67,12 @@ export function assertGmailProviderReady(
   requireReal: boolean
 ): void {
   if (!GMAIL_ACTIONS.has(actionType) || readiness.source === "artist") return;
-  // A mock receipt would mark a real pitch as drafted or sent.
+  // A mock receipt would mark a real email as drafted or sent, whatever kind it is.
   const simulated = readiness.simulation && readiness.mode === "mock" && process.env.NODE_ENV !== "production";
-  if (!requireReal && (!readiness.pitch || simulated)) return;
+  if (!requireReal && simulated) return;
   throw new BadRequestException(readiness.pitch
     ? GMAIL_NOT_CONNECTED
-    : "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.");
+    : "Gmail is not connected for this band. Connect Gmail, then try again. Nothing was sent.");
 }
 
 /**

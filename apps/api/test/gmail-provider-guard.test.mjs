@@ -28,7 +28,9 @@ test("gmail guard refuses mock Gmail for draft and send batches when required", 
   for (const actionType of ["outbound_email_batch", "outbound_email_send_batch"]) {
     assert.throws(() => assertGmailProviderReady(actionType, ready("mock", "mock"), true), BadRequestException);
     assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("real", "artist"), true));
-    assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("mock", "mock"), false));
+    // A non-pitch email is refused too, unless the mailbox is an explicit non-production simulation.
+    assert.throws(() => assertGmailProviderReady(actionType, ready("mock", "mock"), false), BadRequestException);
+    assert.doesNotThrow(() => assertGmailProviderReady(actionType, { ...ready("mock", "mock"), simulation: true }, false));
   }
 });
 
