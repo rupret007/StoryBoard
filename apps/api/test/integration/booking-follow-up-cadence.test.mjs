@@ -643,6 +643,27 @@ test("a personal-mailbox pitch is never checked in the band inbox or followed up
   assert.deepEqual(await replies.sync(artistId), { checkedThreads: 0, created: 0, failed: 0 });
 });
 
+test("a follow-up stays put when the band has no Gmail connected", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const refused = error => error.getStatus?.() === 400 && /Gmail is not connected\. Nothing was drafted or sent/.test(error.message);
+  for (const approvedFirst of [false, true]) {
+    const simulated = ctx.registry.resolveForArtist;
+    const venue = await pitchedVenue(ctx, "Example Unplugged Room " + approvedFirst);
+    const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+    const id = prepared.approvals[0].approval.id;
+    if (approvedFirst) await afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id);
+    ctx.registry.resolveForArtist = async () => ({ gmail: ctx.gmail.adapter });
+    await assert.rejects(approvedFirst
+      ? afterReview(ctx.approvals).executeApproved(artistId, id, ctx.operator.email, { actorOperatorId: ctx.operator.id })
+      : afterReview(ctx.approvals).approve(artistId, id, ctx.operator.email, ctx.operator.id), refused);
+    const row = await client.approvalRequest.findUniqueOrThrow({ where: { id } });
+    assert.deepEqual([row.status, row.executionState, row.executionAttemptedAt], [approvedFirst ? "approved" : "pending", "none", null]);
+    ctx.registry.resolveForArtist = simulated;
+  }
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
 test("changing the band Google connection blocks a previously prepared follow-up", async () => {
   const ctx = await setup();
   const artistId = ctx.artist.id;
