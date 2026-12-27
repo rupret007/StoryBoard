@@ -22,7 +22,7 @@ test("a manager can confirm the venue's yes on the pitch and open the promotion 
     return res.json();
   }
   await write("/auth/session/artist", { artistId });
-  const name = `Example River Room ${suffix}`;
+  const name = "River Room";
   const prospect = await write("/booking-prospects", { kind: "venue", name, city: "Portland", status: "qualified" });
   const campaign = await write("/booking-campaigns", {
     name: `Example Summer ${suffix}`, subjectTemplate: "Summer dates", bodyTemplate: "Any open nights?",
@@ -40,15 +40,28 @@ test("a manager can confirm the venue's yes on the pitch and open the promotion 
   await expect(row.getByLabel("Show date")).toHaveValue("");
   await expect(row.getByLabel("Start time")).toHaveValue("");
   await expect(row.getByLabel("Venue timezone")).toHaveValue("");
+  await row.getByLabel("Show title").fill("River Room Summer Night");
   await row.getByLabel("Show date").fill("2041-06-21");
   await row.getByLabel("Start time").fill("21:30");
   await row.getByLabel("Venue timezone").selectOption("America/Los_Angeles");
+  await row.getByLabel("Fee (USD, optional)").fill("350.00");
   await row.getByLabel("Show notes").fill("Bring stands");
+  const form = row.getByRole("form");
+  await form.evaluate(el => el.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-show-form.png" });
+  const button = await confirm.boundingBox();
+  const tabs = await page.getByTestId("band-tab-bar").boundingBox();
+  expect(button!.y + button!.height).toBeLessThanOrEqual(tabs!.y);
+  await expect(form).toHaveText(/^Show title/i);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await confirm.click();
   await expect(row).toContainText("Show confirmed");
   await expect(row).toContainText("Jun 21, 2041");
   await expect(row).toContainText("9:30 PM");
   await expect(row.getByRole("button", { name: /said yes/i })).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Review promotion drafts" })).toBeVisible();
+  await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-show-confirmed.png" });
   await page.reload();
   await expect(row.getByRole("link", { name: "Review promotion drafts" })).toBeVisible();
   await expect(row).not.toContainText("Confirm the show in Band Operations");

@@ -58,8 +58,7 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
   return (
     <form aria-label={`Confirm show for ${prospect.name}`} className="w-full min-w-0 space-y-3"
       onSubmit={submit} onChange={() => { setWarning(false); setError(""); }}>
-      <p className="text-sm text-[var(--text-secondary)]">Use the time at the venue. Promotion stays in drafts. Nothing is sent or posted.</p>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2 sm:gap-3">
         <label className="sb-label min-w-0">Show title
           <input className="sb-input mt-1 min-h-11" name="title" required maxLength={300}
             defaultValue={event?.title ?? opportunity?.title ?? prospect.name} />
@@ -76,7 +75,7 @@ export function PitchShowForm({ artistId, campaignId, recipient, onCancel, onSav
         <label className="sb-label min-w-0">Show date
           <input className="sb-input mt-1 min-h-11" type="date" name="date" required defaultValue={date ?? ""} />
         </label>
-        <label className="sb-label min-w-0">Start time
+        <label className="sb-label min-w-0">Start time at venue
           <input className="sb-input mt-1 min-h-11" type="time" name="time" required defaultValue={time} />
         </label>
         <label className="sb-label min-w-0">Venue timezone
