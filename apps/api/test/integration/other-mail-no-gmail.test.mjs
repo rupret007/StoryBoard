@@ -1,69 +1,130 @@
-import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { GMAIL_NOT_CONNECTED } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+import { reviewed } from "../helpers/approval-review.mjs";
+
+const require = createRequire(import.meta.url);
+const { createPrismaClient } = require("../../dist/lib/prisma.js");
+const { ApprovalsService } = require("../../dist/approvals/approvals.service.js");
+const { AuditService } = require("../../dist/audit/audit.service.js");
+const { AdapterRegistryResolver } = require("../../dist/integrations/adapter-registry.resolver.js");
+const { ReplyTriageService } = require("../../dist/booking/reply-triage.service.js");
+const { ReplyVoiceService } = require("../../dist/booking/reply-voice.service.js");
+const { answerSelect, answerEvidence, saveReport } = require("../../dist/booking/reply-evidence.js");
+const { QuietVenuesService } = require("../../dist/booking/quiet-venues.service.js");
+const { AdvancePacketService } = require("../../dist/operations/advance-packet.service.js");
+const { OperationsService } = require("../../dist/operations/operations.service.js");
+const { NetworkingService } = require("../../dist/networking/networking.service.js");
+const { ManagerDigestService } = require("../../dist/manager-today/manager-digest.service.js");
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
-const load = async (path) => {
-  const module = await import(`../../dist/${path}.js`);
-  return module.default ?? module;
-};
-const [{ createPrismaClient }, { ApprovalsService }, { mockAdapters }] = await Promise.all([
-  load("lib/prisma"), load("approvals/approvals.service"), load("integrations/adapters/mock/mock-adapters")
-]);
-const client = createPrismaClient();
-const artists = [];
-const approvalOwners = [];
-
-after(async () => {
-  try {
-    await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
-    await client.artist.deleteMany({ where: { id: { in: artists } } });
-  } finally {
-    await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });
-    await client.$disconnect();
-  }
-});
-
-const message = (to, subject, body) => ({ to, subject, body });
-// The payload each service really saves. None of these is a venue pitch.
-const kinds = {
-  reply: { drafts: [{ message: message("booker@example.test", "Re: Booking inquiry", "Yes, the room is open in May.") }], bookingReplyId: "reply-1" },
-  "show advance": { drafts: [{ message: message("venue@example.test", "Advance - Example Hall", "Load-in is at 5pm.") }] },
-  "deal email": { drafts: [{ message: message("buyer@example.test", "Example Hall agreement", "Please review the attached agreement.") }] },
-  "network note": { networkIdentityKey: "example-identity", drafts: [{ message: message("peer@example.test", "Hello from Example Band", "We play the same rooms.") }] },
-  "quiet-venue follow-up": { drafts: [{ message: message("quiet@example.test", "Still interested?", "Checking in on the date.") }], quietNudgeFor: "opportunity-1" },
-  "weekly report": { drafts: [{ message: message("band@example.test", "Your week with Duder", "Three shows, two replies.") }] }
-};
-
-test("no email kind ends carried out for a band with no Google connection", async () => {
-  const artistId = `other-mail-${randomUUID()}`;
-  await client.artist.create({ data: { id: artistId, slug: artistId, name: "Example Band" } });
-  artists.push(artistId);
-  const owner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
-  approvalOwners.push(owner.id);
+test("no email kind ends carried out for a band with no Google connection", async t => {
+  const client = createPrismaClient();
+  const prisma = { client };
+  const audit = new AuditService(prisma);
+  const config = { get: () => undefined };
+  const registry = new AdapterRegistryResolver(config, prisma, { configured: () => false });
+  const approvals = new ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => {} });
+  const artistId = randomUUID();
+  const owner = await client.operator.create({ data: { name: "Jess Lee", email: randomUUID() + "@example.test" } });
+  const actor = { actorLabel: owner.email, actorOperatorId: owner.id };
+  t.after(async () => {
+    try {
+      await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.auditEvent.deleteMany({ where: { artistId } });
+      await client.artist.deleteMany({ where: { id: artistId } });
+      await client.operator.delete({ where: { id: owner.id } });
+    } finally {
+      await client.$disconnect();
+    }
+  });
+  await client.artist.create({ data: { id: artistId, slug: artistId, name: "Evening Parade" } });
   await client.artistMembership.create({ data: { artistId, operatorId: owner.id, role: "owner" } });
-  const approvals = new ApprovalsService({ client }, { log: async () => {} }, {
-    resolveForArtist: async () => mockAdapters, artistHasGoogleConnection: async () => false
-  }, { enqueueApprovalNotify: async () => {} });
-  const refused = (kind) => (error) => error.getStatus?.() === 400 && /Gmail is not connected/.test(error.message) && /Nothing was sent/.test(error.message);
-  const stored = (id) => client.approvalRequest.findUniqueOrThrow({ where: { id } })
-    .then((row) => [row.status, row.executionState, row.executionAttemptedAt, row.payload.executionResult]);
+  await new ReplyVoiceService(prisma, audit).save(artistId, {
+    signerOperatorId: owner.id, signerName: "Jess", signOff: "Thanks", tone: "casual"
+  }, actor);
+  assert.equal(await registry.artistHasGoogleConnection(artistId, owner.id), false);
 
-  for (const [kind, payload] of Object.entries(kinds)) {
-    const waiting = await client.approvalRequest.create({ data: {
-      id: `${artistId}-${kind}-waiting`, artistId, title: kind, status: "pending", actionType: "outbound_email_batch", payload
+  // Use the actual producers so each request has its source links and passes the outreach checks.
+  const campaign = await client.bookingCampaign.create({ data: {
+    artistId, name: "Spring run", status: "active", subjectTemplate: "Friday dates", bodyTemplate: "Hi"
+  } });
+  const daysAgo = n => new Date(Date.now() - n * 86_400_000);
+  async function inbound(name, email) {
+    const venue = await client.venue.create({ data: { artistId, name, city: "Chicago" } });
+    const contact = await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Casey", email } });
+    const prospect = await client.bookingProspect.create({ data: {
+      artistId, name, kind: "venue", city: venue.city, venueId: venue.id, contactId: contact.id
     } });
-    // Approved before this check existed: executing it must be refused too.
-    const older = await client.approvalRequest.create({ data: {
-      id: `${artistId}-${kind}-older`, artistId, title: kind, status: "approved", actionType: "outbound_email_batch", payload
+    const opportunity = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: name, stage: "conversation" } });
+    const recipient = await client.bookingCampaignRecipient.create({ data: {
+      campaignId: campaign.id, prospectId: prospect.id, opportunityId: opportunity.id, contactId: contact.id, status: "replied"
     } });
-    await assert.rejects(afterReview(approvals, owner.id).approve(artistId, waiting.id, owner.email), refused(kind), `${kind}: approve`);
-    await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, older.id, owner.email), refused(kind), `${kind}: execute`);
-    assert.deepEqual(await stored(waiting.id), ["pending", "none", null, undefined], `${kind}: stays waiting`);
-    assert.deepEqual(await stored(older.id), ["approved", "none", null, undefined], `${kind}: stays approved, never executed`);
+    return client.bookingReply.create({ data: {
+      artistId, recipientId: recipient.id, opportunityId: opportunity.id, fromEmail: email, receivedAt: daysAgo(12),
+      providerThreadId: randomUUID(), providerMessageId: randomUUID(), subject: "Re: Friday dates", intent: "interested"
+    }, select: answerSelect });
+  }
+  const inboundReply = await inbound("Willow Hall", "casey@example.test");
+  const reply = await new ReplyTriageService(prisma, approvals, registry).prepareReply(artistId, inboundReply.id,
+    { subject: "Re: Friday dates", body: "Hi Casey, would March 12 work for you?" }, owner.email, owner.id);
+  const quiet = await inbound("Maple Room", "maple@example.test");
+  const { view } = (await answerEvidence(client, artistId, [quiet])).get(quiet.id);
+  await client.$transaction(tx => saveReport(tx, artistId, quiet.id,
+    { version: view.version, action: "answer", channel: "phone" }, owner.email, owner.id, daysAgo(9)));
+  const followUp = await new QuietVenuesService(prisma, approvals).prepare(artistId, quiet.opportunityId, {}, actor);
+
+  const venue = await client.venue.create({ data: { artistId, name: "Oak Club", city: "Chicago" } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, venueId: venue.id, title: "Spring show", type: "gig", status: "confirmed", startsAt: new Date("2031-04-12T01:00:00Z")
+  } });
+  const deal = await client.dealOffer.create({ data: {
+    artistId, eventId: event.id, title: "Spring show", status: "accepted", buyerEmail: "buyer@example.test",
+    agreements: { create: { artistId, version: 1, title: "Show agreement", renderedText: "One set" } }
+  } });
+  const advance = await new AdvancePacketService(prisma, audit, approvals).prepareEmail(artistId, event.id, actor);
+  const agreement = await new OperationsService(prisma, audit, approvals).prepareDealDelivery(artistId, deal.id, owner.email, owner.id);
+  const network = new NetworkingService(prisma, approvals, config);
+  const peer = await network.create(artistId, { kind: "band", name: "Late Shift", contact: { fullName: "Sam", email: "sam@example.test" } }, actor);
+  const note = await network.prepare(artistId, peer.id, { expectedIdentityKey: peer.draftFacts.identityKey }, actor);
+  const digest = new ManagerDigestService(prisma, { today: async () => ({ items: [] }) }, approvals);
+  const report = await digest.prepareEmailDraft(artistId, { operatorId: owner.id, email: owner.email });
+
+  const actions = reviewed(approvals, owner.id);
+  const refused = { status: 400, message: GMAIL_NOT_CONNECTED };
+  const kinds = {
+    reply: reply.approval.id, "show advance": advance.id, "deal email": agreement.id,
+    "network note": note.approval.id, "quiet-venue follow-up": followUp.approval.id, "weekly report": report.approvalId
+  };
+  for (const [kind, id] of Object.entries(kinds)) {
+    await t.test(kind, async () => {
+      const read = () => client.approvalRequest.findUniqueOrThrow({ where: { id, artistId } });
+      const before = await read();
+      assert.equal(before.actionType, "outbound_email_batch");
+      await assert.rejects(actions.approve(artistId, id, owner.email), refused);
+      const waiting = await read();
+      assert.equal(waiting.status, "pending");
+      assert.equal(waiting.approvedSnapshot, null);
+      assert.equal(waiting.approvedAt, null);
+
+      // Simulate an older approval with the same source links, before mailbox checks existed.
+      await client.approvalRequest.update({ where: { id }, data: { status: "approved" } });
+      await assert.rejects(actions.executeApproved(artistId, id, owner.email), refused);
+      const older = await read();
+      assert.equal(older.status, "approved");
+      for (const row of [waiting, older]) {
+        assert.equal(row.executionState, "none");
+        assert.equal(row.executionClaimId, null);
+        assert.equal(row.executionAttemptedAt, null);
+        assert.equal(row.payload.executionResult, undefined);
+        assert.deepEqual(row.payload, before.payload);
+      }
+      assert.equal(await client.approvalDecision.count({ where: { artistId, approvalId: id } }), 0);
+    });
   }
 });
