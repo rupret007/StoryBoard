@@ -2,7 +2,7 @@
 
 import { reviewedAction } from "@/lib/approval-review";
 
-import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, SAVED_PITCH_REPAIR_STEP, savedPitchRefusalReason } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, GMAIL_NOT_CONNECTED, operatorActionErrorMessage, SAVED_PITCH_REPAIR_STEP, savedPitchRefusalReason } from "@storyboard/shared";
 import { useRef, useState, type ReactNode } from "react";
 import type { apiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalRequest } from "@/lib/types";
@@ -73,7 +73,7 @@ export function sendRefusal(cause: unknown): SendRefusal | null {
   if (savedPitch) return { reason: savedPitch, nextStep: SAVED_PITCH_REPAIR_STEP };
   // The Gmail readiness guard refuses before the execution claim and can
   // clear after a band owner connects Gmail. Other 400s need review.
-  if (message === "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.") {
+  if (message === GMAIL_NOT_CONNECTED || message === "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.") {
     return null;
   }
   if (unverifiedBandMailbox(cause)) {
@@ -146,6 +146,13 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
   const [previous, setPrevious] = useState(queue);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[]>([]);
+  const [needsGmail, setNeedsGmail] = useState<string | null>(null);
+  function showGmailRefusal(id: string, cause: unknown) {
+    const { status, message } = record(cause);
+    if (status !== 400 || message !== GMAIL_NOT_CONNECTED) return false;
+    setNeedsGmail(id);
+    return true;
+  }
   const locked = useRef(false);
 
   if (previous !== queue && (selected.length || results.some(result => result.retry))) {
@@ -169,6 +176,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
   async function send(approvals: ApprovalLifecycleItem[], alreadyApproved = false) {
     if (locked.current || !approvals.length) return;
     locked.current = true;
+    setNeedsGmail(null);
     setSending(true);
     setSelected((ids) => ids.filter(({ id }) => !approvals.some((approval) => approval.id === id)));
     let refreshedAfterSend = false;
@@ -182,6 +190,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
           try {
             reviewed = await fetchBand<ApprovalRequest>(quick ? `/approvals/quick/${encodeURIComponent(approval.id)}/approve` : `${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
+            if (!quick && approvals.length === 1 && showGmailRefusal(approval.id, cause)) continue;
             const refusal = sendRefusal(cause);
             result = {
               approval,
@@ -218,10 +227,22 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
     }
   }
 
-  return { selected, changed, toggleSelection, sending, results, send };
+  return { selected, changed, toggleSelection, sending, results, send, needsGmail, setNeedsGmail, showGmailRefusal };
 }
 
 type PitchSends = ReturnType<typeof usePitchSends>;
+
+function revealRefusal(node: HTMLParagraphElement | null) {
+  node?.scrollIntoView({ block: "center" });
+}
+
+export function GmailRefusal() {
+  return (
+    <p role="alert" ref={revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
+      {GMAIL_NOT_CONNECTED}
+    </p>
+  );
+}
 
 export function SendSelection({ sends, approvals, disabled }: {
   sends: PitchSends; approvals: ApprovalLifecycleItem[]; disabled: boolean;

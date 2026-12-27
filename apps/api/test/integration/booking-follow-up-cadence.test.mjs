@@ -64,7 +64,7 @@ async function setup(deliveryMode = "send_on_execution") {
   created.operators.push(operator.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   const gmail = recordingGmail();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
