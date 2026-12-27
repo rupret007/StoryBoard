@@ -79,6 +79,7 @@ function StagePerformance({
   savedForOffline,
   offlineSavedAt,
   onRetry,
+  reportProblem,
   exitHref
 }: {
   setlist: StageSetlistRecord;
@@ -90,6 +91,7 @@ function StagePerformance({
   savedForOffline: boolean;
   offlineSavedAt: string | null;
   onRetry: () => void;
+  reportProblem: ReactNode;
   exitHref: string;
 }) {
   const count = setlist.items.length;
@@ -126,6 +128,7 @@ function StagePerformance({
       setPosition(positionFromHash(window.location.hash, count));
     }
     function onKey(event: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
       const step = stageTransportStep({
         key: event.key,
         defaultPrevented: event.defaultPrevented,
@@ -196,6 +199,7 @@ function StagePerformance({
           {song?.lyrics && <p>{song.lyrics}</p>}
         </div>
       </section>
+      {reportProblem}
     </div>
     <nav aria-label="Setlist position" className="grid grid-cols-2 gap-3 border-t border-zinc-700 pt-2">
       <button type="button" className={positionButton} disabled={place === 1} onClick={() => moveStagePosition(-1, count, setPosition)}>Prev</button>
@@ -286,11 +290,12 @@ function rememberStageSong(previous: StageSetlistRecord | null, next: StageSetli
   }
 }
 
-export function StageClient({ artistId, id, saved, scope, exitHref = "/operations?tab=music" }: {
+export function StageClient({ artistId, id, saved, scope, reportProblem, exitHref = "/operations?tab=music" }: {
   artistId: string | null;
   id: string;
   saved?: CachedStageEnvelope;
   scope: string | null;
+  reportProblem?: ReactNode;
   exitHref?: string;
 }) {
   const router = useRouter();
@@ -407,7 +412,7 @@ export function StageClient({ artistId, id, saved, scope, exitHref = "/operation
     if (event.detail > 0 && event.target instanceof HTMLButtonElement) event.target.blur();
   }}>
     <div className="stage-screen mx-auto grid h-full w-full min-w-0 max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} savedForOffline={savedForOffline} offlineSavedAt={offlineSavedAt} onRetry={quietRetry} exitHref={exitHref} /> : <section className="min-w-0 space-y-4">
+      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} savedForOffline={savedForOffline} offlineSavedAt={offlineSavedAt} onRetry={quietRetry} reportProblem={reportProblem} exitHref={exitHref} /> : <section className="min-w-0 space-y-4">
         <Link className="inline-flex min-h-11 items-center underline" href={exitHref}>Exit stage</Link>
         <h1 className="text-[2rem] font-bold">Stage mode</h1>
         <WakeLockPill status={wake.status} onRequest={wake.request} />
@@ -424,6 +429,7 @@ export function StageClient({ artistId, id, saved, scope, exitHref = "/operation
           }}>Retry</button>
         </> : <p role="status">{result ? "This setlist has no songs yet" : "Loading setlist…"}</p>}
         {emptySetlist ? <button type="button" className={textButton} style={stageTapStyle} aria-expanded={drawer === "packet"} onClick={() => setDrawer(drawer === "packet" ? null : "packet")}>Show packet</button> : null}
+        {reportProblem}
       </section>}
     </div>
     {emptySetlist && drawer === "packet" ? <StagePortal>

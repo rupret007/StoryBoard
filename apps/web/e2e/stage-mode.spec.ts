@@ -49,6 +49,12 @@ test("plays a saved set on a phone and restores the stage position after reload"
   const stageLyrics = page.getByText("Example opening verse", { exact: false });
   await expect(stageLyrics).toBeVisible();
   await expect(stageLyrics).toHaveCSS("white-space", "pre-wrap");
+  await page.getByRole("button", { name: "Report a problem" }).click();
+  const report = page.getByRole("dialog", { name: "Report a problem" });
+  await expect(report.getByLabel("Ready text")).toHaveValue(/Page: \/setlists\/\[id\]\/stage\n/);
+  await report.getByRole("button", { name: "Copy text" }).press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Increase text size" }).click();
   await expect(stageLyrics).toHaveCSS("font-size", "30px");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
