@@ -179,6 +179,17 @@ for (const invalid of ["unclaimed", "different-post", "different-caption", "dupl
   });
 }
 
+test("a mixed batch cannot publish or complete as an export-only approval", async () => {
+  const h = harness();
+  h.post.targets.push({ ...h.target, id: "unconnected", platform: "instagram", account: null, accountId: null });
+  h.approval.payload.targets.push({ targetId: "unconnected", platform: "instagram", enabled: true,
+    caption: h.target.caption, tags: [], includeFacebookEvent: false });
+
+  await assert.rejects(execute(h), /approved account is unavailable/);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.writes, []);
+});
+
 test("concurrent direct executions have one durable claim and one provider call", async () => {
   const h = harness();
   const results = await Promise.allSettled([execute(h), execute(h)]);
