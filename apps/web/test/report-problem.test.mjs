@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
@@ -22,12 +22,40 @@ test("the ready text holds no band name, contact, or message content", () => {
   });
   assert.match(text, /^Page: \/venues$/m);
   for (const privateValue of ["Blue", "Ridge", "Tavern", "dana", "venue.example", "booker", "message"]) {
-    assert.equal(text.toLowerCase().includes(privateValue), false, `text must not include ${privateValue}`);
+    assert.equal(text.toLowerCase().includes(privateValue.toLowerCase()), false, `text must not include ${privateValue}`);
+  }
+});
+
+test("every signed-in page reports its route template without record IDs", () => {
+  const pages = readdirSync(new URL("../src/app/(app)/", import.meta.url), { recursive: true });
+  for (const file of pages) {
+    const page = file.replaceAll("\\", "/");
+    if (!page.endsWith("/page.tsx")) continue;
+    const route = `/${page.slice(0, -"/page.tsx".length)}`;
+    const pathname = route.replace(/\[\w+\]/g, "private-record-123");
+    assert.equal(reportProblemPath(pathname), route, page);
+  }
+});
+
+test("contacts, band names and message text in path segments never reach the report or draft", () => {
+  for (const [pathname, route] of [
+    ["/social/review/dana@venue.example", "/social/review/[draftId]"],
+    ["/social/review/dana%40venue.example?token=secret#hello", "/social/review/[draftId]"],
+    ["/operations/events/Blue-Ridge/invoice", "/operations/events/[id]/invoice"],
+    ["/operations/events/send%20the%20offer/promotion", "/operations/events/[id]/promotion"],
+    ["/operations/projects/private-project/", "/operations/projects/[id]"],
+    ["/setlists/private-set/stage#2", "/setlists/[id]/stage"],
+    ["/unknown/dana@venue.example", "/"]
+  ]) {
+    const text = buildReportProblemText({ pathname, version: "0.1.0" });
+    assert.equal(text, `Problem report\nPage: ${route}\nVersion: 0.1.0\n\nWhat went wrong?`);
+    const draft = reportProblemMailto(text, "help@bandduder.test");
+    assert.equal(new URL(draft).searchParams.get("body"), text);
   }
 });
 
 test("a path with unexpected characters and a version with a line break stay on one line each", () => {
-  assert.equal(reportProblemPath("/band/epk\"><script>"), "/band/epkscript");
+  assert.equal(reportProblemPath("/band/epk\"><script>"), "/");
   assert.equal(reportProblemPath(null), "/");
   assert.equal(reportProblemPath("dashboard?x=1"), "/dashboard");
   const text = buildReportProblemText({ pathname: "/dashboard", version: "0.1.0\nPage: /money" });

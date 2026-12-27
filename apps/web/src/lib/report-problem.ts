@@ -12,21 +12,29 @@
  */
 export const SUPPORT_EMAIL = "";
 
-const MAX_PATH_LENGTH = 200;
 const MAX_VERSION_LENGTH = 80;
 
-/** URL path characters only; anything else (spaces, quotes, control characters) is dropped. */
-const UNSAFE_PATH_CHARS = /[^A-Za-z0-9/._~%!$&'()*+,;=:@-]/g;
+// Only return known routes. Even a short, URL-safe segment can be a band name
+// or a record ID. The route coverage test checks this list against app pages.
+const STATIC_PAGES = new Set([
+  "/activity", "/admin/bands", "/admin/jobs", "/admin/waitlist", "/advisor", "/approvals",
+  "/approvals/quick", "/assets", "/band", "/band/epk", "/booking", "/booking-agent",
+  "/booking-campaigns", "/booking-inbox", "/booking-loop", "/calendar", "/contacts",
+  "/dashboard", "/digest", "/duder", "/duder/routines", "/fans", "/grok-bot", "/help/glossary",
+  "/market-sprints", "/money", "/network", "/onboarding", "/operations", "/prospects",
+  "/rehearsals", "/setlists", "/settings", "/setup", "/show-day", "/social", "/summary",
+  "/tasks", "/team", "/venues"
+]);
 
-/**
- * The page path with the query string and hash removed, because those can hold
- * what someone typed or searched for.
- */
 export function reportProblemPath(pathname: string | null | undefined): string {
   if (typeof pathname !== "string") return "/";
-  const path = pathname.split(/[?#]/)[0] ?? "";
-  const safe = path.replace(UNSAFE_PATH_CHARS, "").slice(0, MAX_PATH_LENGTH);
-  return safe.startsWith("/") ? safe : `/${safe}`;
+  const path = (pathname.split(/[?#]/, 1)[0] ?? "").replace(/^\/?/, "/").replace(/\/$/, "");
+  if (STATIC_PAGES.has(path)) return path;
+  if (/^\/social\/review\/[^/]+$/.test(path)) return "/social/review/[draftId]";
+  if (/^\/setlists\/[^/]+\/stage$/.test(path)) return "/setlists/[id]/stage";
+  if (/^\/operations\/projects\/[^/]+$/.test(path)) return "/operations/projects/[id]";
+  const event = /^\/operations\/events\/[^/]+(\/invoice|\/promotion)?$/.exec(path);
+  return event ? `/operations/events/[id]${event[1] ?? ""}` : "/";
 }
 
 export function reportProblemVersion(version: string | null | undefined): string {
