@@ -86,7 +86,7 @@ export function ApprovalsClient({
     failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
-    sends.setNeedsGmail(null);
+    sends.setNeedsGmail([]);
     setActionError(null);
     setNotice(null);
     try {
@@ -117,7 +117,7 @@ export function ApprovalsClient({
 
   async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
-    sends.setNeedsGmail(null);
+    sends.setNeedsGmail([]);
     setActionError(null);
     setNotice(null);
     let approved: ApprovalRequest;
@@ -268,6 +268,7 @@ export function ApprovalsClient({
             {actionError}
           </p>
         ) : null}
+        {sends.needsGmail.length > 1 ? <GmailRefusal /> : null}
         {notice ? (
           <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
             {notice}
@@ -389,7 +390,7 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
-                      {sends.needsGmail === approval.id ? <GmailRefusal /> : null}
+                      {sends.needsGmail.length === 1 && sends.needsGmail[0] === approval.id ? <GmailRefusal /> : null}
                       {sendChoices.includes(approval) ? (
                         <>
                           <button type="button" className="sb-btn-primary min-h-11" disabled={busy || blocked(approval)}

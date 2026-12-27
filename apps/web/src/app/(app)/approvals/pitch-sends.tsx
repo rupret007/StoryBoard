@@ -146,11 +146,13 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
   const [previous, setPrevious] = useState(queue);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[]>([]);
-  const [needsGmail, setNeedsGmail] = useState<string | null>(null);
+  // One entry per refused approval. A single refusal is shown on its card;
+  // several are shown once at the top of the screen by the page.
+  const [needsGmail, setNeedsGmail] = useState<string[]>([]);
   function showGmailRefusal(id: string, cause: unknown) {
     const { status, message } = record(cause);
     if (status !== 400 || message !== GMAIL_NOT_CONNECTED) return false;
-    setNeedsGmail(id);
+    setNeedsGmail((ids) => ids.includes(id) ? ids : [...ids, id]);
     return true;
   }
   const locked = useRef(false);
@@ -176,7 +178,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
   async function send(approvals: ApprovalLifecycleItem[], alreadyApproved = false) {
     if (locked.current || !approvals.length) return;
     locked.current = true;
-    setNeedsGmail(null);
+    setNeedsGmail([]);
     setSending(true);
     setSelected((ids) => ids.filter(({ id }) => !approvals.some((approval) => approval.id === id)));
     let refreshedAfterSend = false;
@@ -190,7 +192,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
           try {
             reviewed = await fetchBand<ApprovalRequest>(quick ? `/approvals/quick/${encodeURIComponent(approval.id)}/approve` : `${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
-            if (!quick && approvals.length === 1 && showGmailRefusal(approval.id, cause)) continue;
+            if (!quick && showGmailRefusal(approval.id, cause)) continue;
             const refusal = sendRefusal(cause);
             result = {
               approval,
@@ -232,7 +234,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
 
 type PitchSends = ReturnType<typeof usePitchSends>;
 
-function revealRefusal(node: HTMLParagraphElement | null) {
+export function revealRefusal(node: HTMLParagraphElement | null) {
   node?.scrollIntoView({ block: "center" });
 }
 
