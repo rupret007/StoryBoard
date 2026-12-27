@@ -203,9 +203,11 @@ test("Shows opens Band members with Add member in reach on a phone", async ({ pa
   await page.goto("/operations");
   const next = page.getByTestId("ops-show-control-primary");
   await expect(next).toHaveText("Add people on Band profile");
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/lineup-shows.png" });
   await next.click();
   await expect(page.getByRole("heading", { name: "Band profile", exact: true })).toBeVisible();
   const add = page.getByRole("button", { name: "Add member", exact: true });
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/lineup-band.png" });
   await expect.poll(() => readableNow(add)).toBe(true);
   await expect.poll(() => readableNow(page.getByRole("heading", { name: "Band members" }))).toBe(true);
   await expect(page).toHaveURL(/\/band#band-members$/);

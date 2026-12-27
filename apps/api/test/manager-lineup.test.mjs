@@ -61,3 +61,13 @@ test("after everyone is deactivated, Manager recommends Reactivate across lineup
     assert.doesNotMatch(answer, /no active (working )?lineup|add .*(performers|lineup|members|each person)/i);
   }
 });
+
+test("Manager does not ask for the lineup again after giving the Band profile step", async () => {
+  for (const people of [[], [{ id: "alex", name: "Alex", active: false }]]) {
+    const facts = await lineupFacts(people);
+    for (const question of ["Who is available?", "Who is in the lineup?"]) {
+      const { answer } = deterministicManagerChat(facts, question);
+      assert.doesNotMatch(answer, /Who is actually in the current|Who still plays in this band/i);
+    }
+  }
+});

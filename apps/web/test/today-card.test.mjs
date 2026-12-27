@@ -163,3 +163,23 @@ test("a post-show settle prompt is a plain link with no prepare button", () => {
   assert.ok(elements(tree).some(({ type, props }) => type === "a" && props?.href === "/operations/events/e1"));
   assert.equal(elements(tree).filter(({ type }) => type === "button").some((button) => /Prepare/.test(text(button))), false);
 });
+
+test("Today names the Band profile destination and gives viewers a lineup step they can take", () => {
+  for (const [code, verb] of [["no_active_lineup", "add"], ["lineup_all_inactive", "reactivate"]]) {
+    const step = item({
+      kind: "advance_due", key: `advance_due:gig:${code}`, title: "Harbor Night",
+      detail: `Open Band profile and ${verb} each person who plays.`, href: "/band#band-members"
+    });
+    for (const canPrepare of [true, false]) {
+      const tree = load([], []).render({ today: today({ canPrepare, items: [step] }), loadError: false });
+      const link = elements(tree).find(({ type }) => type === "a");
+      assert.equal(link.props.href, step.href);
+      assert.match(text(link), /Open Band profile/);
+      if (canPrepare) assert.ok(text(tree).includes(step.detail));
+      else {
+        assert.match(text(tree), new RegExp(`Ask an owner or member to ${verb}`));
+        assert.ok(!text(tree).includes(step.detail));
+      }
+    }
+  }
+});
