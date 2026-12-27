@@ -210,6 +210,11 @@ test("This week explains Pro and offers no working weekly draft on Free", async 
   const week = page.getByTestId("social-weekly-plan");
   await expect(week).toBeVisible();
   await expect(week.getByText("Checking this week’s draft.")).toHaveCount(0);
-  await expect(week).toContainText(/Weekly planning (needs|requires) Pro/);
   await expect(week.getByRole("button", { name: "Draft this week", disabled: false })).toHaveCount(0);
+  await expect(week).toContainText(/Weekly planning (needs|requires) Pro/);
+  const planLink = week.getByRole("link", { name: "View plan and usage" });
+  await expect(planLink).toBeVisible();
+  await expect(planLink).toHaveAttribute("href", "/settings#plan-title");
+  await week.evaluate(node => node.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/free-week.png" });
 });

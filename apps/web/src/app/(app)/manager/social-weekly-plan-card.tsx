@@ -359,13 +359,16 @@ export function SocialWeeklyPlanView({
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              Monday draft from confirmed shows and saved media. Approving the week stays in BandDuder. Nothing is posted.
-            </p>
+            {plans ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Week of {plans.currentWeekStart} through {plans.currentWeekEnd} ({plans.timeZone}).</p> : null}
           </div>
           {planningAccess === "checking" ? <p role="status">Checking weekly planning access.</p> : null}
           {planningAccess === "unavailable" ? <p role="alert">Couldn’t check the band’s plan. Reload to try again.</p> : null}
-          {planningAccess === "pro-required" ? <p className="text-sm font-medium">Weekly planning requires Pro.</p> : null}
+          {planningAccess === "pro-required" ? (
+            <div className="text-sm">
+              <p className="font-medium">Weekly planning requires Pro. An Admin can upgrade the band.</p>
+              <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/settings#plan-title">View plan and usage</a>
+            </div>
+          ) : null}
           {planningAccess === "included" && canManage ? (
             <div className="flex min-w-0 flex-wrap gap-2">
               <button type="button" className="sb-btn-secondary min-h-11 shrink-0" disabled={saving || approving || !plans || locked} onClick={onDraft}>
@@ -379,26 +382,24 @@ export function SocialWeeklyPlanView({
             </div>
           ) : null}
           {planningAccess === "included" && !canManage ? (
-            <p className="text-sm text-[var(--text-secondary)]">You can read this week. A member drafts, approves, and records counts.</p>
+            <p className="text-sm text-[var(--text-secondary)]">You can view this week. An Admin or Manager can draft and approve the week and record counts.</p>
           ) : null}
         </div>
-        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in BandDuder. Nothing is posted, scheduled, or sent."}</p>
         {plansError ? <p className="text-sm text-[var(--danger)]" role="alert">{plansError}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!plans && !plansError ? <p className="text-sm text-[var(--text-secondary)]">Checking this week’s draft.</p> : null}
         {plans ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2" data-testid="social-weekly-voice">
-              <Badge variant={socialVoiceBadgeVariant(voice)}>{plans.voiceLabel}</Badge>
-              <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.voiceNote}</p>
-            </div>
-            <p className="text-sm text-[var(--text-primary)]">Week of {plans.currentWeekStart} through {plans.currentWeekEnd} ({plans.timeZone}).</p>
-            {plans.emptyDetail && !current ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{plans.emptyDetail}</p> : null}
+            {plans.emptyDetail && !current ? (
+              <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {planningAccess === "included" ? plans.emptyDetail : "No weekly plan is saved."}
+              </p>
+            ) : null}
             {current ? (
               <div className="space-y-3" data-testid="social-weekly-items">
                 <p className="text-sm text-[var(--text-secondary)]">{`${current.statusLabel}. ${current.voiceLabel} voice.`}</p>
-                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder. Nothing was posted.</p> : null}
+                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder.</p> : null}
                 {current.unreadable ? <p className="text-sm text-[var(--text-primary)]">This saved plan could not be read.</p> : null}
                 {current.items.length === 0 && !current.unreadable ? <p className="text-sm text-[var(--text-primary)]">Nothing is due this week from confirmed shows, and no saved media is ready.</p> : null}
                 <ul className="space-y-3">
@@ -436,6 +437,13 @@ export function SocialWeeklyPlanView({
                 ))}
               </ul>
             ) : null}
+            {current || planningAccess === "included" ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="social-weekly-voice">
+                <Badge variant={socialVoiceBadgeVariant(voice)}>{plans.voiceLabel}</Badge>
+                <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.voiceNote}</p>
+              </div>
+            ) : null}
+            {current ? <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.notice}</p> : null}
           </div>
         ) : null}
         </> : null}
@@ -526,7 +534,7 @@ export function SocialWeeklyPlanView({
               </div>
             </form>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">A member records a snapshot.</p>
+            <p className="text-sm text-[var(--text-secondary)]">An Admin or Manager can record a snapshot.</p>
           )}
           {snapshotsError ? <p className="text-sm text-[var(--danger)]" role="alert">{snapshotsError}</p> : null}
           {recordError ? <p className="text-sm text-[var(--danger)]" role="alert">{recordError}</p> : null}
