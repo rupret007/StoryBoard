@@ -64,6 +64,7 @@ for (const action of ["Approve and make drafts", "Approve and send"]) {
       const refusal = page.getByText(/Gmail is not connected.*Nothing was drafted or sent/i);
       await expect(refusal).toContainText(/Manage email accounts.*copy the message/i);
       await expect(refusal).toBeInViewport({ ratio: 1 });
+      expect((await refusal.boundingBox())!.y).toBeGreaterThanOrEqual(64);
       await expect(card.getByRole("button", { name: action, exact: true })).toBeEnabled();
       await expect(card.getByTestId("approval-email-preview")).toContainText("Could we open a show you already have booked in May?");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
