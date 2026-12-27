@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { showPromotionTaskKey } from "@storyboard/shared";
 import workMod from "../dist/manager-today/manager-today-show-work.js";
+import { deterministicShowReadiness } from "../dist/operations/event-readiness.js";
 
 const { todayAdvanceCandidates, todayPromotionCandidates } = workMod;
 const now = new Date("2030-06-16T02:00:00Z");
@@ -48,4 +49,14 @@ test("promotion uses the venue's day boundary and skips reminders for past shows
     "/operations/events/show-a/promotion?step=day-of#day-of",
     "/operations/events/show-b/promotion?step=thank#thank"
   ]);
+});
+
+test("Today's missing lineup for a confirmed gig opens Band profile at Band members", () => {
+  const show = deterministicShowReadiness({
+    id: "show-empty", type: "gig", status: "confirmed", title: "Harbor Night",
+    startsAt: new Date("2030-06-18T03:00:00Z"), participants: [], tasks: [], deals: [], invoices: []
+  }, [], now);
+  const [step] = todayAdvanceCandidates([{ ...show, timezone: venueZone }], venueZone, now);
+  assert.equal(step.key, "advance_due:show-empty:no_active_lineup");
+  assert.equal(step.href, "/band#band-members");
 });
