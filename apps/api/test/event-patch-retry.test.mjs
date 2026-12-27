@@ -9,7 +9,8 @@ const require = createRequire(import.meta.url);
 const OperationsService = loadOperationsService();
 
 function loadOperationsService() {
-  if (existsSync(new URL("../dist/operations/operations.service.js", import.meta.url))) {
+  if (existsSync(new URL("../dist/operations/operations.service.js", import.meta.url)) &&
+      existsSync(new URL("../dist/generated/prisma/enums.js", import.meta.url))) {
     require("reflect-metadata");
     return require("../dist/operations/operations.service.js").OperationsService;
   }
@@ -44,6 +45,7 @@ function loadOperationsService() {
   return load("operations.service", "const dateFields", "OperationsService", {
     ...dates, ...logistics, ...calendar,
     ...retry, ...promotion,
+    SHOW_STALE_WRITE_MESSAGE: "stale show",
     ConflictException: class extends Error { getStatus() { return 409; } }
   }).OperationsService;
 }
@@ -53,6 +55,7 @@ const aborted = Object.assign(new Error("TransactionWriteConflict"), {
 });
 const existing = {
   id: "show-1", artistId: "band", type: "gig", status: "confirmed", title: "Test show",
+  updatedAt: new Date("2040-06-01T12:00:00Z"),
   timezone: "America/Chicago", startsAt: new Date("2040-06-10T18:00:00Z"), endsAt: new Date("2040-06-10T21:00:00Z"),
   setlistId: null, opportunityId: null, approvals: [], venue: null, contact: null, schedule: [], tasks: [], deals: [],
   invoices: [], expenses: [], settlement: null, participants: [], setlist: null, project: null
@@ -95,6 +98,25 @@ function setup(failures) {
   });
   return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
+
+test("a stale show save cannot undo a bandmate's load-in or commit a second audit or approval", async () => {
+  const { service, commits } = setup([]);
+  const expectedUpdatedAt = existing.updatedAt.toISOString();
+  const loadInAt = "2040-06-10T16:30:00.000Z";
+  const saved = await service.patchEvent("band", "show-1", { expectedUpdatedAt, loadInAt }, "Alex", "op-a");
+
+  await assert.rejects(
+    service.patchEvent("band", "show-1", { expectedUpdatedAt, loadInAt: null }, "Sam", "op-b"),
+    (error) => error.getStatus?.() === 409
+  );
+  assert.equal(commits.length, 1);
+  const [tx] = commits;
+  assert.equal(tx.row.loadInAt.toISOString(), loadInAt);
+  assert.ok(saved.updatedAt > existing.updatedAt);
+  assert.equal(Object.hasOwn(tx.row, "expectedUpdatedAt"), false);
+  assert.deepEqual(tx.audits.map((entry) => entry.metadata.fields), [["loadInAt"]]);
+  assert.equal(tx.approvals.length, 1);
+});
 
 test("the first attempt queues only on its own band's lock", async () => {
   const f = setup([]);
