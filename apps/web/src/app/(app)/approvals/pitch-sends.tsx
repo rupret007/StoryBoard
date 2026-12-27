@@ -238,7 +238,7 @@ function revealRefusal(node: HTMLParagraphElement | null) {
 
 export function GmailRefusal() {
   return (
-    <p role="alert" ref={revealRefusal} className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+    <p role="alert" ref={revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
       {GMAIL_NOT_CONNECTED}
     </p>
   );
