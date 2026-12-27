@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { bandProgressFixture } from "./helpers/band-progress.mjs";
 
 process.env.NODE_ENV = "test";
 
@@ -22,10 +23,12 @@ const { MembershipService } = load("auth/membership.service");
 const { RolePolicyService } = load("auth/role-policy.service");
 const { approvalActionIsExecutable } = load("approvals/approval-lifecycle");
 const { AuditService } = load("audit/audit.service");
+const { BookingCampaignsController } = load("booking/booking-campaigns.controller");
+const { BookingCampaignsService } = load("booking/booking-campaigns.service");
 const { classifyBookingAgentReply, answerBookingAgentReply, evaluateBookingAgentDates, inferLikelyOpenDates,
   bookingCopyLintViolations, defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 
-const artistId = "example-band";
+const artistId = "example-band-1";
 const actor = { id: "example-owner", email: "owner@example.com", name: null };
 const now = new Date("2031-06-02T15:00:00Z");
 const dayAfterUtcMidnight = new Date("2031-06-03T00:30:00Z");
@@ -42,7 +45,8 @@ const prospect = (id, overrides = {}) => ({
   ...overrides
 });
 
-function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {}, automation = undefined) {
+function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {},
+  automation = undefined, analytics = undefined) {
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, updatedByOperatorId: actor.id, updatedAt: now, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
@@ -266,7 +270,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       create: async ({ data }) => {
         forArtist(data.artistId);
         const campaign = { ...data, id: `campaign-${campaigns.length}`, defaultFollowUpDays: 7,
-          recipients: [{ ...data.recipients.create, id: `recipient-${campaigns.length}` }] };
+          recipients: data.status === "draft" ? [] : [{ ...data.recipients.create, id: `recipient-${campaigns.length}` }] };
         campaigns.push(campaign);
         return campaign;
       },
@@ -329,7 +333,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         return approval;
       });
     }
-  }, mailbox, sources, { complianceConfig: () => compliance }, automation);
+  }, mailbox, sources, { complianceConfig: () => compliance }, automation, analytics);
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
   return { agent, controller, db, prisma, prospects, venues, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
     tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
@@ -402,6 +406,42 @@ test("autonomy matrix prepares mock drafts, individual draft-only approvals, or 
     assert.equal(f.audit[0].action, "tick_planned");
     assert.equal(f.audit[0].metadata.claimed, 2);
   }
+});
+
+test("band progress counts a committed agent campaign once before a later manual booking draft", async () => {
+  for (const operator of [actor, undefined]) {
+    const { sent, newAnalytics } = bandProgressFixture();
+    const analytics = newAnalytics();
+    const f = fixture({ autonomyLevel: "approve_each" }, [prospect("first")], [], {}, undefined, analytics);
+    await f.agent.tick(artistId, { now }, operator);
+    assert.equal(f.campaigns.length, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    const expected = [{ distinctId: operator?.id ?? artistId, event: "first_booking_draft",
+      properties: { band_id: artistId, is_demo: false } }];
+    assert.deepEqual(sent, expected);
+
+    const manual = new BookingCampaignsController(new BookingCampaignsService(f.prisma, new AuditService(f.prisma)),
+      {}, new MembershipService(f.prisma), new RolePolicyService(f.prisma), analytics);
+    await manual.create({ name: "Fall tour", subjectTemplate: "Open dates", bodyTemplate: "Call Jo at 555-0100",
+      defaultFollowUpDays: 7 }, actor, {}, artistId);
+    assert.equal(f.campaigns.length, 2);
+    await analytics.onApplicationShutdown();
+    assert.deepEqual(sent, expected);
+  }
+});
+
+test("band progress ignores an agent campaign if dispatch fails to commit", async () => {
+  const captures = [];
+  const f = fixture({ autonomyLevel: "approve_each" }, [prospect("first")], [], {}, undefined,
+    { captureFor: (...args) => captures.push(args) });
+  const transaction = f.prisma.client.$transaction;
+  f.prisma.client.$transaction = async (run) => {
+    const result = await transaction(run);
+    if (f.campaigns.length) throw new Error("Commit failed");
+    return result;
+  };
+  await assert.rejects(f.agent.tick(artistId, { now }, actor), /Commit failed/);
+  assert.deepEqual(captures, []);
 });
 
 test("first-pitch approval recipients keep only a linked opportunity from their own band", async () => {
