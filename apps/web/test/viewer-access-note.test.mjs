@@ -39,7 +39,7 @@ for (const [route, client, moduleName] of [
       readyToExecute: [], executionInProgress: [], needsReconciliation: [], reconciled: [], approvedNotExecutable: []
     };
     const imports = {
-      "@storyboard/ui": { PageHeader: "header", Badge: "span", SurfaceCard: ({ children }) => createElement("section", null, children) },
+      "@storyboard/ui": { PageHeader: ({ title, description }) => createElement("header", null, title, description), Badge: "span", SurfaceCard: ({ children }) => createElement("section", null, children) },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({}) },
       "@/lib/api-server": {
@@ -54,6 +54,7 @@ for (const [route, client, moduleName] of [
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
     const copy = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     assert.match(copy, /Friday show announcement/);
+    assert.doesNotMatch(copy, /waiting on you|approve what should go ahead/i);
     assert.doesNotMatch(copy, /\b(member|owner)\b/i);
     assert.match(copy, /Bandmate.*view-only access/);
     assert.match(copy, /Only an Admin can approve social posts/);

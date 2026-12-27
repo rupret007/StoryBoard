@@ -34,7 +34,7 @@ export default async function ApprovalsPage({ searchParams }: {
       <ApprovalGmailBanner access={access} queue={queue} />
       <PageHeader
         title="Approvals"
-        description="Review requests, approve what should go ahead, and check the results."
+        description={access?.role === "viewer" ? "" : "Review requests, approve what should go ahead, and check the results."}
       />
       {access?.role === "viewer" ? <ViewerAccessNote /> : null}
       <p className="text-sm"><Link href="/approvals/quick" className="underline">Quick approvals (phone view)</Link></p>

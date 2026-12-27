@@ -19,7 +19,7 @@ export default async function QuickApprovalsPage() {
   return (
     <div className="space-y-6">
       <ApprovalGmailBanner access={access} queue={queue} />
-      <PageHeader title="Quick approvals" description="What is waiting on you, sized for a phone." />
+      <PageHeader title="Quick approvals" description={access?.role === "viewer" ? "" : "What is waiting on you, sized for a phone."} />
       {access?.role === "viewer" ? <ViewerAccessNote /> : null}
       <QuickQueue
         key={access?.artistId} artistId={access?.artistId ?? null} queue={queue} loadError={loadError}
