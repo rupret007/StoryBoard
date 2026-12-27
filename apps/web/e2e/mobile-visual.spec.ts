@@ -598,3 +598,101 @@ test("a venue yes fits a phone through conflict review and confirmation", async 
   }
   await expect(page.getByRole("heading", { name: "Instagram draft" })).toHaveCount(4);
 });
+
+test("a manager can check pitch history, pause, resume and see an opt-out on a phone", async ({ page }) => {
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Silver Lake Trio" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  const selected = await page.request.post(`${api}/auth/session/artist`, { headers, data: { artistId } });
+  expect(selected.ok(), await selected.text()).toBe(true);
+
+  // Start with a tracked pitch and its waiting draft. No mailbox or worker runs in browser tests.
+  const requireFixture = createRequire(__filename);
+  const { requireTestDatabaseUrl } = requireFixture("../../../scripts/test-database.mjs");
+  const { Client } = requireFixture("pg");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  const to = "booking@riverside.example.test";
+  const sentAt = "2027-02-02T00:30:00Z";
+  const dueAt = "2027-02-08T12:00:00Z";
+  const pitch = {
+    drafts: [{ message: { to, subject: "Spring dates", body: "Could we open a show at Riverside Hall this spring?" } }],
+    campaign: { campaignId: artistId, deliveryMode: "send_on_execution", recipients: [{ recipientId: artistId, followUpDueAt: dueAt }] },
+    executionResult: { gmailMode: "real", sent: [{ recipientId: artistId, messageId: "pitch", status: "sent" }] }
+  };
+  const draft = {
+    drafts: [{ message: { to, subject: "Re: Spring dates", body: "Do you still have a spring opening?" } }],
+    followUp: { campaignId: artistId, step: 1, deliveryMode: "draft_only", scheduledPitchSentAt: sentAt, recipients: [{ recipientId: artistId }] }
+  };
+  await db.connect();
+  try {
+    await db.query(`INSERT INTO "BookingAgentSettings" (id, "artistId", "timeZone", "updatedAt")
+      VALUES ($1, $1, 'America/Los_Angeles', NOW()) ON CONFLICT ("artistId") DO UPDATE SET "timeZone" = EXCLUDED."timeZone"`, [artistId]);
+    await db.query(`INSERT INTO "Contact" (id, "artistId", "fullName", email, "updatedAt")
+      VALUES ($1, $1, 'Morgan Davis', $2, NOW())`, [artistId, to]);
+    await db.query(`INSERT INTO "BookingProspect" (id, "artistId", kind, name, city, "contactId", "updatedAt")
+      VALUES ($1, $1, 'venue', 'Riverside Hall', 'Los Angeles', $1, NOW())`, [artistId]);
+    await db.query(`INSERT INTO "ApprovalRequest" (id, "artistId", title, status, "actionType", "proposedBy", "sourceKey", payload, "updatedAt")
+      VALUES ($1, $1, 'Spring dates', 'executed', 'outbound_email_send_batch', NULL, NULL, $2, NOW()),
+      ($1 || '-draft', $1, 'Follow-up to Riverside Hall', 'pending', 'outbound_email_batch', 'campaign follow-up scheduler',
+       'campaign_follow_up_schedule:' || $1 || ':1', $3, NOW())`, [artistId, pitch, draft]);
+    await db.query(`INSERT INTO "BookingCampaign" (id, "artistId", name, status, "subjectTemplate", "bodyTemplate", "approvalRequestId", "deliveryMode", "updatedAt")
+      VALUES ($1, $1, 'Spring club dates', 'active', 'Spring dates', 'Any spring openings?', $1, 'send_on_execution', NOW())`, [artistId]);
+    await db.query(`INSERT INTO "BookingCampaignRecipient" (id, "campaignId", "prospectId", "contactId", status, "followUpDueAt", "updatedAt")
+      VALUES ($1, $1, $1, $1, 'sent', $2, NOW())`, [artistId, dueAt]);
+    await db.query(`INSERT INTO "BookingCampaignDelivery" (id, "artistId", "approvalId", "recipientId", status, "providerMessageId", "providerThreadId", "sentAt", "createdAt", "updatedAt")
+      VALUES ($1, $1, $1, $1, 'sent', 'pitch', 'spring', $2, $2, NOW()),
+      ($1 || '-draft', $1, $1 || '-draft', $1, 'pending', NULL, NULL, NULL, '2027-02-09 00:30:00', NOW())`, [artistId, sentAt]);
+  } finally {
+    await db.end();
+  }
+
+  await page.goto("/booking-campaigns");
+  const row = page.getByRole("article", { name: "Riverside Hall", exact: true });
+  const history = row.locator("summary", { hasText: "Follow-up history" });
+  const date = row.getByLabel("Follow-up date for Riverside Hall");
+  const pause = row.getByRole("button", { name: "Pause follow-ups for Riverside Hall" });
+  async function capture(name: string) {
+    await page.getByRole("heading", { name: "Saved campaigns" }).evaluate(node => node.scrollIntoView());
+    await expectNoHorizontalOverflow(page, name);
+    const tabsTop = await page.getByTestId("band-tab-bar").evaluate(node => node.getBoundingClientRect().top);
+    expect(await row.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabsTop);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    for (const control of await row.locator("input, summary, button").all()) await expectMinTapTarget(control, name);
+    await page.screenshot({ path: path.join(artifactDir, name + ".png"), scale: "css", animations: "disabled", caret: "hide" });
+  }
+  await expect(date).toHaveValue("2027-02-08");
+  await history.click();
+  const waiting = row.getByText("Draft 1 prepared Feb 8, 2027 · Waiting for review");
+  await expect(waiting).toBeVisible();
+  await capture("07-follow-up-history");
+  await pause.click();
+  const paused = row.getByText("Follow-ups paused. Choose a date to resume.");
+  await expect(paused).toBeVisible();
+  await page.reload();
+  await expect(paused).toBeVisible();
+  await expect(pause).toHaveCount(0);
+  await capture("07-follow-up-paused");
+  const resume = row.getByLabel("Resume on a date for Riverside Hall");
+  await resume.fill("2027-02-12");
+  await resume.blur();
+  await expect(date).toHaveValue("2027-02-12");
+  await history.click();
+  await expect(waiting).toBeVisible();
+  const optOut = await page.request.post(`${api}/booking-agent/opt-outs`, { headers, data: { kind: "email", value: to } });
+  expect(optOut.ok(), await optOut.text()).toBe(true);
+  await page.reload();
+  await expect(row.getByText("Follow-ups stopped. This contact opted out.")).toBeVisible();
+  await expect(row.locator("input")).toHaveCount(0);
+  await expect(pause).toHaveCount(0);
+  await history.click();
+  await expect(row.getByText("Draft 1 prepared Feb 8, 2027 · Cancelled")).toBeVisible();
+  await capture("07-follow-up-opt-out");
+});
