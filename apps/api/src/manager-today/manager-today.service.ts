@@ -306,7 +306,7 @@ export class ManagerTodayService {
         detail: lastNotes > 0
           ? `${plural(lastNotes, "is a last note", "are last notes")}. Preparing puts them in Approvals; nothing sends.`
           : "No reply after the pitch. Preparing puts them in Approvals; nothing sends.",
-        href: "/booking-campaigns#follow-ups-heading",
+        href: "/booking?tab=campaigns#follow-ups-heading",
         ...(dueFollowUps[0]?.followUpDueAt ? { dueOn: dueFollowUps[0].followUpDueAt.slice(0, 10) } : {}),
         count: dueFollowUps.length,
         urgency: Math.min(dueFollowUps.length, 9),

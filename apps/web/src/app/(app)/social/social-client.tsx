@@ -174,6 +174,11 @@ export function SocialClient({
   const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[]>([]);
   const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
 
+  // Get started links here. The form can arrive after the browser tries to follow the fragment.
+  useEffect(() => {
+    if (window.location.hash === "#social-composer") document.getElementById("social-composer")?.scrollIntoView({ block: "start" });
+  }, []);
+
   // This week's plan feeds the composer. Picking an item only fills the note.
   useEffect(() => {
     if (!artistId || !canManage) return;
@@ -396,7 +401,7 @@ export function SocialClient({
         </p>
       </SurfaceCard>
 
-      <SurfaceCard data-testid="social-composer">
+      <SurfaceCard id="social-composer" className="scroll-mt-20" data-testid="social-composer">
         <div className="flex items-center gap-2">
           <Megaphone className="h-4 w-4 text-[var(--accent)]" />
           <h3 className="text-base font-semibold">Drop media and a note</h3>
@@ -749,6 +754,22 @@ export function SocialClient({
           {error}
         </p>
       ) : null}
+
+      <SurfaceCard>
+        <h3 className="text-base font-semibold">Approved posts</h3>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Get captions and image names for {workspace.artist.name}, one row per platform.
+          Approval dates use the band’s time zone. No social account needed.
+        </p>
+        <form action={`${publicApiBaseUrl()}/social/export.csv`} method="get" className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <input type="hidden" name="artistId" value={artistId} />
+          <label className="min-w-0 text-sm">
+            <span className="text-[var(--text-secondary)]">Approval month</span>
+            <input className="sb-input mt-1 min-w-0" type="month" name="month" required placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" />
+          </label>
+          <button type="submit" className="sb-btn-secondary">Download CSV</button>
+        </form>
+      </SurfaceCard>
 
       <SurfaceCard>
         <h3 className="text-base font-semibold">Recent sends</h3>

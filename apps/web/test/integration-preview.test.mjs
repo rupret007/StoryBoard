@@ -119,11 +119,12 @@ test("the gmail strip and banner disable connect when oauth is not configured", 
   assert.match(text(stripTree), /Preview/);
   assert.match(text(stripTree), /Credentials are not configured on this server yet/);
 
+  // An email screen: other screens do not show Gmail setup.
   let banner;
   let bannerEffect;
   const bannerModule = loadWebModule("../src/components/connect-gmail-banner.tsx", {
     imports: {
-      "next/navigation": { usePathname: () => "/dashboard" },
+      "next/navigation": { usePathname: () => "/booking" },
       react: { useState: (initial) => banner.useState(initial), useEffect: (effect) => { bannerEffect = effect; } },
       "@/lib/api": {
         apiBaseUrl: () => "https://api.example.test",

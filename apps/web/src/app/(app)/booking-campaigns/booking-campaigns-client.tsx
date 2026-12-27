@@ -259,6 +259,15 @@ export function BookingCampaignsClient({
     }
   }
 
+  // A full navigation can reach the page shell before the campaign sections stream in.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id !== "new-campaign" && id !== "first-pitch-template" && id !== "follow-ups-heading") return;
+    // Get started asks for missing booking facts before the first pitch.
+    const facts = firstRunPitch && id === "new-campaign" ? document.getElementById("pitch-booking-facts") : null;
+    (facts ?? document.getElementById(id))?.scrollIntoView({ block: "start" });
+  }, [firstRunPitch]);
+
   const alerts = <>
       <p role="status" className="sr-only">{announcement}</p>
       {loadError ? <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{loadError}<button type="button" className="sb-btn-secondary ml-2" onClick={() => router.refresh()}>Retry loading</button></p> : null}
@@ -300,7 +309,7 @@ export function BookingCampaignsClient({
       {!firstRunPitch && campaignsLoaded && initialCampaigns.length > 0 && (
         <div className="space-y-5">
           <h2 className="text-2xl font-semibold tracking-tight">Saved campaigns</h2>
-          <BookingRecordFocus prefix="campaign-recipient-" />
+          <BookingRecordFocus prefix="campaign-" />
           {initialCampaigns.map((campaign) => (
             <CampaignCard
               key={campaign.id}

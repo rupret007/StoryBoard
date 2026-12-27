@@ -112,9 +112,9 @@ export default async function DashboardPage() {
   const whatsWorkingLoadError = !whatsWorking;
   const pitches = home?.pitches ?? null;
   const pitchesLoadError = !pitches;
-  const setupStatus = access?.isOwner && home?.setupStatus?.artistId === access.artistId
+  const setupStatus = access?.canManage && home?.setupStatus?.artistId === access.artistId
     ? { ...home.setupStatus, operatorId: access.operatorId, role: access.role } : null;
-  const setupCard = setupStatus?.role === "owner" ? <GetStartedCard status={setupStatus} /> : null;
+  const setupCard = setupStatus ? <GetStartedCard status={setupStatus} /> : null;
   const now = new Date();
 
   const hub = access ? (
@@ -177,8 +177,8 @@ export default async function DashboardPage() {
             snapshot={denied ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
             permissionDenied={denied}
           >
-            {hub}
             {setupCard}
+            {hub}
             <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
             {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
             <ComingUpCard week={bandWeek} />
@@ -195,8 +195,8 @@ export default async function DashboardPage() {
           </BandmateHome>
         ) : (
           <>
-            {hub}
             {setupCard}
+            {hub}
             <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
             {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
             <ComingUpCard week={bandWeek} />
@@ -241,8 +241,8 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
-      {hub}
       {setupCard}
+      {hub}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
       <ComingUpCard week={bandWeek} />

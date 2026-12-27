@@ -27,6 +27,8 @@ async function repeatHarborNight(page: Page) {
   const add = page.locator("#ops-add-event");
   await add.getByLabel("Title").fill(shows[1]!.title);
   await add.getByLabel("Starts").fill(shows[1]!.starts);
+  // The fixture below records the show at 20:00 UTC.
+  await add.getByLabel("Show timezone").selectOption("UTC");
   const saved = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === "/events");
   await add.getByRole("button", { name: "Add event" }).click();
@@ -55,6 +57,7 @@ test("a repeated show says so, with Add another, where the phone lands", async (
   const notice = page.getByText("This show is already on the list.");
   const another = page.getByRole("button", { name: "Add another with this name and time" });
 
+  await expect(page.locator("#ops-add-event").getByLabel("Show timezone")).toHaveValue("America/Chicago");
   await repeatHarborNight(page);
   await expect.poll(() => readableNow(notice), "the notice is on screen without scrolling").toBe(true);
   expect(await readableNow(another), "Add another is on screen without scrolling").toBe(true);

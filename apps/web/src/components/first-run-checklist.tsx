@@ -1,9 +1,10 @@
 "use client";
 
 import {
-  applyFirstRunPressKitReview, getFirstRunCardStep, PITCH_DRAFT_SAFETY_COPY, type SetupStatus
+  applyFirstRunPressKitReview, asksWhatFirst, BOOKING_SETUP_HREF, firstRunChoices, PITCH_DRAFT_SAFETY_COPY, type SetupStatus
 } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
@@ -41,25 +42,54 @@ function useFirstRunFlag(scope: Scope, flag: "press-kit-reviewed" | "dismissed")
   return [marked, mark] as const;
 }
 
+function ChoiceLinks({ status, details }: { status: SetupStatus; details: boolean }) {
+  return (
+    <ul className="mt-3 space-y-2">
+      {firstRunChoices(status).map((choice) => (
+        <li key={choice.id}>
+          <Link href={choice.href} className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-[var(--control-border)] bg-[var(--surface-1)] px-3 py-2 hover:bg-[var(--surface-2)]">
+            <span className="min-w-0">
+              <span className="block font-semibold">{choice.title}</span>
+              {details ? <span className="mt-1 block text-sm text-[var(--text-secondary)]">{choice.detail}</span> : null}
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const QUESTION = "What do you want to do first?";
+
+/** Home's question for a band that has not started a show, a pitch or a post. */
 export function GetStartedCard({ status }: { status: FirstRunStatus }) {
-  const [reviewed] = useFirstRunFlag(status, "press-kit-reviewed");
   const [dismissed, dismiss] = useFirstRunFlag(status, "dismissed");
   const [storageError, setStorageError] = useState(false);
-  const checklist = applyFirstRunPressKitReview(status, reviewed === true);
-  const next = getFirstRunCardStep(checklist, status.role);
-  if (!next || dismissed !== false) return null;
+  if (dismissed !== false || !asksWhatFirst(status, status.role)) return null;
 
   return (
-    <SurfaceCard className="border-[var(--accent)]/50 bg-[var(--accent-muted)]">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="text-lg font-semibold">Get started</h2>
-        <button className="inline-flex min-h-11 items-center text-sm underline" type="button" onClick={() => setStorageError(!dismiss())}>Dismiss</button>
+    <SurfaceCard padding="sm" className="border-[var(--accent)]/50 bg-[var(--accent-muted)]">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{QUESTION}</h2>
+        <button className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm underline" type="button" onClick={() => setStorageError(!dismiss())}>Dismiss</button>
       </div>
-      <p className="mt-1 text-sm">{checklist.completed} of {checklist.total} steps complete</p>
-      <p className="mt-2 text-sm text-[var(--text-secondary)]">{next.detail}</p>
-      {next.id === "first_campaign" ? <p className="mt-1 text-sm">{PITCH_DRAFT_SAFETY_COPY}</p> : null}
-      <Link href={next.href} className="sb-btn-primary mt-3 min-h-11">{next.title}</Link>
+      <ChoiceLinks status={status} details={false} />
       {storageError ? <p role="status" className="mt-2 text-sm">This browser could not save your dismissal.</p> : null}
+    </SurfaceCard>
+  );
+}
+
+export function SetupChoices({ status }: { status: FirstRunStatus }) {
+  const canStart = status.role === "owner" || status.role === "member";
+  return (
+    <SurfaceCard>
+      <h2 className="text-lg font-semibold">{QUESTION}</h2>
+      {canStart ? <>
+        <ChoiceLinks status={status} details />
+        <p className="mt-3 text-sm text-[var(--text-secondary)]">Nothing is posted or sent until you approve it.</p>
+        {status.role === "owner" ? <Link href={BOOKING_SETUP_HREF} className="mt-1 inline-flex min-h-11 items-center text-sm underline">See the booking checklist</Link> : null}
+      </> : <p className="mt-2 text-sm text-[var(--text-secondary)]">You have read-only access. Ask a band owner to change your role if you want to do this work.</p>}
     </SurfaceCard>
   );
 }
@@ -109,7 +139,7 @@ export function PressKitReview({ scope }: { scope: Scope }) {
       {!reviewed && (
         <button type="button" className="sb-btn-primary mr-3" onClick={() => setStorageError(!markReviewed())}>Mark press kit reviewed</button>
       )}
-      <Link className="sb-btn-secondary" href="/setup">Get started checklist</Link>
+      <Link className="sb-btn-secondary" href={BOOKING_SETUP_HREF}>Get started checklist</Link>
       {reviewed ? <p role="status">Press kit reviewed.</p> : null}
       {storageError ? <p role="status">This browser could not remember your review.</p> : null}
     </div>

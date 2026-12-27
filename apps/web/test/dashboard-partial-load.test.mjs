@@ -69,8 +69,8 @@ test("a failed command-center fetch does not claim a quiet or empty workspace", 
   assert.match(dashboard, /a missing briefing is not a quiet week/);
   assert.match(dashboard, /a missing list is not a clear desk/);
   // The new-band prompt comes only from a successful setup-status read, never from missing counts.
-  assert.match(dashboard, /access\?\.isOwner && home\?\.setupStatus/);
-  assert.match(dashboard, /const setupCard = setupStatus\?\.role === "owner" \? <GetStartedCard/);
+  assert.match(dashboard, /access\?\.canManage && home\?\.setupStatus/);
+  assert.match(dashboard, /const setupCard = setupStatus \? <GetStartedCard/);
   assert.doesNotMatch(dashboard, /stats\?\.venues === 0/);
   const briefingError = dashboard.indexOf("a missing briefing is not a quiet week");
   const quietWeek = dashboard.indexOf("data looks quiet");

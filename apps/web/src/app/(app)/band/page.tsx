@@ -1,3 +1,4 @@
+import { BOOKING_SETUP_HREF } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { BookingProfileForm } from "@/components/booking-profile-form";
@@ -42,7 +43,7 @@ export default async function BandPage({ searchParams }: {
           ) : null}
           <BookingProfileForm key={access.artistId} artistId={editorArtistId} initialProfile={profile} />
           <BandRulesCard key={`rules-${access.artistId}`} artistId={access.artistId} canManage={access.canManage} isOwner={access.isOwner} initial={bandRules} />
-          {firstRun && access.isOwner ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
+          {firstRun && access.isOwner ? <Link href={BOOKING_SETUP_HREF} className="sb-btn-secondary">Back to Get started</Link> : null}
           <BandMembers
             key={`members-${access.artistId}`}
             artistId={editorArtistId}
