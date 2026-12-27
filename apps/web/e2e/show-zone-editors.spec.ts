@@ -126,7 +126,117 @@ test("a time corrected while the first save is still on its way stays", async ({
   // The card's own date line shows that the reload with the first save has arrived.
   await expect(page.locator("article").filter({ hasText: "Late Fair" }).getByText(/8:00\sPM/)).toBeVisible();
   await expect(start).toHaveValue("2042-05-09T20:30");
+  expect(await saveShow(page, "Save show details")).toMatchObject({ startsAt: "2042-05-10T01:30:00.000Z" });
 });
+
+for (const button of ["Save show details", "Save event details"]) {
+  test(`an outdated page shows the bandmate's changes after ${button}`, async ({ page, browser }) => {
+    await openShows(page, "Two phones", "America/Chicago");
+    await page.locator("#ops-add-event").getByLabel("Title").fill("River Night");
+    await saveShow(page, "Add event");
+    await page.getByText("Manage readiness details").click();
+
+    const other = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
+    try {
+      const stale = await other.newPage();
+      await stale.goto(`${web}/operations?tab=events`);
+      const zone = stale.getByLabel("Timezone for River Night", { exact: true });
+      const loadIn = stale.getByLabel("Load-in for River Night");
+      await expect(zone).toHaveValue("America/Chicago");
+      await stale.getByText("Manage readiness details").click();
+      if (button === "Save show details") await zone.selectOption("America/New_York");
+      else await loadIn.fill("2042-05-09T15:00");
+
+      await page.getByLabel("Event timezone for River Night").selectOption("America/Denver");
+      if (button === "Save event details") await page.getByLabel("Event start for River Night").fill("2042-05-09T20:00");
+      await page.getByLabel("Load-in for River Night").fill("2042-05-09T16:30");
+      await page.getByLabel("Production notes for River Night").fill("Use the side door");
+      await saveShow(page, "Save event details");
+
+      // Hold the refresh so the loading state is observable even on a fast server.
+      let resume = () => {};
+      const refreshing = new Promise<void>((resolve) => { resume = resolve; });
+      await stale.route((url) => url.pathname === "/operations", async (route) => {
+        await refreshing;
+        await route.continue();
+      });
+      const patch = stale.waitForResponse((response) =>
+        response.request().method() === "PATCH" && /^\/events\/[^/]+$/.test(new URL(response.url()).pathname));
+      await stale.getByRole("button", { name: button }).click();
+      expect((await patch).status()).toBe(409);
+      const notice = stale.getByRole("alert").filter({ hasText: /bandmate changed this show/i });
+      try {
+        await expect(notice).toContainText("Loading the latest details…");
+      } finally {
+        resume();
+      }
+      await expect(notice).toContainText(/America\/Denver.*4:30\sPM/);
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expect(notice).toBeFocused();
+      await expect(notice).toHaveCSS("outline-style", "solid");
+      await expect(zone).toHaveValue("America/Denver");
+      await expect(stale.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
+      if (button === "Save event details") await expect(stale.getByLabel("Starts for River Night")).toHaveValue("2042-05-09T20:00");
+      await expect(loadIn).toHaveValue("2042-05-09T16:30");
+      await expect(stale.getByLabel("Production notes for River Night")).toHaveValue("Use the side door");
+
+      await saveShow(stale, button);
+      await page.reload();
+      await page.getByText("Manage readiness details").click();
+      await expect(page.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
+      await expect(page.getByLabel("Load-in for River Night")).toHaveValue("2042-05-09T16:30");
+      await expect(page.getByLabel("Production notes for River Night")).toHaveValue("Use the side door");
+    } finally {
+      await other.close();
+    }
+  });
+
+  test(`adding another show cannot make an old draft current before ${button}`, async ({ page, browser }) => {
+    await openShows(page, "Draft refresh", "America/Chicago");
+    await page.locator("#ops-add-event").getByLabel("Title").fill("Lake Night");
+    await saveShow(page, "Add event");
+    await page.getByText("Manage readiness details").click();
+
+    const other = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
+    try {
+      const stale = await other.newPage();
+      await stale.goto(`${web}/operations?tab=events`);
+      const card = stale.locator("article").filter({ hasText: "Lake Night" });
+      await card.getByText("Manage readiness details").click();
+      const zone = card.getByLabel("Timezone for Lake Night", { exact: true });
+      const loadIn = card.getByLabel("Load-in for Lake Night");
+      if (button === "Save show details") await zone.selectOption("America/New_York");
+      else await loadIn.fill("2042-05-09T14:00");
+
+      await page.getByLabel("Event timezone for Lake Night").selectOption("America/Denver");
+      await page.getByLabel("Load-in for Lake Night").fill("2042-05-09T15:30");
+      await page.getByLabel("Production notes for Lake Night").fill("Bring stands");
+      await saveShow(page, "Save event details");
+
+      // The workspace refresh updates the show list, but the typed edit is still based on the old show.
+      await stale.locator("#ops-add-event").getByLabel("Title").fill("City Night");
+      await saveShow(stale, "Add event");
+      await expect(stale.getByLabel("Starts for City Night")).toBeVisible();
+      if (button === "Save show details") await expect(zone).toHaveValue("America/New_York");
+      else await expect(loadIn).toHaveValue("2042-05-09T14:00");
+      const patch = stale.waitForResponse((response) => response.request().method() === "PATCH" && new URL(response.url()).pathname.startsWith("/events/"));
+      await card.getByRole("button", { name: button }).click();
+      expect((await patch).status()).toBe(409);
+      const notice = card.getByRole("alert").filter({ hasText: /bandmate changed this show/i });
+      await expect(notice).toContainText(/America\/Denver.*3:30\sPM/);
+      await expect(notice).toBeFocused();
+      await expect(zone).toHaveValue("America/Denver");
+      await expect(loadIn).toHaveValue("2042-05-09T15:30");
+      await expect(card.getByLabel("Production notes for Lake Night")).toHaveValue("Bring stands");
+      await page.reload();
+      await page.locator("article").filter({ hasText: "Lake Night" }).getByText("Manage readiness details").click();
+      await expect(page.getByLabel("Event timezone for Lake Night")).toHaveValue("America/Denver");
+      await expect(page.getByLabel("Load-in for Lake Night")).toHaveValue("2042-05-09T15:30");
+    } finally {
+      await other.close();
+    }
+  });
+}
 
 test("a saved show offers a retry during a stalled refresh without saving twice", async ({ page }) => {
   await openShows(page, "Stalled Refresh");

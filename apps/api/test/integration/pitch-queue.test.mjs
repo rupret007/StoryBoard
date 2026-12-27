@@ -212,3 +212,29 @@ test("an older approved campaign cannot claim delivery without Gmail", async () 
     assert.equal(delivery.status, "pending");
   }
 });
+
+test("a pitch prepared by asking Duder, or a campaign follow-up, stays put without Gmail", async () => {
+  const artistId = await band();
+  const owner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  approvalOwners.push(owner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: owner.id, role: "owner" } });
+  const hall = await venue(artistId, "Example Lantern Hall", {});
+  const approvals = new ApprovalsService({ client }, { log: async () => {} }, {
+    resolveForArtist: async () => mockAdapters, artistHasGoogleConnection: async () => false
+  }, { enqueueApprovalNotify: async () => {} });
+  const command = { proposedInCommand: true, provider: "gmail", drafts: [{ venueId: hall.id, message }] };
+  const refused = error => error.getStatus?.() === 400 && /Gmail is not connected\. Nothing was drafted or sent/.test(error.message);
+
+  const waiting = await approval(artistId, "Draft outreach emails", 5, { payload: command });
+  await assert.rejects(afterReview(approvals, owner.id).approve(artistId, waiting.id, owner.email), refused);
+  // Approved before this check existed.
+  const older = await approval(artistId, "Older outreach", 5, { payload: command, status: "approved" });
+  await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, older.id, owner.email), refused);
+  const rows = await client.approvalRequest.findMany({ where: { id: { in: [waiting.id, older.id] } }, orderBy: { title: "asc" } });
+  assert.deepEqual(rows.map(row => [row.status, row.executionState, row.executionAttemptedAt, row.payload.executionResult]),
+    [["pending", "none", null, undefined], ["approved", "none", null, undefined]]);
+
+  const { isVenuePitch } = (await import("../../dist/approvals/gmail-provider-guard.js")).default;
+  assert.equal(isVenuePitch({ drafts: [], followUp: { campaignId: "c", step: 1 } }), true);
+  assert.equal(isVenuePitch({ drafts: [], networkIdentityKey: "k" }), false);
+});

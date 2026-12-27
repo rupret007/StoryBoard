@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { URL } from "node:url";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, globals } = {}) {
@@ -30,6 +31,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       ].map(([file, name]) => [`./${file}`, { [name]: "div" }])),
       react: {
         useState: (initial) => mounted.useState(initial),
+        useRef: (initial) => mounted.useRef(initial),
         useEffect: (run) => onEffect(run),
         useTransition: () => [false, (run) => run()]
       }
@@ -292,6 +294,16 @@ for (const [editor] of editors) {
     assert.deepEqual(Object.fromEntries(Object.keys(plannedInLondon).map((name) => [name, saved[name]])), plannedInLondon);
   });
 }
+
+test("a workspace refresh updates untouched details before the next show save", async () => {
+  const form = addEventForm({ events: [planned] });
+  const show = form.showEditor("EventDetailsEditor");
+  show.reload({ productionNotes: "Side entrance", guaranteeMinor: 25000, address: "8 Dock St" });
+  show.fill("Load-in for", "2027-09-11T15:30");
+  await show.submit();
+  const { productionNotes, guaranteeMinor, address } = form.requests[0].init.json;
+  assert.deepEqual([productionNotes, guaranteeMinor, address], ["Side entrance", 25000, "8 Dock St"]);
+});
 
 test("the card leaves the other times out of a save that does not move the zone", async () => {
   const form = await bandEventForm("new-band", null, null, { events: [planned] });

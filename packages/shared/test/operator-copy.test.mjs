@@ -86,7 +86,8 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
   assert.doesNotMatch(opsPage, /Travis still books|Travis books/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /NO_AUTO_PITCH_COPY/);
+  // The note comes from the booking's next step, after the record. The component must not lead with it.
+  assert.doesNotMatch(showControl, /NO_AUTO_PITCH_COPY/);
   assert.doesNotMatch(showControl, /Travis books/);
   assert.match(showControl, /Add an event/);
 

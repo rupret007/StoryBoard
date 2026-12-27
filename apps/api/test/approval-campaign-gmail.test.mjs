@@ -23,7 +23,7 @@ for (const action of ["outbound_email_batch", "outbound_email_send_batch"]) {
   test(`${action} refuses a disconnected campaign with BOOKING_GMAIL_REQUIRE_REAL unset`, () => {
     // Without a grant, the adapter is either a mock or a shared deployment mailbox.
     for (const mode of ["mock", "real"]) {
-      const readiness = { mode, source: classifyGmailSource(false, mode), campaign: true };
+      const readiness = { mode, source: classifyGmailSource(false, mode), pitch: true };
       assert.throws(() => assertGmailProviderReady(action, readiness, gmailRealRequired({})), error => {
         const text = operatorActionErrorMessage({ status: 400, message: error.message }, "Could not confirm delivery.");
         assert.match(text, /Gmail is not connected.*Nothing was drafted or sent/i);

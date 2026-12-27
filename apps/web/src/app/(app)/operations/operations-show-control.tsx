@@ -4,7 +4,6 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import {
   catalogSourceLabel,
   formatRecordedShowTime,
-  NO_AUTO_PITCH_COPY,
   projectOpsShowControl,
   showControlActionContextLabel,
   type OpsShowControl,
@@ -115,9 +114,6 @@ export function OperationsShowControl({
         <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
           One clear next move
         </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)]">
-          {NO_AUTO_PITCH_COPY}.
-        </p>
       </header>
 
       <div
@@ -135,7 +131,7 @@ export function OperationsShowControl({
             </h3>
             <p
               id="ops-show-control-next-description"
-              className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
+              className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
               data-testid="ops-show-control-next"
             >
               {lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
