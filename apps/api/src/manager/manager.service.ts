@@ -3,7 +3,7 @@ import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { assertDistinctAccountLinks, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
+import { assertDistinctAccountLinks, requireAccountLinkOwner, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
 import OpenAI from "openai";
 import type { ResponseFunctionToolCall, ResponseInputItem } from "openai/resources/responses/responses";
 import { z } from "zod";
@@ -1156,27 +1156,38 @@ export class ManagerService {
     return row;
   }
 
-  /** Setup completions still running for a band, keyed by artist id. */
-  private readonly intakeRuns = new Map<string, { key: string; run: Promise<unknown> }>();
+  private readonly intakeRuns = new Map<string, {
+    pending: Map<string, Promise<unknown>>;
+    tail: Promise<unknown>;
+  }>();
 
-  completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
-    // Two members, or one member twice, can press "Get started" at the same moment.
-    // The same setup sent again while the first save is still running is that one tap
-    // arriving twice: answer with the first save instead of saving a second copy.
-    // A different setup waits for the running one, so it never races it row by row,
-    // and a failed save never blocks the next one.
+  async completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
+    // Authorize every caller, even when another operator is already saving this lineup.
+    // The queued save still validates the links against the roster at write time.
+    if (input.members.some((member) => member.linkedOperatorId !== undefined)) {
+      await requireAccountLinkOwner(this.prisma.client, artistId, actorOperatorId);
+    }
+
     const key = JSON.stringify(input);
-    const pending = this.intakeRuns.get(artistId);
-    if (pending?.key === key) return pending.run;
-    const previous = pending?.run ?? Promise.resolve();
-    const run = previous.then(
-      () => this.runIntake(artistId, input, actorLabel, actorOperatorId),
-      () => this.runIntake(artistId, input, actorLabel, actorOperatorId)
-    );
-    const entry = { key, run };
-    this.intakeRuns.set(artistId, entry);
-    run.finally(() => { if (this.intakeRuns.get(artistId) === entry) this.intakeRuns.delete(artistId); }).catch(() => undefined);
-    return run;
+    let queue = this.intakeRuns.get(artistId);
+    if (!queue) {
+      queue = { pending: new Map(), tail: Promise.resolve() };
+      this.intakeRuns.set(artistId, queue);
+    }
+    // A repeat can match any outstanding save, even after a different one queued.
+    const pending = queue.pending.get(key);
+    if (pending) return pending;
+
+    const save = () => this.runIntake(artistId, input, actorLabel, actorOperatorId);
+    const run = queue.tail.then(save, save);
+    queue.tail = run;
+    queue.pending.set(key, run);
+    try {
+      return await run;
+    } finally {
+      queue.pending.delete(key);
+      if (!queue.pending.size) this.intakeRuns.delete(artistId);
+    }
   }
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
