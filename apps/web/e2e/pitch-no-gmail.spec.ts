@@ -135,6 +135,7 @@ test("selected pitches and Quick approvals keep the Gmail refusal on screen", as
     const refusal = page.getByText(refusalText);
     await expect(refusal).toBeVisible();
     await expect(refusal).toBeInViewport({ ratio: 1 });
+    expect((await refusal.boundingBox())!.y).toBeGreaterThanOrEqual(64);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-no-gmail-selected.png", scale: "css" });
 
     await page.goto("/approvals/quick");
@@ -145,6 +146,7 @@ test("selected pitches and Quick approvals keep the Gmail refusal on screen", as
     const quickRefusal = row.getByText(refusalText);
     await expect(quickRefusal).toBeVisible();
     await expect(quickRefusal).toBeInViewport({ ratio: 1 });
+    expect((await quickRefusal.boundingBox())!.y).toBeGreaterThanOrEqual(64);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-no-gmail-quick-approve.png", scale: "css" });
 
     const pending = await db.query('SELECT count(*)::int AS n FROM "ApprovalRequest" WHERE id = ANY($1) AND status = $2',
