@@ -89,7 +89,10 @@ function calendarHarness({
   const resolve = resolver.resolveForArtist.bind(resolver);
   resolver.resolveForArtist = async (artistId) => {
     const registry = await resolve(artistId);
-    const source = googleConnected ? "band" : registry.calendar.mode === "real" ? "shared" : "mock";
+    const token = registry.calendar.refreshToken;
+    const expected = googleConnected ? (calendarScope ? "band-fixture" : undefined) : (shared ? "shared-fixture" : undefined);
+    assert.equal(token, expected, "Calendar must use only the credential allowed by the grant");
+    const source = token === "band-fixture" ? "band" : token === "shared-fixture" ? "shared" : "mock";
     if (connectAfterLookup) googleConnected = true;
     return {
       ...registry,
@@ -158,6 +161,7 @@ for (const shared of [false, true]) {
 
 for (const [scenario, options] of [
   ["a band grant without Calendar permission", { googleConnected: true, calendarScope: false }],
+  ["a band grant without Calendar permission even with a shared token", { googleConnected: true, calendarScope: false, shared: true }],
   ["a shared calendar without a band grant", { googleConnected: false, shared: true }],
   ["a shared calendar resolved just before the band connects", { googleConnected: false, shared: true, connectAfterLookup: true }]
 ]) {
