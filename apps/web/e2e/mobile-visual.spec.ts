@@ -515,3 +515,56 @@ test("email checks explain blocked, warning and clean drafts on a phone", async 
     }
   }
 });
+
+test("Duder links skipped venues to Contacts and only offers review for a real draft", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "River Crossing" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  async function post(url: string, data: Record<string, string>) {
+    const response = await page.request.post(api + url, { headers: { origin: web, "x-artist-id": artistId }, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  await post("/auth/session/artist", { artistId });
+  const blue = await post("/venues", { name: "The Blue Room", city: "Tulsa" });
+  const hall = await post("/venues", { name: "River Hall", city: "Tulsa" });
+  await post("/contacts", { venueId: blue.id, fullName: "Casey Lewis" });
+  await mkdir(artifactDir, { recursive: true });
+
+  for (const state of ["missing", "mixed"]) {
+    if (state === "mixed") {
+      await post("/contacts", { venueId: hall.id, fullName: "Morgan Reed", email: "morgan@river-hall.test" });
+    }
+    await page.goto("/contacts");
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByTestId("command-palette-trigger").filter({ visible: true }).click();
+    await page.getByRole("combobox", { name: "Jump to" }).fill("Draft venue outreach emails");
+    await page.getByTestId("ask-duder-fallback").click();
+    const drawer = page.getByRole("dialog", { name: "Ask Duder" });
+    await drawer.getByRole("button", { name: "Send to the manager" }).click();
+    await drawer.getByRole("button", { name: "Prepare venue follow-up drafts" }).click();
+    await expect(drawer).toContainText(state === "mixed" ? "1 draft is waiting" : "No drafts were prepared");
+    const contact = drawer.getByRole("link", { name: "Add a contact for The Blue Room" });
+    await expect(contact).toHaveAttribute("href", `/contacts?venue=${blue.id}`);
+    await expectMinTapTarget(contact, "Add a contact");
+    const review = drawer.getByRole("link", { name: "Review the draft in Approvals" });
+    const other = drawer.getByRole("link", { name: "Add a contact for River Hall" });
+    if (state === "mixed") {
+      await expect(review).toBeVisible();
+      await expect(other).toHaveCount(0);
+    } else {
+      await expect(review).toHaveCount(0);
+      await expect(other).toHaveAttribute("href", `/contacts?venue=${hall.id}`);
+    }
+    await contact.evaluate(node => node.closest("article")!.scrollIntoView({ block: "center" }));
+    expect(await drawer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: path.join(artifactDir, `outreach-${state}-390x844.png`), scale: "css", animations: "disabled" });
+    await contact.click();
+    await expect(page.locator("#contact-venue")).toHaveValue(blue.id);
+  }
+});

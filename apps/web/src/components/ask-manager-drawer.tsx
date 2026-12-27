@@ -155,6 +155,12 @@ export function AskManagerDrawer({
           json: { intent: proposal.intent, ...(proposal.payload ? { payload: proposal.payload } : {}), dryRun: true }
         });
         const presented = presentCommandResult(executed);
+        if (proposal.intent === "draft_venue_outreach") {
+          setTurns((current) => current.map((turn) => turn.id === turnId
+            ? { ...turn, text: presented.answer, records: presented.records, proposals: [] }
+            : turn));
+          return;
+        }
         note = presented.answer;
       } else if (proposal.kind === "recommendation") {
         await api(`/manager/recommendations/${encodeURIComponent(proposal.recommendationId)}/accept`, { method: "POST", json: {} });
@@ -453,14 +459,14 @@ export function AskManagerDrawer({
               ) : null}
             </section>
             {turns.map((turn) => (
-              <article key={turn.id} className={`rounded-xl border p-3 ${turn.role === "user" ? "border-[var(--border)] bg-[var(--surface-0)]" : "border-[var(--accent)]/30 bg-[var(--accent-muted)]"}`}>
+              <article key={turn.id} className={`rounded-xl p-3 ${turn.role === "user" ? "border border-[var(--border)] bg-[var(--surface-0)]" : "bg-[var(--accent-muted)]"}`}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Duder"}</p>
                 <p className="mt-2 whitespace-pre-line break-words text-sm text-[var(--text-primary)]">{turn.text}</p>
                 {turn.records?.length ? (
                   <ul className="mt-3 space-y-1 text-sm">
                     {turn.records.map((record) => (
                       <li key={`${turn.id}-${record.id}`}>
-                        <a className="break-words text-[var(--accent)] underline" href={record.href}>{record.label}</a>
+                        <a className="flex min-h-11 items-center wrap-anywhere text-[var(--accent)] underline" href={record.href}>{record.label}</a>
                       </li>
                     ))}
                   </ul>
