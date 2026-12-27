@@ -93,6 +93,8 @@ for (const stage of ["outreach", "conversation"]) {
     assert.ok(title >= 0, "Expected the booking title");
     assert.ok(note < 0 || title < note, "Booking title must precede the first no-send note");
     assert.ok(booking.includes(shared.bookingStageNextAction(stage).nextAction), "Expected the stage's next step");
+    const firstNote = html.indexOf(shared.NO_AUTO_PITCH_COPY);
+    assert.ok(firstNote < 0 || html.indexOf("The Lantern Room") < firstNote, "Nothing on Shows may put the no-send note ahead of the booking");
     assert.doesNotMatch(html, /What(?:&#x27;|')s recorded|Why this action is first|Show, set, and booking records support the priority above/i);
   });
 }

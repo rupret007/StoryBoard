@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
-import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
+import { AFTER_SHOW_STALE_WRITE_MESSAGE, SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -481,7 +481,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // Repeat the date review on a fresh snapshot only after a proven abort.
-    const saved = await this.saveShowOnce(create, "The calendar changed while saving. Review the date and try again.");
+    const saved = await this.saveShowOnce(artistId, create);
     // The show is committed. A conflict in the step that follows can no longer add it a second time.
     if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
       await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
@@ -494,14 +494,24 @@ export class OperationsService {
   ) {
     await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, options);
   }
-  /** Runs one show write. Only a proven abort, which left nothing behind, replays it on a fresh snapshot. */
-  private async saveShowOnce<T>(write: (tx: Prisma.TransactionClient) => Promise<T>, conflictMessage: string): Promise<T> {
+  // Keep the same serializable date review as Booking, including shared musicians.
+  private async saveShowOnce<T>(artistId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.prisma.client.$transaction(write, { isolationLevel: "Serializable" });
+        return await this.prisma.client.$transaction(async (tx) => {
+          if (attempt === SHOW_SAVE_ATTEMPTS) {
+            // Predicate locks can span unrelated shows. After two proven aborts,
+            // queue behind event writers before taking this last snapshot. LOCK
+            // must precede any SELECT (even an advisory lock) for that to work.
+            await tx.$executeRaw`LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE`;
+          } else {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+          }
+          return write(tx);
+        }, { isolationLevel: "Serializable" });
       } catch (error) {
         if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException(conflictMessage);
+        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("Could not save the show. Try again.");
         await pauseBeforeReplay(attempt);
       }
     }
@@ -524,12 +534,17 @@ export class OperationsService {
       throw new BadRequestException("After-show facts use the dedicated after-show write. Event details cannot overwrite them.");
     }
     await this.validateEventRelations(artistId, input);
-    const { acknowledgeConflicts, ...fields } = input;
+    const { acknowledgeConflicts, expectedUpdatedAt, ...fields } = input;
     const patch = async (tx: Prisma.TransactionClient) => {
       const existing = await tx.bandEvent.findFirst({ where: { id, artistId } });
       if (!existing) throw new NotFoundException("Record not found");
+      // Recheck the page's version on every serializable retry, before any writes.
+      if (expectedUpdatedAt !== undefined && existing.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
+        throw new ConflictException(SHOW_STALE_WRITE_MESSAGE);
+      }
       validateEventTimeline(fields, existing);
       const data = cleanDates(fields);
+      if (expectedUpdatedAt !== undefined) data.updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
       if (input.setlistId !== undefined && input.setlistId !== existing.setlistId) data.liveSetlistItemId = null;
       const day = eventLocalDate({
         startsAt: eventDate(input.startsAt, existing.startsAt),
@@ -549,7 +564,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
-    const saved = await this.saveShowOnce(patch, "The show changed while it was being saved. Try again.");
+    const saved = await this.saveShowOnce(artistId, patch);
     // The save is committed. A conflict in the step that follows can no longer replay it.
     await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     return saved;

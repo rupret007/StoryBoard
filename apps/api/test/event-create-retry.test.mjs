@@ -16,6 +16,7 @@ const gig = {
 
 function setup(failures, blockSecond = false) {
   const commits = [];
+  const locks = [];
   let attempts = 0;
   const empty = { findMany: async () => [] };
   const client = {
@@ -23,6 +24,7 @@ function setup(failures, blockSecond = false) {
       assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       const tx = {
+        $executeRaw: async (strings, ...values) => { locks.push([strings.join("?"), ...values]); return 0; },
         audits: [], approvals: [], events: [],
         managerSettings: { findUnique: async () => null },
         bookingOpportunity: empty, memberUnavailability: empty, memberUnavailabilityRule: empty,
@@ -49,8 +51,15 @@ function setup(failures, blockSecond = false) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { create: () => service.createEvent("band", gig, "Owner", "op"), attempts: () => attempts, commits };
+  return { create: () => service.createEvent("band", gig, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
+
+test("the first attempt queues only on its own band's lock", async () => {
+  const f = setup([]);
+  await f.create();
+  assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
+  assert.equal(f.commits.length, 1);
+});
 
 test("a confirmed show survives a proven pg commit abort with only one event, audit and Calendar approval", async () => {
   const f = setup([aborted, { code: "P2034" }]);
@@ -72,8 +81,13 @@ test("a fresh attempt rechecks the date and never bypasses a new show conflict",
 
 test("event creation stops at three aborts and never replays an uncertain commit", async () => {
   const f = setup([aborted, aborted, aborted]);
-  await assert.rejects(f.create(), (err) => err.getStatus?.() === 409);
+  await assert.rejects(f.create(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
+  assert.deepEqual(f.locks, [
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ['LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE']
+  ]);
   assert.equal(f.commits.length, 0);
   for (const error of [
     new Error("connection closed"), { code: "P2002" },

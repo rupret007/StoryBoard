@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { GMAIL_NOT_CONNECTED } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 class ApiHttpError extends Error { status = 409; }
@@ -56,6 +57,23 @@ test("409 refresh preserves unsaved text and requires explicit review before app
   assert.equal(ui.state().draft.body, "My unsaved words");
 });
 
+test("a pitch refused for missing Gmail says so and stays ready to approve", async () => {
+  const refusal = Object.assign(new ApiHttpError(GMAIL_NOT_CONNECTED), { status: 400 });
+  for (const operation of ["approve_and_send", "approve"]) {
+    const ui = await mount(base, () => { throw refusal; });
+    await ui.state().run(operation);
+    assert.match(ui.state().notice, /^Gmail is not connected\. Nothing was drafted or sent\..*copy the message/);
+    assert.equal(ui.state().needsRefresh, false);
+    assert.equal(ui.button("Approve only").disabled, false);
+    assert.ok(ui.tree().some(el => el.props?.role === "alert" && el.props.children === GMAIL_NOT_CONNECTED));
+  }
+  // Any other refusal still asks for a fresh look first.
+  const other = await mount(base, () => { throw Object.assign(new ApiHttpError("No"), { status: 400 }); });
+  await other.state().run("approve");
+  assert.match(other.state().notice, /Could not confirm the change/);
+  assert.equal(other.state().needsRefresh, true);
+});
+
 test("rejection binds the displayed version", async () => {
   const ui = await mount();
   await ui.state().run("reject");
@@ -99,7 +117,7 @@ test("uncertain delivery after a decision announces a warning, not a confirmatio
 
 test("mailbox renders a human label, never the raw hashed mailbox id", async () => {
   const hash = "f".repeat(64);
-  for (const [mailbox, label] of [["mock", "Simulated mailbox"], ["env", "Configured mailbox"], [hash, "Connected Gmail"]]) {
+  for (const [mailbox, label] of [["mock", "No Gmail to send from"], ["env", "Configured mailbox"], [hash, "Connected Gmail"]]) {
     const ui = await mount({ ...base, mailbox });
     const mailboxLine = ui.tree().find(el => el.type === "p" && JSON.stringify(el.props.children).includes("Mailbox"));
     const rendered = JSON.stringify(mailboxLine.props.children);
