@@ -121,7 +121,10 @@ test("selected pitches and Quick approvals keep the Gmail refusal on screen", as
       const { approval } = await save(path + "/prepare-approval", {});
       return approval.id as string;
     }
-    const [first, second, third] = await Promise.all([pitch("Room One"), pitch("Room Two"), pitch("Room Three")]);
+    // Preparing approvals concurrently can conflict in the serializable campaign transaction.
+    const first = await pitch("Room One");
+    const second = await pitch("Room Two");
+    const third = await pitch("Room Three");
     const refusalText = /Gmail is not connected.*Nothing was drafted or sent/i;
 
     await page.goto("/approvals");
