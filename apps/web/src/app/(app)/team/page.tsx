@@ -82,9 +82,12 @@ export default async function TeamPage() {
   let members: MemberRow[] = [];
   let invites: InviteRow[] = [];
   let timeZone = BAND_SHOW_TIME_ZONE;
+  // Unknown means unknown: Team only promises the Free workaround when the
+  // band plan was actually read, so a failed plan lookup never claims Free.
+  let planTier: "FREE" | "PRO" | null = null;
 
   if (isOwner) {
-    const [membersResult, invitesResult, eventsResult] = await Promise.allSettled([
+    const [membersResult, invitesResult, eventsResult, planResult] = await Promise.allSettled([
       serverApiFetch<MemberRow[]>(
         `/memberships?artistId=${encodeURIComponent(activeArtistId)}`,
         { cache: "no-store", artistId: activeArtistId }
@@ -96,8 +99,15 @@ export default async function TeamPage() {
       serverApiFetch<Array<{ type?: string | null; status?: string | null; startsAt?: string | null; timezone?: string | null }>>(
         "/events",
         { cache: "no-store", artistId: activeArtistId }
+      ),
+      serverApiFetch<{ tier?: string }>(
+        "/plan",
+        { cache: "no-store", artistId: activeArtistId }
       )
     ]);
+    if (planResult.status === "fulfilled" && (planResult.value.tier === "FREE" || planResult.value.tier === "PRO")) {
+      planTier = planResult.value.tier;
+    }
     if (membersResult.status === "fulfilled") members = membersResult.value;
     else {
       loadError = true;
@@ -118,6 +128,7 @@ export default async function TeamPage() {
       artistId={activeArtistId}
       selectedBandName={bandName}
       isOwner={isOwner}
+      planTier={planTier}
       loadError={loadError}
       initialMembers={members}
       initialInvites={invites}

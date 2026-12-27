@@ -6,7 +6,8 @@ import {
   TEAM_ROLE_CONFIRM_HEADING,
   TEAM_ROLE_HINTS,
   TEAM_ROLE_POLICY,
-  TEAM_ROLE_PRODUCT_NAMES
+  TEAM_ROLE_PRODUCT_NAMES,
+  teamRoleChangeNeedsPro
 } from "@storyboard/shared";
 import { EmptyState } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
@@ -58,6 +59,16 @@ function productRole(role: string) {
   return TEAM_ROLE_PRODUCT_NAMES[role as keyof typeof TEAM_ROLE_PRODUCT_NAMES] ?? role;
 }
 
+/**
+ * Free bands cannot raise a mate's access, so say so before the tap and point
+ * at the path that does work: remove the mate, then invite them again with the
+ * right role. Returns null when the change is not the Pro-gated one.
+ */
+function freeRoleChangeAdvice(planTier: "FREE" | "PRO" | null | undefined, from: string, to: string, email: string) {
+  if (planTier !== "FREE" || !teamRoleChangeNeedsPro(from, to)) return null;
+  return `Changing a role needs BandDuder Pro. On Free, remove ${email} and invite them again as ${productRole(to)}.`;
+}
+
 function rolePolicy(role: string) {
   return TEAM_ROLE_POLICY[role as keyof typeof TEAM_ROLE_POLICY] ?? TEAM_ROLE_POLICY.viewer;
 }
@@ -66,6 +77,7 @@ export function TeamClient({
   artistId,
   selectedBandName = "This band",
   isOwner,
+  planTier = null,
   initialMembers,
   initialInvites,
   currentOperatorId,
@@ -75,6 +87,7 @@ export function TeamClient({
   artistId: string;
   selectedBandName?: string;
   isOwner: boolean;
+  planTier?: "FREE" | "PRO" | null;
   initialMembers: MemberRow[];
   initialInvites: InviteRow[];
   currentOperatorId: string;
@@ -208,7 +221,12 @@ export function TeamClient({
       setInspectedId(null);
       await refresh();
     } catch (err) {
-      if (err instanceof Error && "status" in err && err.status === 403) {
+      const advice = pendingChange
+        ? freeRoleChangeAdvice(planTier, pendingChange.from, role, pendingChange.email)
+        : null;
+      if (err instanceof Error && "status" in err && err.status === 402 && advice) {
+        setError(advice);
+      } else if (err instanceof Error && "status" in err && err.status === 403) {
         setError(`Only an ${TEAM_ROLE_PRODUCT_NAMES.owner} can change roles. Refresh to check your access.`);
       } else {
         setError(err instanceof Error ? err.message : "Change could not be confirmed. Refresh and check before retrying.");
@@ -468,7 +486,13 @@ export function TeamClient({
                         <p>{policy.send}</p>
                         <p>{policy.settings}</p>
                         {m.operatorId !== currentOperatorId ? (
-                          <div className="flex flex-wrap gap-2 pt-1">
+                          <div className="space-y-2 pt-1">
+                            {ROLES.filter((role) => role !== m.role).map((role) => freeRoleChangeAdvice(planTier, m.role, role, m.operator.email)).filter(Boolean).map((advice, index) => (
+                              <p key={index} role="note" className="text-sm text-[var(--text-primary)]">
+                                {advice}
+                              </p>
+                            ))}
+                            <div className="flex flex-wrap gap-2">
                             {ROLES.filter((role) => role !== m.role).map((role) => (
                               <button
                                 key={role}
@@ -486,6 +510,7 @@ export function TeamClient({
                                 Change to {productRole(role)}
                               </button>
                             ))}
+                            </div>
                           </div>
                         ) : null}
                       </div>
@@ -540,6 +565,11 @@ export function TeamClient({
               <strong className="block text-[var(--text-primary)]">Change {productRole(pendingChange.from)} to {productRole(pendingChange.to)}?</strong>
               {" "}{rolePolicy(pendingChange.to).approve} {rolePolicy(pendingChange.to).send} {rolePolicy(pendingChange.to).settings}
             </p>
+            {freeRoleChangeAdvice(planTier, pendingChange.from, pendingChange.to, pendingChange.email) ? (
+              <p role="note" className="text-sm text-[var(--text-primary)]">
+                {freeRoleChangeAdvice(planTier, pendingChange.from, pendingChange.to, pendingChange.email)}
+              </p>
+            ) : null}
             {error && <p role="alert" className="text-sm text-amber-200">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button

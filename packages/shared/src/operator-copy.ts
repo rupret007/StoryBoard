@@ -84,6 +84,21 @@ export const TEAM_ROLE_POLICY = {
   }
 } as const;
 
+/** Stored-role rank. Only a change that raises the rank is gated behind Pro. */
+export const TEAM_ROLE_RANK: Readonly<Record<TeamInviteRole, number>> = Object.freeze({
+  viewer: 0,
+  member: 1,
+  owner: 2
+});
+
+/**
+ * True when moving from one stored role to another raises access, which is the
+ * role change that needs BandDuder Pro. Lowering access stays available on Free.
+ */
+export function teamRoleChangeNeedsPro(from: string, to: string): boolean {
+  return (TEAM_ROLE_RANK[to as TeamInviteRole] ?? 0) > (TEAM_ROLE_RANK[from as TeamInviteRole] ?? 0);
+}
+
 export const TEAM_ROLE_CONFIRM_HEADING = "Confirm role change";
 export const TEAM_MEMBERS_PAGE_SIZE = 8;
 
