@@ -4,10 +4,14 @@ import type { Prisma } from "../generated/prisma/client";
 type AccountLinkClient = Pick<Prisma.TransactionClient, "artistMembership" | "bandMember">;
 
 /** A performer/account link is an owner decision, never a name or email match. */
-export async function validateMemberAccountLink(client: AccountLinkClient, artistId: string, actorOperatorId: string, linkedOperatorId: string | null | undefined, memberId?: string) {
-  if (linkedOperatorId === undefined) return;
+export async function requireAccountLinkOwner(client: AccountLinkClient, artistId: string, actorOperatorId: string) {
   const actor = await client.artistMembership.findUnique({ where: { operatorId_artistId: { operatorId: actorOperatorId, artistId } } });
   if (actor?.role !== "owner") throw new ForbiddenException("Only an owner can link performer accounts");
+}
+
+export async function validateMemberAccountLink(client: AccountLinkClient, artistId: string, actorOperatorId: string, linkedOperatorId: string | null | undefined, memberId?: string) {
+  if (linkedOperatorId === undefined) return;
+  await requireAccountLinkOwner(client, artistId, actorOperatorId);
   if (linkedOperatorId === null) return;
   const target = await client.artistMembership.findUnique({ where: { operatorId_artistId: { operatorId: linkedOperatorId, artistId } } });
   if (!target) throw new NotFoundException("Account membership not found in this band");
