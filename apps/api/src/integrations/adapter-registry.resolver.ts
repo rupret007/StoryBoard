@@ -61,6 +61,7 @@ export class AdapterRegistryResolver {
         ...(registry.gmail.mode === "real" ? { gmailReplyTracking: override.mailboxId
           ? { kind: "band" as const, mailboxId: override.mailboxId } : { kind: "unverified_band" as const } } : {}),
         gmail: registry.gmail.mode === "real" ? withGoogleAuthHealth(registry.gmail, onRevoked) : registry.gmail,
+        ...(registry.calendar.mode === "real" ? { calendarArtistId: artistId } : {}),
         calendar: registry.calendar.mode === "real" ? withGoogleAuthHealth(registry.calendar, onRevoked) : registry.calendar,
         drive: registry.drive.mode === "real" ? withGoogleAuthHealth(registry.drive, onRevoked) : registry.drive
       };

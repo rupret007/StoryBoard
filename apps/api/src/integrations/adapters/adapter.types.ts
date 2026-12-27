@@ -173,6 +173,8 @@ export interface StoryboardAdapterRegistry {
   gmailMailboxId?: string | null;
   gmailReplyTracking?: GmailReplyTracking;
   gmail: GmailAdapter;
+  /** Set only when this calendar was built from the band's own Google grant. */
+  calendarArtistId?: string;
   calendar: GoogleCalendarAdapter;
   drive: GoogleDriveAdapter;
   bandsintown: BandsintownAdapter;

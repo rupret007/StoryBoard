@@ -242,6 +242,7 @@ function fakeHarness({
   };
   const adapters = {
     gmail: { mode: "mock", draftMessage: async () => { throw new Error("unused"); }, sendMessage: async () => { throw new Error("unused"); } },
+    calendarArtistId: googleConnected ? "artist-1" : undefined,
     calendar: { mode: googleConnected ? "real" : "mock", proposeHold: async () => (providerCalls.calendar += 1, { eventId: "calendar-1", htmlLink: "https://calendar.test/1" }) },
     drive: { mode: "mock", ensureStoryboardFolder: async () => {
       providerCalls.drive += 1;

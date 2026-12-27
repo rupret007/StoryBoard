@@ -12,7 +12,6 @@ import { ApprovalExecutionService, type ExecutionOptions } from "./approval-exec
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
-import { assertCalendarProviderReady } from "./calendar-connection-guard";
 import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
@@ -38,6 +37,7 @@ import {
   repairCampaignFollowUpDueAt,
   type CampaignFollowUpChange,
   type CampaignFollowUpLookup,
+  CALENDAR_NOT_CONNECTED_MESSAGE,
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
@@ -60,7 +60,7 @@ import type { ApprovalRequest, Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
-import type { CalendarHoldRequest } from "../integrations/adapters/adapter.types";
+import type { CalendarHoldRequest, StoryboardAdapterRegistry } from "../integrations/adapters/adapter.types";
 import type { GmailDraft } from "../integrations/adapters/adapter.types";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import {
@@ -2408,7 +2408,7 @@ export class ApprovalsService {
       });
     }
 
-    let outboundAdapters: Awaited<ReturnType<AdapterRegistryResolver["resolveForOperator"]>> | undefined;
+    let outboundAdapters: StoryboardAdapterRegistry | undefined;
     if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
@@ -2433,16 +2433,12 @@ export class ApprovalsService {
     }
 
     if (approvalRow.actionType === "calendar_hold_batch") {
-      // Checked before the one-shot claim so a refused execute leaves the approval executable after Google Calendar is connected.
-      // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
-      const calendarAdapters = await this.registryResolver.resolveForArtist(artistId);
-      // Test doubles that only stub resolveForArtist are mock providers with no
-      // stored grant. A missing lookup is not a connected calendar.
-      const lookupCalendarConnection = this.registryResolver.artistHasGoogleConnection;
-      const calendarConnected = typeof lookupCalendarConnection === "function"
-        ? await lookupCalendarConnection.call(this.registryResolver, artistId)
-        : false;
-      assertCalendarProviderReady(approvalRow.actionType, { mode: calendarAdapters.calendar.mode, connected: calendarConnected });
+      // Check the grant that built this adapter and keep it through the claim.
+      // A second lookup could switch the write to a shared account or a mock.
+      outboundAdapters = await this.registryResolver.resolveForArtist(artistId);
+      if (outboundAdapters.calendarArtistId !== artistId || outboundAdapters.calendar.mode !== "real") {
+        throw new BadRequestException(CALENDAR_NOT_CONNECTED_MESSAGE);
+      }
     }
 
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
