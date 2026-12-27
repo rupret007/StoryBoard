@@ -179,7 +179,7 @@ test("saving a show retries a proven pg serialization abort and saves it once", 
 
 test("saving a show stops at three aborts and asks the band to try again", async () => {
   const f = setup([aborted, aborted, aborted]);
-  await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message));
+  await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
   assert.equal(f.commits.length, 0);
 });

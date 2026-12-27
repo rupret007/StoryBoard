@@ -82,7 +82,7 @@ test("a fresh attempt rechecks the date and never bypasses a new show conflict",
 
 test("event creation stops at three aborts and never replays an uncertain commit", async () => {
   const f = setup([aborted, aborted, aborted]);
-  await assert.rejects(f.create(), (err) => err.getStatus?.() === 409);
+  await assert.rejects(f.create(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
   assert.equal(f.commits.length, 0);
   for (const error of [
