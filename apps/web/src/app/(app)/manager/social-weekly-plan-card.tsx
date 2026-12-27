@@ -3,7 +3,7 @@
 import { showPromotionHref, socialVoiceBadgeVariant, type BandPlan, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
-import { CampaignGuide } from "../social/campaign-guide";
+import { CampaignGuide, FreeCampaignLinks } from "../social/campaign-guide";
 import { scopedApiFetch } from "@/lib/api";
 
 const ITEM_CAP = 6;
@@ -273,7 +273,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
 
   return (
     <>
-      {part === "plan" && canManage ? (
+      {part === "plan" && canManage && planningAccess === "included" ? (
         <SurfaceCard className="mb-4 min-w-0">
           <CampaignGuide key={artistId} artistId={artistId} />
         </SurfaceCard>
@@ -364,10 +364,10 @@ export function SocialWeeklyPlanView({
           {planningAccess === "checking" ? <p role="status">Checking weekly planning access.</p> : null}
           {planningAccess === "unavailable" ? <p role="alert">Couldn’t check the band’s plan. Reload to try again.</p> : null}
           {planningAccess === "pro-required" ? (
-            <div className="text-sm">
+            <section aria-label="Show campaign" className="space-y-2 text-sm">
               <p className="font-medium">Weekly planning requires Pro. An Admin can upgrade the band.</p>
-              <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/settings#plan-title">View plan and usage</a>
-            </div>
+              <FreeCampaignLinks canManage={canManage} />
+            </section>
           ) : null}
           {planningAccess === "included" && canManage ? (
             <div className="flex min-w-0 flex-wrap gap-2">

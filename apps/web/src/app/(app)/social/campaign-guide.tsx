@@ -60,6 +60,18 @@ function MediaPreview({ artistId, id, kind, name }: { artistId: string; id: stri
   );
 }
 
+export function FreeCampaignLinks({ canManage }: { canManage: boolean }) {
+  return (
+    <div className="space-y-2">
+      {canManage && <p>For one show, open a confirmed date and choose Promote this show.</p>}
+      <div className="flex flex-wrap gap-2">
+        {canManage && <a className="sb-btn-secondary inline-flex min-h-11 items-center" href="/operations?tab=events#upcoming-shows">Open Shows</a>}
+        <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/settings#plan-title">View plan and usage</a>
+      </div>
+    </div>
+  );
+}
+
 export function CampaignGuide({ artistId }: { artistId: string }) {
   const [options, setOptions] = useState<Options>();
   const [retry, setRetry] = useState(0);
@@ -129,17 +141,10 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   return (
     <section aria-label="Show campaign" className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
       <h2 className="text-lg font-semibold">Show campaign</h2>
-      <p>Draft only. Nothing here posts or schedules.</p>
       {busy && <p role="status">Checking the show and accounts…</p>}
       {error && (!active || active.blocked) && <p role="alert">{error}</p>}
       {!options ? error === proRequired ? (
-        <div className="space-y-2">
-          <p>For a free draft, open a confirmed show and choose Promote this show.</p>
-          <div className="flex flex-wrap gap-2">
-            <a className="sb-btn-secondary inline-flex min-h-11 items-center" href="/operations?tab=events#upcoming-shows">Open Shows</a>
-            <a className="inline-flex min-h-11 items-center underline" href="/settings#plan-title">View plan and usage</a>
-          </div>
-        </div>
+        <FreeCampaignLinks canManage />
       ) : error ? (
         <button type="button" className="sb-btn-secondary" onClick={() => { setError(""); setRetry(retry + 1); }}>Retry</button>
       ) : <p role="status">Checking upcoming shows…</p>
@@ -184,6 +189,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
             </label>
             <button type="button" className="sb-btn-secondary" disabled={!eventId} onClick={() => void request("preview")}>Preview drafts</button>
             {active && <>
+              <p>Draft only. Nothing here posts or schedules.</p>
               <div role="tablist" aria-label="Platform previews" className="flex flex-wrap gap-1">
                 {items.map((row, i) => (
                   <button type="button" key={row.accountId} role="tab" id={"campaign-" + row.platform}
