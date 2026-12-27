@@ -255,7 +255,13 @@ export class SocialService {
     raw: unknown,
     actor: { label: string; operatorId: string }
   ) {
-    const input = socialDropInputSchema.parse(raw);
+    const parsed = socialDropInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues.some(issue => issue.path[0] === "mediaUrl")
+        ? "Use a public media link starting with https:// or remove the link."
+        : "Check the post details and try drafting captions again.");
+    }
+    const input = parsed.data;
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
     const voice = resolveBandSocialVoice({ bandName: artist.name, saved: voiceRow });

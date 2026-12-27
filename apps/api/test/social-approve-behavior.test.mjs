@@ -14,6 +14,17 @@ const [{ SocialService }, { SocialExecutionService }, { socialReviewFingerprint 
   load("social-review.js")
 ]);
 
+test("drafting with an insecure media link gives the owner a correction before approval", async () => {
+  const service = new SocialService();
+  await assert.rejects(service.createDrop("artist-1", {
+    note: "Under the lights", mediaUrl: "http://example.invalid/lights.png"
+  }, { label: "Owner", operatorId: "operator-1" }), error => {
+    assert.equal(error.getStatus?.(), 400);
+    assert.match(error.message, /https:\/\//i);
+    return true;
+  });
+});
+
 function reviewTargetInput(target) {
   return {
     id: target.id,
