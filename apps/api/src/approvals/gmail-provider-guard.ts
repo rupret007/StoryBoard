@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { GMAIL_NOT_CONNECTED } from "@storyboard/shared";
 
 const GMAIL_ACTIONS = new Set(["outbound_email_batch", "outbound_email_send_batch"]);
 const GMAIL_REJECTION_STATUSES = new Set([400, 401, 403, 404, 429]);
@@ -26,6 +27,8 @@ export type GmailCredentialSource = "artist" | "env" | "mock";
 export type GmailReadiness = {
   mode: string;
   source: GmailCredentialSource;
+  campaign?: boolean;
+  simulation?: boolean;
 };
 
 /** True when the deployment refuses to run Gmail approvals against anything but the band's own connection. */
@@ -54,16 +57,19 @@ export function assertGmailProviderReady(
   readiness: GmailReadiness,
   requireReal: boolean
 ): void {
-  if (!requireReal || !GMAIL_ACTIONS.has(actionType) || readiness.source === "artist") return;
-  throw new BadRequestException(
-    "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."
-  );
+  if (!GMAIL_ACTIONS.has(actionType) || readiness.source === "artist") return;
+  // A mock receipt would mark a real campaign recipient as drafted or sent.
+  const simulated = readiness.simulation && readiness.mode === "mock" && process.env.NODE_ENV !== "production";
+  if (!requireReal && (!readiness.campaign || simulated)) return;
+  throw new BadRequestException(readiness.campaign
+    ? GMAIL_NOT_CONNECTED
+    : "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.");
 }
 
 /**
  * A band that connected Gmail for reading only still has a stored grant, but
  * the adapter is mock because compose is missing. Executing must not record a
- * successful draft. Bands with no Google connection keep the simulated path.
+ * successful draft.
  */
 export function assertReadonlyGrantDoesNotSimulate(
   actionType: string,

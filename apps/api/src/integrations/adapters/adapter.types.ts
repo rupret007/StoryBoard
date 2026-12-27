@@ -169,6 +169,8 @@ export interface SpotifyAdapter {
 export type GmailReplyTracking = { kind: "band"; mailboxId: string } | { kind: "manual" } | { kind: "untracked" } | { kind: "unverified_band" };
 
 export interface StoryboardAdapterRegistry {
+  /** Explicitly injected simulator. A missing Google grant never sets this. */
+  gmailSimulation?: true;
   /** Provenance of the actual outgoing Gmail adapter. Personal inboxes are never read by band sync. */
   gmailMailboxId?: string | null;
   gmailReplyTracking?: GmailReplyTracking;

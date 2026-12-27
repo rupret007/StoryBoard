@@ -77,7 +77,7 @@ async function band(label, mailbox = null) {
     data: { artistId: artist.id, homeCity: "Example City", genres: ["Example Rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Example pitch" }
   });
   const gmail = recordingGmail();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox ?? gmail.adapter }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox ?? gmail.adapter }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
