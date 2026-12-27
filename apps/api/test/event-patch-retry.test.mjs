@@ -61,6 +61,7 @@ const patch = { title: "Test show renamed", locationName: "The Hall" };
 
 function setup(failures) {
   const commits = [];
+  const locks = [];
   let attempts = 0;
   const client = {
     $transaction: async (work, options) => {
@@ -69,6 +70,7 @@ function setup(failures) {
       // Every attempt reads the committed row; nothing from an aborted attempt survives.
       const row = { ...(commits.at(-1)?.row ?? existing) };
       const tx = {
+        $executeRaw: async (strings, ...values) => { locks.push([strings.join("?"), ...values]); return 0; },
         row, audits: [], approvals: [],
         // The driver's raw statement is where pg raises the conflict under Serializable.
         $executeRawUnsafe: async () => { if (failures.length) throw failures.shift(); },
@@ -91,8 +93,15 @@ function setup(failures) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
+
+test("the first attempt queues only on its own band's lock", async () => {
+  const f = setup([]);
+  await f.patch();
+  assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
+  assert.equal(f.commits.length, 1);
+});
 
 // Force an abort across the service boundary after a bandmate renames the show.
 // A replay would overwrite that edit or miss the title/start repeat check.
@@ -120,6 +129,7 @@ function createSetup() {
       assert.equal(options.isolationLevel, "Serializable");
       attempts++;
       const tx = {
+        $executeRaw: async () => 0,
         audits: [],
         bandEvent: {
           findFirst: async ({ where, select }) => {
@@ -167,8 +177,13 @@ test("saving a show retries a proven pg serialization abort and saves it once", 
 
 test("saving a show stops at three aborts and asks the band to try again", async () => {
   const f = setup([aborted, aborted, aborted]);
-  await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message));
+  await assert.rejects(f.patch(), (err) => err.getStatus?.() === 409 && /try again/i.test(err.message) && !/changed/i.test(err.message));
   assert.equal(f.attempts(), 3);
+  assert.deepEqual(f.locks, [
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ["SELECT pg_advisory_xact_lock(hashtext(?))", "band"],
+    ['LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE']
+  ]);
   assert.equal(f.commits.length, 0);
 });
 
@@ -197,6 +212,7 @@ test("a save that loses the race waits, then lands beside the winner", async () 
       attempts++;
       const seen = version;
       const tx = {
+        $executeRaw: async () => 0,
         audits: [], approvals: [],
         bandEvent: {
           findFirst: async () => ({ ...row }),
