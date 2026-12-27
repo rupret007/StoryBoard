@@ -103,6 +103,7 @@ test("phone shows the band and member before changing access and Cancel makes no
     expect(stored.rows[0].role).toBe("owner");
   } finally {
     await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE "operatorId"<>$2 AND "artistId"=$3', ["owner", id, artistId]);
+    await db.query(`UPDATE "ArtistPlan" SET plan = 'free' WHERE "artistId" = $1 AND plan = 'pro'`, [artistId]);
     await db.end();
     await page.request.post(api + "/auth/session/artist", { headers: { origin }, data: { artistId: sourceArtistId } });
   }
