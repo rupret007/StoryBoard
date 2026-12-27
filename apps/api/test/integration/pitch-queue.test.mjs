@@ -143,6 +143,7 @@ test("January campaign drafts can be explicitly approved to send, and concurrent
   const approvals = new ApprovalsService({ client }, { log: async () => {} }, {
     resolveForArtist: async () => ({
       ...mockAdapters,
+      gmailSimulation: true,
       gmail: {
         mode: "mock",
         draftMessage: async () => assert.fail("No Gmail draft should be created"),
@@ -183,4 +184,31 @@ test("January campaign drafts can be explicitly approved to send, and concurrent
   const audits = await client.auditEvent.findMany({ where: { artistId, aggregateId: pending.id, action: "approval.approved" } });
   assert.equal(audits.length, 1);
   assert.equal(audits[0].metadata.actionType, "outbound_email_send_batch");
+});
+
+test("an older approved campaign cannot claim delivery without Gmail", async () => {
+  const artistId = await band();
+  const owner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  approvalOwners.push(owner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: owner.id, role: "owner" } });
+  const hall = await venue(artistId, "Example Hall", {});
+  const contact = await client.contact.create({ data: { artistId, venueId: hall.id, fullName: "Booker", email: message.to } });
+  const approvals = new ApprovalsService({ client }, { log: async () => {} }, {
+    resolveForArtist: async () => mockAdapters, artistHasGoogleConnection: async () => false
+  }, { enqueueApprovalNotify: async () => {} });
+  for (const deliveryMode of ["draft_only", "send_on_execution"]) {
+    const row = await pitch(artistId, deliveryMode, 5, [hall], { status: "approved", deliveryMode });
+    const { recipientId } = row.payload.campaign.recipients[0];
+    await client.bookingCampaignRecipient.update({
+      where: { id: recipientId }, data: { contactId: contact.id, status: "approval_requested" }
+    });
+    await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, row.id, owner.email),
+      error => error.getStatus?.() === 400 && /Gmail is not connected/.test(error.message));
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(saved.status, "approved");
+    assert.equal(saved.executionAttemptedAt, null);
+    assert.equal(saved.executionClaimId, null);
+    const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { approvalId: row.id } });
+    assert.equal(delivery.status, "pending");
+  }
 });

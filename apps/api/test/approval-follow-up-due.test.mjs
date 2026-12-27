@@ -267,7 +267,7 @@ function approvingService(row) {
   const service = new ApprovalsService(
     { client: { artistMembership: { findUnique: async () => ({ role: "owner" }) }, approvalRequest: { findFirst: async () => structuredClone(state.row) }, $transaction: async (work) => work(tx) } },
     { log: async () => undefined },
-    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
+    { resolveForArtist: async () => ({ gmail: { mode: "real" } }), artistHasGoogleConnection: async () => true },
     { enqueueApprovalNotify: async () => undefined }, undefined, isolatedGuardrails()
   );
   return { service: reviewed(service), state };
