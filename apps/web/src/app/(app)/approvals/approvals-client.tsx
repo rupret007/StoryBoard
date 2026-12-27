@@ -565,7 +565,7 @@ export function campaignRetryHref(approval: ApprovalLifecycleItem): string | nul
   if (!approval.campaignId || !approval.executionAttemptedAt || approval.actionType !== "outbound_email_send_batch" ||
       approval.lifecycleStage !== "failed_needs_reconciliation" || !summary || summary.failed === 0 ||
       summary.total !== summary.sent + summary.failed) return null;
-  return `/booking-campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
+  return `/booking?tab=campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
 }
 
 function ReconciliationCard({

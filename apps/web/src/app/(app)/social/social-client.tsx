@@ -756,6 +756,22 @@ export function SocialClient({
       ) : null}
 
       <SurfaceCard>
+        <h3 className="text-base font-semibold">Approved posts</h3>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Get captions and image names for {workspace.artist.name}, one row per platform.
+          Approval dates use the band’s time zone. No social account needed.
+        </p>
+        <form action={`${publicApiBaseUrl()}/social/export.csv`} method="get" className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <input type="hidden" name="artistId" value={artistId} />
+          <label className="min-w-0 text-sm">
+            <span className="text-[var(--text-secondary)]">Approval month</span>
+            <input className="sb-input mt-1 min-w-0" type="month" name="month" required placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" />
+          </label>
+          <button type="submit" className="sb-btn-secondary">Download CSV</button>
+        </form>
+      </SurfaceCard>
+
+      <SurfaceCard>
         <h3 className="text-base font-semibold">Recent sends</h3>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
         {workspace.posts.length === 0 ? (

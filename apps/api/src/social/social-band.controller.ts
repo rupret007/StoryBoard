@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Headers, Param, Post, Put, Req, UseGuards } from "@nestjs/common";
-import type { FastifyRequest } from "fastify";
+import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { assertNotDevLogin } from "../auth/dev-login-guard";
 import { MembershipService } from "../auth/membership.service";
@@ -23,6 +23,34 @@ export class SocialBandController {
 
   private actor(operator: RequestOperator) {
     return { label: operator.email, operatorId: operator.id };
+  }
+
+  @Get("export.csv")
+  async exportMonth(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+    @Query("month") month: unknown,
+    @Query("artistId") tabArtistId?: unknown,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    // A browser download uses the band rendered in this tab, even after a session switch.
+    if (tabArtistId !== undefined && (typeof tabArtistId !== "string" || !tabArtistId.trim() ||
+      (artistHeader !== undefined && artistHeader !== tabArtistId))) {
+      throw new BadRequestException("Check the selected band.");
+    }
+    const artistId = await this.artistId(operator, req, tabArtistId ?? artistHeader);
+    await this.roles.assertCanRead(operator.id, artistId);
+    if (typeof month !== "string" || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw new BadRequestException("Choose a month in YYYY-MM format.");
+    }
+    const csv = await this.band.exportMonth(artistId, month);
+    reply.headers({
+      "cache-control": "private, no-store",
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="approved-posts-${month}.csv"`
+    });
+    return csv;
   }
 
   @Post("demo-accounts")

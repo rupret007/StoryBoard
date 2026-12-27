@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from "@nestjs/config";
 import { z } from "zod";
 import {
+  bandInstantDay,
+  bandTimeZone,
   buildMetricoolHandoff,
   HandoffInputError,
   isDemoBand,
@@ -19,6 +21,8 @@ import {
   type MetricoolHandoffResult,
   type SocialAdapterMode
 } from "@storyboard/shared";
+import { csvTable } from "../common/csv";
+import type { Prisma } from "../generated/prisma/client";
 import { AuditSeverity } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { SecretBox } from "../integrations/crypto/secret-box";
@@ -29,7 +33,8 @@ import { SocialExecutionService } from "./social-execution.service";
 import { SocialMediaService } from "./social-media.service";
 import { parseSocialPostPayload } from "./social-post-payload";
 import { assertSocialOwner } from "./social-owner";
-import { META_CONNECTION_PROVIDER } from "./social.constants";
+import { ownsPostRelations } from "./social-post-ownership";
+import { META_CONNECTION_PROVIDER, SOCIAL_POST_ACTION_TYPE } from "./social.constants";
 
 const voiceWriteSchema = z.object({
   voiceKey: z.enum(SOCIAL_VOICE_KEYS),
@@ -52,10 +57,28 @@ const metricoolWriteSchema = z.object({ blogId: z.string().trim().max(20) });
 
 type Actor = { label: string; operatorId: string };
 
-function reviewedHandoff(post: Awaited<ReturnType<SocialExecutionService["requirePost"]>>): boolean {
+const exportPostSelect = {
+  id: true, voiceKey: true, approvalRequestId: true,
+  approval: { select: {
+    id: true, artistId: true, actionType: true, sourceKey: true, approvedAt: true, approvedSnapshot: true
+  } },
+  event: { select: { artistId: true } },
+  mediaAsset: { select: {
+    id: true, artistId: true, kind: true, filename: true, publicUrl: true, storageKey: true, updatedAt: true
+  } },
+  targets: {
+    orderBy: [{ platform: "asc" }, { id: "asc" }],
+    select: {
+      id: true, platform: true, enabled: true, caption: true, title: true, tags: true,
+      account: { select: { artistId: true, externalAccountId: true } }
+    }
+  }
+} satisfies Prisma.SocialPostSelect;
+
+function reviewedHandoff(post: Prisma.SocialPostGetPayload<{ select: typeof exportPostSelect }>): boolean {
   const approval = post.approval;
   const snapshot = approval?.approvedSnapshot;
-  if (!approval || approval.id !== post.approvalRequestId || approval.actionType !== "social_post_batch" ||
+  if (!approval || approval.id !== post.approvalRequestId || approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
       approval.sourceKey !== "social_post:" + post.id || !snapshot || typeof snapshot !== "object" ||
       Array.isArray(snapshot) || !("payload" in snapshot)) return false;
   let reviewed;
@@ -89,6 +112,40 @@ export class SocialBandService {
     private readonly media: SocialMediaService,
     private readonly credentials: IntegrationCredentialsService
   ) {}
+
+  async exportMonth(artistId: string, month: string) {
+    const settings = await this.prisma.client.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+    const zone = bandTimeZone(settings?.timezone);
+    // Pad both UTC edges by a day, then use the actual local date for membership.
+    // This also handles zones where a clock change skips or repeats midnight.
+    const start = new Date(`${month}-01T00:00:00Z`);
+    const end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1, 2);
+    start.setUTCDate(0);
+    const posts = await this.prisma.client.socialPost.findMany({
+      where: {
+        artistId, status: { not: "cancelled" },
+        approval: {
+          artistId, actionType: SOCIAL_POST_ACTION_TYPE, status: { in: ["approved", "executed"] },
+          approvedAt: { gte: start, lt: end }
+        }
+      },
+      select: exportPostSelect,
+      orderBy: [{ approval: { approvedAt: "asc" } }, { id: "asc" }]
+    });
+    const rows = posts.flatMap(post => {
+      const day = bandInstantDay(post.approval?.approvedAt, zone);
+      if (!day?.startsWith(month + "-") || !ownsPostRelations(artistId, post) || !reviewedHandoff(post)) return [];
+      const media = post.mediaAsset;
+      let filename: string | null = null;
+      if (media?.kind === "photo") {
+        // A pasted URL's stored filename can include query parameters.
+        filename = media.storageKey ? media.filename : new URL(media.publicUrl).pathname.split("/").pop() ?? null;
+      }
+      return post.targets.filter(target => target.enabled).map(target => [day, target.platform, target.caption, filename]);
+    });
+    return csvTable(["Date", "Platform", "Caption", "Image name"], rows);
+  }
 
   async setupDemoAccounts(artistId: string, actor: Actor) {
     await assertSocialOwner(this.prisma.client, artistId, actor.operatorId);

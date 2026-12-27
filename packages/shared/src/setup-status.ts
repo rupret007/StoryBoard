@@ -103,7 +103,7 @@ export function buildFirstRunChecklist(input: {
       title: "Review your pitch template",
       done: input.hasPitchTemplate,
       detail: input.hasPitchTemplate ? "A first-pitch template is saved and ready to reuse." : "Read the sample pitch and save a version you’d like to start from.",
-      href: "/booking-campaigns?from=first-run-template#first-pitch-template"
+      href: "/booking?tab=campaigns&from=first-run-template#first-pitch-template"
     },
     {
       id: "first_campaign",

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createRequire } from "node:module";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -22,7 +23,7 @@ async function noBookingPush(page: Page) {
   await expect(page.getByText(/steps complete|Add band basics|Set up your booking profile|Create your first pitch draft/)).toHaveCount(0);
 }
 
-test("a new band says what it wants first and lands on that work", async ({ page }) => {
+async function createBand(page: Page) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -32,6 +33,98 @@ test("a new band says what it wants first and lands on that work", async ({ page
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
   expect((await page.request.post(`${api}/auth/session/artist`, { headers: { origin: web }, data: { artistId } })).ok()).toBe(true);
+  return artistId;
+}
+
+test.describe("Pitch campaign links on a phone", () => {
+  test.use({ hasTouch: true });
+
+  test("Get started opens the pitch template editor", async ({ page }) => {
+    await createBand(page);
+    await page.goto("/setup?goal=dates");
+    await page.getByRole("link", { name: "Review your pitch template" }).tap();
+    const templates = page.locator("#first-pitch-template");
+    await expect.poll(() => readableNow(templates.getByRole("heading", { name: "Pitch templates" }))).toBe(true);
+    await expect.poll(() => readableNow(templates.getByLabel("Template name"))).toBe(true);
+    await expect(page).toHaveURL(/\/booking\?tab=campaigns&from=first-run-template#first-pitch-template$/);
+  });
+
+  test("a full page load opens the saved campaign named by a retry link", async ({ page }) => {
+    const artistId = await createBand(page);
+    const response = await page.request.post(`${api}/booking-campaigns`, {
+      headers: { origin: web, "x-artist-id": artistId },
+      data: { name: "Winter dates", subjectTemplate: "Open dates", bodyTemplate: "Hi {{contactName}}", deliveryMode: "draft_only" }
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    const { id } = await response.json();
+    // Approvals uses a plain anchor, so the page can arrive before its campaign list.
+    await page.goto(`/booking?tab=campaigns#campaign-${id}`);
+    await expect.poll(() => readableNow(page.getByRole("heading", { name: "Winter dates" }))).toBe(true);
+  });
+
+  test("weekly draft step opens the top of Pitch campaigns for a viewer with a saved template", async ({ page }) => {
+    const artistId = await createBand(page);
+    const headers = { origin: web, "x-artist-id": artistId };
+    const saved = await page.request.post(`${api}/document-templates/starter-pitches`, { headers, data: {} });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    const venue = await page.request.post(`${api}/venues`, { headers, data: { name: "Winter Hall", city: "Austin" } });
+    expect(venue.ok(), await venue.text()).toBe(true);
+
+    const { operator } = await (await page.request.get(`${api}/auth/me`)).json();
+    const fixture = createRequire(__filename);
+    const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
+    const { Client } = fixture("pg");
+    const db = new Client({ connectionString: requireTestDatabaseUrl() });
+    await db.connect();
+    const setRole = (from: string, to: string) => db.query(
+      'UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3 AND role=$4',
+      [to, artistId, operator.id, from]);
+    try {
+      expect((await setRole("owner", "viewer")).rowCount).toBe(1);
+      await page.goto("/booking?tab=weekly-loop");
+      const draft = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Draft this week’s batch" }) });
+      await expect(draft).toContainText("An Admin or Manager can draft");
+      const link = draft.getByRole("link", { name: "Open Pitch campaigns" });
+      const href = await link.getAttribute("href");
+      await link.tap();
+      const heading = page.getByRole("heading", { name: "Pitch campaigns", exact: true });
+      await expect(heading).toBeVisible();
+      await expect(page.locator("#new-campaign")).toHaveCount(0);
+      expect(href).toBe("/booking?tab=campaigns");
+      await expect.poll(() => readableNow(heading)).toBe(true);
+    } finally {
+      await setRole("viewer", "owner");
+      await db.end();
+    }
+  });
+
+  for (const saved of [false, true]) {
+    test(`weekly draft step opens the ${saved ? "new campaign form" : "pitch templates"}`, async ({ page }) => {
+      const artistId = await createBand(page);
+      if (saved) {
+        const headers = { origin: web, "x-artist-id": artistId };
+        const response = await page.request.post(`${api}/document-templates/starter-pitches`, { headers, data: {} });
+        expect(response.ok(), await response.text()).toBe(true);
+      }
+      await page.goto("/booking?tab=weekly-loop");
+      const draft = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Draft this week’s batch" }) });
+      await draft.getByRole("link").tap();
+      const section = page.locator(saved ? "#new-campaign" : "#first-pitch-template");
+      const heading = section.getByRole("heading", { name: saved ? "New campaign draft" : "Pitch templates" });
+      await expect.poll(() => readableNow(heading)).toBe(true);
+      if (saved) {
+        await expect.poll(() => readableNow(section.getByLabel("Campaign name"))).toBe(true);
+        await expect(page.getByTestId("weekly-loop-draft-only")).toBeVisible();
+        await expect(page).toHaveURL(/\/booking\?tab=campaigns&from=weekly-loop#new-campaign$/);
+      } else {
+        await expect(page).toHaveURL(/\/booking\?tab=campaigns#first-pitch-template$/);
+      }
+    });
+  }
+});
+
+test("a new band says what it wants first and lands on that work", async ({ page }) => {
+  const artistId = await createBand(page);
   const main = page.locator("main");
   const choice = (name: string) => main.getByRole("link", { name: new RegExp(`^${name}`) });
 

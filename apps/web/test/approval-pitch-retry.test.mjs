@@ -23,7 +23,7 @@ const approval = {
 };
 
 test("only a campaign with fully recorded send outcomes offers a new approval for the rejected emails", () => {
-  assert.equal(campaignRetryHref(approval), "/booking-campaigns#campaign-test-campaign");
+  assert.equal(campaignRetryHref(approval), "/booking?tab=campaigns#campaign-test-campaign");
   assert.equal(campaignRetryHref({ ...approval, campaignId: null }), null);
   assert.equal(campaignRetryHref({ ...approval, lifecycleStage: "reconciled_external_effect" }), null);
   assert.equal(campaignRetryHref({ ...approval, executionAttemptedAt: null }), null);

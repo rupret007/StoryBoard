@@ -25,7 +25,7 @@ test("recorded details advance the first-run checklist through all six steps", (
     [market, false, 1, "booking_profile", "/booking-agent?tab=settings&from=first-run#booking-preferences"],
     [preferences, false, 2, "venues", "/venues?from=first-run#add-venue"],
     [lead, false, 3, "press_kit", "/band/epk?from=first-run"],
-    [lead, true, 4, "templates", "/booking-campaigns?from=first-run-template#first-pitch-template"],
+    [lead, true, 4, "templates", "/booking?tab=campaigns&from=first-run-template#first-pitch-template"],
     [template, true, 5, "first_campaign", "/booking?tab=campaigns&from=first-run#new-campaign"],
     [draft, true, 6, null, undefined]
   ];

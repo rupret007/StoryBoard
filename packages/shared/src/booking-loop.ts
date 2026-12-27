@@ -106,8 +106,8 @@ export function buildBookingLoop(input: {
           ? "Start with your saved first-pitch template, add recipients, and request approval for the drafts."
           : "Your saved template is ready when you have new targets.",
       href: input.hasPitchTemplate
-        ? "/booking-campaigns?from=weekly-loop#new-campaign"
-        : "/booking-campaigns#first-pitch-template"
+        ? "/booking?tab=campaigns&from=weekly-loop#new-campaign"
+        : "/booking?tab=campaigns#first-pitch-template"
     },
     {
       id: "approvals",

@@ -113,3 +113,13 @@ export const ARTIST_EXPORT_REDACTED_FIELDS = new Set([
 export function artistExportDelegate(model: string): string {
   return model.charAt(0).toLowerCase() + model.slice(1);
 }
+
+/**
+ * Tables that hang off a parent row instead of carrying artistId, so they are exported
+ * through the band-owned parent ids. `orderBy` keeps the order the band set in the app.
+ */
+export const ARTIST_EXPORT_CHILD_TABLES = [
+  { model: "SetlistItem", parent: "Setlist", foreignKey: "setlistId", orderBy: [{ setlistId: "asc" }, { sortOrder: "asc" }] },
+  { model: "EventParticipant", parent: "BandEvent", foreignKey: "eventId", orderBy: [{ eventId: "asc" }, { bandMemberId: "asc" }] },
+  { model: "EventScheduleItem", parent: "BandEvent", foreignKey: "eventId", orderBy: [{ eventId: "asc" }, { sortOrder: "asc" }] }
+] as const;

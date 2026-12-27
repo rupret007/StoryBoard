@@ -66,6 +66,9 @@ export function BandDataClient({ artistId }: { artistId: string }) {
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Download a ZIP of CSV files for this band only. Secret tokens and encrypted credentials are redacted.
         </p>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          Uploaded files are not in the ZIP. Photos, PDFs, riders and other attachments stay where you uploaded them; the ZIP only lists them.
+        </p>
         <a className="sb-btn-secondary mt-4 inline-flex min-h-11 items-center" href={`/artists/export.zip?artistId=${encodeURIComponent(artistId)}`}>
           Download band export
         </a>
