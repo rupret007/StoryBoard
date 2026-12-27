@@ -18,7 +18,7 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { SOCIAL_APPROVED_WITHOUT_ACCOUNT, socialApprovedWithoutAccount, outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -79,18 +79,18 @@ export function ApprovalsClient({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function runAction(
+  async function runAction<T>(
     id: string,
-    successMessage: string,
-    action: () => Promise<unknown>,
+    successMessage: string | ((result: T) => string),
+    action: () => Promise<T>,
     failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
     setActionError(null);
     setNotice(null);
     try {
-      await action();
-      setNotice(successMessage);
+      const result = await action();
+      setNotice(typeof successMessage === "function" ? successMessage(result) : successMessage);
       router.refresh();
       return true;
     } catch (error) {
@@ -176,9 +176,11 @@ export function ApprovalsClient({
       id,
       dryRun
         ? "Preview saved. Review it before running this approval."
-        : "Result saved. Review it in Approvals.",
+        : (result: ApprovalRequest) => socialApprovedWithoutAccount(result)
+          ? SOCIAL_APPROVED_WITHOUT_ACCOUNT
+          : "Result saved. Review it in Approvals.",
       () =>
-        apiFetch(`/approvals/${id}/execute`, reviewedAction(reviewed(id), "execute", { dryRun })),
+        apiFetch<ApprovalRequest>(`/approvals/${id}/execute`, reviewedAction(reviewed(id), "execute", { dryRun })),
       dryRun
         ? "BandDuder couldn’t show the preview. Refresh Approvals, then try the preview again."
         : "BandDuder couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."

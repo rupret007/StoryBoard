@@ -13,6 +13,7 @@ import {
   socialApprovalNotice,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
+  SOCIAL_APPROVED_WITHOUT_ACCOUNT,
   type MetricoolHandoffResult,
   type SocialComposerSeed,
   type SocialWeeklyPlanList,
@@ -56,6 +57,7 @@ export type SocialPost = {
   voiceKey: string;
   status: string;
   approvalRequestId: string | null;
+  approvedWithoutAccount?: boolean;
   reviewFingerprint: string;
   createdAt: string;
   captionSource?: "llm" | "template";
@@ -193,6 +195,7 @@ export function SocialClient({
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
   }
+  const approvedWithoutAccount = activePost?.approvedWithoutAccount;
   const approveBlock = socialApproveBlockReason(activePost, drafts);
   const approveEnabled = isOwner && busy === null && activePost !== null &&
     uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed;
@@ -342,7 +345,7 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      setNotice(socialApprovalNotice(posted.targets));
+      if (!posted.approvedWithoutAccount) setNotice(socialApprovalNotice(posted.targets));
     } catch {
       setUncertainPostId(activePost.id);
       setError(SOCIAL_APPROVAL_UNCERTAIN);
@@ -574,22 +577,21 @@ export function SocialClient({
               <p className="sb-kicker">Approve once</p>
               <h3 className="mt-2 text-lg font-semibold">Per-platform preview</h3>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Approval {activePost.approval?.status ?? "pending"}
+                {approvedWithoutAccount ? "Captions approved" : `Approval ${activePost.approval?.status ?? "pending"}`}
                 {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
-                {" · "}
-                {activePost.status}
+                {!approvedWithoutAccount && ` · ${activePost.status}`}
               </p>
               {activePost.captionNotice ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-caption-notice">
                   {activePost.captionNotice}
                 </p>
               ) : null}
-              {approveBlockReason ? (
+              {approveBlockReason && !approvedWithoutAccount ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-approve-blocked">
                   {approveBlockReason}
                 </p>
               ) : null}
-              {approveBlock === "already_posted" ? (
+              {approveBlock === "already_posted" && !approvedWithoutAccount ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-already-posted">
                   This drop already has an approval record. Draft a new drop to post again. Nothing extra
                   will send from here.
@@ -601,7 +603,7 @@ export function SocialClient({
           <button type="button" className="sb-btn-secondary mt-3 min-h-11 px-3 text-sm" disabled={busy !== null} onClick={() => void refreshStatus()}>
             Refresh status
           </button>
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">{publishingStatus.detail}</p>
+          {!approvedWithoutAccount && <p className="mt-3 text-sm text-[var(--text-secondary)]">{publishingStatus.detail}</p>}
           {activePost.media ? (
             <div className="mt-4">
               <p className="text-sm text-[var(--text-secondary)]">Media for this approval: {activePost.media.filename}</p>
@@ -710,25 +712,31 @@ export function SocialClient({
               </article>
             ))}
           </div>
-          <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
-            <button
-              type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
-              onClick={() => void approveAndPost()}
-              disabled={!approveEnabled}
-              data-testid="social-approve-and-post"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
-            </button>
-            <button
-              type="button"
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden
-              disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
-            />
-          </div>
+          {approvedWithoutAccount ? (
+            <p role="status" className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-4 rounded-lg border border-[var(--accent)] bg-[var(--surface-0)] p-3 text-sm sm:static">
+              {SOCIAL_APPROVED_WITHOUT_ACCOUNT}
+            </p>
+          ) : (
+            <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
+              <button
+                type="button"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
+                onClick={() => void approveAndPost()}
+                disabled={!approveEnabled}
+                data-testid="social-approve-and-post"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
+              </button>
+              <button
+                type="button"
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
+              />
+            </div>
+          )}
           {isOwner && artistId && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
             <MetricoolCopy
               key={JSON.stringify([artistId, activePost.id, activePost.approvalRequestId, activePost.reviewFingerprint])}
