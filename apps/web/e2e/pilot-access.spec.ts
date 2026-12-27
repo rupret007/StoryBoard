@@ -66,6 +66,7 @@ test("phone invitation survives sign-in and joins the separately created band", 
   await expect(recipient.getByRole("heading", { name: `Join ${band}`, exact: true })).toBeVisible();
   await expect(recipient.getByText("You'll join as Member", { exact: false })).toHaveCount(0);
   await expect(recipient.getByText("You'll join as Manager", { exact: false })).toBeVisible();
+  await recipient.screenshot({ path: "e2e-artifacts/mobile-390/manager-invite.png" });
   await recipient.getByRole("button", { name: `Join ${band}`, exact: true }).click();
   await expect(recipient).toHaveURL(/\/dashboard$/);
   const recipientMe = await (await recipient.request.get(`${api}/auth/me`)).json();
