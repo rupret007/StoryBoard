@@ -126,6 +126,7 @@ test("a time corrected while the first save is still on its way stays", async ({
   // The card's own date line shows that the reload with the first save has arrived.
   await expect(page.locator("article").filter({ hasText: "Late Fair" }).getByText(/8:00\sPM/)).toBeVisible();
   await expect(start).toHaveValue("2042-05-09T20:30");
+  expect(await saveShow(page, "Save show details")).toMatchObject({ startsAt: "2042-05-10T01:30:00.000Z" });
 });
 
 for (const button of ["Save show details", "Save event details"]) {

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { URL } from "node:url";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, globals } = {}) {
@@ -30,6 +31,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       ].map(([file, name]) => [`./${file}`, { [name]: "div" }])),
       react: {
         useState: (initial) => mounted.useState(initial),
+        useRef: (initial) => mounted.useRef(initial),
         useEffect: (run) => onEffect(run),
         useTransition: () => [false, (run) => run()]
       }
