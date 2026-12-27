@@ -147,19 +147,35 @@ for (const button of ["Save show details", "Save event details"]) {
       else await loadIn.fill("2042-05-09T15:00");
 
       await page.getByLabel("Event timezone for River Night").selectOption("America/Denver");
+      if (button === "Save event details") await page.getByLabel("Event start for River Night").fill("2042-05-09T20:00");
       await page.getByLabel("Load-in for River Night").fill("2042-05-09T16:30");
       await page.getByLabel("Production notes for River Night").fill("Use the side door");
       await saveShow(page, "Save event details");
 
+      // Hold the refresh so the loading state is observable even on a fast server.
+      let resume = () => {};
+      const refreshing = new Promise<void>((resolve) => { resume = resolve; });
+      await stale.route((url) => url.pathname === "/operations", async (route) => {
+        await refreshing;
+        await route.continue();
+      });
       const patch = stale.waitForResponse((response) =>
         response.request().method() === "PATCH" && /^\/events\/[^/]+$/.test(new URL(response.url()).pathname));
       await stale.getByRole("button", { name: button }).click();
       expect((await patch).status()).toBe(409);
       const notice = stale.getByRole("alert").filter({ hasText: /bandmate changed this show/i });
+      try {
+        await expect(notice).toContainText("Loading the latest details…");
+      } finally {
+        resume();
+      }
       await expect(notice).toContainText(/America\/Denver.*4:30\sPM/);
-      await expect(notice).toBeInViewport();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expect(notice).toBeFocused();
+      await expect(notice).toHaveCSS("outline-style", "solid");
       await expect(zone).toHaveValue("America/Denver");
       await expect(stale.getByLabel("Event timezone for River Night")).toHaveValue("America/Denver");
+      if (button === "Save event details") await expect(stale.getByLabel("Starts for River Night")).toHaveValue("2042-05-09T20:00");
       await expect(loadIn).toHaveValue("2042-05-09T16:30");
       await expect(stale.getByLabel("Production notes for River Night")).toHaveValue("Use the side door");
 
