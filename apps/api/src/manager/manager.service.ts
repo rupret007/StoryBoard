@@ -1157,20 +1157,26 @@ export class ManagerService {
   }
 
   /** Setup completions still running for a band, keyed by artist id. */
-  private readonly intakeRuns = new Map<string, Promise<unknown>>();
+  private readonly intakeRuns = new Map<string, { key: string; run: Promise<unknown> }>();
 
   completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     // Two members, or one member twice, can press "Get started" at the same moment.
-    // Queue the completions for a band so the second one saves after the first
-    // instead of racing it row by row. A failed run never blocks the next one.
-    const previous = this.intakeRuns.get(artistId) ?? Promise.resolve();
+    // The same setup sent again while the first save is still running is that one tap
+    // arriving twice: answer with the first save instead of saving a second copy.
+    // A different setup waits for the running one, so it never races it row by row,
+    // and a failed save never blocks the next one.
+    const key = JSON.stringify(input);
+    const pending = this.intakeRuns.get(artistId);
+    if (pending?.key === key) return pending.run;
+    const previous = pending?.run ?? Promise.resolve();
     const run = previous.then(
       () => this.runIntake(artistId, input, actorLabel, actorOperatorId),
       () => this.runIntake(artistId, input, actorLabel, actorOperatorId)
     );
-    this.intakeRuns.set(artistId, run);
-    const forget = () => { if (this.intakeRuns.get(artistId) === run) this.intakeRuns.delete(artistId); };
-    return run.finally(forget);
+    const entry = { key, run };
+    this.intakeRuns.set(artistId, entry);
+    run.finally(() => { if (this.intakeRuns.get(artistId) === entry) this.intakeRuns.delete(artistId); }).catch(() => undefined);
+    return run;
   }
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
