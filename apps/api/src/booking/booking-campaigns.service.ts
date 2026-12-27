@@ -1,4 +1,5 @@
 import { campaignFollowUpHistory, FOLLOW_UP_TIMING } from "./campaign-follow-up-history";
+import { createLastFollowUpTask } from "./campaign-follow-up-reminder";
 import { cancelCampaignFollowUps, FOLLOW_UP_STOPPED } from "./cancel-follow-ups";
 import { createHash } from "node:crypto";
 import {
@@ -507,7 +508,7 @@ export class BookingCampaignsService {
     const campaign = await this.get(artistId, campaignId);
     const current = await this.prisma.client.bookingCampaignRecipient.findFirst({
       where: { id: recipientId, campaignId },
-      include: { contact: true }
+      include: { contact: true, prospect: { select: { name: true } } }
     });
     if (!current) throw new NotFoundException("Campaign recipient not found");
     if (
@@ -534,10 +535,11 @@ export class BookingCampaignsService {
     const recipient = await this.prisma.client.$transaction(async (tx) => {
       const timing = input.followUpDueAt !== undefined && !input.status;
       const dueAt = input.followUpDueAt ? new Date(input.followUpDueAt) : null;
+      let newTaskId: string | undefined;
       if (timing) {
         // Re-read after locking so a stale date edit cannot undo a stop or a new step.
-        const [locked] = await tx.$queryRaw<{ status: string; followUpCount: number; followUpDueAt: Date | null }[]>`
-          SELECT "status", "followUpCount", "followUpDueAt" FROM "BookingCampaignRecipient"
+        const [locked] = await tx.$queryRaw<{ status: string; followUpCount: number; followUpDueAt: Date | null; followUpTaskId: string | null }[]>`
+          SELECT "status", "followUpCount", "followUpDueAt", "followUpTaskId" FROM "BookingCampaignRecipient"
           WHERE id = ${recipientId} AND "campaignId" = ${campaignId} FOR UPDATE`;
         if (!locked || ["replied", "declined", "booked"].includes(locked.status) ||
             locked.followUpCount >= 2 || await tx.auditEvent.findFirst({
@@ -546,10 +548,15 @@ export class BookingCampaignsService {
             })) throw new BadRequestException("Follow-ups have stopped for this pitch.");
         if (locked.followUpCount !== current.followUpCount) throw new ConflictException("The follow-up changed. Refresh the campaign.");
         if (locked.followUpDueAt?.getTime() !== dueAt?.getTime()) {
-          await tx.task.updateMany({
-            where: { artistId, bookingCampaignFollowUpFor: { id: recipientId }, status: { not: "done" } },
-            data: { dueAt }
-          });
+          if (locked.followUpTaskId) {
+            await tx.task.updateMany({
+              where: { artistId, bookingCampaignFollowUpFor: { id: recipientId }, status: { not: "done" } },
+              data: { dueAt }
+            });
+          } else if (dueAt && !locked.followUpDueAt && locked.followUpCount === 1) {
+            // Step one completed while paused, so no second task was opened.
+            newTaskId = (await createLastFollowUpTask(tx, artistId, current, dueAt)).id;
+          }
           await this.audit.log({
             artistId, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId, action: FOLLOW_UP_TIMING,
             actorLabel, actorOperatorId, metadata: { campaignId, reason: !dueAt ? "paused" : locked.followUpDueAt ? "rescheduled" : "resumed",
@@ -565,6 +572,7 @@ export class BookingCampaignsService {
           ...(input.outcomeNote !== undefined ? { outcomeNote: input.outcomeNote } : {}),
           ...(input.outcomeKind !== undefined ? { outcomeKind: input.outcomeKind } : {}),
           ...(timing ? { followUpDueAt: dueAt } : {}),
+          ...(newTaskId && { followUpTaskId: newTaskId }),
           ...(input.status || input.contactId !== undefined ? { status } : {})
         },
         include: campaignInclude.recipients.include

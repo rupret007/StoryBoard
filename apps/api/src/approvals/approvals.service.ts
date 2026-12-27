@@ -75,6 +75,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertQuietNudgeMailbox } from "../booking/gmail-reply-tracking";
 import { assertReminderCurrent } from "../booking/follow-up-calendar";
+import { carryForwardPause, createLastFollowUpTask } from "../booking/campaign-follow-up-reminder";
 import { assertFollowUpStillAllowed, lockBookingRecipients } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
@@ -1230,10 +1231,10 @@ export class ApprovalsService {
         }
         // A cleared date stops scheduling, but the completed step still counts.
         const dueAt = recipient.followUpDueAt ? nextDue : null;
-        const task = dueAt ? await tx.task.create({ data: {
-          artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
-          ownerLabel: "Booking campaign", dueAt
-        } }) : null;
+        if (!recipient.followUpDueAt && nextDue) {
+          await carryForwardPause(tx, artistId, recipient, nextDue, { actorLabel, actorOperatorId });
+        }
+        const task = dueAt ? await createLastFollowUpTask(tx, artistId, recipient, dueAt) : null;
         const changed = await tx.bookingCampaignRecipient.updateMany({
           where: { id: recipient.id, followUpCount: followUp.step - 1 },
           data: { followUpCount: followUp.step, lastFollowUpAt: completedAt, followUpDueAt: dueAt, followUpTaskId: task?.id ?? null }

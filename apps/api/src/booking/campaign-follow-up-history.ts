@@ -38,7 +38,7 @@ export async function campaignFollowUpHistory(db: Prisma.TransactionClient, arti
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
     const { reason, dueAt, cancelled } = metadata;
     if ((reason === "paused" || reason === "resumed" || reason === "rescheduled") && typeof dueAt === "string") {
-      add(id, aggregateId, { kind: reason, at, dueAt });
+      add(id, aggregateId, { kind: reason, at, dueAt, ...(metadata.step === 2 && { step: 2 }) });
     } else if (reason === "replied" || reason === "declined" || reason === "booked" || reason === "opted_out") {
       add(id, aggregateId, { kind: reason, at, cancelled: Array.isArray(cancelled) && cancelled.length > 0 });
     }
