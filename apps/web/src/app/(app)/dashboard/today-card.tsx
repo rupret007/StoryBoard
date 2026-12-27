@@ -19,6 +19,7 @@ import {
   commandDate,
   commandDateValue,
   countTodayHolds,
+  HOME_COMMAND_ZONE,
   showDayDate,
   showDayKicker,
   soonestNextShow,
@@ -71,7 +72,11 @@ export const TODAY_NEVER_BLOCKED = TODAY_NEVER_BLOCKED_KINDS;
 function hiddenText(row: ManagerTodayHidden) {
   if (row.state === "never") return "Never suggested";
   if (row.state === "done") return "Marked done";
-  return row.until ? `Snoozed until ${new Date(row.until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Snoozed";
+  if (!row.until) return "Snoozed";
+  const until = new Date(row.until).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", timeZone: HOME_COMMAND_ZONE
+  });
+  return `Snoozed until ${until}`;
 }
 
 const dueDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
