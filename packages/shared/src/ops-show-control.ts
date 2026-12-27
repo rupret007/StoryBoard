@@ -555,7 +555,8 @@ function projectNextAction(
   if (unpaid) return withActionLabel(unpaid);
 
   if (booking.availability === "ok") {
-    return navigateAction(booking.code, booking.nextAction, booking.href);
+    // Name the booking first: "this room" on its own says nothing at the top of Shows.
+    return navigateAction(booking.code, `${booking.title}: ${booking.nextAction}`, booking.href);
   }
 
   if (!selected && booking.availability === "empty") {
