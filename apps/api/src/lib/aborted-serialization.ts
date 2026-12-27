@@ -1,3 +1,6 @@
+import { ConflictException } from "@nestjs/common";
+import type { Prisma, PrismaClient } from "../generated/prisma/client";
+
 export function isAbortedSerialization(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if ("code" in error && error.code === "P2034") return true;
@@ -25,4 +28,60 @@ export function replayPauseMs(attempt: number): number {
 
 export function pauseBeforeReplay(attempt: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, replayPauseMs(attempt)));
+}
+
+/**
+ * Waits for every open show write and holds back new ones until this transaction ends. Readers
+ * stay free. It must be the first statement: any SELECT, even for an advisory lock, fixes the
+ * snapshot before the wait, and the queue is then useless.
+ */
+export async function queueBehindShowWriters(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE`;
+}
+
+/**
+ * Runs one show write, from Shows or from Booking. PostgreSQL can abort it because an unrelated
+ * band saved at the same moment. An abort leaves nothing behind, so the whole write, with its
+ * date review, runs again on a fresh snapshot.
+ *
+ * The first attempt takes only its own band's lock. Predicate locks can span unrelated shows, so
+ * a later attempt queues behind every show writer: Shows on its last one, Booking from its second,
+ * because Booking writes the venue and the booking before it reaches the show.
+ */
+export async function saveShowOnce<T>(
+  client: Pick<PrismaClient, "$transaction">, artistId: string,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  { canReplay = isAbortedSerialization, queueFrom = SHOW_SAVE_ATTEMPTS }: {
+    canReplay?: (error: unknown) => boolean; queueFrom?: number;
+  } = {}
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await client.$transaction(async (tx) => {
+        if (attempt >= queueFrom) await queueBehindShowWriters(tx);
+        else await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+        return write(tx);
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (!canReplay(error)) throw error;
+      if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("Could not save the show. Try again.");
+      await pauseBeforeReplay(attempt);
+    }
+  }
+}
+
+/**
+ * Runs the promotion step that follows a committed show save. It has its own transaction. If it
+ * keeps aborting, the show is still saved and the member can use Promote this show.
+ */
+export async function replayAfterShowSave(step: () => Promise<void>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (error) {
+      if (!isAbortedSerialization(error)) throw error;
+      if (attempt >= SHOW_SAVE_ATTEMPTS) return;
+      await pauseBeforeReplay(attempt);
+    }
+  }
 }
