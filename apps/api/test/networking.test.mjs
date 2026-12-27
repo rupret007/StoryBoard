@@ -695,7 +695,8 @@ test("the execution claim rechecks the link and approval version before the adap
       update: async ({ data }) => Object.assign(approval, data)
     });
     const service = new ApprovalsService({ client }, { log: async () => {} }, {
-      resolveForArtist: async () => ({ gmail: {
+      // An injected simulator: the guard refuses a mock mailbox that is not declared as one.
+      resolveForArtist: async () => ({ gmailSimulation: true, gmail: {
         mode: "mock", draftMessage: async (item) => { drafts.push(item.to); return { draftId: "draft", preview: "Hello" }; },
         sendMessage: async () => assert.fail("networking cannot send")
       } })

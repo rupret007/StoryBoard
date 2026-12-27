@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { URL } from "node:url";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, globals } = {}) {
+function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, holdRefresh = false, globals } = {}) {
   const requests = [];
   // Set while a show's own editor renders, so a test can run its effects with a picker on screen.
   let onEffect = () => {};
@@ -30,8 +31,12 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       ].map(([file, name]) => [`./${file}`, { [name]: "div" }])),
       react: {
         useState: (initial) => mounted.useState(initial),
+        useRef: (initial) => mounted.useRef(initial),
         useEffect: (run) => onEffect(run),
-        useTransition: () => [false, (run) => run()]
+        useTransition() {
+          const [pending, setPending] = mounted.useState(false);
+          return [pending, (run) => { setPending(holdRefresh); run(); }];
+        }
       }
     }
   });
@@ -45,12 +50,12 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
   };
   const page = mountComponent(OperationsClient);
   mounted = page;
-  const workspace = () => {
+  const pageChild = (name) => {
     const current = mounted;
     mounted = page;
-    try { return elements(page.render(props)).find(({ type }) => type?.name === "Events").props; } finally { mounted = current; }
+    try { return elements(page.render(props)).find(({ type }) => type?.name === name); } finally { mounted = current; }
   };
-  const eventsNode = elements(page.render(props)).find(({ type }) => type?.name === "Events");
+  const eventsNode = pageChild("Events");
   assert.ok(eventsNode, "Shows workspace is rendered");
   mounted = mountComponent(eventsNode.type);
   const render = () => elements(mounted.render({
@@ -67,10 +72,21 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
     requests,
     opened,
     nodes: render,
-    renderChild(node) {
+    pageChild,
+    renderChild(node, afterMount) {
       const parent = mounted;
       mounted = mountComponent(node.type);
-      try { return elements(mounted.render(node.props)); } finally { mounted = parent; }
+      try {
+        if (afterMount) {
+          const effects = [];
+          onEffect = (run) => effects.push(run);
+          mounted.render(node.props);
+          onEffect = () => {};
+          effects.forEach((run) => run());
+          afterMount();
+        }
+        return elements(mounted.render(node.props));
+      } finally { mounted = parent; onEffect = () => {}; }
     },
     /** One of the two editors on a show, kept mounted so it can be filled in and saved. */
     showEditor(name) {
@@ -97,7 +113,13 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
         zone,
         zones: () => elements(zone()).filter(({ type }) => type === "option").map(({ props: attrs }) => attrs.value),
         value: (label) => labelled(label).props.value,
-        fill: (label, value) => labelled(label).props.onChange({ target: { value } }),
+        fill(label, value) {
+          const change = { target: { value } };
+          labelled(label).props.onChange(change);
+          nodes().find(({ type }) => type === "form").props.onChange?.(change);
+        },
+        alerts: () => nodes().filter(({ props }) => props.role === "alert").map(({ props }) => props.children),
+        saveButton: () => nodes().find(({ type }) => type === "button").props,
         pickZone: (value) => zone().props.onChange({ target: { value } }),
         /** The show list reloads after another form saved this show. */
         reload(event) {
@@ -115,7 +137,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
       };
     },
     field,
-    workspace,
+    workspace: () => pageChild("Events").props,
     fill: (label, value) => field(label).props.onChange({ target: { value } }),
     text: () => JSON.stringify(render().map(({ props: attrs }) => attrs?.children ?? attrs)),
     buttons: () => render().filter(({ type }) => type === "button").map(({ props: attrs }) => attrs),
@@ -211,9 +233,104 @@ test("the new London show's confirmation and details selectors display its recor
 });
 
 const undated = { id: "tba", title: "Date to come", type: "gig", status: "draft", participants: [], startsAt: null, timezone: null };
+
+const showDraft = { ...undated, updatedAt: "2027-09-01T00:00:00.000Z" };
+
+async function checkStalledRefresh(save) {
+  let refreshes = 0;
+  let expire;
+  const window = {
+    location: { href: "https://example.test/operations?tab=events" },
+    history: { replaceState() {} },
+    setTimeout(run) { expire = run; }
+  };
+  const form = addEventForm({
+    events: [showDraft], globals: { URL, window }, holdRefresh: true,
+    router: { refresh() { refreshes++; } }
+  });
+  await save(form);
+  assert.equal(refreshes, 1);
+  assert.equal(form.workspace().busy, true);
+  const notice = form.pageChild("SavedShowRefresh");
+  assert.ok(notice, "the pending refresh tells the bandleader the save succeeded");
+  const nodes = form.renderChild(notice, () => expire());
+  assert.match(nodes.find(({ props }) => props.role === "status").props.children, /Show saved.*refresh/i);
+  const retry = nodes.find(({ type, props }) => type === "button" && props.children === "Retry refresh");
+  assert.ok(retry && !retry.props.disabled);
+  retry.props.onClick();
+  assert.equal(refreshes, 2);
+  assert.equal(form.requests.length, 1);
+}
+
+test("a saved show explains a stalled refresh and retries without a second write", () =>
+  checkStalledRefresh(async (form) => {
+    const show = form.showEditor("ShowPromotionNextStep");
+    show.fill("Starts for", "2027-09-11T20:00");
+    await show.submit();
+  }));
+
+test("saved after-show facts also offer a retry during a stalled refresh", () =>
+  checkStalledRefresh((form) => form.workspace().create("/events/tba/after-show", { attendance: 40 })));
+
+function firstSaveConflicts() {
+  return addEventForm({
+    events: [showDraft], globals: { Error },
+    createImpl(_path, _init, requests) {
+      if (requests.length === 1) throw Object.assign(new Error("Conflicts on that date: Main Hall hold."), { status: 409 });
+      return { id: showDraft.id };
+    }
+  });
+}
+
+test("changing the show card date after a hold conflict sends a fresh save", async () => {
+  const form = firstSaveConflicts();
+  const show = form.showEditor("ShowPromotionNextStep");
+  show.fill("Starts for", "2027-09-11T20:00");
+  await show.submit();
+  assert.equal(show.saveButton().children, "Save despite conflicts");
+  show.fill("Starts for", "2027-09-12T20:00");
+  const label = show.saveButton().children;
+  await show.submit();
+  const { json } = form.requests[1].init;
+  assert.equal(json.startsAt, "2027-09-13T01:00:00.000Z");
+  assert.equal(json.expectedUpdatedAt, showDraft.updatedAt);
+  assert.equal(Object.hasOwn(json, "acknowledgeConflicts"), false);
+  assert.equal(label, "Save show details");
+});
+
 const editors = [["ShowPromotionNextStep", "Starts for", "Venue name for"], ["EventDetailsEditor", "Event start for", "Location name for"]];
 
 for (const [editor, startLabel] of editors) {
+  test(`${editor}: a venue or address edited during save still shows the refusal for the same date`, async () => {
+    const form = firstSaveConflicts();
+    const show = form.showEditor(editor);
+    show.fill(startLabel, "2027-09-11T20:00");
+    const saving = show.submit();
+    show.fill(editor === "ShowPromotionNextStep" ? "Venue name for" : "Address for", "Oak Street");
+    await saving;
+    assert.ok(show.alerts().includes("Conflicts on that date: Main Hall hold."));
+    assert.equal(show.saveButton().children, "Save despite conflicts");
+    await show.submit();
+    assert.equal(form.requests[1].init.json.acknowledgeConflicts, true);
+  });
+
+  test(`${editor}: a late hold conflict cannot authorize the date typed during the save`, async () => {
+    const form = firstSaveConflicts();
+    const show = form.showEditor(editor);
+    show.fill(startLabel, "2027-09-11T20:00");
+    const saving = show.submit();
+    show.fill(startLabel, "2027-09-12T20:00");
+    await saving;
+    const messages = show.alerts();
+    const label = show.saveButton().children;
+    await show.submit();
+    assert.equal(form.requests[0].init.json.startsAt, "2027-09-12T01:00:00.000Z");
+    assert.equal(form.requests[1].init.json.startsAt, "2027-09-13T01:00:00.000Z");
+    assert.equal(Object.hasOwn(form.requests[1].init.json, "acknowledgeConflicts"), false);
+    assert.notEqual(label, "Save despite conflicts");
+    assert.match(messages.join(" "), /not saved.*check/i);
+  });
+
   test(`${editor}: a date filled in later is saved on the London band's own clock`, async () => {
     const form = await bandEventForm("london-band", "Europe/London", null, { events: [undated] });
     const show = form.showEditor(editor);
@@ -292,6 +409,16 @@ for (const [editor] of editors) {
     assert.deepEqual(Object.fromEntries(Object.keys(plannedInLondon).map((name) => [name, saved[name]])), plannedInLondon);
   });
 }
+
+test("a workspace refresh updates untouched details before the next show save", async () => {
+  const form = addEventForm({ events: [planned] });
+  const show = form.showEditor("EventDetailsEditor");
+  show.reload({ productionNotes: "Side entrance", guaranteeMinor: 25000, address: "8 Dock St" });
+  show.fill("Load-in for", "2027-09-11T15:30");
+  await show.submit();
+  const { productionNotes, guaranteeMinor, address } = form.requests[0].init.json;
+  assert.deepEqual([productionNotes, guaranteeMinor, address], ["Side entrance", 25000, "8 Dock St"]);
+});
 
 test("the card leaves the other times out of a save that does not move the zone", async () => {
   const form = await bandEventForm("new-band", null, null, { events: [planned] });

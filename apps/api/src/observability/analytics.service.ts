@@ -1,6 +1,6 @@
 import { Global, Inject, Injectable, Module, Optional, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { ANALYTICS_EVENTS, buildAnalyticsEvent, type AnalyticsEventName, type AnalyticsProps } from "@storyboard/shared";
+import { ANALYTICS_EVENTS, BAND_PROGRESS_EVENTS, buildAnalyticsEvent, type AnalyticsEventName, type AnalyticsProps } from "@storyboard/shared";
 import { withDeadline } from "../common/shutdown";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -71,7 +71,7 @@ export class AnalyticsService implements OnApplicationShutdown {
   }
 
   /**
-   * Records one catalog event for the signed-in person. `is_demo` is set from
+   * Records one catalog event for the operator or scheduled agent. `is_demo` is set from
    * the workspace and Dev login, and `band_id` from `artistId`.
    */
   captureFor<N extends AnalyticsEventName>(
@@ -94,7 +94,16 @@ export class AnalyticsService implements OnApplicationShutdown {
       ...(artistId && ANALYTICS_EVENTS[name].band_id ? { band_id: artistId } : {}),
       is_demo: isDemo
     } as AnalyticsProps<AnalyticsEventName>);
-    if (built && !this.closed) this.client?.capture({ distinctId: actor.id, event: built.event, properties: built.properties });
+    if (!built || this.closed) return;
+    if (Object.hasOwn(BAND_PROGRESS_EVENTS, name)) {
+      if (!artistId || built.properties.band_id !== artistId) return;
+      // The composite key also handles two members saving at the same time.
+      const claim = await this.prisma.client.bandProgressEvent.createMany({
+        data: { artistId, event: name }, skipDuplicates: true
+      });
+      if (!claim.count || this.closed) return;
+    }
+    this.client?.capture({ distinctId: actor.id, event: built.event, properties: built.properties });
   }
 
   private async isDemoBand(artistId: string) {

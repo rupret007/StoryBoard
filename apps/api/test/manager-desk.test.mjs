@@ -37,7 +37,7 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     members: [], goals: [], initiatives: [], tasks: [], opportunities: [], events: [], projects: [],
     deals: [], invoices: [], decisions: [], approvals: [], bookingReplies: [], campaignRecipients: [],
     prospects: [], settlements: [], goalMeasurements: [], recommendationHistory: [], songs: [], setlists: [], memoryFacts: [],
-    contextHealth: { gaps: [] }, teamLoad: { policyVersion: "test", status: "clear", suggestions: [], members: [] }, evidenceHealth: { status: "current", areas: [], priorityQuestions: [] },
+    contextHealth: { gaps: [] }, teamLoad: require("../dist/manager/manager-team-load.js").deterministicManagerTeamLoad({ members: [], tasks: [] }), evidenceHealth: { status: "current", areas: [], priorityQuestions: [] },
     workSequence: { items: [], readyNow: [], waiting: [], policyVersion: "test", counts: { readyNow: 0, inProgress: 0, waitingOnPrerequisites: 0, conflicted: 0 } },
     goalPath: { goals: [], policyVersion: "test", counts: { ready: 0, blocked: 0, missingPlan: 0, targetMonitoring: 0 } }
   };
@@ -48,6 +48,8 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
   service.safeFacts = () => ({});
   service.knownIds = () => new Set();
   for (const [question, ...expected] of [
+    ["Who is available?", /Open Band profile and add each person who plays/],
+    ["Who is in the lineup?", /Open Band profile and add each person who plays/],
     ["Manager desk snapshot", /Setlists: No songs or setlists/],
     ["What is today's schedule?", /No event for today is recorded/],
     ["Which invoices are unpaid?", /No unpaid invoices are recorded/],

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BAND_MEMBERS_HREF,
   operatorActionErrorMessage,
   rankManagerTodayWorkspaces,
   TODAY_NEVER_BLOCKED_KINDS,
@@ -11,6 +12,7 @@ import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { lineupStepForAccess } from "../operations/lineup-step";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import { track } from "@/lib/observability/analytics";
@@ -88,7 +90,7 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
     case "approval_decisions": case "reconcile_approvals": case "ready_to_execute": return "Review approval";
     case "offer_waiting": return "Review offer";
     case "follow_ups_due": return "Open follow-ups";
-    case "advance_due": return "Open show";
+    case "advance_due": return item.href === BAND_MEMBERS_HREF ? "Open Band profile" : "Open show";
     case "promotion_due": return "Open promotion kit";
     default: return "Open";
   }
@@ -325,6 +327,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                 const band = bandById.get(item.artistId)!;
                 const canPrepare = band.list.canPrepare;
                 const key = `${item.artistId}:${item.key}`;
+                const viewerStep = !canPrepare && item.href === BAND_MEMBERS_HREF
+                  ? lineupStepForAccess(item.key.split(":").at(-1), "read_only")
+                  : null;
                 const action = item.action;
                 const preparing = Boolean(action && canPrepare);
                 return (
@@ -339,7 +344,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                         <time dateTime={item.dueOn}>{dueDate.format(new Date(`${item.dueOn}T00:00:00Z`))}</time>
                       </span> : null}
                     </p> : null}
-                    <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.detail}</p>
+                    <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{viewerStep ?? item.detail}</p>
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                       {preparing ? (
                         <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busyKey !== null} onClick={() => void prepare(item.artistId, item)}>

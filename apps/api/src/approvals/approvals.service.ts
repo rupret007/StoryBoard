@@ -14,6 +14,7 @@ import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBind
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
 import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -368,13 +369,19 @@ export class ApprovalsService {
     @Optional()
     @Inject(SOCIAL_SERVICE)
     private readonly social?: SocialPublisherPort,
-    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService()
+    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService(),
+    @Optional() private readonly analytics?: AnalyticsService
   ) {
     this.execution = new ApprovalExecutionService(prisma, (artistId, id) => this.get(artistId, id),
       (snapshot, label, options) => this.runExecution(snapshot, label, options));
     this.decisions = new ApprovalDecisionService(prisma, this.execution,
       (tx, row, actor, input) => this.applyDecision(tx, row, actor, input),
       row => this.notifyDecision(row));
+  }
+
+  /** Counts a band's first draft that was saved with its approval. Call it after the save has committed. */
+  recordFirstDraft(artistId: string, event: "first_social_draft" | "first_booking_draft", operatorId?: string | null) {
+    this.analytics?.captureFor({ id: operatorId ?? artistId, devBypass: currentRequestIsDevBypass() }, artistId, event, {});
   }
 
   readonly execution: ApprovalExecutionService;
@@ -2078,14 +2085,14 @@ export class ApprovalsService {
   }
 
   private async checkGmailProvider(
-    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry, campaign: boolean
+    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry
   ) {
     const { mode } = registry.gmail;
     // A shared adapter stays ineligible even if a grant appears after resolution.
     const connected = registry.gmailReplyTracking?.kind !== "untracked" &&
       (await this.registryResolver.artistHasGoogleConnection?.(artistId, operatorId) ?? false);
     const readiness = {
-      mode, source: classifyGmailSource(connected, mode), campaign, simulation: registry.gmailSimulation === true
+      mode, source: classifyGmailSource(connected, mode), simulation: registry.gmailSimulation === true
     };
     assertReadonlyGrantDoesNotSimulate(actionType, readiness, connected);
     assertGmailProviderReady(actionType, readiness, gmailRealRequired());
@@ -2126,10 +2133,10 @@ export class ApprovalsService {
     if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const registry = !reject && gmailAction(outbound)
       ? await this.registryResolver.resolveForArtist(artistId, actor.id) : undefined;
-    // An approval freezes the mailbox. Refuse a disconnected pitch before saving
+    // An approval freezes the mailbox. Refuse any disconnected email before saving
     // either the decision or a draft-to-send conversion.
-    if (registry && isRecord(outbound.payload) && isRecord(outbound.payload.campaign)) {
-      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, true);
+    if (registry) {
+      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry);
     }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
@@ -2436,7 +2443,7 @@ export class ApprovalsService {
           ("campaign" in approvalRow.payload || "followUp" in approvalRow.payload)) {
         throw new BadRequestException("Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.");
       }
-      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters, !!followUpContext?.campaign);
+      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters);
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
     }
 

@@ -3,13 +3,16 @@
 import { ONBOARDING_GREETING, parseInviteInput } from "@storyboard/shared";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
+import { ReportProblem } from "@/components/report-problem";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 
-export function OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode = false }: {
+export function OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode = false, version }: {
   canCreateFirstWorkspace: boolean;
   requiresCohortCode?: boolean;
+  /** Required: this gate renders instead of the app shell, so it must carry the control itself. */
+  version: string;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -158,6 +161,11 @@ export function OnboardingGate({ canCreateFirstWorkspace, requiresCohortCode = f
         {error ? (
           <p role="alert" className="text-center text-sm text-amber-200/90">{error}</p>
         ) : null}
+
+        {/* A signed-in person with no band never reaches the app shell, so the control is mounted here. */}
+        <div className="text-center">
+          <ReportProblem version={version} />
+        </div>
       </div>
     </main>
   );
