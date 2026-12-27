@@ -24,6 +24,7 @@ const { ManagerController } = require("../dist/manager/manager.controller.js");
 const { SocialController } = require("../dist/social/social.controller.js");
 const { SocialWeeklyPlanController } = require("../dist/manager/social-weekly-plan.controller.js");
 const { BookingCampaignsController } = require("../dist/booking/booking-campaigns.controller.js");
+const { ShortNoticeController } = require("../dist/booking/short-notice.controller.js");
 
 const USER = "cm4qz8k2b0000abcd1234user";
 const DEMO = "cm4qz8k2b0000abcd1234demo";
@@ -231,6 +232,30 @@ test("band progress records each successful step once across members, with no na
     }
     await analytics.onApplicationShutdown();
   }
+});
+
+test("band progress counts saved show campaigns and short-notice drafts, never previews or failed saves", async () => {
+  const { events, analytics } = recorder();
+  const plans = new SocialWeeklyPlanController(membership, roles, {
+    campaign: async (_, input) => {
+      if (input.action === "preview") return { previews: [] };
+      if (!input.binding) throw new Error("stale");
+      return { preview: { caption: input.caption, currentRevision: true } };
+    }
+  }, analytics);
+  const show = { eventId: ROW, goal: "attendance" };
+  await plans.campaign({ ...show, action: "preview" }, operator, req, REAL);
+  const save = { ...show, action: "save", caption: "Thursday at seven", accountId: ROW };
+  await assert.rejects(plans.campaign(save, operator, req, REAL), /stale/);
+  assert.deepEqual(events, []);
+  await plans.campaign({ ...save, binding: "a".repeat(64) }, operator, req, REAL);
+  const notice = new ShortNoticeController({ create: async () => ({ campaign: { id: ROW } }) }, membership, roles, analytics);
+  await notice.create({ city: "Austin", weeks: 1, prospectIds: [ROW] }, operator, req, REAL);
+  assert.deepEqual(events, [
+    ["first_social_draft", REAL, {}],
+    ["first_campaign_plan", REAL, {}],
+    ["first_booking_draft", REAL, {}]
+  ]);
 });
 
 test("sign-in, band created and band joined are recorded after the action succeeds", async () => {

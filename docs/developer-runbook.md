@@ -73,6 +73,7 @@ closed enums or booleans. The catalog is
 | `sign_in_succeeded` | `method` (google, dev) | API |
 | `band_created` | `band_id`, `first` | API |
 | `band_joined` | `band_id`, `role` | API |
+| `setup_completed`, `first_social_draft`, `first_campaign_plan`, `first_booking_draft` | `band_id` | API, once per band |
 | `today_opened` | `band_id` | web |
 | `pitch_drafted` | `band_id`, `campaign_id` | web |
 | `pitch_approved` | `band_id`, `approval_id`, `send` | API |
@@ -88,6 +89,16 @@ closed enums or booleans. The catalog is
 | `offer_evaluated` | `verdict` | web |
 | `hold_created`, `show_created` | `status` | web |
 | `hold_released` | `reason`, `status` | web |
+
+Setup finishes when Manager intake succeeds. A saved social drop counts as a
+social draft. A saved weekly plan counts as a campaign plan. Saving a show
+campaign draft counts for both, previews count for neither. Booking drafts
+include short-notice campaigns. Group these milestones by `band_id` across
+members. The existing web draft events still count every creation.
+
+The API claims each milestone in `BandProgressEvent` before capture. The
+migration marks existing work without sending events. Capture is best effort.
+A failed delivery after a claim is not retried by repeating the action.
 
 `hold_created` and `show_created` record a tap in the web app.
 `hold_confirmed` and `booking_confirmed` record what the API saved; do not add
