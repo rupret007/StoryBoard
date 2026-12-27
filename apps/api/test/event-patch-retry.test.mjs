@@ -21,7 +21,9 @@ function loadOperationsService() {
     const index = source.indexOf(start);
     assert.notEqual(index, -1, `Missing ${start} in ${file}.ts`);
     const body = source.slice(index).replace(/^export /gm, "").replace(/^@Injectable\(\)/m, "");
-    const js = stripTypeScriptTypes(body, { mode: "transform" });
+    // Resolve the lazy import to the source service in this unbuilt checkout.
+    const js = stripTypeScriptTypes(body, { mode: "transform" })
+      .replace('import("./show-promotion.service")', "promotionModule");
     return compileFunction(`${js}\nreturn { ${names} };`, [], {
       filename: `${file}.ts`, contextExtensions: [dependencies]
     })();
@@ -33,10 +35,15 @@ function loadOperationsService() {
   const logistics = load("event-logistics", "export const EVENT_LOGISTICS_POLICY_VERSION",
     "EVENT_LOGISTICS_POLICY_VERSION, eventLogisticsCalendarInclude, planEventLogisticsApprovals, assessEventLogistics", { createHash });
   const calendar = load("calendar-approval", "export async function queueShowCalendarApproval", "queueShowCalendarApproval", logistics);
+  const retry = require("../src/lib/aborted-serialization.ts");
+  const promotionModule = load("show-promotion.service", "const fingerprint", "ShowPromotionService", {
+    createHash, SHOW_PROMOTION_APPROVAL: "show_promotion_review"
+  });
+  const promotion = load("prepare-show-promotion", "export async function prepareShowPromotionIfReady",
+    "prepareShowPromotionIfReady", { ...retry, promotionModule });
   return load("operations.service", "const dateFields", "OperationsService", {
     ...dates, ...logistics, ...calendar,
-    ...require("../src/lib/aborted-serialization.ts"),
-    ...require("../src/operations/prepare-show-promotion.ts"),
+    ...retry, ...promotion,
     ConflictException: class extends Error { getStatus() { return 409; } }
   }).OperationsService;
 }
@@ -84,12 +91,12 @@ function setup(failures) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { service, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
 }
 
-// The real promotion helper catches its own failures. Inject a pg abort at the
-// service boundary after a bandmate renames the committed show. A replay would
-// overwrite that edit or miss the title/start repeat check and add a second show.
+// Force an abort across the service boundary after a bandmate renames the show.
+// A replay would overwrite that edit or miss the title/start repeat check.
+// The readiness query tests below exercise the helper's own error handling.
 function promotionStep({ service, commits }, failures) {
   const calls = [];
   service.afterEventWrite = async (_artistId, eventId) => {
@@ -139,7 +146,7 @@ function createSetup() {
   });
   const input = { type: "gig", status: "draft", title: "Test show", timezone: "America/Chicago", startsAt: "2040-06-10T18:00:00Z", endsAt: "2040-06-10T21:00:00Z" };
   return {
-    service,
+    service, client,
     create: () => service.createEvent("band", input, "Owner", "op"),
     attempts: () => attempts, commits, created: () => created
   };
@@ -277,4 +284,45 @@ test("a newly added show is returned even if promotion conflicts on all three at
   assert.equal(f.attempts(), 1);
   assert.equal(f.created(), 1);
   assert.deepEqual(f.commits[0].audits.map((a) => a.action), ["event.created"]);
+});
+
+for (const operation of ["create", "patch"]) {
+  test(`${operation} retries a 40001 in the promotion readiness query without repeating the save`, async () => {
+    const f = operation === "create" ? createSetup() : setup([]);
+    const reads = [];
+    f.client.bandEvent = {
+      findFirst: async ({ where }) => {
+        reads.push({ where, commits: f.commits.length });
+        if (reads.length === 1) {
+          f.commits[0].row.title = "Bandmate's title";
+          throw aborted;
+        }
+        return f.commits[0].row;
+      }
+    };
+    // A bandmate may already have prepared the review when we read again.
+    f.client.approvalRequest = { findFirst: async () => ({ id: "review" }) };
+    const saved = await f[operation]();
+    const read = { where: { id: saved.id, artistId: "band" }, commits: 1 };
+    assert.deepEqual(reads, [read, read]);
+    assert.equal(f.attempts(), 1);
+    assert.equal(f.commits.length, 1);
+    assert.equal(f.commits[0].row.title, "Bandmate's title");
+    assert.deepEqual(f.commits[0].audits.map((a) => a.action), [operation === "create" ? "event.created" : "event.updated"]);
+  });
+}
+
+test("promotion stops at three proven aborts and never retries an uncertain failure", async () => {
+  for (const [failure, attempts] of [
+    [aborted, 3], [{ code: "P2034" }, 3], [new Error("connection closed"), 1], [{ code: "P2002" }, 1]
+  ]) {
+    const f = setup([]);
+    let reads = 0;
+    f.client.bandEvent = { findFirst: async () => { reads++; throw failure; } };
+    const saved = await f.patch();
+    assert.equal(saved.title, patch.title);
+    assert.equal(reads, attempts);
+    assert.equal(f.commits.length, 1);
+    assert.equal(f.commits[0].audits.length, 1);
+  }
 });
