@@ -32,6 +32,10 @@ function isStaleShowError(err: unknown) {
   return err instanceof ApiHttpError && err.status === 409 && err.message === SHOW_STALE_WRITE_MESSAGE;
 }
 
+function isHoldConflict(err: unknown): err is ApiHttpError {
+  return err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX);
+}
+
 function eventVersionFromWrite(result: unknown): string | null {
   if (!result || typeof result !== "object") return null;
   if ("updatedAt" in result && typeof result.updatedAt === "string") return result.updatedAt;
@@ -108,17 +112,19 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       setError(message);
       throw new Error(message);
     }
+    const showSave = path === "/events" || /^\/events\/[^/]+(?:\/after-show)?$/.test(path);
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
-      if (/^\/events(?:\/[^/]+)?$/.test(path) && !repeatedEventId(result)) {
+      if (showSave && !repeatedEventId(result)) {
         startShowRefresh(() => refreshWorkspace(tab, focusEvent, focus));
       } else reloadWorkspace();
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
       if (isStaleShowError(err)) reloadWorkspace();
-      else setError(message);
+      // Only the editor can tell whether a hold warning still applies to its draft.
+      else if (!(showSave && method === "PATCH" && isHoldConflict(err))) setError(message);
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
@@ -355,6 +361,8 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
       if (next && expectedUpdatedAt) localSave.current = { from: expectedUpdatedAt, to: next };
       return saved;
     } catch (err) {
+      // Each edit replaces the draft, even while the previous date is being checked.
+      if (isHoldConflict(err) && drafts.current[editor] !== draft) return;
       if (isStaleShowError(err)) {
         drafts.current = {};
         setRejectedVersion(expectedUpdatedAt);
@@ -440,7 +448,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
       });
       setSchedulingWarning("");
     } catch (err) {
-      setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
+      setSchedulingWarning(isHoldConflict(err) ? err.message : "");
     }
   }
   return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} onChange={() => { onEdit(); setSchedulingWarning(""); }} data-testid={`show-promotion-next-${event.id}`}>
@@ -553,7 +561,7 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
       const next = eventVersionFromWrite(saved);
       if (next) setAfterShowReceipt(next);
     } catch (err) {
-      setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
+      setSchedulingWarning(isHoldConflict(err) ? err.message : "");
     }
   }
 
