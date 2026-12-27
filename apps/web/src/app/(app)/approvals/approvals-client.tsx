@@ -343,8 +343,7 @@ export function ApprovalsClient({
       {pending.length > 0 ? (
         <section id="pending-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="pending-decisions-heading">
           <div>
-            <h2 id="pending-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200">
-              <Shield className="h-4 w-4" aria-hidden />
+            <h2 id="pending-decisions-heading" className="text-sm font-semibold uppercase tracking-wider text-violet-200">
               Needs a decision
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
@@ -363,6 +362,7 @@ export function ApprovalsClient({
               {queue.capabilities.canDecide &&
               (approval.capabilities.canApprove || approval.capabilities.canReject) ? (
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
+                  {sends.needsGmail === approval.id ? <GmailRefusal /> : null}
                   {rejectId === approval.id ? (
                     <>
                       <label className="text-xs text-[var(--text-muted)]">
@@ -396,7 +396,6 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
-                      {sends.needsGmail === approval.id ? <GmailRefusal /> : null}
                       {sendChoices.includes(approval) ? (
                         <>
                           <button type="button" className="sb-btn-primary min-h-11" disabled={busy || blocked(approval)}

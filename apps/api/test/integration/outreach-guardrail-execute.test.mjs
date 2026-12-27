@@ -43,7 +43,7 @@ test("Pet Shop blocks approval and execution before adapters, immutable reports 
   const other = await band("other");
   let calls = 0;
   const service = new ApprovalsService({ client }, { log: async () => {} },
-    { resolveForArtist: async () => ({ gmail: { mode: "mock",
+    { resolveForArtist: async () => ({ gmailSimulation: true, gmail: { mode: "mock",
       draftMessage: async () => { calls++; return { draftId: "draft", preview: "Hello" }; },
       sendMessage: async () => { calls++; throw new Error("unexpected send"); } } }) },
     { enqueueApprovalNotify: async () => {} });
@@ -132,7 +132,7 @@ test("inline PATCH rechecks access, binding and live findings without logging th
   const actor = await client.operator.create({ data: { email: "member-" + randomUUID() + "@example.test" } });
   await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
   const service = new ApprovalsService({ client }, { log: async () => {} },
-    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, { enqueueApprovalNotify: async () => {} });
+    { resolveForArtist: async () => ({ gmailSimulation: true, gmail: { mode: "mock" } }) }, { enqueueApprovalNotify: async () => {} });
   const controller = new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
   const { id } = await client.approvalRequest.create({ data: { artistId, title: "Card", actionType: "outbound_email_batch", status: "pending",
     payload: { intent: original.intent, drafts: [{ venueId: venue.id, message: { to: "old@example.test", subject: original.subject, body: original.body } }] } } });
@@ -214,7 +214,8 @@ test("scheduled follow-up mailbox consistency: matching mailbox approves, mismat
   await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "member" } });
   const makeController = () => {
     const service = new ApprovalsService({ client }, { log: async () => {} },
-      { resolveForArtist: async () => ({ gmail: { mode: "real" }, gmailMailboxId: "live-mailbox-hash" }) },
+      { resolveForArtist: async () => ({ gmail: { mode: "real" }, gmailMailboxId: "live-mailbox-hash" }),
+        artistHasGoogleConnection: async () => true },
       { enqueueApprovalNotify: async () => {} });
     return new ApprovalsController(service, { resolveArtistId: async () => artistId }, new RolePolicyService({ client }));
   };

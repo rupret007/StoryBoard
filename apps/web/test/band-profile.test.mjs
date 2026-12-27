@@ -48,7 +48,7 @@ function fixture(fetch) {
     "@storyboard/ui": { Badge: "span", SurfaceCard: "section", PageHeader: "header" },
     "next/navigation": { useRouter: () => ({ refresh() { refreshes++; } }) },
     "next/link": { default: "a" },
-    react: { useState: (initial) => mounted.useState(initial) }
+    react: { useEffect() {}, useState: (initial) => mounted.useState(initial) }
   };
   const { BookingProfileForm } = loadWebModule(profilePath, { imports });
   const { BandMembers } = loadWebModule("../src/app/(app)/band/band-members.tsx", { imports });

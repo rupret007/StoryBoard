@@ -3,6 +3,7 @@ export const ARTIST_EXPORT_TABLES = [
   "ArtistMembership",
   "CalendarFeedToken",
   "ArtistOperatingProfile",
+  "BandProgressEvent",
   "ManagerTodayFeedback",
   "ManagerSettings",
   "BandMember",

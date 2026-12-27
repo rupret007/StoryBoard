@@ -298,7 +298,7 @@ function bookedFixture(approvals) {
     assert.deepEqual(where, { id: row.venueId, artistId: row.artistId });
     assert.equal(data.nextContactAt, null);
   } };
-  tx.bookingCampaignRecipient = { updateMany: async () => {} };
+  tx.bookingCampaignRecipient = { updateManyAndReturn: async () => [] };
   tx.bookingProspect = { updateManyAndReturn: async () => [] };
   tx.bookingOpportunity.findFirstOrThrow = async () => ({ ...row, tasks });
   const book = (date) => service.booked(row.artistId, row.id, { date }, "manager@example.com", "test-manager");

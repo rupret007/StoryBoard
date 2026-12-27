@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { bandMemberCheckInCreateSchema, bandMemberCreateSchema, bandMemberPatchSchema, managerChatSchema, managerDecisionCreateSchema, managerDecisionPatchSchema, managerDecisionReviewSchema, managerEvalPromotionSchema, managerEvaluationRunSchema, managerGoalCreateSchema, managerGoalPatchSchema, managerGoalProgressSchema, managerGoalProgressSyncSchema, managerInitiativeCreateSchema, managerInitiativePatchSchema, managerMemoryPatchSchema, managerMessageFeedbackSchema, managerProfileSchema, managerRecommendationFeedbackSchema, managerResponseEvalPromotionSchema, managerResponseEvalResolutionSchema, managerSettingsSchema } from "@storyboard/shared";
@@ -7,6 +7,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
 import { ManagerService } from "./manager.service";
 
@@ -15,7 +16,12 @@ const intakeSchema = z.object({ profile: managerProfileSchema, members: z.array(
 @Controller("manager")
 @UseGuards(SessionAuthGuard)
 export class ManagerController {
-  constructor(private readonly manager: ManagerService, private readonly membership: MembershipService, private readonly roles: RolePolicyService) {}
+  constructor(
+    private readonly manager: ManagerService,
+    private readonly membership: MembershipService,
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
+  ) {}
   private artistId(operatorId: string, req: FastifyRequest, header?: string) { return this.membership.resolveArtistId(operatorId, req.storyboardSession ?? null, header); }
   private parse<T>(schema: z.ZodType<T>, body: unknown): T { const parsed = schema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return parsed.data; }
   @Get("profile") async profile(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.manager.profile(await this.artistId(op.id, req, h)); }
@@ -39,7 +45,14 @@ export class ManagerController {
   @Post("decisions") async decision(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.manager.createDecision(artistId, this.parse(managerDecisionCreateSchema, body), op.email, op.id); }
   @Patch("decisions/:id") async patchDecision(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.manager.patchDecision(artistId, id, this.parse(managerDecisionPatchSchema, body), op.email, op.id); }
   @Post("decisions/:id/review") async reviewDecision(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.manager.reviewDecision(artistId, id, this.parse(managerDecisionReviewSchema, body), op.email, op.id); }
-  @Post("intake/complete") async intake(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.manager.completeIntake(artistId, this.parse(intakeSchema, body), op.email, op.id); }
+  @Post("intake/complete")
+  async intake(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertCanMutateWorkflow(op.id, artistId);
+    const brief = await this.manager.completeIntake(artistId, this.parse(intakeSchema, body), op.email, op.id);
+    this.analytics?.captureFor(op, artistId, "setup_completed", {});
+    return brief;
+  }
   @Get("plan") async plan(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.manager.plan(await this.artistId(op.id, req, h)); }
   @Get("weekly-plan") async weeklyPlan(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.manager.weeklyPlan(await this.artistId(op.id, req, h)); }
   @Post("plan/ensure") async ensurePlan(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.manager.ensurePlan(artistId, op.email, op.id); }
