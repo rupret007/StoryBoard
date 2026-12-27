@@ -7,8 +7,7 @@ import { loadWebModule } from "./component-harness.mjs";
 const operations = "../src/app/(app)/operations";
 const imports = {
   "@storyboard/ui": { Badge: "span", SurfaceCard: "section", EmptyState: "div" },
-  "next/navigation": { useRouter: () => ({}) },
-  "@/lib/api": {}
+  "next/navigation": { useRouter: () => ({}) }
 };
 const { OperationsClient } = loadWebModule(`${operations}/operations-client.tsx`, {
   imports: {
