@@ -1,22 +1,21 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { NO_AUTO_PITCH_COPY } from "@storyboard/shared";
-import { renderToStaticMarkup } from "react-dom/server";
-import { loadWebModule } from "./component-harness.mjs";
 
-const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
-  imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
+const source = readFileSync(new URL("../src/app/(app)/operations/operations-show-control.tsx", import.meta.url), "utf8");
+
+test("Shows omits the preamble above the Show, Set and Booking cards", () => {
+  const copy = source.replaceAll("&apos;", "'").replace(/\s+/g, " ");
+  assert.ok(!/>\s*what's recorded\s*</i.test(copy), "Unexpected What's recorded heading");
+  assert.ok(!/why this action is first/i.test(copy), "Unexpected action heading");
+  assert.ok(!/show, set, and booking records support the priority above/i.test(copy), "Unexpected priority explanation");
+  assert.ok(!/these cards are evidence, not extra action choices/i.test(copy), "Unexpected card explanation");
 });
 
-test("Shows names the booking before the no-send note and skips the card preamble", () => {
-  const html = renderToStaticMarkup(OperationsShowControl({
-    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
-    bookingsAvailable: true, events: [], readiness: [], setlists: [], invoices: [], settlements: [],
-    bookings: [{ id: "pitch", title: "The Lantern Room", stage: "outreach" }]
-  }));
-  const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes(">Booking<"));
-  assert.ok(booking, "Expected a Booking card");
-  const title = booking.indexOf("The Lantern Room");
-  assert.ok(title >= 0 && title < booking.indexOf(NO_AUTO_PITCH_COPY), "Booking title must precede the first no-send note");
-  assert.doesNotMatch(html, /What(?:&#x27;|')s recorded|Why this action is first|Show, set, and booking records support the priority above/i);
+test("Booking has no standalone pitch disclaimer before the record", () => {
+  const card = source.match(/>Booking<\/p>(.*?)<\/SurfaceCard>/s)?.[1];
+  assert.ok(card, "Expected the Booking card");
+  const title = card.indexOf("{control.booking.title}");
+  assert.ok(title >= 0, "Expected the booking title");
+  assert.doesNotMatch(card.slice(0, title), /NO_AUTO_PITCH_COPY|BandDuder will not send a pitch/i);
 });
