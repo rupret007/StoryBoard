@@ -52,6 +52,21 @@ test("Admin Home names a confirmed show 21 days out with its recorded date and l
   await card.evaluate(node => node.scrollIntoView({ block: "center" }));
   await expect(card).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath("home-21-days-390x844.png") });
+
+  await test.step("Tomorrow’s hold is labeled separately from the next confirmed show", async () => {
+    const hold = await post("/events", {
+      type: "gig", status: "hold", title: "Tentative Matinee", timezone: "UTC",
+      startsAt: new Date(Date.now() + 86_400_000).toISOString()
+    });
+    await page.reload();
+    await expect(card).toContainText("Winter Sessions");
+    await expect(card.getByRole("link", { name: "Show Day" })).toHaveAttribute("href", `/show-day?eventId=${show.id}`);
+    const today = page.getByTestId("today-next-show").getByRole("link", { name: /Tentative Matinee/ });
+    const comingUp = page.getByRole("region", { name: "Coming up" }).getByRole("link", { name: /Tentative Matinee/ });
+    await expect(comingUp).toHaveAttribute("href", `/operations/events/${hold.id}`);
+    await expect.soft(today).toContainText("Show on hold");
+    await expect.soft(comingUp).toContainText("Show on hold");
+  });
 });
 
 test("Command center shows the selected band's work and fits a phone", async ({ page }, testInfo) => {
