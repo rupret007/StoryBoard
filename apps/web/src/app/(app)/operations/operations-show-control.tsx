@@ -103,7 +103,6 @@ export function OperationsShowControl({
         };
       })()
     : null;
-  const nextContext = next ? showControlActionContextLabel(next.code) : "What's recorded";
 
   return (
     <section
@@ -129,7 +128,7 @@ export function OperationsShowControl({
         <div className="flex flex-col gap-5 pl-1 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-3xl">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
-              {next ? `Do this next · ${nextContext}` : "Current records"}
+              {next ? `Do this next · ${showControlActionContextLabel(next.code)}` : "Current records"}
             </p>
             <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
               {lineupStep ? "No active lineup" : next?.label ?? "No recorded action right now"}
@@ -187,16 +186,6 @@ export function OperationsShowControl({
             </button>
           ) : null}
         </div>
-      </div>
-
-      <div className="mt-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="sb-kicker">What&apos;s recorded</p>
-          <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Why this action is first</h3>
-        </div>
-        <p className="max-w-xl text-xs leading-relaxed text-[var(--text-muted)]">
-          Show, set, and booking records support the priority above. These cards are evidence, not extra action choices.
-        </p>
       </div>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
@@ -318,7 +307,6 @@ export function OperationsShowControl({
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Booking</p>
             <Ticket className="h-4 w-4 text-[var(--accent)]" aria-hidden />
           </div>
-          <p className="mt-3 text-sm text-[var(--text-muted)]">{NO_AUTO_PITCH_COPY}.</p>
           {control.booking.availability === "unavailable" ? (
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Booking list couldn&apos;t be loaded</h3>
