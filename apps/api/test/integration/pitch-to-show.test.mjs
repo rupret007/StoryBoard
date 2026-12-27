@@ -325,3 +325,34 @@ test("an empty saved city needs an answer before the show or drafts are recorded
   assert.equal((await client.venue.findUniqueOrThrow({ where: { id: venue.id } })).city, "Portland");
   assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: result.eventId } }), 1);
 });
+
+test("a pitch uses the hold's recorded guarantee and rejects a conflicting amount or currency", async (t) => {
+  const { client, artistId, campaigns, campaign, pitch, venue, show, yes } = await setup(t);
+  const booking = await client.bookingOpportunity.create({ data: {
+    artistId, venueId: venue.id, title: show.title, stage: "hold",
+    proposedFeeMinor: show.feeMinor, proposedCurrency: show.currency
+  } });
+  await client.bookingCampaignRecipient.update({ where: { id: pitch.id }, data: { opportunityId: booking.id } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: booking.id, title: show.title, type: "gig", status: "hold", venueId: venue.id,
+    guaranteeMinor: 52550, currency: "CAD"
+  } });
+  for (const change of [{ feeMinor: show.feeMinor, currency: "CAD" }, { feeMinor: 52550, currency: "USD" }]) {
+    await assert.rejects(yes({ ...show, ...change }), { status: 409 });
+  }
+  const [row] = (await campaigns.get(artistId, campaign.id)).recipients;
+  assert.equal(row.status, "replied");
+  assert.equal(row.opportunity.event.guaranteeMinor, event.guaranteeMinor);
+  assert.equal(row.opportunity.event.currency, event.currency);
+  assert.deepEqual(await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } }), event);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+
+  const terms = { ...show, feeMinor: event.guaranteeMinor, currency: event.currency };
+  assert.equal((await yes(terms)).eventId, event.id);
+  assert.equal((await yes(terms)).eventId, event.id);
+  const saved = await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } });
+  assert.equal(saved.status, "confirmed");
+  assert.equal(saved.guaranteeMinor, event.guaranteeMinor);
+  assert.equal(saved.currency, event.currency);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: event.id } }), 1);
+});
