@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
 const api = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
@@ -140,6 +140,16 @@ async function waitingPitches({ page }: { page: Page }, use: (pitches: Pitches) 
 const pitchTest = test.extend<{ pitches: Pitches }>({ pitches: waitingPitches });
 const refusalText = /Gmail is not connected.*Nothing was drafted or sent/i;
 
+async function expectOnPhone(notice: Locator) {
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const page = notice.page();
+  const box = (await notice.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(64);
+  expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId("band-tab-bar").boundingBox())!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+}
+
 pitchTest("selected pitches and Quick approvals keep the Gmail refusal on screen", async ({ page, pitches }) => {
   const [first, second] = pitches;
   await page.goto("/approvals");
@@ -148,9 +158,7 @@ pitchTest("selected pitches and Quick approvals keep the Gmail refusal on screen
   await together.scrollIntoViewIfNeeded();
   await together.click();
   const refusal = page.getByText(refusalText);
-  await expect(refusal).toBeVisible();
-  await expect(refusal).toBeInViewport({ ratio: 1 });
-  expect((await refusal.boundingBox())!.y).toBeGreaterThanOrEqual(64);
+  await expectOnPhone(refusal);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-no-gmail-selected.png", scale: "css" });
 
   await page.goto("/approvals/quick");
@@ -159,10 +167,12 @@ pitchTest("selected pitches and Quick approvals keep the Gmail refusal on screen
   await approveOnly.scrollIntoViewIfNeeded();
   await approveOnly.click();
   const quickRefusal = row.getByText(refusalText);
-  await expect(quickRefusal).toBeVisible();
-  await expect(quickRefusal).toBeInViewport({ ratio: 1 });
-  expect((await quickRefusal.boundingBox())!.y).toBeGreaterThanOrEqual(64);
+  await expectOnPhone(quickRefusal);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/pitch-no-gmail-quick-approve.png", scale: "css" });
+
+  await row.getByRole("button", { name: "Approve and send", exact: true }).click();
+  await expectOnPhone(page.getByRole("region", { name: "Send results" }).getByText(refusalText));
+  await expect(page.getByText(refusalText)).toHaveCount(1);
 });
 
 // Simulate only the successful receipt. The disconnected pitches still hit the real Gmail guard.
@@ -187,8 +197,7 @@ pitchTest("a mixed batch names the refused pitches alongside the sent receipt", 
   await expect(alert).toContainText("Room Two");
   await expect(alert).toContainText("Room Three");
   await expect(alert).not.toContainText(/Room One|Nothing was drafted or sent/);
-  await expect(alert).toBeInViewport({ ratio: 1 });
-  expect((await alert.boundingBox())!.y).toBeGreaterThanOrEqual(64);
+  await expectOnPhone(alert);
 });
 
 pitchTest("Quick approvals clears the refusal after a successful send", async ({ page, pitches }) => {
@@ -210,6 +219,5 @@ pitchTest("a selected pitch shows its refusal with the reject form open", async 
   await page.getByRole("button", { name: "Approve and send 1 selected" }).click();
   await expect(card.getByRole("button", { name: "Confirm reject" })).toBeVisible();
   const alert = card.getByText(refusalText);
-  await expect(alert).toBeInViewport({ ratio: 1 });
-  expect((await alert.boundingBox())!.y).toBeGreaterThanOrEqual(64);
+  await expectOnPhone(alert);
 });
