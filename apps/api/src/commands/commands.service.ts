@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   enqueueResearchRefreshPayloadSchema,
   isPlaceholderRecipient,
+  outboundEmailBatchPayloadSchema,
   researchBookingIntelPayloadSchema
 } from "@storyboard/shared";
 import { ApprovalStatus } from "../generated/prisma/enums";
@@ -238,8 +239,23 @@ export class CommandsService {
     const venues = await this.prisma.client.venue.findMany({
       where: { artistId },
       orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }],
-      take: 5
+      take: 5,
+      select: {
+        id: true, name: true,
+        contacts: { where: { artistId }, orderBy: { createdAt: "asc" }, select: { id: true, email: true } }
+      }
     });
+    const pending = await this.prisma.client.approvalRequest.findMany({
+      where: {
+        artistId, actionType: "outbound_email_batch", status: ApprovalStatus.pending,
+        payload: { path: ["proposedInCommand"], equals: true }
+      },
+      select: { payload: true }
+    });
+    const pendingVenueIds = new Set(pending.flatMap(({ payload }) => {
+      const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
+      return batch.success ? batch.data.drafts.filter(d => !isPlaceholderRecipient(d.message.to)).map(d => d.venueId) : [];
+    }));
     const drafts: {
       venueId: string;
       message: { to: string; subject: string; body: string };
@@ -248,20 +264,16 @@ export class CommandsService {
       [];
     const draftedNames: string[] = [];
     const skippedVenues: { venueId: string; name: string }[] = [];
-    for (const v of venues.slice(0, 3)) {
-      const contacts = await this.prisma.client.contact.findMany({
-        where: { artistId, venueId: v.id },
-        orderBy: { createdAt: "asc" }
-      });
-      // A venue with no contact email is left out. Never address a draft to an address nobody gave us.
-      const to = contacts
-        .map((contact) => contact.email?.trim())
-        .find(
-          (email): email is string =>
-            contactEmail.safeParse(email).success
-        );
+    const alreadyWaiting: string[] = [];
+    for (const v of venues) {
+      if (drafts.length === 3) break;
+      const to = v.contacts.map(contact => contact.email?.trim()).find(email => contactEmail.safeParse(email).success);
       if (!to) {
         skippedVenues.push({ venueId: v.id, name: v.name });
+        continue;
+      }
+      if (pendingVenueIds.has(v.id)) {
+        alreadyWaiting.push(v.name);
         continue;
       }
       const subject = `Show inquiry for ${v.name}`;
@@ -274,26 +286,7 @@ export class CommandsService {
       draftedNames.push(v.name);
       draftPreviews.push({ venueId: v.id, subject, preview });
     }
-    const names = new Intl.ListFormat("en");
-    const leftOut = skippedVenues.length
-      ? `I left out ${names.format(skippedVenues.map((v) => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`
-      : "";
-    if (!drafts.length) {
-      const note = venues.length
-        ? `No drafts were prepared. ${leftOut}`
-        : "No drafts were prepared. This band has no venues yet. Add a venue, then ask again.";
-      return {
-        intent: "draft_venue_outreach",
-        result: {
-          draftPreviews,
-          skippedVenues,
-          approvalId: null,
-          note,
-          gmailModeAtProposal: adapters.gmail.mode
-        }
-      };
-    }
-    const approval = await this.approvals.create(artistId, {
+    const approval = drafts.length ? await this.approvals.create(artistId, {
       title: "Draft outreach emails (do not send)",
       actionType: "outbound_email_batch",
       payload: {
@@ -304,14 +297,25 @@ export class CommandsService {
       proposedBy: actorLabel,
       status: ApprovalStatus.pending,
       actorOperatorId: actorOperatorId ?? null
-    });
+    }) : null;
+
+    const names = new Intl.ListFormat("en");
+    const note = [
+      approval
+        ? `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.`
+        : "No drafts were prepared.",
+      !venues.length && "This band has no venues yet. Add a venue, then ask again.",
+      skippedVenues.length > 0 && `I left out ${names.format(skippedVenues.map(v => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`,
+      alreadyWaiting.length > 0 && `${names.format(alreadyWaiting)} already ${alreadyWaiting.length === 1 ? "has a draft" : "have drafts"} in Approvals.`,
+      approval && "Nothing is emailed until you approve."
+    ].filter(Boolean).join("\n\n");
     return {
       intent: "draft_venue_outreach",
       result: {
         draftPreviews,
         skippedVenues,
-        approvalId: approval.id,
-        note: `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.${leftOut ? `\n\n${leftOut}` : ""}\n\nNothing is emailed until you approve.`,
+        approvalId: approval?.id ?? null,
+        note,
         gmailModeAtProposal: adapters.gmail.mode
       }
     };

@@ -230,7 +230,18 @@ function makeOutreachService(venues, contacts) {
   const service = new commandsMod.CommandsService(
     {
       client: {
-        venue: { findMany: async () => venues },
+        venue: { findMany: async () => venues.map(venue => ({
+          ...venue, contacts: contacts.filter(c => c.venueId === venue.id)
+        })) },
+        approvalRequest: {
+          findMany: async ({ where }) => {
+            assert.equal(where.artistId, "artist-a");
+            assert.equal(where.actionType, "outbound_email_batch");
+            assert.equal(where.status, "pending");
+            assert.deepEqual(where.payload, { path: ["proposedInCommand"], equals: true });
+            return approvalsCreated.filter(row => row.status === "pending");
+          }
+        },
         contact: {
           findFirst: async ({ where }) => contacts.find((c) => c.venueId === where.venueId) ?? null,
           findMany: async ({ where }) => contacts.filter((c) => c.venueId === where.venueId)
@@ -346,4 +357,30 @@ test("venue outreach skips a saved placeholder and malformed addresses before ch
   );
   await service.execute("artist-a", { text: "Draft venue emails" }, "operator@test.invalid");
   assert.deepEqual(approvalsCreated[0].payload.drafts.map(d => d.message.to), ["buyer@hall.test"]);
+});
+
+test("venue outreach can reach the fourth ranked venue when the first three have no email", async () => {
+  const venues = ["Blue Room", "Union Hall", "Red Bar", "River Hall"].map(name => ({ id: name, name }));
+  const { service, approvalsCreated } = makeOutreachService(venues, [{ venueId: "River Hall", email: "booking@river.test" }]);
+  const { result } = await service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
+  assert.deepEqual(result.skippedVenues.map(v => v.name), ["Blue Room", "Union Hall", "Red Bar"]);
+  assert.deepEqual(approvalsCreated.flatMap(a => a.payload.drafts.map(d => d.venueId)), ["River Hall"]);
+});
+
+test("venue outreach after adding a missing email only drafts for the newly reachable venue", async () => {
+  const contacts = [{ venueId: "hall", email: "booking@river.test" }];
+  const { service, approvalsCreated } = makeOutreachService(
+    [{ id: "hall", name: "River Hall" }, { id: "blue", name: "The Blue Room" }], contacts
+  );
+  const ask = () => service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
+  await ask();
+  contacts.push({ venueId: "blue", email: "casey@blue.test" });
+  const { result } = await ask();
+  assert.deepEqual(approvalsCreated.flatMap(a => a.payload.drafts.map(d => d.venueId)), ["hall", "blue"]);
+  assert.match(result.note, /The Blue Room/);
+  assert.match(result.note, /River Hall.*already/);
+  const repeat = await ask();
+  assert.equal(repeat.result.approvalId, null);
+  assert.equal(approvalsCreated.length, 2);
+  assert.match(repeat.result.note, /already.*Approvals/);
 });
