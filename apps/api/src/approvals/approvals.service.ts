@@ -31,7 +31,6 @@ import {
   campaignFollowUpMalformedMessage,
   campaignFollowUpRepairNeeded,
   campaignFollowUpUnresolvedMessage,
-  GMAIL_NOT_CONNECTED,
   isCampaignOutboundActionType,
   outboundPayloadInvalidMessage,
   outboundPayloadIssueSummary,
@@ -2085,11 +2084,11 @@ export class ApprovalsService {
     // A shared adapter stays ineligible even if a grant appears after resolution.
     const connected = registry.gmailReplyTracking?.kind !== "untracked" &&
       (await this.registryResolver.artistHasGoogleConnection?.(artistId, operatorId) ?? false);
-    const readiness = { mode, source: classifyGmailSource(connected, mode) };
+    const readiness = {
+      mode, source: classifyGmailSource(connected, mode), campaign, simulation: registry.gmailSimulation === true
+    };
     assertReadonlyGrantDoesNotSimulate(actionType, readiness, connected);
-    const simulated = registry.gmailSimulation && mode === "mock" && process.env.NODE_ENV !== "production";
-    assertGmailProviderReady(actionType, readiness, gmailRealRequired() || (campaign && !simulated),
-      campaign ? GMAIL_NOT_CONNECTED : undefined);
+    assertGmailProviderReady(actionType, readiness, gmailRealRequired());
   }
 
   private async applyDecision(tx: Prisma.TransactionClient, approvalRow: ApprovalRequest, actor: Actor,
