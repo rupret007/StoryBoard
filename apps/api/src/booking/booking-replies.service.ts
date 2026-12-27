@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts } from "./scheduled-follow-ups";
 import { answerEvidence, checkReplyDraft, lockReply, replyOrder, replyScope, reportInput, saveReport } from "./reply-evidence";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
@@ -433,6 +434,7 @@ export class BookingRepliesService {
                 actorLabel, actorOperatorId
               });
             }
+            await cancelStoppedDrafts(tx, artistId, { recipientIds: [delivery.recipientId] }, { actorLabel, actorOperatorId });
             if (read.kind === "offer" && resolvedOpportunityId) {
               await this.deals.captureTrackedOffer(tx, artistId, reply, read, { actorLabel, actorOperatorId });
             }
