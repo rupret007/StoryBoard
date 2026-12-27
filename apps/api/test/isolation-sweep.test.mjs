@@ -1698,7 +1698,7 @@ test("weekly plan and mixed batch scope each row and audit the one approved deci
     ? [{ id: "room-a", name: "River Room", city: "Oklahoma City" }] : [] };
   const dependencies = {
     ManagerService: new ManagerService(prisma, audit),
-    ApprovalsService: new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, {
+    ApprovalsService: new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmailSimulation: true, gmail: { mode: "mock" } }) }, {
       enqueueApprovalNotify: async (event) => notifications.push(event)
     }, undefined, isolatedGuardrails(store))
   };
