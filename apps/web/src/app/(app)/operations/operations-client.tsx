@@ -354,7 +354,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, create }: 
       setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
     }
   }
-  return <form className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} data-testid={`show-promotion-next-${event.id}`}>
+  return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} onChange={() => setSchedulingWarning("")} data-testid={`show-promotion-next-${event.id}`}>
     <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
     <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
