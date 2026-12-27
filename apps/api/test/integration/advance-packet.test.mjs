@@ -25,7 +25,7 @@ const client = prismaMod.createPrismaClient();
 const prisma = { client };
 const audit = new auditMod.AuditService(prisma);
 const draftedEmail = [];
-const approvals = new approvalsMod.ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: {
+const approvals = new approvalsMod.ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmailSimulation: true, gmail: {
   mode: "mock", async draftMessage(message) {
     draftedEmail.push(message);
     return { draftId: "example-draft", preview: "Example Gmail draft" };
