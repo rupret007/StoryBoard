@@ -19,7 +19,7 @@ function gig(overrides = {}) {
     startsAt: new Date(+now + 21 * dayMs),
     timezone: "America/Chicago",
     locationName: "Harbor Room Chicago",
-    venue: { name: "Harbor Room Chicago" },
+    venue: { artistId, name: "Harbor Room Chicago" },
     ...overrides
   };
 }
@@ -42,6 +42,13 @@ function database(events) {
   const zero = async () => 0;
   const byStart = (a, b) => (a.startsAt?.getTime() ?? 0) - (b.startsAt?.getTime() ?? 0)
     || String(a.id).localeCompare(String(b.id));
+  function query({ where, select }) {
+    return events.filter((row) => matches(row, where)).map(({ venue, ...row }) => ({
+      ...row,
+      venue: select.venue?.select.name && venue?.artistId === select.venue.where?.artistId
+        ? { name: venue.name } : null
+    }));
+  }
   return {
     bookingOpportunity: { findMany: emptyList },
     task: { findMany: emptyList, count: zero },
@@ -56,8 +63,8 @@ function database(events) {
     dealOffer: { findMany: emptyList },
     bandEvent: {
       count: zero,
-      findMany: async ({ where } = {}) => events.filter((row) => matches(row, where)),
-      findFirst: async ({ where } = {}) => events.filter((row) => matches(row, where)).sort(byStart)[0] ?? null
+      findMany: async (args) => query(args),
+      findFirst: async (args) => query(args).sort(byStart)[0] ?? null
     }
   };
 }
@@ -90,4 +97,14 @@ test("Home names the next confirmed show with its date and venue when it is 21 d
 test("a far-off hold is not promoted to the next show", async () => {
   const result = await service(database([gig({ status: "hold" })])).read(artistId, "operator", "owner", now);
   assert.equal(result.readiness, null);
+});
+
+test("Home keeps the band's linked venue as a confirmed show starts", async () => {
+  const event = gig({ startsAt: now, locationName: null });
+  const home = service(database([event]));
+  for (const offset of [-1, 1]) {
+    const { readiness } = await home.read(artistId, "operator", "owner", new Date(+now + offset));
+    assert.equal(readiness.eventId, event.id);
+    assert.equal(readiness.venueName, event.venue.name);
+  }
 });
