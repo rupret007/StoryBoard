@@ -177,14 +177,24 @@ async function readBandmateShow(db: Db, artistId: string, now: Date) {
 async function readReadiness(
   db: Db, artistId: string, week: Promise<Awaited<ReturnType<typeof readBandWeek>> | null>, now: Date
 ) {
-  const [bandWeek, started] = await Promise.all([
+  const [bandWeek, started, confirmed] = await Promise.all([
     week,
     section(() => db.bandEvent.findMany({
       where: {
         artistId, type: "gig", status: { notIn: ["completed", "cancelled"] }, startsAt: { lt: now },
         OR: [{ endsAt: { gte: now } }, { curfewAt: { gte: now } }, { startsAt: { gte: new Date(+now - 2 * 3600_000) } }]
       },
-      select: { id: true, title: true, status: true, startsAt: true, endsAt: true, curfewAt: true }
+      select: { id: true, title: true, status: true, startsAt: true, endsAt: true, curfewAt: true, timezone: true, locationName: true }
+    })),
+    // The band week stops at 14 days. The next confirmed gig can be further out,
+    // and Home still names it. Holds and other bands stay out.
+    section(() => db.bandEvent.findFirst({
+      where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true, title: true, status: true, startsAt: true, endsAt: true, curfewAt: true, timezone: true, locationName: true,
+        venue: { where: { artistId }, select: { name: true } }
+      }
     }))
   ]);
   const shows: ReadinessShow[] = (started ?? []).flatMap((event) => event.startsAt ? [{
@@ -193,6 +203,14 @@ async function readReadiness(
   }] : []);
   const next = bandWeek?.nextShow;
   if (next) shows.push({ ...next, artistId, startsAt: next.startsAt.toISOString() });
+  if (confirmed?.startsAt && !shows.some((show) => show.id === confirmed.id)) {
+    shows.push({
+      artistId, id: confirmed.id, title: confirmed.title, status: confirmed.status,
+      startsAt: confirmed.startsAt.toISOString(),
+      endsAt: confirmed.endsAt?.toISOString() ?? null, curfewAt: confirmed.curfewAt?.toISOString() ?? null,
+      timezone: confirmed.timezone, locationName: confirmed.locationName ?? confirmed.venue?.name ?? null
+    });
+  }
   const show = pickNextShowForReadiness(shows, artistId, now);
   if (!show) return null;
 

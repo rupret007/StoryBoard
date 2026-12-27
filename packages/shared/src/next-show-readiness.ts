@@ -42,6 +42,10 @@ export type ReadinessPill = {
 export type NextShowReadinessModel = {
   eventId: string;
   title: string;
+  /** Recorded start of the show, so Home can name it however far away it is. */
+  startsAt: string | null;
+  timezone: string | null;
+  venueName: string | null;
   setlistId: string | null;
   showDayHref: string;
   stageHref: string | null;
@@ -56,6 +60,8 @@ export type ReadinessShow = {
   endsAt?: string | null;
   curfewAt?: string | null;
   status: string;
+  timezone?: string | null;
+  locationName?: string | null;
 };
 
 const CONFIRMED_DEAL = new Set(["accepted", "completed", "confirmed"]);
@@ -136,7 +142,7 @@ export function stageModeHref(setlistId: string) {
 }
 
 export function buildNextShowReadiness(input: {
-  show: { id: string; artistId: string; title?: string | null };
+  show: { id: string; artistId: string; title?: string | null; startsAt?: string | null; timezone?: string | null; locationName?: string | null };
   event: unknown;
   songs: unknown;
   deals: unknown;
@@ -150,6 +156,9 @@ export function buildNextShowReadiness(input: {
   return {
     eventId,
     title: showTitle(input.show.title),
+    startsAt: typeof input.show.startsAt === "string" ? input.show.startsAt : null,
+    timezone: typeof input.show.timezone === "string" ? input.show.timezone : null,
+    venueName: typeof input.show.locationName === "string" && input.show.locationName.trim() ? input.show.locationName : null,
     setlistId,
     showDayHref: showDayHref(eventId),
     stageHref: setlistId ? stageModeHref(setlistId) : null,

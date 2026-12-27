@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { NextShowReadinessModel, ReadinessTone } from "@storyboard/shared";
+import { formatRecordedShowTime, type NextShowReadinessModel, type ReadinessTone } from "@storyboard/shared";
 
 const TONE: Record<ReadinessTone, string> = {
   ready: "border-[var(--success)] text-[var(--success)]",
@@ -38,6 +38,12 @@ export function NextShowReadiness({ model }: { model: NextShowReadinessModel }) 
       {model.title ? (
         <p className="mt-1 min-w-0 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{model.title}</p>
       ) : null}
+      <p data-testid="next-show-readiness-when" className="mt-1 min-w-0 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+        {formatRecordedShowTime(model.startsAt, model.timezone)}
+      </p>
+      <p data-testid="next-show-readiness-venue" className="mt-1 min-w-0 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+        {model.venueName ?? "Venue not recorded"}
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {model.pills.map((pill) => {
           const className = `${pillClass} ${TONE[pill.tone]}`;
