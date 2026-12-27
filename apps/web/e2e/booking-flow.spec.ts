@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
@@ -1400,7 +1401,7 @@ test("manager task proposals remain idempotent, assignable, and reviewable", asy
 });
 
 test.describe("Calendar approvals on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 1 });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 1, timezoneId: "America/Chicago" });
 
   test("a disconnected Calendar leaves the approval visible and offers the private link on Shows", async ({ page }) => {
     const artistId = await createBrowserTestWorkspace(page, "The Blue Pines");
@@ -1413,11 +1414,11 @@ test.describe("Calendar approvals on a phone", () => {
     await card.getByRole("button", { name: "Approve", exact: true }).tap();
     const carry = card.getByRole("button", { name: "Carry out", exact: true });
     await expect(carry).toBeEnabled();
-    await carry.scrollIntoViewIfNeeded();
+    await carry.evaluate(button => button.scrollIntoView({ block: "center" }));
     await page.screenshot({ path: "e2e-artifacts/mobile-390/calendar-before.png" });
     await carry.tap();
 
-    const alert = page.getByRole("alert").filter({ hasText: "No Google Calendar is connected" });
+    const alert = card.getByRole("alert").filter({ hasText: "No Google Calendar is connected" });
     await expect(alert).toContainText("nothing was added");
     await expect(page.getByText(/Result saved/)).toHaveCount(0);
     await expect(carry).toBeEnabled();
@@ -1507,8 +1508,8 @@ test("confirmed event logistics move through approvals before provider execution
     await expect(readyCard(title)).toHaveCount(0);
   }
 
-  // Manager surfaces the existing approval first. Finish the mock Calendar
-  // workflow before asking Manager to prepare the remaining Drive approval.
+  // Finish the connected Calendar workflow before asking Manager for Drive.
+  await writeFile("test-results/connected-calendar-band", artistId);
   await page.goto("/approvals");
   await approveAndExecuteLogistics(calendarTitle);
   await page.goto("/manager");
@@ -1534,7 +1535,8 @@ test("confirmed event logistics move through approvals before provider execution
   eventCard = operationsEventCard(page, eventTitle);
   await eventCard.getByText("Manage readiness details", { exact: true }).click();
   const completedLogistics = eventCard.locator('[data-testid^="event-logistics-"]');
-  await expect(completedLogistics.getByText("simulated", { exact: true })).toHaveCount(2);
+  await expect(completedLogistics.getByText("Google Calendar", { exact: true }).locator("..").getByText("complete", { exact: true })).toBeVisible();
+  await expect(completedLogistics.getByText("Google Drive", { exact: true }).locator("..").getByText("simulated", { exact: true })).toBeVisible();
   await expect(completedLogistics.getByText(/mock execution for local testing/i)).toBeVisible();
   await expect(completedLogistics.getByText(/Event ID: mock-cal-/)).toBeVisible();
   await expect(completedLogistics.getByRole("link", { name: "Open Drive folder" })).toHaveAttribute("href", /^https:\/\/drive\.mock\/folder\//);
@@ -1570,6 +1572,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   // shared band risks a same-looking item from another band making the dashboard locator
   // below resolve to more than one element.
   const artistId = await createBrowserTestWorkspace(page, "Test Band Stale Logistics");
+  await writeFile("test-results/connected-calendar-band", artistId);
   const event = await artistApi<{ id: string }>(page, artistId, "/events", "POST", {
     type: "gig",
     status: "confirmed",
