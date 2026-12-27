@@ -16,13 +16,16 @@ const gig = {
 
 function setup(failures, blockSecond = false) {
   const commits = [];
+  const locks = [];
   let attempts = 0;
   const empty = { findMany: async () => [] };
   const client = {
     $transaction: async (work, options) => {
-      assert.equal(options.isolationLevel, "Serializable");
+      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
+      assert.equal(options.isolationLevel, "ReadCommitted");
       attempts++;
       const tx = {
+        $executeRaw: async (strings, ...values) => { locks.push([strings.join("?"), ...values]); return 0; },
         audits: [], approvals: [], events: [],
         managerSettings: { findUnique: async () => null },
         bookingOpportunity: empty, memberUnavailability: empty, memberUnavailabilityRule: empty,
@@ -49,8 +52,15 @@ function setup(failures, blockSecond = false) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { create: () => service.createEvent("band", gig, "Owner", "op"), attempts: () => attempts, commits };
+  return { create: () => service.createEvent("band", gig, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
+
+test("a show save queues on its own band's lock, which no other band's save takes", async () => {
+  const f = setup([]);
+  await f.create();
+  assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
+  assert.equal(f.commits.length, 1);
+});
 
 test("a confirmed show survives a proven pg commit abort with only one event, audit and Calendar approval", async () => {
   const f = setup([aborted, { code: "P2034" }]);

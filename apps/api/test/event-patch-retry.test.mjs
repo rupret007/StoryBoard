@@ -61,14 +61,17 @@ const patch = { title: "Test show renamed", locationName: "The Hall" };
 
 function setup(failures) {
   const commits = [];
+  const locks = [];
   let attempts = 0;
   const client = {
     $transaction: async (work, options) => {
-      assert.equal(options.isolationLevel, "Serializable");
+      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
+      assert.equal(options.isolationLevel, "ReadCommitted");
       attempts++;
       // Every attempt reads the committed row; nothing from an aborted attempt survives.
       const row = { ...(commits.at(-1)?.row ?? existing) };
       const tx = {
+        $executeRaw: async (strings, ...values) => { locks.push([strings.join("?"), ...values]); return 0; },
         row, audits: [], approvals: [],
         // The driver's raw statement is where pg raises the conflict under Serializable.
         $executeRawUnsafe: async () => { if (failures.length) throw failures.shift(); },
@@ -91,8 +94,15 @@ function setup(failures) {
   }, {
     createMany: async (_artist, specs, { tx }) => tx.approvals.push(...specs)
   });
-  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits };
+  return { service, client, patch: () => service.patchEvent("band", "show-1", patch, "Owner", "op"), attempts: () => attempts, commits, locks };
 }
+
+test("a show save queues on its own band's lock, which no other band's save takes", async () => {
+  const f = setup([]);
+  await f.patch();
+  assert.deepEqual(f.locks, [["SELECT pg_advisory_xact_lock(hashtext(?))", "band"]]);
+  assert.equal(f.commits.length, 1);
+});
 
 // Force an abort across the service boundary after a bandmate renames the show.
 // A replay would overwrite that edit or miss the title/start repeat check.
@@ -117,9 +127,11 @@ function createSetup() {
   let created = 0;
   const client = {
     $transaction: async (work, options) => {
-      assert.equal(options.isolationLevel, "Serializable");
+      // Saves of one band queue on a per-band lock at ReadCommitted, so other bands cannot abort them.
+      assert.equal(options.isolationLevel, "ReadCommitted");
       attempts++;
       const tx = {
+        $executeRaw: async () => 0,
         audits: [],
         bandEvent: {
           findFirst: async ({ where, select }) => {
@@ -197,6 +209,7 @@ test("a save that loses the race waits, then lands beside the winner", async () 
       attempts++;
       const seen = version;
       const tx = {
+        $executeRaw: async () => 0,
         audits: [], approvals: [],
         bandEvent: {
           findFirst: async () => ({ ...row }),
