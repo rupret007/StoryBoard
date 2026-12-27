@@ -293,6 +293,16 @@ for (const [editor] of editors) {
   });
 }
 
+test("a workspace refresh updates untouched details before the next show save", async () => {
+  const form = addEventForm({ events: [planned] });
+  const show = form.showEditor("EventDetailsEditor");
+  show.reload({ productionNotes: "Side entrance", guaranteeMinor: 25000, address: "8 Dock St" });
+  show.fill("Load-in for", "2027-09-11T15:30");
+  await show.submit();
+  const { productionNotes, guaranteeMinor, address } = form.requests[0].init.json;
+  assert.deepEqual([productionNotes, guaranteeMinor, address], ["Side entrance", 25000, "8 Dock St"]);
+});
+
 test("the card leaves the other times out of a save that does not move the zone", async () => {
   const form = await bandEventForm("new-band", null, null, { events: [planned] });
   const show = form.showEditor("ShowPromotionNextStep");
