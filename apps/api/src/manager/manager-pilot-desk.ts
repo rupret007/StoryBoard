@@ -1,6 +1,16 @@
 import { describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
+export function lineupGuidance(facts: ManagerFacts) {
+  return facts.inactivePeople
+    ? "Everyone recorded for this band is inactive. Open Band profile and tap Reactivate for each person who plays."
+    : "Open Band profile and add each person who plays.";
+}
+
+export function needsLineupGuidance(facts: ManagerFacts, question: string) {
+  return !facts.members.length && /^(?:who(?: is|['’]s) (?:available|(?:in|on) (?:our|the) lineup)|what(?: is|['’]s) (?:our|the) lineup)\b/i.test(question.trim());
+}
+
 // Read-only answers about recorded band work. Facts are loaded for
 // one authenticated band; names never stand in for the caller's account link.
 export function managerPilotQuestion(question: string) {
@@ -73,7 +83,10 @@ export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Da
       const blockerLines = blockers.map((task) => `${taskLine(task, now)} Owner: ${facts.members.find((member) => member.id === task.bandMemberId)?.name ?? task.ownerLabel ?? "unassigned"}.`);
       return result(`Next recorded show: ${label}.${blockerLines.length ? `\nRecorded task blockers:\n${blockerLines.join("\n")}` : ""}${!event.readiness ? " Show-readiness facts are unavailable; open the event before relying on a readiness answer." : shown.length ? `\n${shown.map((gap) => `• ${gap.title}: ${gap.detail} Next: ${gap.nextAction}`).join("\n")}${gaps.length > shown.length ? `\n${gaps.length - shown.length} more recorded gaps are listed on the event.` : ""}` : "  No readiness gap was detected in the recorded show assessment; task blockers and facts outside that assessment still need review."}\n\nOpen the linked show to review its advance, lineup, and day-of details. ${scope} Manager reads at most 30 active events and 100 tasks.`, [event.id, ...blockers.map((task) => task.id), ...shown.flatMap((gap) => gap.evidenceIds)]);
     }
-    if (!facts.members.length) return result(`For ${label}, no active lineup is recorded. Add the real performers in Manager → Band context before treating response counts as meaningful.`, [event.id]);
+    if (!facts.members.length) {
+      const context = facts.inactivePeople ? `${label}.` : `For ${label}, no active lineup is recorded.`;
+      return result(`${context} ${lineupGuidance(facts)}`, [event.id]);
+    }
     const responseByMember = new Map(event.participants.map((participant) => [participant.bandMemberId, participant]));
     const missing = facts.members.filter((member) => !responseByMember.has(member.id) || responseByMember.get(member.id)?.response === "unknown");
     const tentative = facts.members.filter((member) => responseByMember.get(member.id)?.response === "tentative");

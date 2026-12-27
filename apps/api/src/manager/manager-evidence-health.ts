@@ -1,3 +1,4 @@
+import { needsLineupGuidance } from "./manager-pilot-desk";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -170,6 +171,7 @@ export function calibrateManagerChatResult(result: ManagerChatResult, facts: Man
     };
   }
   const selectedArea = managerEvidenceAreaForQuestion(question);
+  if (selectedArea === "team" && needsLineupGuidance(facts, question)) return result;
   const broadPriorityQuestion = /\b(what (?:matters|needs|should)|priority|priorities|attention|do next|focus)\b/i.test(question);
   const assessment = selectedArea
     ? health.areas.find((item) => item.area === selectedArea)

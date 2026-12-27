@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import test from "node:test";
+import process from "node:process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";

@@ -1,6 +1,6 @@
 import { approvalContentHash } from "../approvals/approval-content-hash";
 import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
-import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
+import { managerEvidenceLinks, needsLineupGuidance, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { assertDistinctAccountLinks, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
@@ -1242,6 +1242,7 @@ export class ManagerService {
       moneyRecord: { finalizedSettlementCount, unsettled },
       profile,
       members,
+      inactivePeople,
       goals,
       goalMeasurements,
       initiatives,
@@ -2496,7 +2497,7 @@ export class ManagerService {
     const workSequenceRoute = managerQuestionAsksAboutWorkSequence(input.message);
     const goalPathRoute = managerQuestionAsksAboutGoalPath(input.message);
     const planHealthRoute = managerQuestionAsksAboutPlanHealth(input.message);
-    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message);
+    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message) || needsLineupGuidance(facts, input.message);
     const followThroughRoute = managerQuestionAsksAboutFollowThrough(input.message);
     const continuityRoute = continuity.status !== "not_follow_up";
     const subjectRoute = subjectReference.status !== "not_requested";
