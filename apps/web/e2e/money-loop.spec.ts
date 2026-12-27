@@ -86,14 +86,18 @@ test("the tab bar clears the end of the money pages on a phone", async ({ page }
 });
 
 async function expectNoOverlapWhileScrolling(page: Page, label: string) {
+  await expect(page.getByTestId("band-tab-bar")).toBeVisible();
   const height = page.viewportSize()!.height;
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
   const problems: string[] = [];
+  let reachedEnd = false;
   for (let y = 0; y <= total; y += Math.round(height / 2)) {
     await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
     await page.waitForTimeout(50);
-    const atEnd = await page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
-    const hits = await page.evaluate((checkTabBar) => {
+    // A streamed page can grow between browser calls. Check the end and the
+    // overlapping rectangles in the same layout, never against a stale height.
+    const { atEnd, hits } = await page.evaluate(() => {
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
       const visible = (el: Element) => (el as HTMLElement).checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true });
       const box = (el: Element | null) => {
         if (!el || !visible(el)) return null;
@@ -101,7 +105,7 @@ async function expectNoOverlapWhileScrolling(page: Page, label: string) {
         return r.width > 0 && r.height > 0 ? r : null;
       };
       const covers = [
-        ...(checkTabBar ? [{ name: "tab bar", rect: box(document.querySelector("[data-testid=band-tab-bar]")) }] : [])
+        ...(atEnd ? [{ name: "tab bar", rect: box(document.querySelector("[data-testid=band-tab-bar]")) }] : [])
       ];
       const main = document.getElementById("main")!;
       const targets = [...main.querySelectorAll("a, button, input, select, textarea, summary, [role=button], section, article, [class*='rounded-xl'], [class*='rounded-lg']")];
@@ -119,11 +123,15 @@ async function expectNoOverlapWhileScrolling(page: Page, label: string) {
           }
         }
       }
-      return found;
-    }, atEnd);
+      return { atEnd, hits: found };
+    });
     for (const hit of hits) problems.push("scroll " + y + ": " + hit);
-    if (atEnd) break;
+    if (atEnd) {
+      reachedEnd = true;
+      break;
+    }
   }
+  expect(reachedEnd, `${label} must reach the end of the loaded page`).toBe(true);
   expect([...new Set(problems)], label).toEqual([]);
 }
 
@@ -133,10 +141,12 @@ test("the tab bar clears controls and cards at the end of a phone page", async (
 
   await page.goto("/manager");
   await expect(page.getByRole("main")).toBeVisible();
+  await expect(page.getByTestId("market-pitch-desk").getByRole("button", { name: "Copy brief" })).toBeVisible();
   await expectNoOverlapWhileScrolling(page, "/manager");
 
   await page.goto("/money?month=" + day(33).slice(0, 7));
   await expect(page.getByRole("main")).toBeVisible();
+  await expect(page.locator('section[aria-label^="Month"]')).toBeVisible();
   await expectNoOverlapWhileScrolling(page, "/money");
 
   await page.goto("/operations/events/" + event.id);
