@@ -18,7 +18,7 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -76,6 +76,7 @@ export function ApprovalsClient({
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [calendarRefusalId, setCalendarRefusalId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -87,6 +88,7 @@ export function ApprovalsClient({
   ): Promise<boolean> {
     setBusyId(id);
     sends.setNeedsGmail(null);
+    setCalendarRefusalId(null);
     setActionError(null);
     setNotice(null);
     try {
@@ -96,6 +98,10 @@ export function ApprovalsClient({
       return true;
     } catch (error) {
       if (initialQueue?.pendingDecision.some(row => row.id === id) && sends.showGmailRefusal(id, error)) return false;
+      if (isRecord(error) && error.status === 400 && error.message === CALENDAR_NOT_CONNECTED) {
+        setCalendarRefusalId(id);
+        return false;
+      }
       const reconnect = mailboxReconnectStep(error);
       setActionError(reconnect ? `Nothing was sent. ${reconnect}`
         : savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
@@ -118,6 +124,7 @@ export function ApprovalsClient({
   async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
     sends.setNeedsGmail(null);
+    setCalendarRefusalId(null);
     setActionError(null);
     setNotice(null);
     let approved: ApprovalRequest;
@@ -459,12 +466,19 @@ export function ApprovalsClient({
             <ApprovalCard
               key={approval.id}
               approval={approval}
-              icon={<Play className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden />}
+              icon={approval.actionType === "calendar_hold_batch" ? null : <Play className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden />}
               className="border-cyan-500/20 bg-[var(--surface-2)]/90"
               waitingSince={queue.observedAt}
             >
               {queue.capabilities.canExecute && approval.capabilities.canExecute ? (
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
+                  {calendarRefusalId === approval.id ? (
+                    <div role="alert" ref={revealCalendarRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
+                      <p>{CALENDAR_NOT_CONNECTED}</p>
+                      <a className="inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline hover:text-[var(--accent-hover)]"
+                        href="/operations?tab=events#subscribe-calendar">Use the private calendar link on Shows</a>
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     disabled={busy || blocked(approval)}
@@ -851,7 +865,9 @@ function ApprovalCard({
               <Badge variant={approval.lifecycleStage === "failed_needs_reconciliation" ? "danger" : approval.lifecycleStage === "execution_unknown" ? "warning" : "neutral"}>
                 {statusOverride ?? friendlyLabel(approval.status)}
               </Badge>
-              <Badge variant="violet">{grokResult?.success ? "Grok Bot review" : friendlyLabel(approval.actionType)}</Badge>
+              {approval.actionType !== "calendar_hold_batch" ? (
+                <Badge variant="violet">{grokResult?.success ? "Grok Bot review" : friendlyLabel(approval.actionType)}</Badge>
+              ) : null}
             </div>
             <ApprovalMetadata approval={approval} />
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
@@ -965,6 +981,10 @@ function ReconciliationHistory({
       </ol>
     </section>
   );
+}
+
+function revealCalendarRefusal(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: "center" });
 }
 
 function CalendarApprovalPreview({ payload }: { payload: unknown }) {
