@@ -45,7 +45,11 @@ export const STEPS = [
   // held today are the `hold` row of opportunity_stage.
   { step: "hold_placed", audit: ["booking.hold_placed", "hold_placed"], actions: ["booking.hold_placed", "hold_placed"] },
   // A show is a gig. Rehearsals, studio days, meetings and the rest are calendar events, not shows.
-  { step: "show_created", table: "BandEvent", where: "type = 'gig'", actions: ["event.created"] },
+  {
+    step: "show_created", table: "BandEvent", where: "type = 'gig'",
+    actions: ["event.created", "event.created_from_opportunity", "event.created_from_manager_chat"],
+    actorJoin: `JOIN "BandEvent" g ON e."aggregateType" = 'BandEvent' AND g.id = e."aggregateId" AND g."artistId" = e."artistId" AND g.type = 'gig'`
+  },
   { step: "invoice_created", table: "Invoice", actions: [] },
   { step: "settlement_created", table: "Settlement", actions: [] },
   { step: "social_post_created", table: "SocialPost", actions: [] },
@@ -70,19 +74,19 @@ const NOT_DEMO = `"artistId" NOT IN ${DEMO}`;
 
 const quoted = (values) => values.map((value) => `'${value}'`).join(", ");
 
-function actorsCount(actions) {
+function actorsCount(actions, actorJoin = "") {
   return actions.length
-    ? `(SELECT count(DISTINCT e."actorOperatorId") FROM "AuditEvent" e WHERE e.action IN (${quoted(actions)}) AND e."actorOperatorId" IS NOT NULL AND e.${NOT_DEMO})`
+    ? `(SELECT count(DISTINCT e."actorOperatorId") FROM "AuditEvent" e ${actorJoin} WHERE e.action IN (${quoted(actions)}) AND e."actorOperatorId" IS NOT NULL AND e.${NOT_DEMO})`
     : "0";
 }
 
-function stepCount({ step, table, column = "artistId", where, audit, actions = [] }) {
+function stepCount({ step, table, column = "artistId", where, audit, actions = [], actorJoin }) {
   if (audit) {
     return `SELECT 'step', '${step}', count(DISTINCT e."artistId"), count(DISTINCT e."aggregateId"), ${actorsCount(actions)} FROM "AuditEvent" e WHERE e.action IN (${quoted(audit)}) AND e."artistId" IS NOT NULL AND e.${NOT_DEMO}`;
   }
   // The demo band is left out of every step, band_created included.
   const outer = ` WHERE t."${column}" NOT IN ${DEMO}`;
-  return `SELECT 'step', '${step}', count(DISTINCT t."${column}"), count(*), ${actorsCount(actions)} FROM "${table}" t${outer}${where ? ` AND t.${where}` : ""}`;
+  return `SELECT 'step', '${step}', count(DISTINCT t."${column}"), count(*), ${actorsCount(actions, actorJoin)} FROM "${table}" t${outer}${where ? ` AND t.${where}` : ""}`;
 }
 
 /** The same step for one band, as a count for the per-band row. */

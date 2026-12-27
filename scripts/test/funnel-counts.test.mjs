@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { URL, fileURLToPath } from "node:url";
 import { STATUS_TABLES, STEPS, TOTAL_LABELS, assertCountsOnly, buildSql, connectionEnv, formatRows, runCounts } from "../funnel-counts.mjs";
@@ -51,6 +52,35 @@ test("a hold counts when it was placed, and a show is a gig", () => {
   assert.match(statementFor("show_status"), /FROM "BandEvent" t WHERE t\."artistId" NOT IN .* AND t\.type = 'gig'/);
   const bandRow = statementFor("band", "b.n::text");
   assert.match(bandRow, /FROM "BandEvent" t WHERE t\."artistId" = b\.id AND t\.type = 'gig'/);
+});
+
+test("show creators are distinct actors who created a gig in the same non-demo band", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE BandEvent (id TEXT, artistId TEXT, type TEXT);
+      CREATE TABLE AuditEvent (artistId TEXT, aggregateType TEXT, aggregateId TEXT, action TEXT, actorOperatorId TEXT);
+      INSERT INTO BandEvent VALUES ('1','1','gig'), ('2','1','rehearsal'), ('3','1','meeting'), ('4','2','gig'), ('5','1','gig'),
+        ('6','1','gig'), ('7','1','gig');
+      INSERT INTO AuditEvent VALUES
+        ('1','BandEvent','1','event.created','1'),
+        ('1','BandEvent','5','event.created','1'),
+        ('1','BandEvent','2','event.created','2'),
+        ('1','BandEvent','3','event.created','3'),
+        ('2','Artist','2','demo.seeded',NULL),
+        ('2','BandEvent','4','event.created','4'),
+        ('3','BandEvent','1','event.created','5'),
+        ('1','BandEvent','1','event.updated','6'),
+        ('1','BandEvent','6','event.created_from_opportunity','7'),
+        ('1','BandEvent','7','event.created_from_manager_chat','8');
+    `);
+    const query = db.prepare(statementFor("show_created"));
+    assert.deepEqual(Object.values(query.get()), ["step", "show_created", 1, 4, 3]);
+    db.exec("DELETE FROM AuditEvent WHERE actorOperatorId IN ('1','7','8')");
+    assert.deepEqual(Object.values(query.get()), ["step", "show_created", 1, 4, 0]);
+  } finally {
+    db.close();
+  }
 });
 
 test("a row with anything but a fixed label and whole numbers is refused", () => {
