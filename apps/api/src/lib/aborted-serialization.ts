@@ -86,3 +86,18 @@ export async function replayAfterShowSave(step: () => Promise<void>): Promise<vo
     }
   }
 }
+
+/**
+ * Prisma P2002 / Postgres 23505: another transaction inserted the same unique
+ * row first. The whole transaction rolled back, so replaying it reads the row
+ * the other writer committed and takes the update path instead of the insert.
+ */
+export function isUniqueConstraintViolation(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ("code" in error && error.code === "P2002") return true;
+  if (!("name" in error) || error.name !== "DriverAdapterError" || !("cause" in error)) return false;
+  const cause = error.cause;
+  return Boolean(cause && typeof cause === "object" &&
+    "originalCode" in cause && cause.originalCode === "23505" &&
+    "kind" in cause && cause.kind === "UniqueConstraintViolation");
+}

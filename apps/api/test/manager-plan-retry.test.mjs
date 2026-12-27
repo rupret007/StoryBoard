@@ -31,6 +31,7 @@ function loadManagerService() {
       MANAGER_PLAN_TEMPLATE_VERSION,
       managerPlanTemplate,
       isAbortedSerialization: require("../src/lib/aborted-serialization.ts").isAbortedSerialization,
+      isUniqueConstraintViolation: require("../src/lib/aborted-serialization.ts").isUniqueConstraintViolation,
       ManagerGoalStatus: { active: "active" },
       ManagerInitiativeStatus: { active: "active" },
       ConflictException: class extends Error { getStatus() { return 409; } }
@@ -42,6 +43,9 @@ const artistId = "artist-a";
 const conflict = () => Object.assign(new Error("Transaction failed due to a write conflict or a deadlock. Please retry your transaction"), { code: "P2034" });
 // The pg adapter can surface the same abort at COMMIT without a Prisma code.
 const commitAbort = () => Object.assign(new Error("TransactionWriteConflict"), { name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } });
+
+// Another setup finishing at the same moment inserted the same (artistId, sourceKey) first.
+const uniqueViolation = () => Object.assign(new Error("Unique constraint failed on the fields: (`artistId`,`sourceKey`)"), { code: "P2002" });
 
 /**
  * In-memory stand-in for the plan tables. A transaction works on a private
@@ -123,6 +127,17 @@ test("a plan transaction that fails once with P2034 is retried and saves exactly
   assert.equal(fixture.store.initiatives.length, expected.initiatives);
   assert.equal(fixture.store.tasks.length, expected.tasks);
   assert.deepEqual(fixture.audits.map((entry) => entry.action), ["manager.plan_ensured"]);
+});
+
+test("a plan insert that loses the unique index to a simultaneous save is replayed and saves one plan", async () => {
+  const template = managerPlanTemplate("original");
+  const fixture = setup([uniqueViolation()]);
+  const plan = await fixture.ensure();
+  assert.equal(fixture.attempts(), 2);
+  assert.equal(fixture.commits(), 1);
+  assert.equal(plan.goals.length, template.goals.length);
+  assert.deepEqual(plan.created, { goals: template.goals.length, initiatives: template.goals.length, tasks: template.goals.reduce((total, goal) => total + goal.initiative.tasks.length, 0) });
+  assert.equal(new Set(fixture.store.goals.map((goal) => goal.sourceKey)).size, template.goals.length);
 });
 
 test("a conflict that never clears stops after a few attempts with a plain try-again message and saves nothing", async () => {

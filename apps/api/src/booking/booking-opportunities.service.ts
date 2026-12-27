@@ -8,7 +8,7 @@ import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
-import { isAbortedSerialization, replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
+import { isAbortedSerialization, isUniqueConstraintViolation, replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { linkPitch } from "./pitch-booking";
@@ -26,8 +26,7 @@ const DEFAULT_SHOW_DURATION_MS = 2 * 60 * 60 * 1000;
 
 /** Two taps can also race to create the same linked show. The replay finds the one that won. */
 function isBookingReplay(error: unknown) {
-  return isAbortedSerialization(error) ||
-    Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
+  return isAbortedSerialization(error) || isUniqueConstraintViolation(error);
 }
 const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
 
