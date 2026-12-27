@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
-import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
+import { AFTER_SHOW_STALE_WRITE_MESSAGE, SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -534,12 +534,17 @@ export class OperationsService {
       throw new BadRequestException("After-show facts use the dedicated after-show write. Event details cannot overwrite them.");
     }
     await this.validateEventRelations(artistId, input);
-    const { acknowledgeConflicts, ...fields } = input;
+    const { acknowledgeConflicts, expectedUpdatedAt, ...fields } = input;
     const patch = async (tx: Prisma.TransactionClient) => {
       const existing = await tx.bandEvent.findFirst({ where: { id, artistId } });
       if (!existing) throw new NotFoundException("Record not found");
+      // Recheck the page's version on every serializable retry, before any writes.
+      if (expectedUpdatedAt !== undefined && existing.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
+        throw new ConflictException(SHOW_STALE_WRITE_MESSAGE);
+      }
       validateEventTimeline(fields, existing);
       const data = cleanDates(fields);
+      if (expectedUpdatedAt !== undefined) data.updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
       if (input.setlistId !== undefined && input.setlistId !== existing.setlistId) data.liveSetlistItemId = null;
       const day = eventLocalDate({
         startsAt: eventDate(input.startsAt, existing.startsAt),
