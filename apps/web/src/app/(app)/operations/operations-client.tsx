@@ -303,6 +303,17 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
   }, [event.id, showConflict, editorKey]);
   // A workspace refresh can replace event while either form still holds an unsaved edit.
   const drafts = useRef<Partial<Record<ShowEditor, { version: string }>>>({});
+  const localSave = useRef<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    // Include edits made after our PATCH returned but before the workspace caught up.
+    // A different version may include a bandmate's write and must not advance a draft.
+    const saved = localSave.current;
+    if (!saved || saved.to !== event.updatedAt) return;
+    for (const pending of Object.values(drafts.current)) {
+      if (pending.version === saved.from) pending.version = saved.to;
+    }
+    localSave.current = null;
+  }, [event.updatedAt]);
   function editorActions(editor: ShowEditor): ShowEditorActions {
     return {
       onEdit() {
@@ -318,14 +329,9 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     setShowConflict(false);
     try {
       const saved = await create(`/events/${event.id}`, { ...fields, expectedUpdatedAt }, "PATCH");
-      // Only our own successful write can advance a sibling draft or an edit typed in flight.
       if (drafts.current[editor] === draft) delete drafts.current[editor];
       const next = eventVersionFromWrite(saved);
-      if (next) {
-        for (const pending of Object.values(drafts.current)) {
-          if (pending.version === expectedUpdatedAt) pending.version = next;
-        }
-      }
+      if (next && expectedUpdatedAt) localSave.current = { from: expectedUpdatedAt, to: next };
       return saved;
     } catch (err) {
       if (isStaleShowError(err)) {
