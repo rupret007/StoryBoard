@@ -269,6 +269,7 @@ export class CommandsService {
       status: ApprovalStatus.pending,
       actorOperatorId: actorOperatorId ?? null
     });
+    if (drafts.length) this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
     return {
       intent: "draft_venue_outreach",
       result: {
