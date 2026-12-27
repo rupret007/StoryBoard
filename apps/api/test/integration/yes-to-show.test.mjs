@@ -6,6 +6,7 @@ import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 import prismaMod from "../../dist/lib/prisma.js";
 import auditMod from "../../dist/audit/audit.service.js";
 import approvalsMod from "../../dist/approvals/approvals.service.js";
+import campaignsMod from "../../dist/booking/booking-campaigns.service.js";
 import serviceMod from "../../dist/booking/booking-opportunities.service.js";
 import controllerMod from "../../dist/booking/booking-opportunities.controller.js";
 
@@ -50,13 +51,24 @@ test("a venue yes confirms one local show and one draft kit even when tapped twi
   assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
   assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: pitch.id } })).status, "replied");
 
-  const first = await yes(details);
+  await client.bookingProspect.update({ where: { id: prospect.id }, data: { name: "" } });
+  await assert.rejects(yes(details), /venue name and city/i);
+  await client.bookingProspect.update({ where: { id: prospect.id }, data: { name: prospect.name } });
+  assert.equal(await client.venue.count({ where: { artistId } }), 0);
+  const [first, simultaneous] = await Promise.all([yes(details), yes(details)]);
+  assert.deepEqual(simultaneous, first);
   const auditCount = await client.auditEvent.count({ where: { artistId } });
   assert.deepEqual(await yes(details), first);
   assert.equal(await client.auditEvent.count({ where: { artistId } }), auditCount);
   const shows = await client.bandEvent.findMany({ where: { artistId }, include: { venue: true } });
   assert.equal(shows.length, 1);
   const [show] = shows;
+  assert.equal(first.eventId, show.id);
+  const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, {}, approvals);
+  const [row] = (await campaigns.get(artistId, campaign.id)).recipients;
+  assert.equal(row.opportunity.event.id, show.id);
+  assert.equal(row.opportunity.targetDate.toISOString().slice(0, 10), "2041-06-15");
+  assert.equal(await client.venue.count({ where: { artistId } }), 1);
   assert.equal(show.status, "confirmed");
   assert.equal(show.venue.name, prospect.name);
   assert.equal(show.venue.city, prospect.city);
@@ -73,6 +85,7 @@ test("a venue yes confirms one local show and one draft kit even when tapped twi
   assert.equal(reviews[0].status, "pending");
   assert.equal(reviews[0].payload.kit.showOn, "2041-06-15");
   assert.equal(reviews[0].payload.kit.steps.length, 4);
+  assert.equal(await client.task.count({ where: { artistId, eventId: show.id, ownerLabel: "Promotion" } }), 4);
   const history = await client.auditEvent.findMany({ where: { artistId } });
   const transition = history.find(row => row.aggregateId === pitch.id && row.action === "booking_campaign_recipient.booked");
   assert.equal(transition.metadata.from, "replied");
