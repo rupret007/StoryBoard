@@ -101,29 +101,45 @@ test("no email kind ends carried out for a band with no Google connection", asyn
     reply: reply.approval.id, "show advance": advance.id, "deal email": agreement.id,
     "network note": note.approval.id, "quiet-venue follow-up": followUp.approval.id, "weekly report": report.approvalId
   };
+  const read = id => client.approvalRequest.findUniqueOrThrow({ where: { id, artistId } });
+  function assertUnclaimed(row, status, original) {
+    assert.equal(row.status, status);
+    assert.equal(row.executionState, "none");
+    assert.equal(row.executionClaimId, null);
+    assert.equal(row.executionAttemptedAt, null);
+    assert.equal(row.payload.executionResult, undefined);
+    assert.deepEqual(row.payload, original.payload);
+  }
+
   for (const [kind, id] of Object.entries(kinds)) {
-    await t.test(kind, async () => {
-      const read = () => client.approvalRequest.findUniqueOrThrow({ where: { id, artistId } });
-      const before = await read();
+    await t.test(`approve ${kind}`, async () => {
+      const before = await read(id);
       assert.equal(before.actionType, "outbound_email_batch");
       await assert.rejects(actions.approve(artistId, id, owner.email), refused);
-      const waiting = await read();
-      assert.equal(waiting.status, "pending");
+      const waiting = await read(id);
+      assertUnclaimed(waiting, "pending", before);
       assert.equal(waiting.approvedSnapshot, null);
       assert.equal(waiting.approvedAt, null);
+    });
+  }
 
+  await t.test("batch approval explains why each email is still waiting", async () => {
+    const items = await Promise.all(Object.values(kinds).map(async id => {
+      const { revision, contentHash } = await approvals.get(artistId, id);
+      return { id, expectedRevision: revision, contentHash };
+    }));
+    const batch = await approvals.approveBatch(artistId, items, randomUUID(), owner.email, owner.id);
+    assert.equal(batch.failed, items.length);
+    for (const result of batch.results) assert.equal(result.message, GMAIL_NOT_CONNECTED);
+    assert.equal(await client.approvalRequest.count({ where: { artistId, status: "pending" } }), items.length);
+  });
+
+  for (const [kind, id] of Object.entries(kinds)) {
+    await t.test(`execute older ${kind}`, async () => {
       // Simulate an older approval with the same source links, before mailbox checks existed.
-      await client.approvalRequest.update({ where: { id }, data: { status: "approved" } });
+      const before = await client.approvalRequest.update({ where: { id }, data: { status: "approved" } });
       await assert.rejects(actions.executeApproved(artistId, id, owner.email), refused);
-      const older = await read();
-      assert.equal(older.status, "approved");
-      for (const row of [waiting, older]) {
-        assert.equal(row.executionState, "none");
-        assert.equal(row.executionClaimId, null);
-        assert.equal(row.executionAttemptedAt, null);
-        assert.equal(row.payload.executionResult, undefined);
-        assert.deepEqual(row.payload, before.payload);
-      }
+      assertUnclaimed(await read(id), "approved", before);
       assert.equal(await client.approvalDecision.count({ where: { artistId, approvalId: id } }), 0);
     });
   }
