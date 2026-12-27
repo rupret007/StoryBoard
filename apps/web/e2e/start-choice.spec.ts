@@ -188,3 +188,26 @@ test("a new band says what it wants first and lands on that work", async ({ page
   await page.getByRole("button", { name: "Create pitch draft" }).click();
   await expect(page.getByText("Your pitch draft is saved. Nothing has been sent.")).toBeVisible();
 });
+
+test("Shows opens Band members with Add member in reach on a phone", async ({ page }) => {
+  const artistId = await createBand(page);
+  const headers = { origin: web, "x-artist-id": artistId };
+  const show = await page.request.post(`${api}/events`, {
+    headers,
+    data: {
+      title: "Harbor Night", type: "gig", status: "confirmed",
+      startsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), timezone: "America/Chicago"
+    }
+  });
+  expect(show.ok(), await show.text()).toBe(true);
+  await page.goto("/operations");
+  const next = page.getByTestId("ops-show-control-primary");
+  await expect(next).toHaveText("Add people on Band profile");
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Band profile", exact: true })).toBeVisible();
+  const add = page.getByRole("button", { name: "Add member", exact: true });
+  await expect.poll(() => readableNow(add)).toBe(true);
+  await expect.poll(() => readableNow(page.getByRole("heading", { name: "Band members" }))).toBe(true);
+  await expect(page).toHaveURL(/\/band#band-members$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
