@@ -17,12 +17,13 @@ test("Carry out without Google Calendar leaves the approved show waiting and off
   const db = new Client({ connectionString: requireTestDatabaseUrl() });
   const artistId = randomUUID();
   const operatorId = randomUUID();
+  const email = `sam-${operatorId.slice(0, 8)}@example.test`;
   await db.connect();
   try {
     await db.query('INSERT INTO "Artist" (id, name, slug, "updatedAt") VALUES ($1,$2,$3,NOW())',
       [artistId, "Evening Parade", `calendar-${artistId}`]);
     await db.query('INSERT INTO "Operator" (id, email, "updatedAt") VALUES ($1,$2,NOW())',
-      [operatorId, `sam-${operatorId.slice(0, 8)}@example.test`]);
+      [operatorId, email]);
     await db.query('INSERT INTO "ArtistMembership" (id, "operatorId", "artistId", role) VALUES ($1,$2,$3,$4)',
       [randomUUID(), operatorId, artistId, "owner"]);
     const value = signSessionPayload({ v: 1, operatorId, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 3600000 }, secret);
@@ -59,6 +60,8 @@ test("Carry out without Google Calendar leaves the approved show waiting and off
     await expect(link).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: "e2e-artifacts/mobile-390/calendar-not-connected.png", scale: "css" });
+    await expect(card.locator(".sb-btn-primary")).toHaveAccessibleName(/private calendar link on Shows/i);
+    await expect(card.getByText(`by ${email}`, { exact: true })).toHaveCount(2);
     await link.click();
     await expect(page).toHaveURL(/\/operations\?tab=events#subscribe-calendar$/);
     await expect(page.getByRole("button", { name: "Create private link" })).toBeInViewport();

@@ -472,9 +472,9 @@ export function ApprovalsClient({
               {queue.capabilities.canExecute && approval.capabilities.canExecute ? (
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
                   {calendarRefusalId === approval.id ? (
-                    <div role="alert" ref={revealCalendarRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
-                      <p>{CALENDAR_NOT_CONNECTED}</p>
-                      <a className="inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline hover:text-[var(--accent-hover)]"
+                    <div role="alert" ref={revealCalendarRefusal} className="scroll-mb-24 space-y-3 text-sm">
+                      <p className="text-[var(--warning)]">{CALENDAR_NOT_CONNECTED}</p>
+                      <a className="sb-btn-primary w-full text-center"
                         href="/operations?tab=events#subscribe-calendar">Use the private calendar link on Shows</a>
                     </div>
                   ) : null}
@@ -484,7 +484,8 @@ export function ApprovalsClient({
                     onClick={() => void (approval.actionType === "outbound_email_send_batch"
                       ? sends.send([approval], true)
                       : executeApproval(approval.id, false))}
-                    className="min-h-11 rounded-lg bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 ring-1 ring-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-50"
+                    className={calendarRefusalId === approval.id ? "sb-btn-secondary"
+                      : "min-h-11 rounded-lg bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 ring-1 ring-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-50"}
                   >
                     Carry out
                   </button>
@@ -894,11 +895,22 @@ function ApprovalCard({
 }
 
 function ApprovalMetadata({ approval }: { approval: ApprovalLifecycleItem }) {
+  function timestamp(label: string, at: string, by?: string | null) {
+    return (
+      <div className="flex min-w-0 gap-1">
+        <dt>{label}</dt>
+        <dd className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
+          {formatDateTime(at)} {by ? <span className="flex gap-1">by <span>{by}</span></span> : null}
+        </dd>
+      </div>
+    );
+  }
+
   return (
     <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--text-muted)]">
-      <div className="flex gap-1"><dt>Proposed</dt><dd>{formatDateTime(approval.createdAt)}{approval.proposedBy ? ` by ${approval.proposedBy}` : ""}</dd></div>
-      {approval.approvedAt ? <div className="flex gap-1"><dt>Approved</dt><dd>{formatDateTime(approval.approvedAt)}{approval.approvedBy ? ` by ${approval.approvedBy}` : ""}</dd></div> : null}
-      {approval.executionAttemptedAt ? <div className="flex gap-1"><dt>Attempted</dt><dd>{formatDateTime(approval.executionAttemptedAt)}</dd></div> : null}
+      {timestamp("Proposed", approval.createdAt, approval.proposedBy)}
+      {approval.approvedAt ? timestamp("Approved", approval.approvedAt, approval.approvedBy) : null}
+      {approval.executionAttemptedAt ? timestamp("Attempted", approval.executionAttemptedAt) : null}
     </dl>
   );
 }
@@ -983,7 +995,8 @@ function ReconciliationHistory({
 }
 
 function revealCalendarRefusal(node: HTMLDivElement | null) {
-  node?.scrollIntoView({ block: "center" });
+  node?.closest("article")?.scrollIntoView({ block: "start" });
+  node?.scrollIntoView({ block: "nearest" });
 }
 
 function CalendarApprovalPreview({ payload }: { payload: unknown }) {
