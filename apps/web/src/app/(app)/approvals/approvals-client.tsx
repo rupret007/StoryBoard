@@ -86,7 +86,7 @@ export function ApprovalsClient({
     failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
-    sends.setNeedsGmail([]);
+    sends.setNeedsGmail(null);
     setActionError(null);
     setNotice(null);
     try {
@@ -117,7 +117,7 @@ export function ApprovalsClient({
 
   async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
-    sends.setNeedsGmail([]);
+    sends.setNeedsGmail(null);
     setActionError(null);
     setNotice(null);
     let approved: ApprovalRequest;
@@ -259,12 +259,7 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      {/* Let GmailRefusal scroll into view without sticking behind the mobile header. */}
-      <div
-        className={sends.needsGmail.length > 1 ? "space-y-2" : "sticky top-2 z-10 space-y-2"}
-        aria-live="polite"
-        aria-atomic="true"
-      >
+      <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
         {actionError ? (
           <p
             role="alert"
@@ -273,7 +268,6 @@ export function ApprovalsClient({
             {actionError}
           </p>
         ) : null}
-        {sends.needsGmail.length > 1 ? <GmailRefusal /> : null}
         {notice ? (
           <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
             {notice}
@@ -361,6 +355,7 @@ export function ApprovalsClient({
               {queue.capabilities.canDecide &&
               (approval.capabilities.canApprove || approval.capabilities.canReject) ? (
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
+                  {sends.needsGmail === approval.id ? <GmailRefusal /> : null}
                   {rejectId === approval.id ? (
                     <>
                       <label className="text-xs text-[var(--text-muted)]">
@@ -394,7 +389,6 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
-                      {sends.needsGmail.length === 1 && sends.needsGmail[0] === approval.id ? <GmailRefusal /> : null}
                       {sendChoices.includes(approval) ? (
                         <>
                           <button type="button" className="sb-btn-primary min-h-11" disabled={busy || blocked(approval)}
