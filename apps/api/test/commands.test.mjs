@@ -310,9 +310,9 @@ test("venue outreach names every venue with missing or invalid contact emails wi
       { id: "hall", name: "Example Hall" }
     ],
     [
-      { venueId: "blue", email: null },
+      { id: "casey", venueId: "blue", email: null },
       { venueId: "blue", email: "   " },
-      { venueId: "hall", email: "booking@" }
+      { id: "reed", venueId: "hall", email: "booking@" }
     ]
   );
   const response = await service.execute(
@@ -329,10 +329,24 @@ test("venue outreach names every venue with missing or invalid contact emails wi
   assert.match(shown.answer, /The Blue Room/);
   assert.match(shown.answer, /Example Hall/);
   assert.match(shown.answer, /Contacts/);
-  assert.deepEqual(shown.records.map((record) => record.href), [
-    "/contacts?venue=blue",
-    "/contacts?venue=hall"
+  assert.match(shown.answer, /valid contact email/i);
+  assert.deepEqual(shown.records.map(record => record.label), [
+    "Add a working email for The Blue Room",
+    "Add a working email for Example Hall"
   ]);
+  assert.deepEqual(shown.records.map((record) => record.href), [
+    "/contacts?venue=blue&contact=casey",
+    "/contacts?venue=hall&contact=reed"
+  ]);
+});
+
+test("venue outreach leaves out a venue with no contact at all and creates no approval", async () => {
+  const { service, approvalsCreated } = makeOutreachService([{ id: "hall", name: "River Hall" }], []);
+  const response = await service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
+  assert.deepEqual(approvalsCreated, []);
+  assert.equal(response.result.approvalId, null);
+  assert.deepEqual(response.result.draftPreviews, []);
+  assert.match(response.result.note, /River Hall.*Contacts/);
 });
 
 test("venue outreach makes no approval request for a band without venues", async () => {

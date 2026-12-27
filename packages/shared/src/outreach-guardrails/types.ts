@@ -7,6 +7,8 @@ export function isPlaceholderRecipient(email: string) {
   return email.trim().toLowerCase() === "booking@venue.mock";
 }
 
+export const venueContactEmailSchema = z.email().refine((email) => !isPlaceholderRecipient(email));
+
 const name = z.string().trim().min(1).max(240).regex(/^[^\r\n@]+$/);
 const place = z.strictObject({ city: name, region: name.nullable() });
 export const outreachIntentSchema = z.strictObject({

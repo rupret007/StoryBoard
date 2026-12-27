@@ -1,5 +1,6 @@
 "use client";
 
+import { venueContactEmailSchema } from "@storyboard/shared";
 import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import { Users } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -11,6 +12,7 @@ const KINDS = ["general", "promoter", "venue_staff"] as const;
 
 export function ContactsClient({
   initialContacts,
+  editContact,
   initialVenueId,
   venues,
   loadError,
@@ -19,6 +21,7 @@ export function ContactsClient({
   canManage
 }: {
   initialContacts: Contact[];
+  editContact: Contact | null;
   initialVenueId: string;
   venues: Venue[];
   loadError?: string;
@@ -30,17 +33,30 @@ export function ContactsClient({
   const [fullName, setFullName] = useState("");
   const [contactKind, setContactKind] =
     useState<(typeof KINDS)[number]>("general");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(editContact?.email ?? "");
+  const [saved, setSaved] = useState(false);
   const [venueId, setVenueId] = useState(initialVenueId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function createContact(e: React.FormEvent) {
+  async function saveContact(e: React.FormEvent) {
     e.preventDefault();
     if (!artistId || !canManage || loadError) { setError("Contact changes are disabled until BandDuder can verify member or owner access."); return; }
+    if (editContact && !venueContactEmailSchema.safeParse(email.trim()).success) {
+      setError("Enter a valid contact email.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
+      if (editContact) {
+        await apiFetch(`/contacts/${encodeURIComponent(editContact.id)}`, {
+          method: "PATCH", artistId, json: { email: email.trim() }
+        });
+        setSaved(true);
+        router.refresh();
+        return;
+      }
       await apiFetch("/contacts", {
         method: "POST",
         artistId,
@@ -56,7 +72,7 @@ export function ContactsClient({
       setVenueId("");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create the contact");
+      setError(caught instanceof Error ? caught.message : "Could not save the contact");
     } finally {
       setBusy(false);
     }
@@ -84,22 +100,22 @@ export function ContactsClient({
       <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage || Boolean(loadError)} aria-disabled={!canManage || Boolean(loadError)}>
       <SurfaceCard id="add-contact" className="scroll-mt-20">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          Add contact
+          {editContact ? "Update contact email" : "Add contact"}
         </h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Promoters, venue staff, or general - link to a venue when it helps
-          outreach.
+          {editContact ? "Only the email address will change." : "Promoters, venue staff, or general - link to a venue when it helps outreach."}
         </p>
         <form
           className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-          onSubmit={(ev) => void createContact(ev)}
+          onSubmit={(ev) => void saveContact(ev)}
         >
           <label className="sm:col-span-2">
             <span className="sb-label">Full name</span>
             <input
               required
               className="sb-input mt-1.5"
-              value={fullName}
+              readOnly={Boolean(editContact)}
+              value={editContact?.fullName ?? fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
           </label>
@@ -107,7 +123,8 @@ export function ContactsClient({
             <span className="sb-label">Kind</span>
             <select
               className="sb-select mt-1.5"
-              value={contactKind}
+              disabled={Boolean(editContact)}
+              value={editContact?.contactKind ?? contactKind}
               onChange={(e) =>
                 setContactKind(e.target.value as (typeof KINDS)[number])
               }
@@ -123,9 +140,11 @@ export function ContactsClient({
             <span className="sb-label">Email</span>
             <input
               type="email"
+              required={Boolean(editContact)}
+              readOnly={busy}
               className="sb-input mt-1.5"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { setEmail(e.target.value); setSaved(false); }}
             />
           </label>
           <div className="sm:col-span-2">
@@ -133,6 +152,7 @@ export function ContactsClient({
             <select
               id="contact-venue"
               className="sb-select mt-1.5"
+              disabled={Boolean(editContact)}
               value={venueId}
               onChange={(e) => setVenueId(e.target.value)}
             >
@@ -146,10 +166,11 @@ export function ContactsClient({
           </div>
           <div className="flex items-end sm:col-span-2">
             <button type="submit" disabled={busy} className="sb-btn-primary">
-              Create contact
+              {editContact ? (busy ? "Saving…" : "Save email") : "Create contact"}
             </button>
           </div>
         </form>
+        {saved ? <p role="status" className="mt-3 text-sm text-[var(--text-primary)]">Email saved for {editContact?.fullName}.</p> : null}
       </SurfaceCard>
       </fieldset>
 

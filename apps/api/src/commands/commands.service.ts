@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { z } from "zod";
 import {
   enqueueResearchRefreshPayloadSchema,
   isPlaceholderRecipient,
   outboundEmailBatchPayloadSchema,
-  researchBookingIntelPayloadSchema
+  researchBookingIntelPayloadSchema,
+  venueContactEmailSchema
 } from "@storyboard/shared";
 import { ApprovalStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -19,8 +19,6 @@ import type {
   ExecuteCommandBody,
   StructuredCommandIntent
 } from "./execute-command.schema";
-
-const contactEmail = z.email().refine((email) => !isPlaceholderRecipient(email));
 
 function norm(s: string) {
   return s.trim().toLowerCase();
@@ -263,13 +261,13 @@ export class CommandsService {
     const draftPreviews: { venueId: string; subject: string; preview: string }[] =
       [];
     const draftedNames: string[] = [];
-    const skippedVenues: { venueId: string; name: string }[] = [];
+    const skippedVenues: { venueId: string; name: string; contactId: string | null }[] = [];
     const alreadyWaiting: string[] = [];
     for (const v of venues) {
       if (drafts.length === 3) break;
-      const to = v.contacts.map(contact => contact.email?.trim()).find(email => contactEmail.safeParse(email).success);
+      const to = v.contacts.map(contact => contact.email?.trim()).find(email => venueContactEmailSchema.safeParse(email).success);
       if (!to) {
-        skippedVenues.push({ venueId: v.id, name: v.name });
+        skippedVenues.push({ venueId: v.id, name: v.name, contactId: v.contacts[0]?.id ?? null });
         continue;
       }
       if (pendingVenueIds.has(v.id)) {
