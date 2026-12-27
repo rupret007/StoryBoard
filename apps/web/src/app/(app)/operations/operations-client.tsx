@@ -89,9 +89,8 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       startWorkspaceRefresh(refreshWorkspace);
       return result;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Request failed";
-      if (errorPlacement !== "inline") setError(message);
-      throw err instanceof Error ? err : new Error(message);
+      if (errorPlacement !== "inline") setError(saveFailureMessage(err));
+      throw err instanceof Error ? err : new Error("Request failed");
     } finally { setBusy(false); }
   }
   return <div className="space-y-6">
@@ -104,7 +103,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
     </div> : null}
     {error ? (
       <div role="alert" className="sticky top-20 z-10 rounded-xl border border-red-500/30 bg-[var(--surface-1)] p-4 text-sm text-red-200 shadow-lg">
-        {saveFailureMessage(error)}
+        {error}
       </div>
     ) : null}
     <OperationsShowControl
@@ -141,8 +140,12 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
   </div>;
 }
 
-function saveFailureMessage(message: string) {
-  if (message === "Failed to fetch") return "Couldn’t save your changes. Check your connection and try again.";
+function saveFailureMessage(error: unknown) {
+  // A dropped response, timeout or server error can follow a committed write.
+  if (!(error instanceof ApiHttpError) || error.status === 408 || error.status >= 500) {
+    return "We couldn’t confirm the save. Check your connection, then refresh and check the list before saving again.";
+  }
+  const { message } = error;
   const recovery = /try again|refresh|reload|retry/i.test(message) ? "" : " Try again.";
   return `Couldn’t save your changes. ${message}${recovery}`;
 }
@@ -166,7 +169,7 @@ function useEventSave(create: Mutate) {
   }
   const feedback = error ? (
     <p role="alert" tabIndex={-1} ref={focusSaveError} className={schedulingWarning ? "text-sm text-amber-200" : "text-sm text-red-200"}>
-      {schedulingWarning ? error.message : saveFailureMessage(error.message)}
+      {schedulingWarning ? error.message : saveFailureMessage(error)}
     </p>
   ) : null;
   return { save, feedback, schedulingWarning, clearError: () => setError(null) };
