@@ -1334,7 +1334,7 @@ test("scheduled pitch retries after an interrupted write and a lost job result l
   assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
 });
 
-for (const stop of ["reply", "declined", "opt-out"]) {
+for (const stop of ["reply", "declined", "opt-out", "hold", "venue do-not-contact"]) {
   test(`scheduled pitch cancels the waiting draft after a recorded ${stop}, even with no checked threads`, async t => {
     const ctx = await scheduledPitch(t);
     const { artistId, venue, recipientId, now, run } = ctx;
@@ -1345,6 +1345,11 @@ for (const stop of ["reply", "declined", "opt-out"]) {
         providerMessageId: "reply", providerThreadId: "thread", receivedAt: now } });
     } else if (stop === "declined") {
       await ctx.patch({ status: "declined" });
+    } else if (stop === "hold") {
+      await client.bookingOpportunity.update({ where: { id: venue.opportunity.id }, data: { stage: "hold" } });
+    } else if (stop === "venue do-not-contact") {
+      const blocked = await client.venue.create({ data: { artistId, name: "Riverside Hall", city: "Chicago", doNotContact: true } });
+      await client.bookingProspect.update({ where: { id: venue.prospect.id }, data: { venueId: blocked.id } });
     } else {
       await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "example.com", source: "manual" } });
     }
@@ -1356,6 +1361,38 @@ for (const stop of ["reply", "declined", "opt-out"]) {
     assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: recipientId,
       action: "booking_campaign.follow_up_cancelled" } }), 1);
     assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } })).followUpDueAt, null);
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}
+
+for (const outcome of ["replied", "booked", "said yes", "opt-out"]) {
+  test(`recording ${outcome} immediately cancels the scheduled pitch draft under the manager's name`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, operator, recipientId, venue } = ctx;
+    const { approvals: [{ approval }] } = await ctx.run();
+    if (outcome === "said yes") {
+      const { BookingOpportunitiesService } = await load("booking/booking-opportunities.service.js");
+      await new BookingOpportunitiesService(prisma, audit, ctx.approvals).confirmPitch(
+        artistId, ctx.campaign.id, recipientId, { date: "2027-06-16T02:00:00Z", timezone: "America/Chicago" },
+        { actorLabel: operator.email, actorOperatorId: operator.id });
+    } else if (outcome === "opt-out") {
+      const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+      await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+    } else {
+      await ctx.patch({ status: outcome });
+    }
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+    assert.equal(saved.status, "expired");
+    assert.equal(saved.executionAttemptedAt, null);
+    const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({
+      where: { id: recipientId }, include: { followUpTask: true }
+    });
+    assert.equal(recipient.followUpDueAt, null);
+    assert.equal(recipient.followUpTask.status, "done");
+    const cancellation = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: recipientId,
+      action: "booking_campaign.follow_up_cancelled" } });
+    assert.deepEqual([cancellation.actorLabel, cancellation.actorOperatorId], [operator.email, operator.id]);
     assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
   });
 }
