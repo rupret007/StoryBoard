@@ -175,12 +175,12 @@ export class BookingOpportunitiesService {
       if (linked && (linked.type !== "gig" || (linked.venueId && linked.venueId !== venue.id))) {
         throw new ConflictException("Check the linked show and venue before confirming.");
       }
-      if (linked?.status === "confirmed") {
-        if (linked.startsAt?.getTime() !== Date.parse(input.date) || linked.timezone !== input.timezone ||
-            linked.venueId !== venue.id) {
-          throw new ConflictException("This show is already confirmed. Check its details in Shows.");
+      if (status === "booked" || linked?.status === "confirmed") {
+        if (status === "booked" && linked?.status === "confirmed" && linked.venueId === venue.id &&
+            linked.startsAt?.getTime() === Date.parse(input.date) && linked.timezone === input.timezone) {
+          return linked.id;
         }
-        if (status === "booked") return linked.id;
+        throw new ConflictException("This booking has changed. Check its details in Shows.");
       }
       if (Date.parse(input.date) <= Date.now()) throw new BadRequestException("Choose an upcoming show date and time.");
       const { event } = await this.bookedWithin(tx, artistId, opportunityId, input, actor, undefined,
@@ -221,6 +221,7 @@ export class BookingOpportunitiesService {
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
       select: { id: true }
     });
+    if (pitch && prior) throw new ConflictException("This booking has changed. Check its details in Shows.");
     onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
     if (!prior) {
       const linked = await this.linkedEvent(tx, artistId, id);
@@ -259,13 +260,14 @@ export class BookingOpportunitiesService {
           timezone
         }),
         ...(pitch && { venueId: pitch.venue.id, locationName: pitch.venue.name }),
-        guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor,
+        // Keep proposed payment terms separate until a guarantee is agreed.
+        ...(!pitch && { guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor }),
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-        { opportunity: { targetDate: pitch ? new Date(day) : targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
+        { opportunity: { targetDate: pitch ? new Date(`${day}T12:00:00Z`) : targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;

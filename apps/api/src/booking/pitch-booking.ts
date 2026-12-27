@@ -16,14 +16,14 @@ export async function linkPitch(tx: Prisma.TransactionClient, artistId: string, 
     throw new ConflictException("Check the pitch and venue links before confirming this show.");
   }
   const id = pitch.opportunityId ?? prospect.opportunityId;
-  const opportunity = id && await tx.bookingOpportunity.findFirst({
-    where: { id, artistId }, select: { venueId: true, stage: true }
-  });
+  const opportunity = id ? await tx.bookingOpportunity.findFirst({
+    where: { id, artistId }, select: { venueId: true }
+  }) : null;
   if (id && !opportunity) throw new NotFoundException("Booking opportunity not found");
-  if (opportunity && opportunity.venueId && prospect.venueId && opportunity.venueId !== prospect.venueId) {
+  if (opportunity?.venueId && prospect.venueId && opportunity.venueId !== prospect.venueId) {
     throw new ConflictException("Check which venue is booked before confirming this show.");
   }
-  const venueId = (opportunity && opportunity.venueId) || prospect.venueId;
+  const venueId = opportunity?.venueId ?? prospect.venueId;
   let venue;
   if (venueId) {
     venue = await tx.venue.findFirst({ where: { id: venueId, artistId }, select: { id: true, name: true } });
