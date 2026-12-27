@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, linkSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   assertFreshPath, compareCounts, fenceTarget, healthSummary, newestDump, parseArguments, parseCopyCounts, parseSha256,
-  portBelongsTo, removeThrowawayContainer, runDrill, sourceDatabase, waitForHealth
+  portBelongsTo, redisRunArgs, removeThrowawayContainer, runDrill, sourceDatabase, waitForHealth
 } from "../restore-drill.mjs";
 
 const quiet = { log: () => {} };
@@ -167,7 +168,7 @@ test("removeThrowawayContainer reports a removal it cannot confirm", () => {
   const runner = (...responses) => (command, args) => { seen.push([command, ...args]); return responses.shift(); };
   const gone = { status: 0 }, listed = { status: 0, stdout: "storyboard_restore_test_nightly_redis\n" };
   assert.deepEqual(removeThrowawayContainer("c", runner(gone, { status: 0, stdout: "" })), { ok: true });
-  assert.deepEqual(seen[0], ["docker", "rm", "-f", "c"]);
+  assert.deepEqual(seen[0], ["docker", "rm", "-f", "-v", "c"]);
   assert.deepEqual(seen[1], ["docker", "ps", "-a", "--filter", "name=^c$", "--format", "{{.Names}}"]);
   const failures = [
     [{ status: 1 }, gone],
@@ -180,4 +181,53 @@ test("removeThrowawayContainer reports a removal it cannot confirm", () => {
     assert.equal(result.ok, false);
     assert.match(result.error, /by hand/);
   }
+});
+
+test("host-network Redis binds only IPv4 loopback and requires a per-run password without exposing it in argv", () => {
+  const password = "synthetic-password";
+  const args = redisRunArgs("test_redis", 4405, password);
+  assert.deepEqual(args.slice(args.indexOf("redis:7") + 1, args.indexOf("--user")),
+    ["redis-server", "--bind", "127.0.0.1", "--port", "4405", "--save", "", "--appendonly", "no"]);
+  assert.deepEqual(args.slice(args.indexOf("--user"), -3), ["--user", "default", "reset", "on",
+    "#" + createHash("sha256").update(password).digest("hex")]);
+  assert.equal(args.join(" ").includes(password), false);
+});
+
+// Exercise the real CLI through restore and cleanup without touching PostgreSQL or Docker.
+function drillFixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "nightly-cli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const target = "storyboard_restore_test_fixture";
+  const args = ["scripts/restore-drill.mjs", "--backups", dir, "--receipt", join(dir, "receipt.json"),
+    "--target", target, "--confirm-disposable", target, "--admin", "admin", "--api-port", "4404"];
+  const env = { PATH: dir, DIR: dir };
+  writeFileSync(join(dir, "test.dump"), "test");
+  writeFileSync(join(dir, "test.dump.sha256"), createHash("sha256").update("test").digest("hex") + "  test.dump\n");
+  function stub(name, script) {
+    writeFileSync(join(dir, name), "#!/bin/sh\nset -eu\n" + script, { mode: 0o700 });
+  }
+  stub("admin", 'echo "$1" >> "$DIR/actions"; echo 0');
+  const tables = ["Artist", "Operator", "ArtistMembership", "BandEvent", "SocialReplyDraft"];
+  stub("pg_restore", `case "$1" in
+    --list) echo "; dbname: source" ;;
+    --data-only) printf '%s\\n' '${tables.map(table => `COPY public."${table}" (id) FROM stdin;\n\\.`).join("\n")}' ;;
+  esac`);
+  stub("psql", `echo '${tables.map(table => table + "|0").join("\n")}'`);
+  stub("docker", `echo "$1" >> "$DIR/actions"
+    case "$1" in
+      run) echo "$*" > "$DIR/args"; exit 125 ;;
+      ps) if [ ! -f "$DIR/removed" ]; then echo fixture; fi ;;
+      rm) : > "$DIR/removed" ;;
+    esac`);
+  return { dir, args, env, stub };
+}
+
+test("a docker run that creates Redis then exits 125 still removes it and drops the database and role", (t) => {
+  const { dir, args, env } = drillFixture(t);
+  const result = spawnSync(process.execPath, args, { env, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /docker run failed/);
+  assert.match(readFileSync(join(dir, "args"), "utf8"), /--bind 127\.0\.0\.1 /);
+  assert.match(readFileSync(join(dir, "actions"), "utf8"), /rm\nps\ndropdb\npsql\n$/);
+  assert.equal(existsSync(join(dir, "receipt.json")), false);
 });

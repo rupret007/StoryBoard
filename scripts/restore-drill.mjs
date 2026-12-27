@@ -211,10 +211,28 @@ export async function waitForHealth(port, child, timeoutMs) {
   throw new Error("API did not answer /health in time.");
 }
 
+// Redis 7 accepts a SHA-256 password verifier in its ACL. Only the API needs
+// the random password itself. Neither docker inspect nor argv gets that secret.
+export function redisRunArgs(name, port, password) {
+  const verifier = createHash("sha256").update(password).digest("hex");
+  return ["run", "-d", "--pull", "never", "--name", name, "--network", "host",
+    "--label", `storyboard.drill=${name}`, "redis:7", "redis-server",
+    "--bind", "127.0.0.1", "--port", String(port), "--save", "", "--appendonly", "no",
+    "--user", "default", "reset", "on", `#${verifier}`, "~*", "&*", "+@all"];
+}
+
 // Removes the throwaway container and proves it is gone. A failed or
 // unconfirmable removal is reported, never ignored.
-export function removeThrowawayContainer(name, runner = spawnSync) {
-  const removed = runner("docker", ["rm", "-f", name], { stdio: "ignore" });
+export function removeThrowawayContainer(name, runner = spawnSync, partial = false) {
+  let id = name;
+  if (partial) {
+    // A failed start can leave a created container. Never remove a name collision.
+    const found = runner("docker", ["ps", "-a", "--filter", `label=storyboard.drill=${name}`, "--format", "{{.ID}}"], { encoding: "utf8" });
+    if (found.status !== 0 || found.error) return { ok: false, error: "Check for a partially created Redis by hand." };
+    id = found.stdout.trim();
+    if (!id) return { ok: true };
+  }
+  const removed = runner("docker", ["rm", "-f", "-v", id], { stdio: "ignore" });
   if (removed.error || removed.status !== 0) return { ok: false, error: "docker rm of the throwaway Redis failed; remove it by hand." };
   const remaining = runner("docker", ["ps", "-a", "--filter", `name=^${name}$`, "--format", "{{.Names}}"], { encoding: "utf8" });
   if (remaining.error || remaining.status !== 0 || (remaining.stdout ?? "").trim() !== "") {
@@ -261,13 +279,13 @@ export async function runDrill(options, { log = console.log } = {}) {
   const role = target.slice(0, 63);
   const password = randomBytes(24).toString("hex");
   const port = options["--api-port"] ?? "4317";
-  const redisName = `${target}_redis`;
+  const redisName = `${target}_${randomBytes(12).toString("hex")}_redis`;
   // The throwaway credential lives in the child environment only, never in argv.
   const targetEnv = { ...process.env, PGHOST: "127.0.0.1", PGPORT: "5432", PGUSER: role, PGPASSWORD: password };
   const databaseUrl = `postgresql://${role}:${password}@127.0.0.1:5432/${target}`;
   const appLog = resolve(dirname(options["--receipt"]), `${target}.api.log`);
   assertFreshPath(appLog, "API log");
-  let databaseCreated = false, roleCreated = false, redisStarted = false, app = null, logFd;
+  let databaseCreated = false, roleCreated = false, redisAttempted = false, redisStarted = false, app = null, logFd;
 
   try {
     await step("verify newest dump checksum", () => {
@@ -319,7 +337,9 @@ export async function runDrill(options, { log = console.log } = {}) {
         // Host networking: published bridge ports are not available on every drill host.
         const redisPort = await freePort();
         // No --rm: the container stays until the drill removes it and confirms that.
-        run("docker", ["run", "-d", "--name", redisName, "--network", "host", "redis:7", "--port", String(redisPort)]);
+        const redisPassword = randomBytes(32).toString("hex");
+        redisAttempted = true;
+        run("docker", redisRunArgs(redisName, redisPort, redisPassword));
         redisStarted = true;
         await waitForPort(redisPort, 30_000);
         if (await portInUse(port)) throw new Error("The API port is already in use by another process; pass a free --api-port.");
@@ -330,7 +350,7 @@ export async function runDrill(options, { log = console.log } = {}) {
           env: {
             PATH: process.env.PATH, NODE_ENV: "development", API_PORT: port, API_LISTEN_HOST: "127.0.0.1",
             WEB_URL: "http://localhost:3000", API_URL: `http://127.0.0.1:${port}`,
-            DATABASE_URL: databaseUrl, REDIS_URL: `redis://127.0.0.1:${redisPort}`,
+            DATABASE_URL: databaseUrl, REDIS_URL: `redis://:${redisPassword}@127.0.0.1:${redisPort}`,
             SESSION_SECRET: randomBytes(24).toString("hex")
           }
         });
@@ -343,10 +363,10 @@ export async function runDrill(options, { log = console.log } = {}) {
     if (app) { app.kill("SIGTERM"); await new Promise((done) => setTimeout(done, 1500)); if (app.exitCode === null) app.kill("SIGKILL"); }
     if (logFd !== undefined) closeSync(logFd);
     const cleanup = [];
-    if (redisStarted) {
-      const removed = removeThrowawayContainer(redisName);
+    if (redisAttempted) {
+      const removed = removeThrowawayContainer(redisName, spawnSync, !redisStarted);
       cleanup.push({ step: "remove throwaway Redis", ...removed });
-      if (removed.ok) redisStarted = false;
+      if (removed.ok) redisAttempted = false;
     }
     if (databaseCreated) {
       const dropped = spawnSync(adminPrefix.split(/\s+/)[0], [...adminPrefix.split(/\s+/).slice(1), "dropdb", target], { encoding: "utf8" });
@@ -359,7 +379,7 @@ export async function runDrill(options, { log = console.log } = {}) {
       if (dropped.status === 0) roleCreated = false;
     }
     for (const entry of cleanup) steps.push(entry);
-    if (databaseCreated || roleCreated || redisStarted) {
+    if (databaseCreated || roleCreated || redisAttempted) {
       throw new Error("Throwaway database, role or Redis could not be removed; remove it by hand before retrying.");
     }
   }

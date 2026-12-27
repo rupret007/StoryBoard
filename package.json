@@ -49,7 +49,7 @@
     "db:restore:nightly": "node scripts/restore-drill.mjs",
     "db:band:drill": "node scripts/band-extract-restore.mjs",
     "load-test:bands": "node scripts/load-test-bands.mjs",
-    "test:recovery": "node --test scripts/test/database-recovery.test.mjs",
+    "test:recovery": "node --test scripts/test/database-recovery.test.mjs scripts/test/restore-drill.test.mjs",
     "test:round9": "node --test scripts/test/band-extract-restore.test.mjs scripts/test/load-test-bands.test.mjs scripts/test/shared-dist-current.test.mjs",
     "test:pilot-worker": "node scripts/check-pilot-worker.mjs",
     "lint:deps": "depcruise --config .dependency-cruiser.cjs apps packages",
