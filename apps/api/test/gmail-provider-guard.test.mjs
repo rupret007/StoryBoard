@@ -98,7 +98,12 @@ test("an approved draft reply fails closed when Gmail is read-only and real Gmai
     () => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, true),
     (error) => error instanceof BadRequestException && /Nothing was sent/.test(error.message)
   );
-  assert.doesNotThrow(() => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, false));
+  // A read-only grant is no longer the only thing that stops an email: without real Gmail required,
+  // the provider check itself refuses it, because the band has no Gmail that can draft.
+  assert.throws(
+    () => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, false),
+    (error) => error instanceof BadRequestException && /Gmail is not connected/.test(error.message) && /Nothing was sent/.test(error.message)
+  );
   assert.throws(
     () => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: readonly.gmail.mode, source }, true),
     (error) => error instanceof BadRequestException && /reading only/.test(error.message) && /Nothing was sent/.test(error.message)
