@@ -43,7 +43,7 @@ export function SocialHub({
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
   return (
     <div className="space-y-4">
-      <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="Social">
+      <div className="flex flex-wrap justify-between gap-x-1 sm:justify-start sm:gap-x-4" role="tablist" aria-label="Social">
         {TABS.map(([id, label]) => (
           <button
             key={id}
@@ -52,7 +52,7 @@ export function SocialHub({
             id={`social-tab-${id}`}
             aria-selected={tab === id}
             aria-controls={`social-panel-${id}`}
-            className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${tab === id ? "bg-[var(--accent)] text-slate-950" : "border border-[var(--border)] text-[var(--text-primary)]"}`}
+            className={`min-h-11 min-w-11 border-b-2 text-sm font-medium hover:text-[var(--accent-hover)] sm:px-3 ${tab === id ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--text-secondary)]"}`}
             onClick={() => setTab(id)}
           >
             {label}

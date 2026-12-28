@@ -2,6 +2,7 @@
 
 import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import {
+  bandDayLabel,
   canApproveSocialPost,
   defaultActiveSocialPost,
   mergeSocialPost,
@@ -18,7 +19,7 @@ import {
   type SocialWeeklyPlanList,
   type SocialVoiceKey
 } from "@storyboard/shared";
-import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
+import { Link2, ShieldCheck, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
@@ -56,6 +57,7 @@ export type SocialPost = {
   voiceKey: string;
   status: string;
   approvalRequestId: string | null;
+  metricoolPostId?: string | null;
   reviewFingerprint: string;
   createdAt: string;
   captionSource?: "llm" | "template";
@@ -131,7 +133,46 @@ function approvedWithoutAccount(post: SocialPost) {
 }
 
 function awaitingApproval(post: SocialPost) {
-  return post.status === "pending_approval" && post.approval?.status === "pending";
+  return isDraft(post) && post.approval?.status === "pending";
+}
+
+function isDraft(post: SocialPost) {
+  return post.status === "draft" || post.status === "pending_approval";
+}
+
+function postStatus(post: SocialPost) {
+  const enabled = post.targets.filter(target => target.enabled);
+  if (approvedWithoutAccount(post)) return "Approved for export. Use Download CSV.";
+  if (post.status === "scheduled_in_metricool" || post.metricoolPostId) return "Check the date in Metricool.";
+  if (awaitingApproval(post)) {
+    if (!enabled.length) return "Choose a platform to review.";
+    return enabled.every(target => !target.accountExternalId && !target.accountLabel)
+      ? "Needs owner approval for export"
+      : "Needs owner approval";
+  }
+  switch (post.status) {
+    case "draft": return "Saved draft. Edit in This week.";
+    case "pending_approval": return "Check the decision in Approvals.";
+    case "approved": return "Approved. Check progress in Approvals.";
+    case "cancelled": return "Approval closed. Start a new post to try again.";
+    case "simulated": return "Simulation complete. No public post.";
+    case "private_upload": return "Private video. Publish in YouTube Studio.";
+    case "draft_only": return "Finish the draft in TikTok.";
+    case "posting": return "Posting now. Refresh status for results.";
+    case "processing": return "Processing. Check the platform for updates.";
+    case "failed": return "Posting failed. Check each account before trying again.";
+    case "partial": return "Mixed results. Check each platform.";
+    case "posted":
+      if (enabled.length && enabled.every(target => target.status === "posted" && target.externalPostId?.trim())) {
+        return "Published";
+      }
+  }
+  return "Posting unconfirmed. Check each platform.";
+}
+
+function focusReview(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView({ block: "start" });
 }
 
 export function SocialClient({
@@ -167,6 +208,9 @@ export function SocialClient({
   const [uncertainPostId, setUncertainPostId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [activePost, setActivePost] = useState<SocialPost | null>(defaultActiveSocialPost());
+  const reviewRef = useRef<HTMLHeadingElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const receiptRef = useRef<HTMLParagraphElement>(null);
   const [drafts, setDrafts] = useState<SocialTarget[]>([]);
   const approvalAllowed = activePost !== null && canApproveSocialPost({
     isOwner,
@@ -180,7 +224,7 @@ export function SocialClient({
 
   const selectedEvent = workspace?.events.find((row) => row.id === eventId) ?? null;
   const publishingStatus = socialPublishingStatus(workspace?.adapterMode === "real" ? "real" : "mock");
-  const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[]>([]);
+  const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[] | "error" | null>(null);
   const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
 
   // Get started links here. The form can arrive after the browser tries to follow the fragment.
@@ -190,19 +234,29 @@ export function SocialClient({
 
   // This week's plan feeds the composer. Picking an item only fills the note.
   useEffect(() => {
-    if (!artistId || !canManage) return;
+    if (!artistId) return;
     let active = true;
     scopedApiFetch(artistId)<SocialWeeklyPlanList>("/manager/social-weekly-plans")
-      .then((list) => { if (active && list.artistId === artistId) setPlanSeeds(socialComposerSeeds(list, knownEventKey ? knownEventKey.split(",") : [])); })
-      .catch(() => { if (active) setPlanSeeds([]); });
+      .then((list) => {
+        if (!active) return;
+        const current = list.plans.find(plan => plan.artistId === artistId && plan.weekStart === list.currentWeekStart);
+        setPlanSeeds(list.artistId !== artistId || current?.unreadable
+          ? "error" : socialComposerSeeds(list, knownEventKey ? knownEventKey.split(",") : []));
+      })
+      .catch(() => { if (active) setPlanSeeds("error"); });
     return () => { active = false; };
-  }, [artistId, canManage, knownEventKey]);
+  }, [artistId, knownEventKey]);
 
   function applySeed(seed: SocialComposerSeed) {
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
+    noteRef.current?.focus();
+    noteRef.current?.scrollIntoView({ block: "center" });
   }
   const approvedForExport = activePost && approvedWithoutAccount(activePost);
+  useEffect(() => {
+    focusReview(receiptRef.current ?? reviewRef.current);
+  }, [activePost?.id, approvedForExport]);
   const noDestination = activePost && awaitingApproval(activePost) && drafts.some(target => target.enabled) &&
     drafts.every(target => !target.enabled || (!target.accountExternalId && !target.accountLabel));
   const approveBlock = socialApproveBlockReason(activePost, drafts);
@@ -289,7 +343,7 @@ export function SocialClient({
       });
       setMediaAssetId(done.id);
       setUploadProgress(100);
-      setNotice("File is stored on the server. Add a note, then draft captions. Nothing has posted.");
+      setNotice("Upload complete. Add a note, then choose Draft captions.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The file could not be stored.");
       setMediaAssetId(null);
@@ -316,11 +370,6 @@ export function SocialClient({
         }
       });
       keepPost(created);
-      setNotice(
-        created.captionNotice
-          ? `${created.captionNotice} Review each platform, then approve once. Nothing has posted.`
-          : "Drafts ready. Review each platform, then approve once. Nothing has posted."
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "The drop could not be drafted.");
     } finally {
@@ -389,40 +438,111 @@ export function SocialClient({
     );
   }
 
-  return (
-    <div className="space-y-6">
-      <SurfaceCard>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="sb-kicker">Voice</p>
-            <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{workspace.artist.name}</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{workspace.voiceLabel}</p>
-          </div>
-          <p className="text-sm text-[var(--text-secondary)]" data-testid="social-publishing-status">
-            {publishingStatus.label}
-          </p>
-        </div>
-        <p className="mt-4 text-sm text-[var(--text-secondary)]">
-          Drafts use a neutral voice by default and use this workspace’s saved voice profile when available. An account check runs before every send.
-          Manager chat still will not publish.
-        </p>
-        <p
-          data-testid="social-caption-source"
-          className="mt-3 text-sm text-[var(--text-secondary)]"
-        >
-          {workspace.captionDrafting?.notice ??
-            "Template captions - no LLM key is set. These are the fallback drafts."}
-        </p>
-      </SurfaceCard>
+  const savedDrafts = workspace.posts.filter(isDraft);
+  const recentPosts = workspace.posts.filter(post => !isDraft(post));
+  const firstReview = savedDrafts.find(awaitingApproval);
 
-      <SurfaceCard id="social-composer" className="scroll-mt-20" data-testid="social-composer">
-        <div className="flex items-center gap-2">
-          <Megaphone className="h-4 w-4 text-[var(--accent)]" />
-          <h3 className="text-base font-semibold">Drop media and a note</h3>
+  const postList = (posts: SocialPost[]) => (
+    <ul className="divide-y divide-[var(--border-strong)]">
+      {posts.map(post => {
+        const platforms = post.targets.filter(target => target.enabled || (post.status === "draft" && target.isDraftOnly));
+        const review = awaitingApproval(post);
+        const primary = post === firstReview && !activePost;
+        return (
+          <li key={post.id} className="flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <button
+                type="button"
+                id={`post-${post.id}`}
+                className="min-h-11 text-left font-semibold hover:text-[var(--accent-hover)] disabled:opacity-45"
+                aria-label={post.note}
+                aria-describedby={`status-${post.id} action-${post.id}`}
+                disabled={busy !== null}
+                onClick={() => {
+                  setNotice("");
+                  if (post.id === activePost?.id) return focusReview(reviewRef.current);
+                  setActivePost(post);
+                  setDrafts(post.targets);
+                }}
+              >
+                {post.note}
+              </button>
+              <div id={`status-${post.id}`} className="text-sm text-[var(--text-secondary)]">
+                <p>{platforms.map(target => PLATFORM_LABEL[target.platform]).join(" · ")}</p>
+                <p className="mt-1">{post.id === uncertainPostId ? "Refresh status before trying again." : postStatus(post)}</p>
+              </div>
+            </div>
+            <label id={`action-${post.id}`} htmlFor={`post-${post.id}`}
+              className={`${primary ? "sb-btn-primary" : "sb-btn-secondary"} shrink-0 cursor-pointer ${busy ? "opacity-45" : ""}`}>
+              {review ? "Review" : "View"}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  return (
+    <div className="space-y-6 [overflow-wrap:anywhere]">
+      <section>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">
+            {workspace.posts.length ? `Drafts (${savedDrafts.length})` : "No drafts or posts yet"}
+          </h2>
+          {canManage && workspace.posts.length > 0 ? (
+            <a href="#social-composer" className={savedDrafts.length ? "sb-btn-ghost" : "sb-btn-primary"}>New post</a>
+          ) : null}
         </div>
+        {savedDrafts.length ? postList(savedDrafts) : (
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            {canManage ? "Write a note below, then choose Draft captions." : "A band member can start a new post."}
+          </p>
+        )}
+      </section>
+
+      <section data-testid="social-plan-seeds">
+        <h2 className="text-lg font-semibold">This week’s plan</h2>
+        {planSeeds === "error" ? (
+          <p role="alert" className="mt-1 text-sm text-[var(--danger)]">This week’s plan didn’t load. Reload to try again.</p>
+        ) : !planSeeds?.length ? (
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            {planSeeds ? "No items planned for this week." : "Loading this week’s plan…"}
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {planSeeds.map(seed => (
+              <li key={seed.itemId}>
+                <button
+                  type="button"
+                  className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
+                  disabled={!canManage || busy !== null}
+                  onClick={() => applySeed(seed)}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[var(--text-secondary)]">
+                      {seed.dueOn ? bandDayLabel(seed.dueOn) : "No date set"} · {seed.planStatus === "approved" ? "Plan approved" : "Plan needs approval"}
+                    </span>
+                    <span className="mt-1 block">{seed.title}</span>
+                    {canManage ? <span className="mt-2 block text-[var(--accent)]">Use in a new post</span> : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {recentPosts.length ? (
+        <section>
+          <h2 className="text-lg font-semibold">Recent posts</h2>
+          {postList(recentPosts)}
+        </section>
+      ) : null}
+
+      <SurfaceCard id="social-composer" className="scroll-mt-4" data-testid="social-composer">
+        <h2 className="text-lg font-semibold">New post</h2>
         <div className="mt-4 grid gap-4">
           <div>
-            <span className="text-sm text-[var(--text-secondary)]">Photo or video</span>
             <input
               ref={fileInputRef}
               type="file"
@@ -441,7 +561,7 @@ export function SocialClient({
             <button
               type="button"
               data-testid="social-file-dropzone"
-              className={`mt-1 flex min-h-32 w-full flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center ${
+              className={`flex min-h-11 w-full items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-3 text-left hover:border-[var(--accent)] disabled:opacity-45 ${
                 dragging
                   ? "border-[var(--accent)] bg-cyan-500/10"
                   : "border-[var(--border)] bg-[var(--surface-0)]"
@@ -461,11 +581,11 @@ export function SocialClient({
                 if (file) void uploadFile(file);
               }}
             >
-              <Upload className="h-5 w-5 text-[var(--accent)]" />
-              <p className="mt-2 text-sm font-medium">Drop a photo or video, or tap to choose one</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Works from a phone camera roll. Videos up to 2 GB upload in chunks with progress.
-              </p>
+              <Upload className="h-5 w-5 text-[var(--accent)]" aria-hidden />
+              <span className="text-sm font-medium">
+                Add a photo or video
+                <span className="block text-xs text-[var(--text-muted)]">Optional · Videos up to 2 GB</span>
+              </span>
             </button>
             {uploadProgress !== null ? (
               <div className="mt-3" data-testid="social-upload-progress">
@@ -481,50 +601,32 @@ export function SocialClient({
               </div>
             ) : null}
             {localPreview && mediaKind === "photo" ? (
-              <img src={localPreview} alt="" className="mt-3 max-h-48 rounded-lg border border-[var(--border)] object-contain" />
+              <img src={localPreview} alt="" width={320} height={192} loading="lazy" className="mt-3 max-h-48 rounded-lg border border-[var(--border)] object-contain" />
             ) : null}
             {localPreview && mediaKind === "video" ? (
               <video src={localPreview} controls className="mt-3 max-h-48 w-full rounded-lg border border-[var(--border)]" />
             ) : null}
-            <label className="mt-4 block text-sm">
-              <span className="text-[var(--text-secondary)]">Optional public https URL</span>
-              <input
-                className="sb-input mt-1"
-                value={mediaUrl}
-                onChange={(event) => setMediaUrl(event.target.value)}
-                placeholder="Only if the file already lives on the web"
-                disabled={!canManage || Boolean(mediaAssetId)}
-              />
-            </label>
           </div>
-          {planSeeds.length > 0 ? (
-            <div data-testid="social-plan-seeds">
-              <p className="text-sm text-[var(--text-secondary)]">From this week&apos;s plan</p>
-              <ul className="mt-1 space-y-2">
-                {planSeeds.map((seed) => (
-                  <li key={seed.itemId}>
-                    <button
-                      type="button"
-                      className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
-                      disabled={!canManage || busy !== null}
-                      onClick={() => applySeed(seed)}
-                    >
-                      {seed.dueOn ? `${seed.dueOn} · ` : ""}{seed.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">Picking an item fills the note. Nothing is drafted or posted until you choose to.</p>
-            </div>
-          ) : null}
-          <label className="block text-sm">
-            <span className="text-[var(--text-secondary)]">Note</span>
+          <div className="text-sm">
+            <label htmlFor="social-note" className="text-[var(--text-secondary)]">Note</label>
             <textarea
+              id="social-note"
+              ref={noteRef}
               className="sb-input mt-1 min-h-28"
               value={note}
               onChange={(event) => setNote(event.target.value)}
               placeholder="Live at Example Hall on Friday"
               disabled={!canManage}
+            />
+          </div>
+          <label className="block text-sm">
+            <span className="text-[var(--text-secondary)]">Public media link (optional)</span>
+            <input
+              className="sb-input mt-1"
+              value={mediaUrl}
+              onChange={(event) => setMediaUrl(event.target.value)}
+              placeholder="Only if the file already lives on the web"
+              disabled={!canManage || Boolean(mediaAssetId)}
             />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -570,6 +672,13 @@ export function SocialClient({
               not add a city, date, or ticket URL that is not on this event.
             </p>
           ) : null}
+          <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)]">
+            <span>{workspace.voiceLabel}</span>
+            <span data-testid="social-publishing-status">{publishingStatus.label}</span>
+            <span data-testid="social-caption-source">
+              {workspace.captionDrafting?.llmReady ? "AI captions" : "Template captions"}
+            </span>
+          </p>
           <button
             type="button"
             className="sb-btn-primary min-h-11 px-4 text-sm font-medium"
@@ -583,43 +692,31 @@ export function SocialClient({
 
       {activePost ? (
         <SurfaceCard elevated>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold">Per-platform preview</h3>
-              {!approvedForExport && !awaitingApproval(activePost) ? (
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Approval {activePost.approval?.status ?? "pending"}
-                  {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
-                  {" · "}
-                  {activePost.status}
-                </p>
-              ) : null}
-              {activePost.captionNotice ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-caption-notice">
-                  {activePost.captionNotice}
-                </p>
-              ) : null}
-              {!approvedForExport && approveBlockReason ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-approve-blocked">
-                  {approveBlockReason}
-                </p>
-              ) : null}
-              {!approvedForExport && approveBlock === "already_posted" ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-already-posted">
-                  This drop already has an approval record. Draft a new drop to post again. Nothing extra
-                  will send from here.
-                </p>
-              ) : null}
-            </div>
+          <h2 ref={reviewRef} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold">{activePost.note}</h2>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-medium">Per-platform preview</h3>
+            <button type="button" className="sb-btn-ghost" disabled={busy !== null} onClick={() => void refreshStatus()}>
+              Refresh status
+            </button>
           </div>
-          {!isOwner ? <p className="mt-3 text-sm text-[var(--text-muted)]">Only an owner can approve and post.</p> : null}
-          <button type="button" className="sb-btn-secondary mt-3 min-h-11 px-3 text-sm" disabled={busy !== null} onClick={() => void refreshStatus()}>
-            Refresh status
-          </button>
-          {!approvedForExport ? (
-            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+          {activePost.captionNotice && awaitingApproval(activePost) ? (
+            <p className="mt-2 text-sm text-[var(--text-secondary)]" data-testid="social-caption-notice">
+              {activePost.captionSource === "template" || activePost.captionNotice.includes("no LLM key is set")
+                ? "Review the template captions before approval." : "Choose and edit a caption for each platform."}
+            </p>
+          ) : null}
+          {!approvedForExport && !awaitingApproval(activePost) ? (
+            <p className="mt-2 text-sm text-[var(--text-secondary)]" data-testid="social-approve-blocked">
+              {approveBlock === "already_posted"
+                ? <span data-testid="social-already-posted">{postStatus(activePost)}</span>
+                : postStatus(activePost)}
+            </p>
+          ) : null}
+          {!isOwner && awaitingApproval(activePost) ? <p className="mt-3 text-sm text-[var(--text-muted)]">Only an owner can approve and post.</p> : null}
+          {awaitingApproval(activePost) && !approveBlockReason ? (
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
               {noDestination
-                ? "No social account is connected for this drop. Nothing will be posted. After approval, use Download CSV to get your captions."
+                ? "No social account is connected. Approval saves the captions without posting. Then use Download CSV."
                 : publishingStatus.detail}
             </p>
           ) : null}
@@ -629,16 +726,16 @@ export function SocialClient({
               {activePost.media.kind === "video" ? (
                 <video controls className="mt-2 max-h-64 w-full rounded-lg" src={activePost.media.publicUrl.startsWith("/") ? `${publicApiBaseUrl()}${activePost.media.publicUrl}` : activePost.media.publicUrl} />
               ) : (
-                <img alt="Media for the selected post" referrerPolicy="no-referrer" className="mt-2 max-h-64 rounded-lg object-contain" src={activePost.media.publicUrl.startsWith("/") ? `${publicApiBaseUrl()}${activePost.media.publicUrl}` : activePost.media.publicUrl} />
+                <img alt="Media for the selected post" width={320} height={256} loading="lazy" referrerPolicy="no-referrer" className="mt-2 max-h-64 rounded-lg object-contain" src={activePost.media.publicUrl.startsWith("/") ? `${publicApiBaseUrl()}${activePost.media.publicUrl}` : activePost.media.publicUrl} />
               )}
             </div>
-          ) : <p className="mt-3 text-sm text-[var(--text-muted)]">No media attached to this approval.</p>}
+          ) : null}
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             {drafts.map((target, index) => (
               <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={target.enabled}
@@ -652,10 +749,7 @@ export function SocialClient({
                     On
                   </label>
                 </div>
-                <p className="mt-2 text-xs text-[var(--text-secondary)]">
-                  Destination: {target.accountLabel ?? "No connected account"}
-                  {target.accountExternalId ? ` · ${target.accountExternalId}` : ""}
-                </p>
+                {target.accountLabel ? <p className="mt-1 text-sm text-[var(--text-secondary)]">{target.accountLabel}</p> : null}
                 {(target.captionVariants?.length ?? 0) > 1 ? (
                   <div className="mt-3 flex flex-wrap gap-2" data-testid={`social-caption-variants-${target.platform}`}>
                     {target.captionVariants!.map((variant, variantIndex) => (
@@ -663,9 +757,10 @@ export function SocialClient({
                         key={`${target.id}-variant-${variantIndex}`}
                         type="button"
                         data-testid={`social-caption-variant-${target.platform}-${variantIndex}`}
+                        aria-pressed={(target.selectedVariantIndex ?? 0) === variantIndex}
                         className={`min-h-11 rounded-lg px-3 text-sm ${
                           (target.selectedVariantIndex ?? 0) === variantIndex
-                            ? "bg-[var(--accent)] font-semibold text-slate-950"
+                            ? "border border-[var(--accent)] bg-[var(--accent-muted)] font-semibold text-[var(--accent)]"
                             : "border border-[var(--border)] text-[var(--text-secondary)]"
                         }`}
                         disabled={!canEditDraft}
@@ -687,20 +782,26 @@ export function SocialClient({
                   </div>
                 ) : null}
                 {target.platform === "youtube" ? (
-                  <input
-                    className="sb-input mt-3"
-                    value={target.title ?? ""}
-                    onChange={(event) => {
-                      const next = [...drafts];
-                      next[index] = { ...target, title: event.target.value };
-                      setDrafts(next);
-                    }}
-                    disabled={!canEditDraft}
-                    aria-label="YouTube title"
-                  />
+                  <label className="mt-3 block text-sm">
+                    YouTube title
+                    <input
+                      className="sb-input mt-1"
+                      value={target.title ?? ""}
+                      onChange={(event) => {
+                        const next = [...drafts];
+                        next[index] = { ...target, title: event.target.value };
+                        setDrafts(next);
+                      }}
+                      disabled={!canEditDraft}
+                    />
+                  </label>
                 ) : null}
+                <label htmlFor={`caption-${target.id}`} className="mt-3 block text-sm">
+                  {PLATFORM_LABEL[target.platform]} caption
+                </label>
                 <textarea
-                  className="sb-input mt-3 min-h-32"
+                  id={`caption-${target.id}`}
+                  className="sb-input mt-1 min-h-32"
                   value={target.caption}
                   onChange={(event) => {
                     const next = [...drafts];
@@ -708,7 +809,6 @@ export function SocialClient({
                     setDrafts(next);
                   }}
                   disabled={!canEditDraft}
-                  aria-label={`${PLATFORM_LABEL[target.platform]} caption`}
                 />
                 {target.platform === "youtube" ? (
                   <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
@@ -722,9 +822,11 @@ export function SocialClient({
                   </p>
                 ) : null}
                 <p className="mt-3 text-xs text-[var(--text-secondary)]" data-testid={`social-receipt-${target.platform}`}>
-                  {socialReceiptLabel(target)}
-                  {target.externalPostId ? ` · Reference ID: ${target.externalPostId}` : ""}
+                  {target.status === "scheduled_in_metricool" ? "Check the date and caption in Metricool." : socialReceiptLabel(target)}
                 </p>
+                {activePost.sendLogs.filter(log => log.platform === target.platform).map(log => (
+                  <ProvenanceBadge provenance={socialSendProvenance(log, workspace.demoLocked)} key={log.id} />
+                ))}
                 {target.lastError ? (
                   <p className="mt-3 text-xs text-rose-200">{target.lastError}</p>
                 ) : null}
@@ -732,11 +834,11 @@ export function SocialClient({
             ))}
           </div>
           {approvedForExport ? (
-            <p role="status" className="mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">
+            <p ref={receiptRef} tabIndex={-1} role="status" className="mt-4 scroll-mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">
               {socialApprovalNotice(activePost.targets)}
             </p>
           ) : (
-            <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
+            <div className="sticky bottom-3 z-10 mt-4 w-full max-sm:bottom-20 sm:static sm:flex sm:justify-end">
               <button
                 type="button"
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
@@ -764,12 +866,9 @@ export function SocialClient({
             />
           ) : null}
         </SurfaceCard>
-      ) : (
-        <EmptyState
-          title="No drop in review"
-          description="Write a note, drop a photo or video (or paste a public https URL), then draft captions."
-        />
-      )}
+      ) : recentPosts.length && !savedDrafts.length ? (
+        <p className="text-sm text-[var(--text-secondary)]">No drop in review</p>
+      ) : null}
 
       {notice ? (
         <p role="status" className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-100">
@@ -796,50 +895,6 @@ export function SocialClient({
           </label>
           <button type="submit" className="sb-btn-secondary">Download CSV</button>
         </form>
-      </SurfaceCard>
-
-      <SurfaceCard>
-        <h3 className="text-base font-semibold">Recent sends</h3>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Check the latest available results by platform. Simulations do not publish. A platform ID alone does not confirm a public post.</p>
-        {workspace.posts.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
-        ) : (
-          <ul className="mt-4 space-y-3">
-            {workspace.posts.map((post) => (
-              <li key={post.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
-                <button
-                  type="button"
-                  className="min-h-11 w-full text-left text-sm font-medium"
-                  disabled={busy !== null}
-                  onClick={() => {
-                    setNotice("");
-                    setActivePost(post);
-                    setDrafts(post.targets);
-                  }}
-                >
-                  {post.note}
-                </button>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {approvedWithoutAccount(post) ? "Approved for export. Use Download CSV."
-                    : awaitingApproval(post) ? "Awaiting approval"
-                    : `${post.status} · ${post.targets.filter(row => row.externalPostId).length} platform IDs`}
-                </p>
-                {post.sendLogs.length ? (
-                  <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
-                    {post.sendLogs.slice(0, 6).map((log) => (
-                      <li key={log.id}>
-                        {PLATFORM_LABEL[log.platform] ?? log.platform}: {log.outcome}
-                        {log.externalPostId ? ` · ${log.externalPostId}` : ""}
-                        {log.errorMessage ? ` · ${log.errorMessage}` : ""}
-                        <ProvenanceBadge provenance={socialSendProvenance(log, workspace.demoLocked)} />
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
       </SurfaceCard>
 
       {showAccounts ? <SurfaceCard data-testid="social-connect-accounts">
