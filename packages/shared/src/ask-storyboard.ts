@@ -15,6 +15,7 @@ export type AskStoryBoardProposal =
 export type AskStoryBoardAnswer = {
   /** null asks for a corrected window without running a search. */
   unansweredDays?: number | null;
+  marketPitch?: Pick<import("./market-pitch-desk").MarketPitchDesk, "state" | "stateDetail" | "venues" | "incomplete"> & { city: string };
   bookingPlan?: import("./booking-request").BookingPlan;
   approvalId?: string;
   approvalCard?: ApprovalCardReference;
