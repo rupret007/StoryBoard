@@ -76,7 +76,20 @@ export class DashboardHomeService {
     }
     const attention = this.intelligence.getApprovalAttention(artistId, role);
     const metrics = dashboardMetrics(db, artistId, now, attention);
-    const week = section(() => readBandWeek(db, artistId, operatorId, now));
+    const confirmed = section(() => readBandmateShow(db, artistId, now));
+    const week = section(async () => {
+      const [schedule, snapshot] = await Promise.all([readBandWeek(db, artistId, operatorId, now), confirmed]);
+      // Home's next show has no cutoff. Keep the two-week window for the rest of the schedule.
+      const show = snapshot?.show;
+      if (!show?.startsAt) return schedule;
+      return {
+        ...schedule,
+        nextShow: {
+          id: show.eventId, title: show.title, startsAt: new Date(show.startsAt),
+          timezone: show.timezone, locationName: show.venueName, status: "confirmed" as const
+        }
+      };
+    });
     const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts] =
       await Promise.all([
         section(() => metrics.stats),
@@ -127,7 +140,7 @@ export class DashboardHomeService {
             await this.automationService.view(artistId, role === ArtistMembershipRole.owner, now);
           return { artistId: id, settings, canEdit, today, inQuietHours };
         }),
-        section(() => readBandmateShow(db, artistId, now)),
+        confirmed,
         role === ArtistMembershipRole.owner ? section(() => readCommentAlerts(db, artistId, operatorId)) : null
       ]);
     return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts };
