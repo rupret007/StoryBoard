@@ -127,11 +127,20 @@ export function BookingClient({
 
   async function createOpp(e: React.FormEvent) {
     e.preventDefault();
-    if (!canManage || !artistId || !title.trim()) return;
+    if (!canManage || !artistId || busy || !title.trim()) return;
+    const duplicate = targetDate && opportunities.find((row) =>
+      row.stage !== "closed" && row.targetDate?.slice(0, 10) === targetDate &&
+      (row.venueId ?? "") === venueId && row.title.trim().toLowerCase() === title.trim().toLowerCase()
+    );
+    if (duplicate) {
+      setChosenStage(duplicate.stage as (typeof STAGES)[number]);
+      setError(`${duplicate.title} is already on the booking board for this date. Check the existing booking below.`);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await apiFetch("/booking-opportunities", {
+      const created = await apiFetch<BookingOpportunity>("/booking-opportunities", {
         method: "POST",
         artistId,
         signal: AbortSignal.timeout(15_000),
@@ -141,6 +150,7 @@ export function BookingClient({
           targetDate: targetDate ? `${targetDate}T12:00:00.000Z` : undefined
         }
       });
+      setOpportunities((rows) => [created, ...rows]);
       setTitle("");
       setVenueId("");
       setTargetDate("");

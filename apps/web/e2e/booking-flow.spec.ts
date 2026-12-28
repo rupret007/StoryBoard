@@ -2340,3 +2340,36 @@ test("a member can report and remove a manually sent campaign draft", async ({ p
   expect((await removed).ok()).toBe(true);
   await expect(card.getByRole("button", { name: /Record manual send for/ })).toBeVisible();
 });
+
+test("phone booking keeps one dated pitch and opens its existing show after confirmation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Booking review");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  await page.goto("/booking");
+  const title = "Maple Room — Glass Harbor";
+  const add = async () => {
+    await page.getByLabel("Title", { exact: true }).fill(title);
+    await page.getByLabel("Target date (optional)").fill("2099-08-14");
+    await page.getByRole("button", { name: "Add booking", exact: true }).click();
+  };
+  await add();
+  const lead = page.locator("#booking-summary");
+  await expect(lead).toContainText(title);
+  await add();
+  await expect(page.getByRole("alert").filter({ hasText: "already on the booking board" })).toBeVisible();
+  const rows = await artistApi<{ id: string }[]>(page, artistId, "/booking-opportunities");
+  expect(rows).toHaveLength(1);
+  const card = page.locator(`#opportunity-${rows[0]!.id}`);
+  await card.getByRole("button", { name: "Booked it" }).click();
+  await card.getByLabel("Show date").fill("2099-09-11");
+  await card.getByRole("button", { name: "Confirm show" }).click();
+  await expect(lead).toContainText(/Maple Room.*Booked.*Sep 11, 2099/);
+  await lead.getByRole("link", { name: "Check show details in Shows" }).click();
+  const summary = page.getByTestId("ops-show-control");
+  await expect(summary).toContainText(/Maple Room.*Booked.*Sep 11, 2099/);
+  await expect(summary).not.toContainText(/No upcoming shows|Add an event/);
+  await summary.getByRole("button", { name: "Add start time" }).click();
+  const starts = page.getByLabel(`Starts for ${title}`, { exact: true });
+  await expect(starts).toBeFocused();
+  await expect(starts).toBeInViewport({ ratio: 1 });
+});
