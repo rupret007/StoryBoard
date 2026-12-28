@@ -37,3 +37,17 @@ test("a band that already has members is asked for availability, not to add peop
   assert.match(result.nextAction ?? "", /availability/i);
   assert.doesNotMatch(result.nextAction ?? "", /add each person who plays/i);
 });
+
+test("every readiness step is written for a bandmate, not for a record keeper", () => {
+  const people = [{ id: "a", name: "Alex" }, { id: "b", name: "Sam" }];
+  const away = { ...show, participants: [{ id: "p", bandMemberId: "a", response: "unavailable" }] };
+  const late = { ...show, tasks: [{ id: "t", title: "Hospitality", ownerLabel: "Show advance", status: "todo", dueAt: new Date("2026-12-20T18:00:00.000Z"), sourceKey: "show_advance:hospitality" }] };
+  const steps = [show, away, late, { ...show, startsAt: null }].flatMap((event) =>
+    eventReadiness.deterministicShowReadiness(event, people, now).gaps);
+  for (const code of ["availability_unresolved", "member_unavailable", "advance_missing", "advance_overdue", "set_time_missing", "setlist_missing"]) {
+    assert.ok(steps.some((row) => row.code === code), `expected a ${code} step`);
+  }
+  for (const { code, nextAction } of steps) {
+    assert.doesNotMatch(nextAction, /active performer|availability response|lineup conflict|signature evidence|compensation|production requirements|deadline|practical setlist/i, code);
+  }
+});

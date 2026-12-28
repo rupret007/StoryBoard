@@ -68,3 +68,31 @@ test("Shows leads with the selected gig, venue and local date before the action"
   assert.match(html, /confirmed.*<h2[^>]*>Winter kickoff<\/h2>.*The Lantern Room.*Jan 16, 2099, 8:00 PM CST.*ops-show-control-primary/s);
   assert.match(html, /href="\/operations\/events\/gig"[^>]*>Open day-of view<\/a>/);
 });
+
+test("Shows gives the after-show step in plain words, without a disclaimer", () => {
+  const past = {
+    id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", venue: { name: "The Lantern Room" },
+    startsAt: "2020-01-17T02:00:00Z", endsAt: "2020-01-17T05:00:00Z", timezone: "America/Chicago"
+  };
+  const saved = { ...past, attendance: 90 };
+  const cases = [
+    [past, "manage", /Add attendance, money, lessons and how it went with the venue\./, /Open after-show wrap-up/],
+    [past, "read_only", /An owner or member can add attendance, money, lessons and how it went with the venue\./, /Open after-show wrap-up/],
+    [saved, "manage", /Next, draft the settlement\. You check the numbers before it is final\./, /Open draft settlement/],
+    [{ ...saved, settlement: { id: "s", status: "draft" } }, "manage", /Check the draft settlement, then finalize it\. That locks this show’s expenses\./, /Open draft settlement/],
+    [{ ...saved, settlement: { id: "s", status: "finalized" } }, "manage", /The money is settled\. Mark the show completed when you are ready\./, /Review recorded wrap-up/]
+  ];
+  for (const [event, accessState, step, button] of cases) {
+    const html = shows({ events: [event], accessState });
+    assert.match(html.match(/data-testid="ops-show-control-next">([^<]*)/)?.[1] ?? "", step);
+    assert.match(html, button);
+    assert.doesNotMatch(html, /BandDuder will not|recorded show window|relationship outcome/i);
+    assert.equal(html.match(/Winter kickoff/g)?.length, 1, "The step does not repeat the show name in the heading");
+  }
+});
+
+test("a draft settlement for another show keeps that show's name", () => {
+  const next = { id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", startsAt: "2099-01-17T02:00:00Z" };
+  const html = shows({ events: [next], settlements: [{ id: "s", status: "draft", event: { id: "old", title: "Autumn closer" } }] });
+  assert.match(html, /ops-show-control-next">[^<]*Autumn closer/);
+});

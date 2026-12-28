@@ -66,6 +66,22 @@ function showStep(control: OpsShowControl, access: OperationsAccessState): {
       return access === "manage"
         ? { ...next, label: "Attach a setlist", description: "Choose a setlist and check how long it runs." }
         : { ...next, label: "Review show details", description: "An owner or member can attach a setlist." };
+    case "review_overdue_gig":
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Add attendance, money, lessons and how it went with the venue."
+          : "An owner or member can add attendance, money, lessons and how it went with the venue."
+      };
+    case "after_show_settlement":
+      return { ...next, description: "Next, draft the settlement. You check the numbers before it is final." };
+    case "after_show_recorded":
+      return { ...next, description: "The money is settled. Mark the show completed when you are ready." };
+    case "finalize_settlement":
+      // This draft can belong to an older show than the one in the heading. Then keep its name.
+      return control.show.phase === "overdue"
+        ? { ...next, description: "Check the draft settlement, then finalize it. That locks this show’s expenses." }
+        : { ...next, description: next.nextAction };
     default:
       return { ...next, label: next.focus === "details" ? "Review show details" : next.label, description: next.nextAction };
   }

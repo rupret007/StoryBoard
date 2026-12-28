@@ -1252,3 +1252,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 ## Said yes on a pitch
 - Said yes always created a venue, so a band that had already saved the room got it twice. It reuses a saved venue of the same band only when name, city, region and country all match and exactly one does. With a missing part or two matches it does not guess. `apps/api/test/pitch-booking.test.mjs` and `apps/api/test/integration/yes-to-show.test.mjs` cover it.
 - Said yes was a third way to confirm a booking and did not send `booking_confirmed`. When a new path reaches an outcome that is counted, send the same event from it, once, after the save commits. A repeated tap that finds the show already booked does not count.
+
+## Shows in plain words after a gig
+- The Shows redesign was proven with an empty calendar, a hold and an upcoming gig. A gig that had ended still opened with a paragraph about its "recorded show window" and what BandDuder will not do, and readiness asked for "a clear availability response from every active performer". When you rewrite a screen that leads with one next step, render it for every step it can show, including after the gig and for a viewer. `apps/web/test/shows-booking-copy.test.mjs` covers the after-show steps and `apps/api/test/lineup-empty.test.mjs` the readiness steps.
