@@ -80,6 +80,8 @@ test("Home leads with one ranked action and has no repeated status tiles on a qu
   assert.match(text(empty), /Nothing needs you right now/);
   assert.equal(primary(empty).length, 0);
   assert.doesNotMatch(text(empty), /Needs tap|Upcoming show|Holds/);
+  const separateAlerts = component.render({ today: today({ items: [] }), loadError: false, hasSeparateAlerts: true });
+  assert.doesNotMatch(text(separateAlerts), /Nothing needs you/);
 
   const busy = render(today().items);
   assert.deepEqual(primary(busy).map(text), ["Open reply"]);

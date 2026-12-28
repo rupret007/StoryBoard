@@ -178,39 +178,19 @@ export default async function DashboardPage() {
             snapshot={denied ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
             permissionDenied={denied}
           >
-            {setupCard}
-            {hub}
-            <TodayCard today={today} loadError={todayLoadError} />
-            <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
-            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
-              <div className="flex gap-3">
-                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
-                <div>
-                  <p role="alert" className="text-sm text-amber-100">
-                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
-                  </p>
-                </div>
-              </div>
-            </SurfaceCard>
+            {home ? (
+              <>
+                {setupCard}
+                {hub}
+                <TodayCard today={today} loadError={todayLoadError} />
+                <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
+                <p role="alert" className="text-sm text-[var(--warning)]">
+                  The dashboard could not be loaded. Refresh the page or open Booking or Tasks from the menu.
+                </p>
+              </>
+            ) : <TodayCard today={null} loadError />}
           </BandmateHome>
-        ) : (
-          <>
-            {setupCard}
-            {hub}
-            <TodayCard today={today} loadError={todayLoadError} />
-            <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
-            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
-              <div className="flex gap-3">
-                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
-                <div>
-                  <p role="alert" className="text-sm text-amber-100">
-                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
-                  </p>
-                </div>
-              </div>
-            </SurfaceCard>
-          </>
-        )}
+        ) : hub}
       </div>
     );
   }
@@ -240,7 +220,8 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
-      <TodayCard today={today} loadError={todayLoadError} />
+      <TodayCard today={today} loadError={todayLoadError}
+        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)} />
       {approvalAttention && approvalAttention.needsReconciliation > 0 && !today?.items.some(item => item.kind === "reconcile_approvals") ? (
         <SurfaceCard padding="sm">
           <h2 className="font-semibold text-[var(--warning)]">Approval results to check</h2>

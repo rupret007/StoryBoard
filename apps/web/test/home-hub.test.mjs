@@ -78,6 +78,9 @@ test("real zero, unsupported, disconnected, missing and sample results remain di
     assert.equal(elements(Scorecard({ data })).some(({ props }) => props.children === "Already handled"), false);
   }
   assert.deepEqual(values(null), Array(6).fill("Unavailable"));
+  const missing = elements(Scorecard({ data: null })).find(({ type }) => type === "details");
+  assert.ok(missing && !missing.props.open);
+  assert.equal(elements(missing).filter(({ type }) => type === "a").length, 6);
   assert.deepEqual(values({ ...live, workspace: "sample" }), []);
 });
 

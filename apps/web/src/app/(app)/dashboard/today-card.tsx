@@ -101,7 +101,13 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
   }
 }
 
-export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { today: ManagerToday | null; loadError: boolean; nextShows?: TodayNextShow[] }) {
+export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSeparateAlerts }: {
+  today: ManagerToday | null;
+  loadError: boolean;
+  nextShows?: TodayNextShow[];
+  /** Owner replies can refresh separately, and approval checks can outlive a snooze. */
+  hasSeparateAlerts?: boolean;
+}) {
   const router = useRouter();
   const marks = useSyncExternalStore(subscribeTodayMarks, todayMarksSnapshot, todayMarksServerSnapshot);
   const [filter, setFilter] = useState("");
@@ -289,7 +295,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
           <p className="mt-3 text-sm text-[var(--text-secondary)]">
             {incomplete.length || scope?.contextUnavailable
               ? "Nothing is due in the bands that loaded."
-              : "Nothing needs you right now. New replies and offers will appear here."}
+              : hasSeparateAlerts || hidden.length
+                ? "No new booking or task reminders."
+                : "Nothing needs you right now. New replies and offers will appear here."}
           </p>
         ) : (
           <>

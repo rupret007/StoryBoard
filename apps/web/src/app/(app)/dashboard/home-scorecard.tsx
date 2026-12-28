@@ -37,6 +37,15 @@ export function Scorecard({ data }: { data: HomeScorecard | null }) {
     );
   }
 
+  if (!data) {
+    return (
+      <details className="text-sm">
+        <summary className="min-h-11 cursor-pointer content-center">Activity totals unavailable. Check each tool</summary>
+        <div className="grid grid-cols-2 gap-x-3 lg:grid-cols-3">{[...handled, ...activity].map(metric)}</div>
+      </details>
+    );
+  }
+
   return (
     <section aria-label="Measurable Results Scorecard" className="pt-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
