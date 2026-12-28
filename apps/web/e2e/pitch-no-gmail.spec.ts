@@ -84,6 +84,63 @@ for (const action of ["Approve and make drafts", "Approve and send"]) {
 type Pitch = { id: string; recipientId: string };
 type Pitches = [Pitch, Pitch, Pitch];
 
+async function preparePitches(page: Page, artistId: string) {
+  async function save(path: string, data: object, method = "POST") {
+    const response = await page.request.fetch(api + path, { method, headers: { origin, "x-artist-id": artistId }, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  await save("/booking-profile", {
+    homeCity: "Chicago", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 350, bookingPitch: "We play original rock."
+  }, "PUT");
+  async function pitch(room: string) {
+    const prospect = await save("/booking-prospects", { kind: "venue", status: "qualified", name: room, city: "Chicago" });
+    await save(`/booking-prospects/${prospect.id}/contact`, { contact: { fullName: "Casey", email: `${room.toLowerCase().replace(/ /g, ".")}@example.test` } }, "PUT");
+    const campaign = await save("/booking-campaigns", {
+      name: `Pitch ${room}`, subjectTemplate: `Opening slot at ${room}`, deliveryMode: "draft_only",
+      bodyTemplate: "Hi {{contactName}}, we're looking to play in Chicago. Could we open a show you already have booked in May? {{bookingPitch}}"
+    });
+    const path = `/booking-campaigns/${campaign.id}`;
+    await save(path + "/recipients", { prospectId: prospect.id });
+    const { approval, previews } = await save(path + "/prepare-approval", {});
+    return { id: approval.id, recipientId: previews[0].recipientId };
+  }
+  return pitch;
+}
+
+test("five selected pitches stay below the phone header and decision result", async ({ page }) => {
+  await page.request.get(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const workspace = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Lantern Street" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const pitch = await preparePitches(page, artistId);
+  for (const room of ["Willow", "Cedar", "Elm", "Aspen", "Pine", "Oak"]) await pitch(room + " Room");
+
+  await page.goto("/approvals");
+  const cards = page.locator("#pending-decisions").getByRole("article");
+  await expect(cards).toHaveCount(6);
+  for (let i = 0; i < 5; i++) await cards.nth(i).getByRole("checkbox", { name: /^Select / }).check();
+  const button = page.getByRole("button", { name: "Approve and send 5 selected" });
+  await cards.last().evaluate(card => card.scrollIntoView({ block: "center" }));
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const header = (await page.getByRole("banner").boundingBox())!;
+  expect.soft((await button.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+
+  await cards.last().getByRole("button", { name: "Reject", exact: true }).click();
+  await cards.last().getByRole("button", { name: "Confirm reject" }).click();
+  await expect(cards).toHaveCount(5);
+  await cards.last().evaluate(card => card.scrollIntoView({ block: "center" }));
+  const receipt = page.getByText("Set aside.", { exact: true });
+  await expectOnPhone(receipt);
+  await expectOnPhone(button);
+  const result = (await receipt.boundingBox())!;
+  expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(result.y + result.height);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk.png", scale: "css" });
+});
+
 async function waitingPitches({ page }: { page: Page }, use: (pitches: Pitches) => Promise<void>) {
   const fixture = createRequire(__filename);
   const { Client } = fixture("pg");
@@ -103,26 +160,7 @@ async function waitingPitches({ page }: { page: Page }, use: (pitches: Pitches) 
       [randomUUID(), operatorId, artistId, "owner"]);
     const value = signSessionPayload({ v: 1, operatorId, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 3600000 }, secret);
     await page.context().addCookies([{ name: "sb_session", value, url: origin, httpOnly: true, sameSite: "Lax" }]);
-    async function save(path: string, data: object, method = "POST") {
-      const response = await page.request.fetch(api + path, { method, headers: { origin, "x-artist-id": artistId }, data });
-      expect(response.ok(), await response.text()).toBe(true);
-      return response.json();
-    }
-    await save("/booking-profile", {
-      homeCity: "Chicago", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 350, bookingPitch: "We play original rock."
-    }, "PUT");
-    async function pitch(room: string) {
-      const prospect = await save("/booking-prospects", { kind: "venue", status: "qualified", name: room, city: "Chicago" });
-      await save(`/booking-prospects/${prospect.id}/contact`, { contact: { fullName: "Casey", email: `${room.toLowerCase().replace(/ /g, ".")}@example.test` } }, "PUT");
-      const campaign = await save("/booking-campaigns", {
-        name: `Pitch ${room}`, subjectTemplate: `Opening slot at ${room}`, deliveryMode: "draft_only",
-        bodyTemplate: "Hi {{contactName}}, we're looking to play in Chicago. Could we open a show you already have booked in May? {{bookingPitch}}"
-      });
-      const path = `/booking-campaigns/${campaign.id}`;
-      await save(path + "/recipients", { prospectId: prospect.id });
-      const { approval, previews } = await save(path + "/prepare-approval", {});
-      return { id: approval.id, recipientId: previews[0].recipientId };
-    }
+    const pitch = await preparePitches(page, artistId);
     // Preparing approvals concurrently can conflict in the serializable campaign transaction.
     const first = await pitch("Room One");
     const second = await pitch("Room Two");
