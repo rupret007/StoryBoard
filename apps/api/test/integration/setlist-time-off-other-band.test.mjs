@@ -30,26 +30,41 @@ async function setup(t, bands = 2) {
   return { client, actor, artistIds, service };
 }
 
+// Reproduce the table-wide predicate locks of a small table even if an earlier
+// test left enough rows for PostgreSQL to prefer an index scan.
+function withSequentialScans(client) {
+  return {
+    $transaction: (work, options) => client.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL enable_indexscan = off`;
+      await tx.$executeRaw`SET LOCAL enable_bitmapscan = off`;
+      return work(tx);
+    }, options)
+  };
+}
+
 test("a setlist edit survives another band's commit while replacing its running order", async (t) => {
   const { client, actor, artistIds, service } = await setup(t);
   const operations = service();
   const lists = await Promise.all(artistIds.map((artistId) => operations.createSetlist(artistId, {
     name: "Friday", status: "draft", items: [{ itemType: "note", label: "Old" }]
   }, actor.email, actor.id)));
-  const save = (api, band) => api.patchSetlist(artistIds[band], lists[band].id, {
+  const save = (db, band) => service(withSequentialScans(db)).patchSetlist(artistIds[band], lists[band].id, {
     expectedUpdatedAt: lists[band].updatedAt.toISOString(),
     items: [{ itemType: "note", label: `Intro ${band}` }, { itemType: "break", label: "Interval" }]
   }, actor.email, actor.id);
 
   // Commit the other band's running order after the first DELETE, before its INSERT.
   let other;
+  let attempts = 0;
   const first = client.$extends({ query: { setlistItem: {
     async createMany({ args, query }) {
-      other ??= await save(operations, 1);
+      attempts++;
+      other ??= await save(client, 1);
       return query(args);
     }
   } } });
-  const saved = await save(service(first), 0);
+  const saved = await save(first, 0);
+  assert.equal(attempts, 2, "the first band's running order was replayed");
   for (const [band, receipt] of [saved, other].entries()) {
     const id = lists[band].id;
     const row = await client.setlist.findUniqueOrThrow({
@@ -68,18 +83,21 @@ test("recurring time off saves when another band commits between the rule count 
   const { client, actor, artistIds, service } = await setup(t);
   const members = await Promise.all(artistIds.map(artistId =>
     client.bandMember.create({ data: { artistId, name: "Drummer" } })));
-  const save = (api, band) => api.addTimeOffRule(artistIds[band], {
+  const save = (db, band) => service(withSequentialScans(db)).addTimeOffRule(artistIds[band], {
     bandMemberId: members[band].id, startsOn: "2031-05-10", frequency: "weekly", weekday: band
   }, actor.email, actor.id);
 
   let other;
+  let attempts = 0;
   const first = client.$extends({ query: { memberUnavailabilityRule: {
     async create({ args, query }) {
-      other ??= await save(service(), 1);
+      attempts++;
+      other ??= await save(client, 1);
       return query(args);
     }
   } } });
-  const saved = await save(service(first), 0);
+  const saved = await save(first, 0);
+  assert.equal(attempts, 2, "the first band's rule was replayed");
   for (const [band, receipt] of [saved, other].entries()) {
     const artistId = artistIds[band];
     const rules = await client.memberUnavailabilityRule.findMany({ where: { artistId } });
@@ -158,9 +176,7 @@ test("a replay still respects a real setlist edit and the twentieth time-off rul
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "member.unavailability_rule_added" } }), 1);
 });
 
-test("repeated serialization aborts never tell the editor its saved version changed", async (t) => {
-  const { client, actor, artistIds: [artistId], service } = await setup(t, 1);
-  const list = await service().createSetlist(artistId, { name: "Friday", status: "draft", items: [] }, actor.email, actor.id);
+function abortAfterAudit(client, service) {
   let attempts = 0;
   const api = service(client.$extends({ query: { auditEvent: {
     async create({ args, query }) {
@@ -169,13 +185,32 @@ test("repeated serialization aborts never tell the editor its saved version chan
       throw Object.assign(new Error("serialization abort"), { code: "P2034" });
     }
   } } }));
+  return { api, attempts: () => attempts };
+}
+
+test("repeated serialization aborts never tell the editor its saved version changed", async (t) => {
+  const { client, actor, artistIds: [artistId], service } = await setup(t, 1);
+  const list = await service().createSetlist(artistId, { name: "Friday", status: "draft", items: [] }, actor.email, actor.id);
+  const { api, attempts } = abortAfterAudit(client, service);
   await assert.rejects(api.patchSetlist(artistId, list.id, {
     expectedUpdatedAt: list.updatedAt.toISOString(), name: "New name"
   }, actor.email, actor.id), error => error.getStatus?.() === 503 && !/changed/i.test(error.message));
-  assert.equal(attempts, 3);
+  assert.equal(attempts(), 3);
   assert.equal(await client.auditEvent.count({ where: { artistId, action: "setlist.updated" } }), 0);
   assert.deepEqual(await client.setlist.findUniqueOrThrow({ where: { id: list.id }, select: { updatedAt: true } }),
     { updatedAt: list.updatedAt });
+});
+
+test("three aborted time-off attempts leave no rule or audit and ask the member to retry", async (t) => {
+  const { client, actor, artistIds: [artistId], service } = await setup(t, 1);
+  const member = await client.bandMember.create({ data: { artistId, name: "Drummer" } });
+  const { api, attempts } = abortAfterAudit(client, service);
+  await assert.rejects(api.addTimeOffRule(artistId, {
+    bandMemberId: member.id, startsOn: "2031-05-10", frequency: "weekly", weekday: 5
+  }, actor.email, actor.id), error => error.getStatus?.() === 503 && /try again/i.test(error.message) && !/changed/i.test(error.message));
+  assert.equal(attempts(), 3);
+  assert.equal(await client.memberUnavailabilityRule.count({ where: { artistId } }), 0);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "member.unavailability_rule_added" } }), 0);
 });
 
 test("a blocked final setlist attempt asks the editor to try again", async (t) => {
