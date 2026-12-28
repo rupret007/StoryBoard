@@ -21,7 +21,6 @@ import {
   Sparkles
 } from "lucide-react";
 import Link from "next/link";
-import type { TodayNextShow } from "@/lib/band-manager-view";
 import { BandmateHome, BandmateQuickStart, type BandmateShowSnapshot } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
 import { NextShowEmpty, NextShowReadiness } from "./next-show-readiness";
@@ -36,6 +35,7 @@ type DashboardHome = {
   automation?: HomeAutomationSummary | null;
   artistId: string;
   stats: DashboardStats | null;
+  oldestPendingTitle?: string | null;
   tasks: Pick<Task, "id" | "title" | "dueAt">[] | null;
   summary: Pick<WeeklySummary, "recommendations" | "bookingPipelineByStage"> | null;
   bandWeek: DashboardBandWeek | null;
@@ -92,9 +92,10 @@ export default async function DashboardPage() {
   const commandCenterUnavailable = statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError;
   const bandWeek = home?.bandWeek ?? null;
   const readiness = home?.readiness ?? null;
-  const next = bandWeek?.nextShow;
-  const nextShows: TodayNextShow[] = next && access
-    ? [{ ...next, artistId: access.artistId, artistName: access.artistName }] : [];
+  // A show already in progress may differ from the next date on the calendar.
+  const showDetails = readiness
+    ? <NextShowReadiness model={readiness} showTitle={readiness.eventId !== bandWeek?.nextShow?.id} />
+    : bandWeek && !bandWeek.nextShow ? <NextShowEmpty /> : null;
   const list = home?.today;
   const today = access && list && list.artistId === activeBandId ? {
     ...list,
@@ -120,6 +121,7 @@ export default async function DashboardPage() {
   const hub = access ? (
     <HomeHub key={access.artistId} artistId={access.artistId} artistName={access.artistName}
       operatorId={access.operatorId} canManage={access.canManage} isOwner={access.isOwner}
+      showShortcutsFirst={today?.items.length === 0}
       commentAlerts={access.isOwner ? home?.commentAlerts ?? null : null}
       scorecard={home?.scorecard ?? null} automation={home?.automation ?? null} />
   ) : <PageHeader title="Home" description="Your band could not be verified. Refresh to try again." />;
@@ -177,46 +179,25 @@ export default async function DashboardPage() {
             snapshot={denied ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
             permissionDenied={denied}
           >
-            {setupCard}
-            {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
-            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
-              <div className="flex gap-3">
-                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
-                <div>
-                  <p role="alert" className="text-sm text-amber-100">
-                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
-                  </p>
-                </div>
-              </div>
-            </SurfaceCard>
+            {home ? (
+              <>
+                {setupCard}
+                {hub}
+                <TodayCard today={today} loadError={todayLoadError} />
+                <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
+                <p role="alert" className="text-sm text-[var(--warning)]">
+                  The dashboard could not be loaded. Refresh the page or open Booking or Tasks from the menu.
+                </p>
+              </>
+            ) : <TodayCard today={null} loadError />}
           </BandmateHome>
-        ) : (
-          <>
-            {setupCard}
-            {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
-            <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
-              <div className="flex gap-3">
-                <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
-                <div>
-                  <p role="alert" className="text-sm text-amber-100">
-                    The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
-                  </p>
-                </div>
-              </div>
-            </SurfaceCard>
-          </>
-        )}
+        ) : hub}
       </div>
     );
   }
 
   const approvalAttention = stats?.approvalAttention;
+  const pendingDecisions = approvalAttention?.pendingDecision ?? 0;
   const statCards = stats && approvalAttention
     ? [
         { label: "Venues", value: stats.venues, href: "/venues" },
@@ -241,31 +222,26 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
-      {setupCard}
-      {hub}
-      <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-      <ComingUpCard week={bandWeek} />
-
-      {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
-        <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex gap-3">
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
-              <div>
-                <h2 className="font-semibold text-red-100">Approval results to check</h2>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. BandDuder will not retry this work automatically.
-                </p>
-              </div>
-            </div>
-            <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary min-h-11 shrink-0 border-red-500/30">
-              Check in Approvals
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
+      <TodayCard today={today} loadError={todayLoadError}
+        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)}
+        waitingApprovals={access?.canManage && approvalAttention && pendingDecisions > 0 ? {
+          pending: pendingDecisions, oldestTitle: home?.oldestPendingTitle ?? null,
+          ready: approvalAttention.readyToExecute
+        } : null} />
+      {approvalAttention && approvalAttention.needsReconciliation > 0 && !today?.items.some(item => item.kind === "reconcile_approvals") ? (
+        <SurfaceCard padding="sm">
+          <h2 className="font-semibold text-[var(--warning)]">Approval results to check</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Open Approvals to check what happened before preparing a new request. BandDuder will not retry this work automatically.
+          </p>
+          <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary mt-3">
+            Check in Approvals
+          </Link>
         </SurfaceCard>
       ) : null}
+      {setupCard}
+      {hub}
+      <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
 
       <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
       <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} artistSlug={access?.artistSlug ?? null} />

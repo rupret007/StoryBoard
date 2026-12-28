@@ -11,7 +11,7 @@ import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalWorkQueue } from "@/lib/types";
 import { GuardrailBadge, GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
-import { PitchSendResults, revealRefusal, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
+import { PitchSendResults, revealRefusal, SendCheckbox, SendSelection, stickyApprovalActions, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
 function voiceFlagCopy(flag: string) {
   if (flag === "as_an_ai" || flag === "assistant_voice") return "This draft has wording that sounds automated.";
@@ -91,7 +91,9 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
         {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
       </p>
       {sendResults}
-      <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
+      <div className={`${stickyApprovalActions} empty:hidden`}>
+        <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
+      </div>
       {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
         <GuardrailResult.Provider value={publish}>

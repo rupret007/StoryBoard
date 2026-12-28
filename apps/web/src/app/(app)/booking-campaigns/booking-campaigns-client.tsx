@@ -426,7 +426,7 @@ function CampaignCard({
   const unresolvedProviderOutcome = campaign.approvalState?.lifecycleStage === "execution_unknown" || campaign.approvalState?.lifecycleStage === "failed_needs_reconciliation";
   return (
     <article aria-labelledby={headingId}>
-      <SurfaceCard>
+      <SurfaceCard className="shadow-none!">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -552,7 +552,8 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   const history = recipient.followUpHistory ?? [];
   const canSchedule = canManage && !recipient.followUpOptedOut && campaign.status !== "closed" &&
     (recipient.status === "drafted" || recipient.status === "sent") &&
-    (recipient.followUpCount ?? 0) < BOOKING_MAX_FOLLOW_UPS && history.at(-1)?.status !== "expired";
+    (recipient.followUpCount ?? 0) < BOOKING_MAX_FOLLOW_UPS &&
+    (history.at(-1)?.status !== "expired" || recipient.followUpSchedulable);
   const saving = busy === `recipient-${recipient.id}`;
   const due = describeTaskDueDate(recipient.followUpDueAt);
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");

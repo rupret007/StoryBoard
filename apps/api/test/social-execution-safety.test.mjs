@@ -1,4 +1,4 @@
-import { decisionFixture, reviewed } from "./helpers/approval-review.mjs";
+import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -30,6 +30,7 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
     createdAt: new Date(), note: "note" };
   const writes = [], calls = [], audits = [];
   const matches = (row, where) => Object.entries(where).every(([key, value]) => {
+    if (value?.equals) return JSON.stringify(row[key]) === JSON.stringify(value.equals);
     if (value?.in) return value.in.includes(row[key]);
     return row[key] === value;
   });
@@ -97,6 +98,56 @@ const actor = { label: "owner", operatorId: "operator" };
 const execute = (h) => h.execution.executeApproved("artist", "approval", actor, h.approval);
 const review = (h, extra = {}) => ({ postId: "post", reviewFingerprint: h.execution.presentPost(h.post).reviewFingerprint, ...extra });
 
+function noAccountFixture() {
+  const h = harness({ mode: "mock" });
+  const { approval, client, target, post } = h;
+  Object.assign(target, { account: null, accountId: null });
+  post.status = "pending_approval";
+  approval.payload.targets = [{ targetId: target.id, platform: target.platform,
+    enabled: true, caption: target.caption, tags: [], includeFacebookEvent: false }];
+  Object.assign(approval, boundFixture({ ...approval, status: "pending", executionAttemptedAt: null,
+    approvedAt: null, approvedBy: null }));
+  Object.assign(client, decisionFixture(client.approvalRequest.findFirst));
+  client.approvalRequest.findUniqueOrThrow = async () => structuredClone(approval);
+  client.approvalRequest.update = async ({ data }) => structuredClone(Object.assign(approval, data));
+  client.managerSettings = { findUnique: async () => ({ timezone: "UTC" }) };
+  client.socialPost.findMany = async ({ where }) => where.approval.status.in.includes(approval.status) ? [post] : [];
+  const approvals = new ApprovalsService({ client }, { log: async () => {} }, { resolveForArtist: async () => ({}) },
+    { enqueueApprovalNotify: async () => {} }, h.execution);
+  approvals.get = client.approvalRequest.findUniqueOrThrow;
+  h.service.approvals = approvals;
+  return { ...h, approvals };
+}
+
+for (const surface of ["Social", "Approvals"]) {
+  test(`${surface} with no account keeps approved captions in Download CSV without a send`, async () => {
+    const h = noAccountFixture();
+    const caption = surface === "Social" ? "Edited before approval" : h.target.caption;
+    if (surface === "Social") {
+      await h.service.approveAndPost("artist", review(h, {
+        targets: [{ id: h.target.id, enabled: true, caption }]
+      }), actor);
+    } else {
+      const actions = reviewed(h.approvals, actor.operatorId);
+      await actions.approve("artist", "approval", actor.label);
+      await actions.executeApproved("artist", "approval", actor.label);
+    }
+    assert.equal(h.approval.status, "executed", h.approval.payload.executionError);
+    assert.equal(h.approval.executionState, "confirmed");
+    assert.equal(h.post.status, "approved");
+    const { presentApprovalResponse } = require("../dist/approvals/approval-response.js");
+    assert.equal(presentApprovalResponse(h.approval).payload.executionResult.noAccount, true);
+    const receipt = await h.execution.getPost("artist", h.post.id);
+    assert.equal(receipt.targets[0].status, "approved_no_account");
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.post.sendLogs, []);
+    const { SocialBandService } = require("../dist/social/social-band.service.js");
+    const month = h.approval.approvedAt.toISOString().slice(0, 7);
+    const csv = await new SocialBandService({ client: h.client }).exportMonth("artist", month);
+    assert.ok(csv.includes(caption), csv);
+  });
+}
+
 for (const role of ["member", "viewer"]) {
   test(`${role} cannot approve or directly execute social work`, async () => {
     const h = harness({ role });
@@ -112,7 +163,7 @@ test("an approved row without a verified owner decision cannot post", async () =
   assert.equal(h.calls.length, 0);
 });
 
-for (const invalid of ["unclaimed", "different-post", "different-caption", "duplicate-target", "missing-target", "empty-enabled", "changed-account"]) {
+for (const invalid of ["unclaimed", "different-post", "different-caption", "duplicate-target", "missing-target", "empty-enabled", "changed-account", "removed-account"]) {
   test(`execution refuses ${invalid} before any provider call`, async () => {
     const h = harness();
     if (invalid === "unclaimed") h.approval.executionAttemptedAt = null;
@@ -121,11 +172,23 @@ for (const invalid of ["unclaimed", "different-post", "different-caption", "dupl
     if (invalid === "duplicate-target") h.approval.payload.targets.push(h.approval.payload.targets[0]);
     if (invalid === "missing-target") h.approval.payload.targets[0].targetId = "missing";
     if (invalid === "empty-enabled") h.approval.payload.targets[0].enabled = false;
+    if (invalid === "removed-account") Object.assign(h.target, { account: null, accountId: null });
     if (invalid === "changed-account") h.target.account.externalAccountId = "other-page";
     await assert.rejects(execute(h));
     assert.equal(h.calls.length, 0); assert.equal(h.writes.length, 0);
   });
 }
+
+test("a mixed batch cannot publish or complete as an export-only approval", async () => {
+  const h = harness();
+  h.post.targets.push({ ...h.target, id: "unconnected", platform: "instagram", account: null, accountId: null });
+  h.approval.payload.targets.push({ targetId: "unconnected", platform: "instagram", enabled: true,
+    caption: h.target.caption, tags: [], includeFacebookEvent: false });
+
+  await assert.rejects(execute(h), /approved account is unavailable/);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.writes, []);
+});
 
 test("concurrent direct executions have one durable claim and one provider call", async () => {
   const h = harness();

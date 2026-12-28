@@ -8,7 +8,6 @@ import {
   CircleCheck,
   Info,
   Play,
-  Shield,
   ShieldCheck,
   TriangleAlert
 } from "lucide-react";
@@ -18,9 +17,9 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, stickyApprovalActions, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -49,6 +48,18 @@ function canReturnToReview(row: ApprovalLifecycleItem) {
   return row.actionType === "outbound_email_batch" &&
     (typeof data.bookingReplyId === "string" || typeof data.quietNudgeFor === "string") &&
     Array.isArray(data.drafts) && data.drafts.length === 1;
+}
+
+// The page already reserves the phone header. Let native fragment jumps
+// also clear the actions as receipts wrap, resize or disappear.
+function trackActionHeight(bar: HTMLDivElement | null) {
+  const queue = bar?.parentElement;
+  if (!bar || !queue) return;
+  const observer = new ResizeObserver(() => {
+    queue.style.setProperty("--approval-actions-height", `${bar.offsetHeight}px`);
+  });
+  observer.observe(bar);
+  return () => observer.disconnect();
 }
 
 export function ApprovalsClient({
@@ -80,10 +91,10 @@ export function ApprovalsClient({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function runAction(
+  async function runAction<T>(
     id: string,
-    successMessage: string,
-    action: () => Promise<unknown>,
+    successMessage: string | ((result: T) => string),
+    action: () => Promise<T>,
     failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
@@ -92,8 +103,8 @@ export function ApprovalsClient({
     setActionError(null);
     setNotice(null);
     try {
-      await action();
-      setNotice(successMessage);
+      const result = await action();
+      setNotice(typeof successMessage === "function" ? successMessage(result) : successMessage);
       router.refresh();
       return true;
     } catch (error) {
@@ -188,9 +199,14 @@ export function ApprovalsClient({
       id,
       dryRun
         ? "Preview saved. Review it before running this approval."
-        : "Result saved. Review it in Approvals.",
+        : (result: ApprovalRequest) => {
+            const payload = result.payload;
+            return result.actionType === "social_post_batch" && result.status === "executed" &&
+              isRecord(payload) && isRecord(payload.executionResult) && payload.executionResult.noAccount === true
+              ? SOCIAL_NO_ACCOUNT_NOTICE : "Result saved. Review it in Approvals.";
+          },
       () =>
-        apiFetch(`/approvals/${id}/execute`, reviewedAction(reviewed(id), "execute", { dryRun })),
+        apiFetch<ApprovalRequest>(`/approvals/${id}/execute`, reviewedAction(reviewed(id), "execute", { dryRun })),
       dryRun
         ? "BandDuder couldn’t show the preview. Refresh Approvals, then try the preview again."
         : "BandDuder couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."
@@ -259,6 +275,8 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
+  const hasReceipt = Boolean(notice || actionError);
+  const sectionClass = "scroll-mt-[calc(var(--approval-actions-height,0px)+1.5rem+env(safe-area-inset-top))] space-y-4";
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
@@ -266,20 +284,23 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
-        {actionError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
-          >
-            {actionError}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            {notice}
-          </p>
-        ) : null}
+      <div ref={trackActionHeight} className={`${stickyApprovalActions} flex flex-col items-start ${hasReceipt ? "gap-2" : ""}`}>
+        <div className="w-full space-y-2" aria-live="polite" aria-atomic="true">
+          {actionError ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-200"
+            >
+              {actionError}
+            </p>
+          ) : null}
+          {notice ? (
+            <p className="rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+        <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
       </div>
 
       {!hasActiveWork ? (
@@ -291,7 +312,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.executionInProgress.length > 0 ? (
-        <section id="execution-in-progress" className="scroll-mt-6 space-y-4" aria-labelledby="execution-in-progress-heading">
+        <section id="execution-in-progress" className={sectionClass} aria-labelledby="execution-in-progress-heading">
           <div>
             <h2 id="execution-in-progress-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-blue-200">
               <CircleAlert className="h-4 w-4" aria-hidden />
@@ -314,7 +335,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.needsReconciliation.length > 0 ? (
-        <section id="needs-reconciliation" className="scroll-mt-6 space-y-4" aria-labelledby="needs-reconciliation-heading">
+        <section id="needs-reconciliation" className={sectionClass} aria-labelledby="needs-reconciliation-heading">
           <div>
             <h2 id="needs-reconciliation-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-red-200">
               <TriangleAlert className="h-4 w-4" aria-hidden />
@@ -341,7 +362,7 @@ export function ApprovalsClient({
       ) : null}
 
       {pending.length > 0 ? (
-        <section id="pending-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="pending-decisions-heading">
+        <section id="pending-decisions" className={sectionClass} aria-labelledby="pending-decisions-heading">
           <div>
             <h2 id="pending-decisions-heading" className="text-sm font-semibold uppercase tracking-wider text-violet-200">
               Needs a decision
@@ -350,12 +371,11 @@ export function ApprovalsClient({
               Review each request. For pitches, send one at a time or select several to send together.
             </p>
           </div>
-          <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
           {pending.map((approval) => (
             <ApprovalCard
               key={approval.id}
               approval={approval}
-              icon={<Shield className="h-4 w-4 shrink-0 text-violet-300" aria-hidden />}
+              icon={null}
               className="border-violet-500/20 bg-[var(--surface-2)]/90"
               waitingSince={queue.observedAt}
             >
@@ -433,7 +453,10 @@ export function ApprovalsClient({
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => setRejectId(approval.id)}
+                          onClick={() => {
+                            setNotice(null);
+                            setRejectId(approval.id);
+                          }}
                           className="sb-btn-secondary min-h-11"
                         >
                           Reject
@@ -451,7 +474,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.readyToExecute.length > 0 ? (
-        <section id="ready-to-execute" className="scroll-mt-6 space-y-4" aria-labelledby="ready-to-execute-heading">
+        <section id="ready-to-execute" className={sectionClass} aria-labelledby="ready-to-execute-heading">
           <div>
             <h2 id="ready-to-execute-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <Play className="h-4 w-4" aria-hidden />
@@ -513,7 +536,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.approvedNotExecutable.length > 0 ? (
-        <section id="approved-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="approved-decisions-heading">
+        <section id="approved-decisions" className={sectionClass} aria-labelledby="approved-decisions-heading">
           <div>
             <h2 id="approved-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <Info className="h-4 w-4" aria-hidden />
@@ -535,7 +558,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.reconciled.length > 0 ? (
-        <section id="reconciled" className="scroll-mt-6 space-y-4" aria-labelledby="reconciled-heading">
+        <section id="reconciled" className={sectionClass} aria-labelledby="reconciled-heading">
           <div>
             <h2 id="reconciled-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <CircleCheck className="h-4 w-4" aria-hidden />
@@ -568,7 +591,7 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Approval work summary">
         {cards.map((card) => (
           <a key={card.label} href={card.href} className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-2)]">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{card.label}</p>
+            <p className="text-xs font-semibold text-[var(--text-muted)]">{card.label}</p>
             <p className={`mt-2 text-3xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
           </a>
         ))}
@@ -847,6 +870,7 @@ function ApprovalCard({
   waitingSince?: string;
   children?: ReactNode;
 }) {
+  const email = approval.actionType === "outbound_email_batch" || approval.actionType === "outbound_email_send_batch";
   const grokResult = approval.actionType === GROKBOT_RESULT_REVIEW_ACTION && isRecord(approval.payload)
     ? grokBotReviewResultSchema.safeParse(approval.payload.result) : null;
   return (
@@ -870,7 +894,10 @@ function ApprovalCard({
               ) : null}
             </div>
             <ApprovalMetadata approval={approval} />
-            {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
+            {waitingSince ? (
+              <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince}
+                email={email} approved={approval.status === "approved"} />
+            ) : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
             <ApprovalEmailPreview payload={approval.payload} id={approval.id} binding={approval}
               check={["pending", "proposed", "approved"].includes(approval.status) &&

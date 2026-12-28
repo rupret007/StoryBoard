@@ -57,6 +57,15 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   await expect(approve).toBeEnabled();
   await expect(page.getByRole("button", { name: "Today's rehearsal clip", exact: true })).toHaveCount(1);
 
+  // Checking the plan must not make a newly saved draft disappear.
+  await page.getByRole("tab", { name: "This week" }).click();
+  await page.getByRole("tab", { name: "Compose" }).click();
+  const saved = page.getByRole("button", { name: "Today's rehearsal clip", exact: true });
+  await expect(saved).toBeInViewport({ ratio: 1 });
+  await saved.press("Enter");
+  await expect(page.getByRole("heading", { name: "Today's rehearsal clip" })).toBeFocused();
+  await expect(page.getByLabel("Facebook caption", { exact: true })).toBeInViewport({ ratio: 1 });
+
   // A sticky action inside the short preview header scrolls away from these
   // captions. Assert its actual viewport position, not just its CSS class.
   for (const platform of ["Facebook", "Instagram", "YouTube"]) {

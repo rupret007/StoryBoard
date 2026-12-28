@@ -118,6 +118,20 @@ function lifecycleCount(where) {
   return lifecycleRows.filter((row) => lifecycleRowMatches(row, where)).length;
 }
 
+test("all six member counts exclude owner-only social work within the selected band", async () => {
+  const queries = [];
+  const db = { approvalRequest: { count: async ({ where }) => { queries.push(where); return 0; } } };
+  const service = new intelligenceMod.OperationalIntelligenceService({ client: db });
+  await service.getApprovalAttention("artist-a", "member");
+  // Social posts are currently executable. Check the scope even on the
+  // non-executable count, where a missing filter would be invisible in fixtures.
+  assert.equal(queries.length, 6);
+  for (const where of queries) {
+    assert.equal(where.artistId, "artist-a");
+    assert.deepEqual(where.NOT, { actionType: "social_post_batch" });
+  }
+});
+
 test("dashboard stats retain pendingApprovals and add the complete approval attention counts", async () => {
   const artists = [];
   const prisma = {

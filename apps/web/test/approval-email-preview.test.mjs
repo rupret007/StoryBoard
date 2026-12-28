@@ -62,6 +62,12 @@ test("a fresh decision shows its age; an old one asks for a second look", () => 
   assert.equal(ApprovalAgeNote({ createdAt: "bad", observedAt: now }), null);
 });
 
+test("a stale calendar hold asks for the right check before and after approval", () => {
+  const hold = { createdAt: "2026-12-01T18:00:00.000Z", observedAt: "2026-12-05T18:00:00.000Z", email: false };
+  assert.match(words(expand(ApprovalAgeNote(hold))), /Check the details before you approve\./);
+  assert.match(words(expand(ApprovalAgeNote({ ...hold, approved: true }))), /Check the details before you carry it out\./);
+});
+
 test("the new screen copy passes the booking copy lint", () => {
   for (const text of ["The message", "Show the other 2 messages", "No address on this message", "Prepared 4 days ago. Dates, rules or venue details may have changed. Check the message before you approve."]) {
     assert.deepEqual(bookingCopyLintViolations(text), []);

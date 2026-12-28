@@ -7,7 +7,23 @@ import { doNotContactRecipients } from "./venue-do-not-contact";
 export const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 export const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
-/** Retire only unclaimed scheduler drafts. Retain their source keys and delivery links for retries and history. */
+const MANUAL_SOURCE_PREFIX = "booking_follow_up_v1:";
+
+export function manualFollowUpPrefix(campaignId: string, step: number) {
+  return `${MANUAL_SOURCE_PREFIX}${encodeURIComponent(campaignId)}:${step}:`;
+}
+
+export function followUpDraftWhere(artistId: string) {
+  return {
+    artistId, actionType: "outbound_email_batch",
+    OR: [
+      { proposedBy: SCHEDULED_ACTOR, sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX } },
+      { sourceKey: { startsWith: MANUAL_SOURCE_PREFIX } }
+    ]
+  } satisfies Prisma.ApprovalRequestWhereInput;
+}
+
+/** Retire only unclaimed follow-up drafts. Retain their source keys and delivery links for retries and history. */
 export async function cancelStoppedDrafts(
   tx: Prisma.TransactionClient, artistId: string,
   stop: { recipientIds: string[] } | { optOut: BookingOptOut } | { scan: readonly BookingOptOut[] },
@@ -15,8 +31,7 @@ export async function cancelStoppedDrafts(
 ) {
   const optOuts = "scan" in stop ? stop.scan : "optOut" in stop ? [stop.optOut] : [];
   const open = {
-    artistId, actionType: "outbound_email_batch", proposedBy: SCHEDULED_ACTOR,
-    sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX }, status: { in: ["pending", "approved"] },
+    ...followUpDraftWhere(artistId), status: { in: ["pending", "approved"] },
     executionAttemptedAt: null, executionClaimId: null, executionState: "none"
   } satisfies Prisma.ApprovalRequestWhereInput;
   const waiting = { artistId, status: "pending", approval: open } satisfies Prisma.BookingCampaignDeliveryWhereInput;
@@ -28,13 +43,14 @@ export async function cancelStoppedDrafts(
         { deliveries: { some: waiting } },
         // At recording time the first reminder may still be days away.
         ...("scan" in stop ? [] : [{
-          ...("optOut" in stop && { status: "sent" as const }),
+          ...("optOut" in stop && { status: { in: ["sent" as const, "drafted" as const] } }),
           OR: [{ followUpDueAt: { not: null } }, { followUpTask: { artistId, status: { not: "done" as const } } }]
         }])
       ]
     },
+    orderBy: { id: "asc" }, // Match the recipient lock order in finalizeFollowUps.
     select: {
-      id: true, campaignId: true, status: true, followUpTaskId: true, opportunityId: true,
+      id: true, campaignId: true, status: true, opportunityId: true,
       prospect: { select: { opportunityId: true } },
       replies: { where: { artistId }, take: 1, select: { id: true } },
       contact: { where: { artistId }, select: { email: true } },
@@ -57,10 +73,16 @@ export async function cancelStoppedDrafts(
       const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
       if (!parsed.success) continue;
       const { followUp, drafts } = parsed.data;
-      if (!followUp?.scheduledPitchSentAt || followUp.campaignId !== row.campaignId ||
-          followUp.recipients.length !== 1 || followUp.recipients[0]?.recipientId !== row.id || drafts.length !== 1 ||
-          approval.sourceKey !== `${SCHEDULED_SOURCE_PREFIX}${row.id}:${followUp.step}`) continue;
-      const draftReason = isBookingOptedOut(drafts[0]!.message.to, optOuts) ? "opted_out" : reason;
+      if (followUp?.deliveryMode !== "draft_only" || followUp.campaignId !== row.campaignId ||
+          followUp.recipients.length !== drafts.length) continue;
+      const index = followUp.recipients.findIndex(item => item.recipientId === row.id);
+      if (index < 0) continue;
+      // Older manual approvals can contain multiple venues. Never change a
+      // reviewed payload in place. Expire it and let unaffected venues re-prepare.
+      const manual = approval.sourceKey?.startsWith(manualFollowUpPrefix(row.campaignId, followUp.step));
+      if (!manual && (!followUp.scheduledPitchSentAt || drafts.length !== 1 ||
+          approval.sourceKey !== `${SCHEDULED_SOURCE_PREFIX}${row.id}:${followUp.step}`)) continue;
+      const draftReason = isBookingOptedOut(drafts[index]!.message.to, optOuts) ? "opted_out" : reason;
       if (!draftReason) continue;
       const expired = await tx.approvalRequest.updateMany({
         where: { ...open, id: approval.id, sourceKey: approval.sourceKey }, data: { status: "expired" }
@@ -75,12 +97,20 @@ export async function cancelStoppedDrafts(
       } });
     }
     if (!stopped) continue;
+    // Finalization can replace the reminder after the scan. Read its current
+    // link under the same recipient lock and hold it through both updates.
+    const [current] = await tx.$queryRaw<{ followUpTaskId: string | null }[]>`
+      SELECT r."followUpTaskId" FROM "BookingCampaignRecipient" r
+      JOIN "BookingCampaign" c ON c.id = r."campaignId"
+      WHERE r.id = ${row.id} AND c."artistId" = ${artistId}
+      FOR UPDATE OF r`;
+    if (!current) continue;
     await tx.bookingCampaignRecipient.updateMany({
-      where: { id: row.id, campaign: { artistId }, followUpTaskId: row.followUpTaskId, followUpDueAt: { not: null } },
+      where: { id: row.id, campaign: { artistId }, followUpDueAt: { not: null } },
       data: { followUpDueAt: null }
     });
-    if (row.followUpTaskId) await tx.task.updateMany({
-      where: { id: row.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
+    if (current.followUpTaskId) await tx.task.updateMany({
+      where: { id: current.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
     });
   }
 }

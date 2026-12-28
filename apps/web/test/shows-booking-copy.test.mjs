@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
 const source = readFileSync(new URL("../src/app/(app)/operations/operations-show-control.tsx", import.meta.url), "utf8");
 
@@ -18,4 +20,51 @@ test("Booking has no standalone pitch disclaimer before the record", () => {
   const title = card.indexOf("{control.booking.title}");
   assert.ok(title >= 0, "Expected the booking title");
   assert.doesNotMatch(card.slice(0, title), /NO_AUTO_PITCH_COPY|BandDuder will not send a pitch/i);
+});
+
+const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
+  globals: { URL },
+  imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
+});
+
+function shows(overrides = {}) {
+  const html = renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, events: [], readiness: [], setlists: [], bookings: [], invoices: [], settlements: [],
+    ...overrides
+  }));
+  const copy = html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;|’/g, "'").replace(/\s+/g, " ");
+  assert.doesNotMatch(copy, /what's recorded|why this action is first|evidence, not extra action choices/i);
+  assert.equal(html.match(/data-testid="ops-show-control-primary"/g)?.length, 1);
+  return html;
+}
+
+test("Shows has one compact prompt and one step without a gig, including a booking on hold", () => {
+  const hold = {
+    id: "hold", stage: "hold", title: "Friday night residency",
+    venue: { name: "The Lantern Room" }, targetDate: "2099-01-16T12:00:00Z"
+  };
+  for (const bookings of [[], [{ id: "other", stage: "target", title: "Another venue" }, hold]]) {
+    const html = shows({ bookings });
+    assert.equal(html.match(/<article\b/g)?.length, 1, "Do not stack empty Show and Set cards");
+    assert.doesNotMatch(html, /Waiting for a show|Record the next gig first|>Set</i);
+    assert.match(html, /<h2[^>]*>No upcoming shows<\/h2>/);
+    assert.equal(html.match(/<(?:button|a)\b/g)?.length, 1);
+    if (bookings.length) {
+      assert.match(html, /On hold.*Friday night residency.*The Lantern Room.*Jan 16, 2099.*href="\/booking\?opportunity=hold#opportunity-hold".*Open booking hold/s);
+      assert.equal(html.match(/Friday night residency/g)?.length, 1);
+    } else {
+      assert.match(html, /<button[^>]*>Add an event<\/button>/);
+    }
+  }
+});
+
+test("Shows leads with the selected gig, venue and local date before the action", () => {
+  const gig = {
+    id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", venue: { name: "The Lantern Room" },
+    startsAt: "2099-01-17T02:00:00Z", timezone: "America/Chicago"
+  };
+  const html = shows({ events: [gig] });
+  assert.match(html, /confirmed.*<h2[^>]*>Winter kickoff<\/h2>.*The Lantern Room.*Jan 16, 2099, 8:00 PM CST.*ops-show-control-primary/s);
+  assert.match(html, /href="\/operations\/events\/gig"[^>]*>Open day-of view<\/a>/);
 });

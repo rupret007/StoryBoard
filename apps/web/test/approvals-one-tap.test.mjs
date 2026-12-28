@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outboundEmailBatchPayloadSchema, approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GMAIL_NOT_CONNECTED, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import * as shared from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
+const { approvalAge, approvalEmailPreviews, bookingCopyLintViolations, GMAIL_NOT_CONNECTED, GROKBOT_RESULT_REVIEW_ACTION } = shared;
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
@@ -23,7 +24,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": shared,
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -558,6 +559,26 @@ function selectPitches(component, q) {
 
 const noGmail = () => { throw Object.assign(new Error(GMAIL_NOT_CONNECTED), { status: 400 }); };
 
+test("bulk send shares the sticky phone bar with the decision receipt", async () => {
+  const { component } = load();
+  const q = queue([approval(), approval({ id: "a2" })]);
+  selectPitches(component, q);
+  const tree = render(component, q);
+  const second = all(tree).find(node => node.props.id === "approval-a2");
+  all(second).find(node => node.props.type === "checkbox").props.onChange();
+  button(second, "Reject").props.onClick();
+  button(render(component, q), "Confirm reject").props.onClick();
+  await settle();
+
+  const after = render(component, q);
+  const bar = all(after).find(node => node.props.className?.split(" ").includes("sticky"));
+  assert.match(bar.props.className, /top-\[calc\(4rem\+/);
+  const receipt = all(bar).find(node => node.props["aria-live"] === "polite");
+  assert.match(words(receipt), /Set aside\./);
+  assert.ok(button(bar, "Approve and send 1 selected"));
+  assert.equal(button(receipt, "Approve and send 1 selected"), undefined);
+});
+
 test("two selected pitches refused for Gmail reveal one alert and never execute", async () => {
   const { component, calls } = load({ respond: noGmail });
   const q = queue([approval(), approval({ id: "a2", title: "Pitch to Willow Room" })]);
@@ -689,4 +710,15 @@ test("booking draft recovery: return one approved draft to review without execut
   assert.ok(calls[0][1].headers["Idempotency-Key"]);
   assert.deepEqual({ ...calls[0][1].json }, { expectedRevision: 1, contentHash: row.contentHash, returnToReview: true });
   assert.equal(refreshes.length, 1);
+});
+
+test("Carry out explains a social approval completed without a connected account", async () => {
+  const row = approval({ actionType: "social_post_batch", status: "approved", title: "Social post",
+    payload: {}, capabilities: { canExecute: true } });
+  const { component } = load({ respond: async () => ({
+    ...row, status: "executed", payload: { executionResult: { noAccount: true, results: [] } }
+  }) });
+  button(render(component, { ...queue([]), readyToExecute: [row] }), "Carry out").props.onClick();
+  await settle();
+  assert.match(words(render(component, queue([]))), /Captions approved.*No social account is connected for this drop.*Nothing was posted.*Download CSV/);
 });
