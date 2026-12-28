@@ -45,12 +45,13 @@ export async function queueBehindShowWriters(tx: Prisma.TransactionClient): Prom
  * band saved at the same moment. An abort leaves nothing behind, so the whole write, with its
  * date review, runs again on a fresh snapshot.
  *
- * The first attempt takes only its own band's lock. Predicate locks can span unrelated shows, so
- * a later attempt queues behind every show writer: Shows on its last one, Booking from its second,
- * because Booking writes the venue and the booking before it reaches the show.
+ * Stage changes and deal acceptance can run while a manual save holds the band's lock.
+ * They pass null to skip that lock. Other callers start under their own band's lock.
+ * Predicate locks can span unrelated shows, so later attempts queue behind all show writers
+ * before the first read: Shows on its last attempt, Booking from its second.
  */
 export async function saveShowOnce<T>(
-  client: Pick<PrismaClient, "$transaction">, artistId: string,
+  client: Pick<PrismaClient, "$transaction">, bandLockId: string | null,
   write: (tx: Prisma.TransactionClient) => Promise<T>,
   { canReplay = isAbortedSerialization, queueFrom = SHOW_SAVE_ATTEMPTS }: {
     canReplay?: (error: unknown) => boolean; queueFrom?: number;
@@ -60,7 +61,7 @@ export async function saveShowOnce<T>(
     try {
       return await client.$transaction(async (tx) => {
         if (attempt >= queueFrom) await queueBehindShowWriters(tx);
-        else await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+        else if (bandLockId !== null) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${bandLockId}))`;
         return write(tx);
       }, { isolationLevel: "Serializable" });
     } catch (error) {

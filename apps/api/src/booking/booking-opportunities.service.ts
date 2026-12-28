@@ -11,7 +11,6 @@ import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConfl
 import { isAbortedSerialization, isUniqueConstraintViolation, replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
-import { saveBookingConfirmation } from "./booking-confirmation";
 import { linkPitch } from "./pitch-booking";
 import { bookedDetails, finishBooking } from "./booked-checklist";
 import { assertVenueHoldCanConfirm } from "./venue-hold-review";
@@ -29,7 +28,7 @@ const DEFAULT_SHOW_DURATION_MS = 2 * 60 * 60 * 1000;
 function isBookingReplay(error: unknown) {
   return isAbortedSerialization(error) || isUniqueConstraintViolation(error);
 }
-const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
+export const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
 
 async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
   const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -145,7 +144,8 @@ export class BookingOpportunitiesService {
     if (!Number.isFinite(expectedVersion.getTime())) {
       throw new BadRequestException("A valid opportunity version is required");
     }
-    const move = async (tx: Prisma.TransactionClient) => {
+    const confirming = input.stage === BookingStage.confirmed;
+    const { updated, changed, eventId } = await this.stageTransaction(confirming, async (tx) => {
       const existing = await this.loadForStage(tx, artistId, id);
       if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
@@ -162,11 +162,7 @@ export class BookingOpportunitiesService {
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       const updated = await tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
       return { updated, changed: true, eventId: event?.id };
-    };
-    const confirming = input.stage === BookingStage.confirmed;
-    const { updated, changed, eventId } = confirming
-      ? await saveBookingConfirmation(this.prisma.client, "stage", move)
-      : await this.stageTransaction(move);
+    });
     if (changed) onConfirmed?.(confirming);
     if (confirming) {
       await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
@@ -302,11 +298,13 @@ export class BookingOpportunitiesService {
     ));
   }
 
-  private async stageTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  private async stageTransaction<T>(confirming: boolean, run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
+      // A newly linked gig needs fresh review here. Only replay serialization aborts.
+      if (confirming) return await saveShowOnce(this.prisma.client, null, run, { queueFrom: 2 });
       return await this.prisma.client.$transaction(run, { isolationLevel: "Serializable" });
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && (error.code === "P2034" || error.code === "P2002")) {
+      if (isAbortedSerialization(error) || isUniqueConstraintViolation(error)) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
       }
       throw error;

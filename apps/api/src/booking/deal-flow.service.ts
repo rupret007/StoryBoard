@@ -32,12 +32,12 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { eventLocalDate } from "../operations/member-unavailability";
 import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { AuditService } from "../audit/audit.service";
+import { saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { answerSelect, assertLatest, contactAddress, replyAfter, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
-import { saveBookingConfirmation } from "./booking-confirmation";
 import { releaseBookingHold } from "./booking-holds.service";
-import { BookingOpportunitiesService } from "./booking-opportunities.service";
+import { BOOKING_REPLAY, BookingOpportunitiesService } from "./booking-opportunities.service";
 import { applyStageSignal, type StageSignalActor } from "./stage-automation";
 import { assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
@@ -600,7 +600,7 @@ export class DealFlowService {
     artistId: string, dealId: string, input: DealAcceptInput, actor: Actor, now = new Date(),
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
-    const { result, createdIds, newlyConfirmed } = await saveBookingConfirmation(this.prisma.client, "deal", async (tx) => {
+    const { result, createdIds, newlyConfirmed } = await saveShowOnce(this.prisma.client, null, async (tx) => {
       const createdIds: string[] = [];
       let newlyConfirmed = false;
       const deal = await this.lockDeal(tx, artistId, dealId);
@@ -708,7 +708,7 @@ export class DealFlowService {
       });
       const result = { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview, draftSkipped };
       return { result, createdIds, newlyConfirmed };
-    });
+    }, BOOKING_REPLAY);
     onConfirmed?.(newlyConfirmed);
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     await prepareShowPromotionIfReady(
