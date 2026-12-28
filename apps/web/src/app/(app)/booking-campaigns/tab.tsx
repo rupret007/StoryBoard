@@ -130,7 +130,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     </SurfaceCard>
   );
   // The campaign panel already lists these conversations with their next step.
-  const optedOut = new Set(followUps?.filter(row => row.reason === "opted_out").map(row => row.recipientId));
+  const followUpByRecipient = new Map(followUps?.map(row => [row.recipientId, row]));
   const listedRecipients = new Set(followUps?.filter((row) =>
     row.due || row.dateCheck || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
   ).map((row) => row.recipientId));
@@ -177,7 +177,16 @@ export default async function BookingCampaignsPage({ searchParams }: {
         initialCampaigns={campaigns.map(campaign => ({
           ...campaign,
           followUpTimeZone,
-          recipients: campaign.recipients.map(row => optedOut.has(row.id) ? { ...row, followUpOptedOut: true } : row)
+          recipients: campaign.recipients.map(row => {
+            const followUp = followUpByRecipient.get(row.id);
+            if (followUp?.reason === "opted_out") return { ...row, followUpOptedOut: true };
+            // A legacy approval could expire for the whole batch when just one venue replied.
+            // Use this venue's current schedule, including a paused or future date.
+            if (followUp?.due || followUp?.reason === "not_due" || followUp?.reason === "check_dates") {
+              return { ...row, followUpSchedulable: true };
+            }
+            return row;
+          })
         }))}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}
