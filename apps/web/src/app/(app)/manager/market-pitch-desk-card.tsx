@@ -8,9 +8,13 @@ const BUCKET_LABEL = {
   follow_up_due: "Follow-up due",
   ready_for_review: "Ready to review",
   awaiting_reply: "Awaiting a reply",
-  needs_research: "Needs research",
-  blocked: "Blocked"
+  needs_research: "Needs info",
+  blocked: "Needs a check"
 } as const;
+// A venue that answered or booked the band is not "blocked".
+const SETTLED_LABEL: Partial<Record<MarketPitchDesk["venues"][number]["evidenceKind"], string>> = {
+  reply: "Replied", hold: "On hold", confirmed_booking: "Booked"
+};
 
 type PitchList = NonNullable<AskStoryBoardAnswer["marketPitch"]> & { brief: string };
 
@@ -72,6 +76,7 @@ export function MarketPitchDeskView({
   onCopy: () => void;
 }) {
   const city = desk && "city" in desk ? desk.city : null;
+  const sender = desk?.venues.find(venue => venue.sender)?.sender;
   return (
     <section className="min-w-0 space-y-3 wrap-anywhere" aria-labelledby="market-pitch-heading" data-testid="market-pitch-desk">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -92,17 +97,16 @@ export function MarketPitchDeskView({
                 <li key={venue.recordId} className="space-y-2 pb-3" data-testid={`market-pitch-${venue.recordId}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline" href={venue.href}>{venue.venueName}</a>
-                    <span className="text-sm text-[var(--text-secondary)]">{BUCKET_LABEL[venue.bucket]}</span>
+                    <span className="text-sm text-[var(--text-secondary)]">{(venue.bucket === "blocked" && SETTLED_LABEL[venue.evidenceKind]) || BUCKET_LABEL[venue.bucket]}</span>
                   </div>
+                  <p className="font-medium">{draft ? "Check Gmail’s Sent folder for this pitch before you decide whether to send it."
+                    : newPitch ? "Decide whether to draft a pitch for the band to review." : venue.action}</p>
                   <p className="text-sm text-[var(--text-secondary)]">{draft
                     ? `I found a Gmail draft${venue.evidenceDate ? " from " + bandShortDayLabel(venue.evidenceDate) : ""}.`
                     : venue.reason}</p>
-                  <p className="font-medium">{draft ? "Check Gmail’s Sent folder for this pitch before you decide whether to send it."
-                    : newPitch ? "Decide whether to draft a pitch for the band to review." : venue.action}</p>
-                  {(venue.sender || venue.stale || (!draft && venue.evidenceDate)) && <p className="text-sm text-[var(--text-muted)]">
+                  {(venue.stale || (!draft && venue.evidenceDate)) && <p className="text-sm text-[var(--text-muted)]">
                     {!draft && venue.evidenceDate && `Last update ${bandShortDayLabel(venue.evidenceDate)}. `}
-                    {venue.stale && "This information may be out of date. "}
-                    {venue.sender === "Disconnected" ? "Gmail is disconnected." : venue.sender && `From ${venue.sender}`}
+                    {venue.stale && "This information may be out of date."}
                   </p>}
                 </li>
               );
@@ -112,6 +116,8 @@ export function MarketPitchDeskView({
           ? "Ask a band owner to link your account to the lineup before checking venues."
           : desk.state === "no_market" ? "Choose a city in Local booking pushes to see venues here."
           : "No venues are saved for this market. Check the city and dates in Local booking pushes."}</p>}
+        {/* One sender covers the whole list, so say it once. */}
+        {sender && <p className="text-sm text-[var(--text-muted)]">{sender === "Disconnected" ? "Gmail is disconnected." : `Pitches go out from ${sender}.`}</p>}
         {desk.incomplete && <p className="text-sm">Only part of the venue list is shown.</p>}
         <details className="text-sm text-[var(--text-secondary)]">
           <summary className="min-h-11 cursor-pointer content-center">What I checked</summary>

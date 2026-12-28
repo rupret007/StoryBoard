@@ -66,3 +66,19 @@ test("loading, error, and empty states stay explicit", () => {
   assert.match(text(empty), /not a green light/);
   assert.equal(elements(empty).find((node) => node.type === "a"), undefined);
 });
+
+test("each venue shows its real status and next step first, and the mailbox is named once", () => {
+  const venue = (recordId, patch) => ({ ...desk.venues[0], recordId, sender: "Disconnected", bucket: "blocked", ...patch });
+  const tree = view({ desk: { ...desk, venues: [
+    venue("a", { venueName: "Maple Room", evidenceKind: "reply", action: "Read their reply and decide how to answer.", reason: "This venue wrote back." }),
+    venue("b", { venueName: "Oak Club", evidenceKind: "hold", action: "Open the hold.", reason: "This venue is holding a date." }),
+    venue("c", { venueName: "Elm Bar", evidenceKind: "failed_send", action: "Open the pitch.", reason: "It failed." })
+  ] }, error: null, copied: false, onCopy() {} });
+  const shown = text(tree);
+  assert.match(shown, /Replied/);
+  assert.match(shown, /On hold/);
+  assert.match(shown, /Needs a check/);
+  assert.doesNotMatch(shown, /Blocked/);
+  assert.ok(shown.indexOf("Read their reply") < shown.indexOf("This venue wrote back"));
+  assert.equal(shown.split("Gmail is disconnected").length - 1, 1);
+});

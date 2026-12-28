@@ -473,7 +473,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
   }
 
   if (source.outcome === "blocked") {
-    return base(source, "blocked", "needs_tracking", "Recommendation is blocked", source.outcomeReason ? `The recommendation is blocked: ${source.outcomeReason.replaceAll("_", " ")}. The current linked records do not prove that the safety block was resolved.` : "The recommendation is blocked, but no linked work record identifies the blocker.", "Review the recommendation and record the real task, decision, project, event, or approval that should carry it forward.", { href: "/manager", label: "Review recommendation" }, recommendationTarget(source));
+    return base(source, "blocked", "needs_tracking", "Recommendation is blocked", source.outcomeReason ? `This is stuck: ${source.outcomeReason.replaceAll("_", " ")}. Nothing on record shows it was sorted out.` : "This is stuck, and nobody has written down why.", "Decide whether the band still wants this. If so, add a task for it.", { href: "/manager", label: "Review recommendation" }, recommendationTarget(source));
   }
 
   const task = source.task;
@@ -481,10 +481,10 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
     return base(source, "completed", "internal_change_complete", "Linked task completed", `“${task.title}” is marked done.`, "No task step remains; review the result if it should change the plan.", { href: "/tasks", label: "View task" }, { kind: "task", id: task.id, label: task.title, title: task.title, status: task.status }, task.dueAt, task.updatedAt);
   }
   if (task?.waitingOn) {
-    return base(source, "blocked", "waiting_external", `Waiting on ${task.waitingOn}`, `“${task.title}” cannot move until ${task.waitingOn} responds or supplies the recorded dependency.`, "Open the task, confirm the waiting party and follow-up date, then close or update the wait when the response arrives.", { href: "/tasks", label: "Open task" }, { kind: "task", id: task.id, label: task.title, title: task.title, status: task.status }, task.dueAt, task.updatedAt);
+    return base(source, "blocked", "waiting_external", `Waiting on ${task.waitingOn}`, `“${task.title}” is waiting on ${task.waitingOn}.`, "Check in with them, then update the task.", { href: "/tasks", label: "Open task" }, { kind: "task", id: task.id, label: task.title, title: task.title, status: task.status }, task.dueAt, task.updatedAt);
   }
   if (task?.status === "blocked" || source.outcome === "blocked" && task) {
-    return base(source, "blocked", "task_blocked", "Linked task is blocked", task.blockedReason ? `“${task.title}” is blocked: ${task.blockedReason}` : `“${task.title}” is blocked, but no safe resolution is recorded.`, "Open the task and record the real blocker, waiting party, or revised next step.", { href: "/tasks", label: "Open blocked task" }, { kind: "task", id: task.id, label: task.title, title: task.title, status: task.status }, task.dueAt, task.updatedAt);
+    return base(source, "blocked", "task_blocked", "Linked task is blocked", task.blockedReason ? `Stuck on: ${task.blockedReason}` : `“${task.title}” is blocked, and nobody has written down why.`, task.blockedReason ? "Sort this out, then update the task." : "Open the task and write down what is in the way.", { href: "/tasks", label: "Open task" }, { kind: "task", id: task.id, label: task.title, title: task.title, status: task.status }, task.dueAt, task.updatedAt);
   }
   if (task) {
     const inProgress = task.status === "in_progress";
@@ -497,7 +497,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
   }
   if (decision) {
     const waitingForReview = decision.status === "decided" && decision.reviewAt && decision.reviewAt > observedAt;
-    return base(source, waitingForReview ? "in_motion" : "needs_action", "decision_needed", decision.needsFraming ? "Decision needs framing" : waitingForReview ? "Decision waiting for review checkpoint" : decision.status === "decided" ? "Decision outcome is due for review" : "Decision needs a choice", decision.needsFraming ? `“${decision.title}” is still a draft. The band must replace placeholder tradeoffs before choosing.` : waitingForReview ? `“${decision.title}” has a recorded choice and will be reviewed at the saved checkpoint.` : decision.status === "decided" ? `“${decision.title}” has a choice but its review checkpoint is due or missing.` : `“${decision.title}” is open and still requires a human choice.`, decision.needsFraming ? "Open the decision, write the real options and tradeoffs, and save the framing before choosing." : waitingForReview ? "Keep the decision in motion and review the observed result on the recorded date." : decision.status === "decided" ? "Review the decision now and save the observed result." : "Open the decision, compare the recorded options, and save the band's choice.", { href: "/manager#decisions", label: "Open decision" }, { kind: "decision", id: decision.id, label: decision.title, title: decision.title, status: decision.status }, decision.reviewAt, decision.updatedAt);
+    return base(source, waitingForReview ? "in_motion" : "needs_action", "decision_needed", decision.needsFraming ? "Decision needs framing" : waitingForReview ? "Decision waiting for review checkpoint" : decision.status === "decided" ? "Decision outcome is due for review" : "Decision needs a choice", decision.needsFraming ? `“${decision.title}” still needs its real options written down.` : waitingForReview ? `The band chose on “${decision.title}”. There is a day set to look at how it went.` : decision.status === "decided" ? `The band chose on “${decision.title}”. Nobody has written down how it went.` : `The band has not decided “${decision.title}” yet.`, decision.needsFraming ? "Open the decision and write down the options and what each one costs." : waitingForReview ? "Nothing to do until then." : decision.status === "decided" ? "Open the decision and write down how it went." : "Open the decision, compare the options and save what the band picks.", { href: "/manager#decisions", label: "Open decision" }, { kind: "decision", id: decision.id, label: decision.title, title: decision.title, status: decision.status }, decision.reviewAt, decision.updatedAt);
   }
 
   const project = source.project;
@@ -506,7 +506,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
   }
   if (project) {
     const blocked = project.status === "paused" || project.status === "cancelled" || source.outcome === "blocked";
-    return base(source, blocked ? "blocked" : "in_motion", "project_active", project.status === "paused" ? "Linked project paused" : project.status === "cancelled" ? "Linked project cancelled" : "Linked project active", `“${project.name}” is the authoritative project created or advanced by this recommendation.`, blocked ? "Open the project and decide whether to resume, replace, or close the work." : "Open the project and advance its next incomplete milestone.", { href: `/operations/projects/${project.id}`, label: "Open project" }, { kind: "project", id: project.id, label: project.name, title: project.name, status: project.status }, project.dueAt, project.updatedAt);
+    return base(source, blocked ? "blocked" : "in_motion", "project_active", project.status === "paused" ? "Linked project paused" : project.status === "cancelled" ? "Linked project cancelled" : "Linked project active", project.status === "paused" ? `“${project.name}” is paused.` : project.status === "cancelled" ? `“${project.name}” is cancelled.` : `“${project.name}” is under way.`, blocked ? "Open the project and decide whether to resume, replace, or close the work." : "Open the project and do its next step.", { href: `/operations/projects/${project.id}`, label: "Open project" }, { kind: "project", id: project.id, label: project.name, title: project.name, status: project.status }, project.dueAt, project.updatedAt);
   }
 
   const event = source.event;
@@ -515,7 +515,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
   }
   if (event) {
     const blocked = event.status === "cancelled" || source.outcome === "blocked";
-    return base(source, blocked ? "blocked" : "in_motion", "event_active", event.status === "cancelled" ? "Linked event cancelled" : "Linked event active", `“${event.title}” is the authoritative event created or advanced by this recommendation.`, blocked ? "Open the event and record any cancellation follow-up that remains." : "Open the event and advance its readiness, availability, or day-of work.", { href: `/operations/events/${event.id}`, label: "Open event" }, { kind: "event", id: event.id, label: event.title, title: event.title, status: event.status }, event.startsAt, event.updatedAt);
+    return base(source, blocked ? "blocked" : "in_motion", "event_active", event.status === "cancelled" ? "Linked event cancelled" : "Linked event active", event.status === "cancelled" ? `“${event.title}” is cancelled.` : `“${event.title}” is on the band's list.`, blocked ? "Open the event and check who still needs to know." : "Open the event and check what is still missing.", { href: `/operations/events/${event.id}`, label: "Open event" }, { kind: "event", id: event.id, label: event.title, title: event.title, status: event.status }, event.startsAt, event.updatedAt);
   }
 
   if (source.memoryFact) {

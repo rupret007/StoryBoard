@@ -1114,3 +1114,32 @@ test("a pitch minimum is never the opposite bound or the tail of a spoken number
     }
   }
 });
+
+test("What needs my attention lists what is waiting, not a list of other questions", async () => {
+  const reads = [];
+  const service = (rows) => new serviceModule.AskStoryBoardService({ client: {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    managerSettings: { findUnique: async () => ({ timeZone: "America/Chicago" }) },
+    bookingOpportunity: { findMany: async () => { reads.push("bookings"); return []; } },
+    approvalRequest: { findMany: async (query) => query.select.title ? rows.approvals : [] },
+    task: { findMany: async () => rows.tasks },
+    dealOffer: { findMany: async () => { reads.push("deals"); return []; } },
+    bookingReply: { findMany: async (query) => { reads.push(query.where.processingStatus); return rows.replies; } }
+  } }, { log: async () => undefined }, { answerRecordedQuestion: async () => null }, {}, {});
+  const ask = (rows, question) => service(rows).ask("band-a", { id: "operator-a", email: "operator@example.test" }, question, new Date("2026-12-28T15:00:00Z"));
+  const busy = {
+    approvals: [{ id: "ap", title: "Pitch to Maple Room", status: "pending" }],
+    tasks: [{ id: "t", title: "Find a PA", status: "blocked", dueAt: null }],
+    replies: [{ id: "r", subject: "Friday dates", intent: "interested", receivedAt: new Date("2026-12-17T02:00:00Z") }]
+  };
+  const none = { approvals: [], tasks: [], replies: [] };
+  for (const question of ["What needs my attention?", "What should we do today?", "What's waiting on me?"]) {
+    const { answer } = await ask(busy, question);
+    assert.equal(answer, "Start with these:\n• Pitch to Maple Room: waiting for approval\n• Find a PA: stuck\n• Friday dates: new reply from Dec 16, 2026");
+  }
+  assert.deepEqual([...new Set(reads)], ["unread"], "open bookings and deals are not things waiting on the band");
+  assert.match((await ask(none, "What needs my attention?")).answer, /^Nothing is waiting on you here\./);
+  const other = (await ask(none, "Tell me something")).answer;
+  assert.match(other, /^I can’t answer that one yet\./);
+  assert.doesNotMatch(other, /open now/);
+});

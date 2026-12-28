@@ -249,3 +249,15 @@ test("an approved non-provider record is complete and is never offered for execu
   assert.match(item.status, /no execution step/i);
   assert.doesNotMatch(item.nextAction, /execute/i);
 });
+
+test("stuck and waiting work says what is in the way and what to do, in plain words", () => {
+  const task = { id: "t", title: "Find out who brings the PA", status: "blocked", dueAt: null, updatedAt: now, blockedReason: "Waiting for the venue to answer", waitingOn: null };
+  const read = (patch) => followThrough.projectManagerFollowThrough(source([], { outcome: "accepted", outcomeReason: null, task: { ...task, ...patch } }), now);
+  assert.equal(read({}).detail, "Stuck on: Waiting for the venue to answer");
+  assert.match(read({}).nextAction, /update the task/);
+  assert.match(read({ blockedReason: null }).nextAction, /write down what is in the way/);
+  assert.match(read({ status: "todo", waitingOn: "Sam" }).detail, /is waiting on Sam/);
+  for (const row of [read({}), read({ blockedReason: null }), read({ status: "todo", waitingOn: "Sam" })]) {
+    assert.doesNotMatch(row.detail + row.nextAction, /real blocker|waiting party|recorded dependency|safe resolution/);
+  }
+});
