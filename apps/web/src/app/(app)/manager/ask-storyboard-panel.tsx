@@ -138,7 +138,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
     {home && shortcuts}
   </form>;
 
-  const pitch = !home && result?.marketPitch;
+  const pitch = result?.marketPitch;
   const windowLabel = result?.unansweredDays
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
@@ -159,8 +159,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
         <div className={home ? "mt-3 space-y-3 border-t border-[var(--border)] pt-4" : "space-y-3"}>
           {!home && <p className="text-sm text-[var(--text-secondary)]">{asked}</p>}
           <div ref={status} tabIndex={-1} role="status" className={home ? undefined : "scroll-mt-20"}>
-            {home && <p className="text-sm font-medium">{result.bandName}</p>}
             {pitch ? <MarketPitchDeskCard key={asked} artistId={artistId} answer={{ ...pitch, brief: result.answer }} /> : <>
+              {home && <p className="text-sm font-medium">{result.bandName}</p>}
               {home && windowLabel && <p className="text-sm">{windowLabel}</p>}
               <p className={home ? "mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]" : "whitespace-pre-line text-base leading-relaxed"}>{result.answer}</p>
               {!home && result.citations.length > 0 && windowLabel && <p className="mt-2 text-sm text-[var(--text-secondary)]">{windowLabel}</p>}
