@@ -190,7 +190,7 @@ export function OperationsShowControl({
               </div>
             ) : null}
             {!bookingLeads && <h2 id="ops-show-control-heading" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-              {show.availability === "empty" ? "No upcoming shows" : show.title}
+              {show.availability === "empty" ? booked?.title ?? "No upcoming shows" : show.title}
             </h2>}
             {show.availability === "ok" ? (
               <>
@@ -272,6 +272,13 @@ export function OperationsShowControl({
             </>
           ) : null}
           {!bookingAction && bookingDetails}
+          {booked && !missingStart && (
+            <div className="space-y-1 [overflow-wrap:anywhere]">
+              {bookingLeads && <h3 className="font-semibold">{booked.title}</h3>}
+              <BookingStatus booking={booked} />
+              <p className="text-sm text-[var(--text-secondary)]">Start time not set.</p>
+            </div>
+          )}
           {bookingLeads && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
           {booking.availability === "unavailable" && (
             <p className="text-sm text-[var(--text-muted)] lg:col-span-full">Couldn’t load bookings. Refresh Shows to try again.</p>

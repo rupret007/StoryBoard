@@ -95,3 +95,14 @@ test("a booked date without a start time opens its linked show instead of adding
     assert.doesNotMatch(shows({ bookings: [booking], events: [row] }), /Add start time/);
   }
 });
+
+test("an open pitch keeps its action without hiding a booked date that still needs a time", () => {
+  const booking = { id: "booked", title: "Maple Room", stage: "confirmed", targetDate: "2099-09-11",
+    event: { id: "gig", status: "confirmed" } };
+  const events = [{ ...booking.event, title: booking.title, type: "gig", startsAt: null }];
+  const open = { id: "other", title: "Open pitch", stage: "target" };
+  const html = shows({ bookings: [open, booking], events });
+  assert.match(html, /Open pitch.*View booking.*Maple Room.*Booked.*Sep 11, 2099.*Start time not set/);
+  assert.doesNotMatch(html, /No upcoming shows|Add an event/);
+  assert.match(shows({ bookings: [booking], events, hideWhenEmpty: true }), /Maple Room.*Add start time/);
+});
