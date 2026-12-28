@@ -31,9 +31,8 @@ const cases = [
   ["fee_missing", { deals: [{ id: "d", status: "negotiating", offerAmountMinor: 50000 }] }, [alex], 0, "Fee not settled yet", "This show has no guarantee and no accepted deal with a fee."],
   ["agreement_unsigned", {}, [alex], 0, "Agreement not settled yet", "This show has no accepted deal with a signed agreement."],
   ["agreement_unsigned", { deals: [{ id: "d", status: "negotiating", agreements: [{ id: "g", status: "signed" }] }] }, [alex], 0, "Agreement not settled yet", "This show has no accepted deal with a signed agreement."],
-  // Two accepted deals, one of them complete: the words must hold for both.
-  ["fee_missing", { deals: [{ id: "d", status: "accepted" }, { id: "e", status: "accepted", offerAmountMinor: 62500, agreements: [{ id: "g", status: "signed" }] }] }, [alex], 0, "Fee not settled yet", "An accepted deal for this show has no fee on it."],
-  ["agreement_unsigned", { deals: [{ id: "d", status: "accepted" }, { id: "e", status: "accepted", offerAmountMinor: 62500, agreements: [{ id: "g", status: "signed" }] }] }, [alex], 0, "Agreement not settled yet", "An accepted deal for this show has no signed agreement."],
+  ["fee_missing", { deals: [{ id: "d", status: "accepted" }] }, [alex], 0, "Fee not settled yet", "An accepted deal for this show has no fee on it."],
+  ["agreement_unsigned", { deals: [{ id: "d", status: "accepted" }] }, [alex], 0, "Agreement not settled yet", "An accepted deal for this show has no signed agreement."],
   ["deposit_unpaid", { depositMinor: 10000, invoices: [{ id: "i", totalMinor: 10000, paidMinor: 2500, status: "sent" }] }, [alex], 0, "Deposit not fully paid", "USD 75.00 of the deposit isn’t marked paid."],
   ["advance_missing", {}, [alex], 0, "No advance checklist yet", "The list of jobs to do before this show hasn’t been made."],
   ["advance_overdue", { tasks: [job("t")] }, [alex], 0, "Advance jobs are late", "1 job on the advance checklist is overdue."],
@@ -75,4 +74,56 @@ test("the line above the steps is plain too", () => {
   assert.equal(headline({ ...full, participants: answers(["a", "unavailable"]) }), "Harbor Night isn’t ready: someone can’t play.");
   assert.equal(headline({ ...full, startsAt: null }), "Harbor Night isn’t ready: no show date yet.");
   assert.equal(headline(bare), "Saturday show is not show-ready yet. 11 things left to sort out.");
+});
+
+const done = { id: "e", title: "Main stage", status: "accepted", offerAmountMinor: 62500, agreements: [{ id: "g", status: "signed" }] };
+const open = { id: "d", title: "Late set", status: "accepted", agreements: [{ id: "h", status: "draft" }] };
+const dealPart = (deals, changes = {}) => {
+  const result = deterministicShowReadiness({ ...bare, ...changes, deals }, [alex], now);
+  const gap = (code) => result.gaps.find((row) => row.code === code);
+  return { result, points: result.categories.find((row) => row.category === "deal").score, fee: gap("fee_missing"), agreement: gap("agreement_unsigned") };
+};
+
+test("two accepted deals give the same steps and score in both orders, and name the one that is not finished", () => {
+  const first = dealPart([done, open]);
+  assert.deepEqual(first.result, dealPart([open, done]).result);
+  assert.equal(first.points, 12);
+  assert.equal(first.fee.detail, "“Late set” is accepted but has no fee on it.");
+  assert.equal(first.fee.nextAction, "Add the fee for “Late set”, or note that it is unpaid.");
+  assert.deepEqual(first.fee.evidenceIds, ["show", "d"]);
+  assert.equal(first.agreement.detail, "“Late set” is accepted but has no signed agreement.");
+  assert.equal(first.agreement.nextAction, "Check whether the agreement for “Late set” is signed, then record it.");
+  assert.deepEqual(first.agreement.evidenceIds, ["show", "d", "h"]);
+});
+
+test("two finished deals leave no deal step, and a deal that is not accepted is not counted", () => {
+  const other = { ...done, id: "f", title: "Late set", status: "completed" };
+  const lost = { id: "a", title: "Old offer", status: "declined" };
+  const both = dealPart([lost, done, other]);
+  assert.equal(both.points, 20);
+  assert.equal(both.fee ?? both.agreement, undefined);
+});
+
+test("each deal is named only for what it is missing, and buyers do not depend on order either", () => {
+  const noFee = { ...done, id: "f", title: "Late set", offerAmountMinor: null, buyerName: "Pat" };
+  const noSignature = { ...done, title: "Main stage", agreements: [], buyerName: "Sam" };
+  const first = dealPart([noFee, noSignature]);
+  assert.deepEqual(first.result, dealPart([noSignature, noFee]).result);
+  assert.equal(first.fee.detail, "“Late set” is accepted but has no fee on it.");
+  assert.equal(first.agreement.detail, "“Main stage” is accepted but has no signed agreement.");
+});
+
+test("the show guarantee is the fee only while no accepted deal has its own", () => {
+  const guarantee = { guaranteeMinor: 62500 };
+  assert.equal(dealPart([open], guarantee).fee, undefined);
+  assert.equal(dealPart([open, { ...open, id: "f" }], guarantee).fee, undefined);
+  assert.equal(dealPart([open, done], guarantee).fee.detail, "“Late set” is accepted but has no fee on it.");
+  assert.equal(dealPart([open, { ...done, offerAmountMinor: 0 }, { ...done, id: "f", offerAmountMinor: 0 }]).fee.detail, "“Late set” is accepted but has no fee on it.", "an unpaid deal saved as 0 has its fee");
+});
+
+test("several unfinished deals are named together", () => {
+  const deals = ["Late set", "Main stage", "Afterparty", "Brunch"].map((title, index) => ({ id: `d${index}`, title, status: "accepted" }));
+  assert.equal(dealPart(deals.slice(0, 2)).fee.detail, "“Late set” and “Main stage” are accepted but have no fee on them.");
+  assert.equal(dealPart(deals.slice(0, 2)).agreement.nextAction, "Check whether the agreement for “Late set” and “Main stage” is signed, then record it.");
+  assert.equal(dealPart(deals).agreement.detail, "“Late set”, “Main stage” and 2 more are accepted but have no signed agreement.");
 });

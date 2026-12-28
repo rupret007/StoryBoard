@@ -53,6 +53,7 @@ export type ShowReadinessInput = {
   setlist?: { id: string; items: { id: string; itemType?: string; label?: string | null; song?: { id?: string; title?: string; durationSeconds?: number | null } | null }[] } | null;
   deals: {
     id: string;
+    title?: string;
     status: string;
     offerAmountMinor?: number | null;
     depositMinor?: number | null;
@@ -65,6 +66,12 @@ export type ShowReadinessInput = {
 };
 
 function unique(items: string[]) { return [...new Set(items)]; }
+
+/** Names two deals at most, so a long list still fits the one line a step gets on a phone. */
+function dealNames(deals: ShowReadinessInput["deals"]) {
+  const names = deals.map((deal) => `“${deal.title?.trim() || "Untitled deal"}”`);
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ");
+}
 
 function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"): "low" | "med" | "high" {
   if (base === "high" || (daysUntil !== null && daysUntil <= 7)) return "high";
@@ -109,23 +116,37 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   if (!event.loadInAt && !event.soundcheckAt) addGap({ code: "arrival_schedule_missing", category: "schedule", title: "No arrival times yet", detail: "The venue’s load-in and soundcheck times haven’t been added.", nextAction: "Ask the venue when to load in and soundcheck, then add the times.", evidenceIds: [event.id] });
   categories.push({ category: "schedule", score: scheduleScore, maxScore: 20, detail: `${scheduleScore}/20 timing and location points are recorded.` });
 
-  const buyerEvidence = event.deals.find((deal) => deal.buyerName || deal.buyerEmail);
+  // The database returns a show's deals in no fixed order. Sort them so the steps never depend on it.
+  const deals = [...event.deals].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  const buyerEvidence = deals.find((deal) => deal.buyerName || deal.buyerEmail);
   const contactScore = event.contactId ? 10 : buyerEvidence ? 5 : 0;
   if (!event.contactId) addGap({ code: "day_of_contact_missing", category: "contacts", title: "No show-day contact yet", detail: buyerEvidence ? "The deal names a buyer, but this show doesn’t say who to call." : "This show doesn’t say who to call if something comes up.", nextAction: "Add the person to call on show day.", evidenceIds: unique([event.id, ...(buyerEvidence ? [buyerEvidence.id] : [])]) });
   categories.push({ category: "contacts", score: contactScore, maxScore: 10, detail: event.contactId ? "An event contact is attached." : buyerEvidence ? "Buyer details are partial contact coverage." : "No contact is attached." });
 
-  const acceptedDeal = event.deals.find((deal) => ["accepted", "completed"].includes(deal.status));
-  const allInvoices = [...event.invoices, ...event.deals.flatMap((deal) => deal.invoices ?? [])].filter((invoice, index, rows) => rows.findIndex((candidate) => candidate.id === invoice.id) === index);
+  const acceptedDeals = deals.filter((deal) => ["accepted", "completed"].includes(deal.status));
+  const severalDeals = acceptedDeals.length > 1;
+  const allInvoices = [...event.invoices, ...deals.flatMap((deal) => deal.invoices ?? [])].filter((invoice, index, rows) => rows.findIndex((candidate) => candidate.id === invoice.id) === index);
   const expectedDeposit = Math.max(event.depositMinor ?? 0, ...event.deals.map((deal) => deal.depositMinor ?? 0), 0);
   const paid = allInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
   let dealScore = 0;
-  if (acceptedDeal) dealScore += 8;
-  else addGap({ code: "deal_not_accepted", category: "deal", title: "No agreed deal yet", detail: "This show has no deal marked accepted.", nextAction: "Save the fee and terms you agreed, then mark the deal accepted.", evidenceIds: unique([event.id, ...event.deals.map((deal) => deal.id)]) });
-  if ((acceptedDeal?.offerAmountMinor ?? event.guaranteeMinor) != null) dealScore += 4;
-  else addGap({ code: "fee_missing", category: "deal", title: "Fee not settled yet", detail: acceptedDeal ? "An accepted deal for this show has no fee on it." : "This show has no guarantee and no accepted deal with a fee.", nextAction: "Add what the show pays, or note that it is unpaid.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id] : [])]) });
-  const signedAgreement = acceptedDeal?.agreements?.find((agreement) => agreement.status === "signed");
-  if (signedAgreement) dealScore += 4;
-  else addGap({ code: "agreement_unsigned", category: "deal", title: "Agreement not settled yet", detail: acceptedDeal ? "An accepted deal for this show has no signed agreement." : "This show has no accepted deal with a signed agreement.", nextAction: "Check whether the agreement is signed, then record it.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id, ...(acceptedDeal.agreements ?? []).map((agreement) => agreement.id)] : [])]) });
+  if (acceptedDeals.length) dealScore += 8;
+  else addGap({ code: "deal_not_accepted", category: "deal", title: "No agreed deal yet", detail: "This show has no deal marked accepted.", nextAction: "Save the fee and terms you agreed, then mark the deal accepted.", evidenceIds: unique([event.id, ...deals.map((deal) => deal.id)]) });
+  // The show's guarantee stands in for a fee only while no accepted deal has its own. After that it can't speak for the others.
+  const withoutFee = acceptedDeals.filter((deal) => deal.offerAmountMinor == null);
+  const guaranteeCovers = event.guaranteeMinor != null && withoutFee.length === acceptedDeals.length;
+  if (guaranteeCovers || (acceptedDeals.length && !withoutFee.length)) dealScore += 4;
+  else addGap({ code: "fee_missing", category: "deal", title: "Fee not settled yet",
+    detail: severalDeals ? `${dealNames(withoutFee)} ${withoutFee.length === 1 ? "is accepted but has no fee on it" : "are accepted but have no fee on them"}.` : acceptedDeals.length ? "An accepted deal for this show has no fee on it." : "This show has no guarantee and no accepted deal with a fee.",
+    nextAction: severalDeals ? `Add the fee for ${dealNames(withoutFee)}, or note that it is unpaid.` : "Add what the show pays, or note that it is unpaid.",
+    evidenceIds: unique([event.id, ...withoutFee.map((deal) => deal.id)])
+  });
+  const unsigned = acceptedDeals.filter((deal) => !deal.agreements?.some((agreement) => agreement.status === "signed"));
+  if (acceptedDeals.length && !unsigned.length) dealScore += 4;
+  else addGap({ code: "agreement_unsigned", category: "deal", title: "Agreement not settled yet",
+    detail: severalDeals ? `${dealNames(unsigned)} ${unsigned.length === 1 ? "is accepted but has" : "are accepted but have"} no signed agreement.` : acceptedDeals.length ? "An accepted deal for this show has no signed agreement." : "This show has no accepted deal with a signed agreement.",
+    nextAction: severalDeals ? `Check whether the agreement for ${dealNames(unsigned)} is signed, then record it.` : "Check whether the agreement is signed, then record it.",
+    evidenceIds: unique([event.id, ...unsigned.flatMap((deal) => [deal.id, ...(deal.agreements ?? []).map((agreement) => agreement.id)])])
+  });
   if (expectedDeposit <= 0 || paid >= expectedDeposit) dealScore += 4;
   else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit not fully paid", detail: `${event.currency ?? "USD"} ${((expectedDeposit - paid) / 100).toFixed(2)} of the deposit isn’t marked paid.`, nextAction: "Check whether the deposit came in. Record it, or draft a reminder.", evidenceIds: unique([event.id, ...allInvoices.map((invoice) => invoice.id)]) });
   categories.push({ category: "deal", score: dealScore, maxScore: 20, detail: `${dealScore}/20 deal, agreement, and deposit points are satisfied.` });
