@@ -329,3 +329,16 @@ test("the browser Home fixture records aggregate reads without production instru
   assert.doesNotMatch(controller, /test-results|bandmate-home|\.reads|\.unavailable|appendFile/);
   assert.match(controller, /return this\.dashboard\.read\(artistId, operator\.id, role\);/);
 });
+
+test("Admin Home shows the next confirmed gig 21 days out with its date and venue", async () => {
+  const startsAt = new Date(now.getTime() + 21 * 86_400_000);
+  const show = gig({ title: "Summer Matinee", startsAt, locationName: null, setlist: null, setlistId: null });
+  const home = await service(database([show])).read(artistId, "operator", "owner", now);
+
+  assert.equal(home.bandWeek?.nextShow?.title, show.title);
+  assert.deepEqual(home.bandWeek.nextShow.startsAt, startsAt);
+  assert.equal(home.bandWeek.nextShow.timezone, show.timezone);
+  assert.equal(home.bandWeek.nextShow.locationName, show.venue.name);
+  assert.equal(home.readiness?.title, show.title);
+  assert.equal(home.readiness.showDayHref, "/show-day?eventId=show-1");
+});
