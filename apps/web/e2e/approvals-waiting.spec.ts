@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import type { OutboundEmailBatchPayload, VenueContactAddPayload } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -6,31 +6,44 @@ import { createRequire } from "node:module";
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
-test.use({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "UTC" });
 
-/**
- * An owner who comes back after a few days sees on Home's first phone screen
- * that requests are waiting, opens them, and decides one each way without help.
- */
-test("Home shows waiting approvals at 390x844 and the owner approves one and turns one down", async ({ page }) => {
-  await page.goto(`${api}/auth/dev/login`);
-  const me = await (await page.request.get(`${api}/auth/me`)).json();
-  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+async function createBand(request: APIRequestContext, name: string) {
+  await request.get(`${api}/auth/dev/login`);
+  const me = await (await request.get(`${api}/auth/me`)).json();
+  const workspace = await request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Waiting Band ${Date.now()}` }
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name }
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
-  const selected = await page.request.post(`${api}/auth/session/artist`, {
-    headers: { origin: web }, data: { artistId }
-  });
-  expect(selected.ok(), await selected.text()).toBe(true);
-
   const requireFixture = createRequire(__filename);
   const { requireTestDatabaseUrl } = requireFixture("../../../scripts/test-database.mjs");
   const { Client } = requireFixture("pg");
   const db = new Client({ connectionString: requireTestDatabaseUrl() });
   await db.connect();
+  return { artistId, operatorId: me.operator.id, db };
+}
+
+/**
+ * An owner who comes back after a few days sees on Home's first phone screen
+ * that requests are waiting, opens them, and decides one each way without help.
+ */
+test("Home shows waiting approvals at 390x844 and the owner approves one and turns one down", async ({ page, request }) => {
+  const capture = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.screenshot({ path: `e2e-artifacts/mobile-390/approvals-waiting/${name}.png`, animations: "disabled" });
+  };
+  const tap = async (control: Locator) => {
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    await control.tap();
+  };
+
+  const { artistId, db } = await createBand(request, "Juniper Creek");
   const venue = randomUUID();
   const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
   const hold = randomUUID(), folder = randomUUID();
@@ -56,23 +69,32 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
     }
   } finally { await db.end(); }
 
-  await page.goto("/dashboard");
+  await page.goto("/login");
+  const signIn = page.getByRole("link", { name: "Dev login (local only)" });
+  await expect(signIn).toBeVisible();
+  await capture("01-sign-in");
+  await tap(signIn);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator('[data-home-ready="true"]')).toBeVisible();
+  await page.getByRole("banner").getByRole("combobox", { name: "Band" }).selectOption(artistId);
   const waiting = page.getByTestId("approvals-waiting");
   await expect(waiting.getByRole("heading", { name: "4 requests are waiting for you" })).toBeVisible();
   // On the first screen, not below the fold.
   await expect(waiting).toBeInViewport({ ratio: 1 });
   await expect(waiting.getByText("These requests haven’t been sent.")).toBeVisible();
   const review = waiting.getByRole("link", { name: "Review approvals" });
-  const box = await review.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  expect(box!.width).toBeGreaterThanOrEqual(44);
-
-  await review.click();
+  await capture("02-home");
+  await tap(review);
   await expect(page).toHaveURL(/\/approvals#pending-decisions$/);
   await expect(page.getByRole("heading", { name: "Needs a decision" })).toBeVisible();
 
   const pitch = page.getByRole("article", { name: "Follow-up pitch to The Pet Shop" });
   await expect(pitch.getByRole("region", { name: "Email checks" })).toBeVisible();
+
+  const pending = page.getByRole("region", { name: "Needs a decision" });
+  await expect(pending.getByRole("article")).toHaveCount(4);
+  await expect(pending.getByRole("heading", { name: "Needs a decision" })).toBeInViewport({ ratio: 1 });
+  await capture("03-review");
 
   // A sticky receipt can be present in the viewport but hidden by the phone header.
   const expectReceipt = async (message: string) => {
@@ -84,15 +106,27 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   };
 
   const holdCard = page.locator(`#approval-${hold}`);
-  await holdCard.getByRole("button", { name: "Approve", exact: true }).click();
+  await holdCard.scrollIntoViewIfNeeded();
+  await capture("04-hold");
+  await tap(holdCard.getByRole("button", { name: "Approve", exact: true }));
+  await expect(pending.getByRole("article")).toHaveCount(3);
   await expectReceipt("Approval saved.");
-  const folderCard = page.locator(`#approval-${folder}`);
-  await folderCard.getByRole("button", { name: "Reject", exact: true }).click();
-  await expect(page.getByText("Approval saved.")).toBeHidden();
-  await folderCard.getByRole("button", { name: "Confirm reject" }).click();
-  await expectReceipt("Set aside.");
+  await page.locator(`#ready-to-execute #approval-${hold}`).scrollIntoViewIfNeeded();
+  await capture("05-approved");
 
-  await page.goto("/dashboard");
+  const folderCard = page.locator(`#approval-${folder}`);
+  await tap(folderCard.getByRole("button", { name: "Reject", exact: true }));
+  await expect(page.getByText("Approval saved.")).toBeHidden();
+  await folderCard.scrollIntoViewIfNeeded();
+  await capture("06-confirm-reject");
+  await tap(folderCard.getByRole("button", { name: "Confirm reject" }));
+  await expect(pending.getByRole("article")).toHaveCount(2);
+  await expect(folderCard).toHaveCount(0);
+  await expectReceipt("Set aside.");
+  await capture("07-rejected");
+
+  await tap(page.getByTestId("band-tab-bar").getByRole("link", { name: "Home", exact: true }));
   await expect(waiting.getByRole("heading", { name: "2 requests are waiting for you" })).toBeVisible();
+  await capture("08-home");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
