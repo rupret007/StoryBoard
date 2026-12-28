@@ -382,23 +382,21 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
         {nextShow && nextShowHref ? (
           <div className="mt-4" data-testid="today-next-show">
             {nextShow.artistId === activeArtistId ? (
-              <Link href={nextShowHref} className="flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3">
+              <Link href={nextShowHref} className="flex min-h-11 items-center rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3">
                 <span className="min-w-0">
                   <span className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">{nextShowKicker}</span>
                   <span className="mt-0.5 block font-semibold wrap-anywhere">{nextShow.title}</span>
                   <span className="mt-0.5 block text-xs text-[var(--text-secondary)] wrap-anywhere">{[nextShowWhenLabel, nextShow.locationName].filter(Boolean).join(" · ")}</span>
                 </span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               </Link>
             ) : (
-              <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3 text-left" disabled={busyKey !== null}
+              <button type="button" className="flex min-h-11 w-full items-center rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3 text-left" disabled={busyKey !== null}
                 onClick={() => void openBandLink(nextShow.artistId, nextShowHref)}>
                 <span className="min-w-0">
                   <span className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">{nextShowKicker}</span>
                   <span className="mt-0.5 block font-semibold wrap-anywhere">{nextShow.artistName ? `${nextShow.artistName} · ` : ""}{nextShow.title}</span>
                   <span className="mt-0.5 block text-xs text-[var(--text-secondary)] wrap-anywhere">{[nextShowWhenLabel, nextShow.locationName].filter(Boolean).join(" · ")}</span>
                 </span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               </button>
             )}
           </div>
