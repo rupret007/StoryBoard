@@ -1,28 +1,25 @@
 # Approving captions without a connected account
 
-At 390 × 844, an Admin of a new band in Chromium tried [Approve & post on Social](social-390x844.png) and [Carry out in Approvals](approvals-390x844.png). Both screenshots show the screen after the tap. The local Next.js and NestJS servers used PostgreSQL, a development sign-in and mock providers.
+Playwright captured [Approve & post on Social](social-390x844.png) and [Carry out in Approvals](approvals-390x844.png) immediately after each tap at 390 × 844 in Chromium. The run used production sources at `36c83475`, local Next.js and NestJS development servers, PostgreSQL, Redis, a new band with an Admin, and mock providers.
 
-The first CSV download contained all three captions, including the edit to Facebook. After a second approval through Approvals, the CSV had six rows matching the saved captions. Both posts were approved with zero send logs. With demo accounts connected, a new post recorded one simulated send per platform. Connecting later does not publish an export-only approval. Draft a new post to publish it.
+The first CSV contained three captions, including the Facebook edit. After Carry out, the next CSV contained all six captions. Both posts stayed approved with zero send logs. Connecting demo accounts later left those approvals unchanged. A new drop recorded one simulated send per platform.
 
-## Fail-first check
+## Regression checks
 
-Run the branch test against each revision. The receipt test imports the standalone source module, so it runs in a clean checkout without installed packages or build output.
-
-```bash
-node --test apps/web/test/social-composer-speed.test.mjs
-```
-
-The no-account assertion on main received “Approval recorded. Check each platform result before sharing or trying again.” All four cases passed on the repair.
-
-For both approval routes, install dependencies and generate Prisma first. Build each revision separately and use the same branch tests.
+With dependencies installed and Prisma generated, keep the tests from `36c83475` and build the production sources of each revision separately.
 
 ```bash
 pnpm --filter @storyboard/shared build
 pnpm --filter @storyboard/api exec nest build -b swc
-node --test --test-reporter=spec apps/api/test/{social-execution-safety,social-approve-behavior}.test.mjs apps/web/test/{approvals-one-tap,social-composer-speed}.test.mjs
+node --test --test-reporter=spec apps/api/test/{social-execution-safety,social-approve-behavior,social-recorded-show}.test.mjs apps/web/test/{approvals-one-tap,social-composer-speed,social-month-export}.test.mjs
 ```
 
-| Production sources | Passed | Failed | Observation |
-| --- | ---: | ---: | --- |
-| Original `69c80a9d` and main `1267ed01`, each | 100 | 5 | Both approvals failed, both notices were generic and an invalid media link raised an unhandled validation error. |
-| Repair `a4db0af8` | 105 | 0 | Both paths retained the captions for export. A mixed batch was refused before sending. Invalid links returned a helpful 400. |
+| Production sources | Checks | Passed | Failed |
+| --- | --- | ---: | ---: |
+| Original `69c80a9d` | Both API cases matching `with no account keeps` | 0 | 2 |
+| Main `ceedd604` | Six files above | 109 | 7 |
+| Repair `36c83475` | Same six files | 116 | 0 |
+
+On the original revision both routes threw “The approved account is unavailable or changed. Nothing was sent.” On main, both approvals failed, three notice assertions failed and two input errors lacked a 400 response. The earlier four-file check, excluding `social-recorded-show` and `social-month-export`, also passed all 109 cases when rerun on `890bf91a`.
+
+The Playwright case in `apps/web/e2e/social-approval.spec.ts` checks the downloaded rows and tests both edges of each notice for overlap. With three other approvals waiting, the Carry out notice started 8 px from the top, behind the 64 px phone header. At `36c83475` it starts below the header. The no-account case and the connected-account lost-response replay both passed. API and web `tsc --noEmit` passed.
