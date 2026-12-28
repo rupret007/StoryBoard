@@ -259,7 +259,12 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
+      {/* Leave room for the sticky phone header and its safe-area padding. */}
+      <div
+        className="sticky top-[calc(4rem+max(0.5rem,env(safe-area-inset-top)))] z-10 space-y-2 rounded-lg bg-[var(--surface-1)] lg:top-2"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {actionError ? (
           <p
             role="alert"

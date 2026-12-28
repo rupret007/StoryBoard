@@ -74,13 +74,22 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   const pitch = page.getByRole("article", { name: "Follow-up pitch to The Pet Shop" });
   await expect(pitch.getByRole("region", { name: "Email checks" })).toBeVisible();
 
+  // A sticky receipt can be present in the viewport but hidden by the phone header.
+  const expectReceipt = async (message: string) => {
+    const receipt = page.getByText(message);
+    await expect(receipt).toBeVisible();
+    await expect(receipt).toBeInViewport({ ratio: 1 });
+    const header = await page.getByRole("banner").boundingBox();
+    expect((await receipt.boundingBox())!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+  };
+
   const holdCard = page.locator(`#approval-${hold}`);
   await holdCard.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByText("Approval saved.")).toBeVisible();
+  await expectReceipt("Approval saved.");
   const folderCard = page.locator(`#approval-${folder}`);
   await folderCard.getByRole("button", { name: "Reject", exact: true }).click();
   await folderCard.getByRole("button", { name: "Confirm reject" }).click();
-  await expect(page.getByText("Set aside.")).toBeVisible();
+  await expectReceipt("Set aside.");
 
   await page.goto("/dashboard");
   await expect(waiting.getByRole("heading", { name: "2 requests are waiting for you" })).toBeVisible();
