@@ -3,7 +3,13 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-test("Duder leads with the venue and next step before any disclaimer, once", async () => {
+test("Duder leads with the venue and next step before any disclaimer, once", () =>
+  checkPitchAnswer({ artistName: "River Crossing" }));
+
+test("Home leads with the venue and next step before any disclaimer, once", () =>
+  checkPitchAnswer({ variant: "home" }));
+
+async function checkPitchAnswer(props) {
   const venue = {
     venueName: "The Lantern Room", recordId: "room", href: "/prospects#prospect-room",
     bucket: "ready_for_review", evidenceKind: "gmail_draft", evidenceDate: "2026-12-24",
@@ -31,7 +37,7 @@ test("Duder leads with the venue and next step before any disclaimer, once", asy
     }
   });
   panel = mountComponent(AskStoryBoardPanel);
-  const render = () => panel.render({ artistId: "band", artistName: result.bandName });
+  const render = () => panel.render({ artistId: "band", ...props });
   elements(render()).find(node => node.type === "input").props.onChange({ target: { value: "Who should we pitch in Tulsa?" } });
   elements(render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
@@ -40,8 +46,8 @@ test("Duder leads with the venue and next step before any disclaimer, once", asy
   const answer = text.indexOf(venue.venueName);
   assert.ok(answer >= 0);
   const next = text.search(/decide whether to send/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /did not call|nothing (?:was|has been)|does not send|no AI key|recorded facts only|no model|I (?:didn’t|haven’t) (?:send|sent)/i);
   assert.ok(next > answer);
-  assert.doesNotMatch(text.slice(0, next), /did not call|nothing (?:was|has been)|does not send|no AI key|recorded facts only|no model|I (?:didn’t|haven’t) (?:send|sent)/i);
   assert.doesNotMatch(text, /gmail_draft|Evidence:|Ready for human review/);
   assert.equal(html.split('href="' + venue.href + '"').length - 1, 1);
-});
+}
