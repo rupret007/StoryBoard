@@ -336,10 +336,13 @@ const holdConflict = "Conflicts on that date: Main Hall hold.";
 test("a date conflict after leaving Shows tells the user on Deals that the show was not saved", async ({ page }) => {
   const warning = await rejectAfterLeavingShows(page, holdConflict);
   await expect(warning).toContainText("River Night");
+  await expect(warning).toContainText("date conflict");
   await expect(warning).toContainText("May 9, 2042");
   await expect(warning).toContainText(/enter .*again/i);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-conflict-on-deals.png" });
+  const path = "e2e-artifacts/mobile-390/show-conflict-on-deals.png";
+  await page.screenshot({ path });
+  await test.info().attach("Show conflict on Deals (390×844)", { path, contentType: "image/png" });
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(warning).toHaveCount(0);
   await page.getByRole("tab", { name: "Shows" }).click();
@@ -359,10 +362,13 @@ test("a stale edit after leaving Shows tells the user on Deals that the show was
 test("a conflict after leaving Shows disappears when switching bands", async ({ page }) => {
   const warning = await rejectAfterLeavingShows(page, holdConflict);
   const band = page.getByRole("combobox", { name: "Band", exact: true });
+  const documentBeforeSwitch = await page.evaluateHandle(() => document);
   const current = await band.inputValue();
   const other = await band.locator("option").evaluateAll((options, id) =>
     options.map((option) => option.getAttribute("value")).find((value) => value && value !== id), current);
-  await band.selectOption(other!);
-  await expect(band).toHaveValue(other!);
+  if (!other) throw new Error("Expected a second band");
+  await band.selectOption(other);
+  await expect(band).toHaveValue(other);
+  expect(await documentBeforeSwitch.evaluate((before) => before === document)).toBe(true);
   await expect(warning).toHaveCount(0);
 });

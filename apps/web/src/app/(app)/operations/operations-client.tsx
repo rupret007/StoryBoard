@@ -80,8 +80,7 @@ function SavedShowRefresh({ retry }: { retry: () => void }) {
 
 export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
-  const showsVisit = useRef(0);
-  const [missedShowConflict, setMissedShowConflict] = useState(false);
+  const [showNotice, setShowNotice] = useState({ visit: 0, message: "" });
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
   const [refreshingOther, startWorkspaceRefresh] = useTransition();
   const [refreshingShow, startShowRefresh] = useTransition();
@@ -93,7 +92,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
   const canManage = showAccess === "manage";
   const ownMember = members.find((member) => currentOperatorId && member.linkedOperatorId === currentOperatorId);
   function openWorkspace(nextTab: Tab, eventId?: string, nextFocus?: OpsWorkspaceFocus) {
-    if (tab === "events" && nextTab !== "events") showsVisit.current++;
+    if (tab === "events" && nextTab !== "events") setShowNotice((current) => ({ ...current, visit: current.visit + 1 }));
     setTab(nextTab);
     if (nextTab === "music") setMusicVisited(true);
     setFocusEvent(eventId ?? null);
@@ -118,8 +117,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       throw new Error(message);
     }
     const showSave = path === "/events" || /^\/events\/[^/]+(?:\/after-show)?$/.test(path);
-    const visitAtSave = showsVisit.current;
-    if (showSave) setMissedShowConflict(false);
+    if (showSave && showNotice.message) setShowNotice({ ...showNotice, message: "" });
     setBusy(true); setError("");
     try {
       const result = await apiFetch(path, { method, json, artistId: artistId!, ...(signal ? { signal } : {}) });
@@ -129,18 +127,27 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       return result;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Request failed";
-      if (isStaleShowError(err)) reloadWorkspace();
-      else if (showSave && method === "PATCH" && isHoldConflict(err)) {
-        // Leaving Shows unmounts the draft, even if the user has already come back.
-        if (showsVisit.current !== visitAtSave) setMissedShowConflict(true);
-      } else setError(message);
+      const stale = isStaleShowError(err);
+      if (stale) reloadWorkspace();
+      if (showSave && method === "PATCH" && (stale || isHoldConflict(err))) {
+        // A new visit has a fresh editor, so it cannot explain the discarded draft.
+        setShowNotice((current) => {
+          if (current.visit === showNotice.visit) return current;
+          const event = initialEvents.find((row) => path === `/events/${row.id}`);
+          const fields = json as Pick<BandEvent, "startsAt" | "timezone">;
+          const when = fields.startsAt ? ` on ${formatRecordedShowTime(fields.startsAt, fields.timezone)}` : "";
+          const title = event?.title ?? "This show";
+          const reason = stale ? `A bandmate changed ${title}.` : `${title} has a date conflict${when}.`;
+          return { ...current, message: `${reason} Enter your changes again in Shows.` };
+        });
+      } else if (!stale) setError(message);
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
   return <div className="space-y-6">
-    {missedShowConflict && <div className={showNoticeClass}>
-      <p role="alert">Show not saved. That date has a conflict. Check the date in Shows and try again.</p>
-      <button type="button" className="sb-btn-secondary shrink-0" onClick={() => setMissedShowConflict(false)}>Dismiss</button>
+    {showNotice.message && <div className={showNoticeClass}>
+      <p role="alert" className="min-w-0 [overflow-wrap:anywhere]"><strong>Show not saved.</strong> {showNotice.message}</p>
+      <button type="button" className="sb-btn-secondary shrink-0" onClick={() => setShowNotice({ ...showNotice, message: "" })}>Dismiss</button>
     </div>}
     {tab === "events" && refreshingShow && <SavedShowRefresh retry={() => {
       // Reopening Shows interrupts the pending refresh so the retry can start without losing drafts.
