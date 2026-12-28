@@ -10,6 +10,7 @@ import {
 import { ArtistMembershipRole, BookingStage } from "../generated/prisma/enums";
 import { ManagerTodayService } from "../manager-today/manager-today.service";
 import { NetworkingService } from "../networking/networking.service";
+import { pendingDecisionWhere } from "../operational-intelligence/approval-attention";
 import { OperationalIntelligenceService, type ApprovalAttention } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SetupService } from "../setup/setup.service";
@@ -76,6 +77,15 @@ export class DashboardHomeService {
     }
     const attention = this.intelligence.getApprovalAttention(artistId, role);
     const metrics = dashboardMetrics(db, artistId, now, attention);
+    // A missing preview must not hide the decision count or disable the link.
+    const oldestPending = section(async () => {
+      if (!(await attention).pendingDecision) return null;
+      return db.approvalRequest.findFirst({
+        where: pendingDecisionWhere(artistId, role),
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { title: true }
+      });
+    });
     const confirmed = section(() => readBandmateShow(db, artistId, now));
     const week = section(async () => {
       const [schedule, snapshot] = await Promise.all([readBandWeek(db, artistId, operatorId, now), confirmed]);
@@ -143,7 +153,11 @@ export class DashboardHomeService {
         confirmed,
         role === ArtistMembershipRole.owner ? section(() => readCommentAlerts(db, artistId, operatorId)) : null
       ]);
-    return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts };
+    return {
+      artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads,
+      whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts,
+      oldestPendingTitle: (await oldestPending)?.title ?? null
+    };
   }
 }
 

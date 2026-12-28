@@ -16,12 +16,23 @@ export type ApprovalAttention = {
   attentionTotal: number;
 };
 
+function approvalScope(artistId: string, role?: "owner" | "member") {
+  // Match workQueue's owner-only social requests on Home and its header.
+  // Background scans without a signed-in operator still count the whole band.
+  return role === "member" ? { artistId, NOT: { actionType: "social_post_batch" as const } } : { artistId };
+}
+
+export function pendingDecisionWhere(artistId: string, role?: "owner" | "member") {
+  return {
+    ...approvalScope(artistId, role),
+    status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
+  };
+}
+
 export async function readApprovalAttention(
   db: PrismaService["client"], artistId: string, role?: "owner" | "member"
 ): Promise<ApprovalAttention> {
-  // Match workQueue's owner-only social requests on Home and its header.
-  // Background scans without a signed-in operator still count the whole band.
-  const scope = role === "member" ? { artistId, NOT: { actionType: "social_post_batch" as const } } : { artistId };
+  const scope = approvalScope(artistId, role);
   const executableActions = [...APPROVAL_EXECUTABLE_ACTION_TYPES];
   const leaseCutoff = new Date(Date.now() - APPROVAL_EXECUTION_LEASE_MS);
   const [
@@ -32,12 +43,7 @@ export async function readApprovalAttention(
     reconciled,
     approvedNotExecutable
   ] = await Promise.all([
-      db.approvalRequest.count({
-        where: {
-          ...scope,
-          status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
-        }
-      }),
+      db.approvalRequest.count({ where: pendingDecisionWhere(artistId, role) }),
       db.approvalRequest.count({
         where: {
           ...scope,
