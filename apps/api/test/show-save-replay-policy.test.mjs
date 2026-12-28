@@ -14,9 +14,20 @@ test("a show save replays at most three attempts, and only after a proven abort"
   assert.equal(policy.SHOW_SAVE_ATTEMPTS, 3);
   assert.equal(policy.isAbortedSerialization(aborted), true);
   assert.equal(policy.isAbortedSerialization({ code: "P2034" }), true);
+  assert.equal(policy.isAbortedSerialization({ name: "DriverAdapterError", cause: { originalCode: "40P01", kind: "postgres" } }), true);
   for (const error of [new Error("connection closed"), { code: "P2002" }, { name: "DriverAdapterError", cause: { originalCode: "08006", kind: "TransactionWriteConflict" } }]) {
     assert.equal(policy.isAbortedSerialization(error), false);
   }
+});
+
+test("a raw query failure needs a PostgreSQL deadlock code to replay", () => {
+  const raw = (originalCode) => ({
+    code: "P2010", meta: { driverAdapterError: { name: "DriverAdapterError", cause: { kind: "postgres", originalCode } } }
+  });
+  assert.equal(policy.isAbortedSerialization(raw("40P01")), true);
+  assert.equal(policy.isAbortedSerialization(raw("08006")), false);
+  assert.equal(policy.isAbortedSerialization({ code: "P2010", message: "40P01" }), false);
+  assert.equal(policy.isAbortedSerialization({ ...raw("40P01"), code: "P2002" }), false);
 });
 
 test("a replay waits, and waits longer each time, so two saves stop colliding", async () => {

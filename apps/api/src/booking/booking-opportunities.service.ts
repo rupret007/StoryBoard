@@ -8,6 +8,7 @@ import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
+import { isAbortedSerialization, isUniqueConstraintViolation, replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { linkPitch } from "./pitch-booking";
@@ -22,6 +23,12 @@ import type {
 
 /** Same window `defaultEventDurationMs` uses so Calendar logistics has an end. */
 const DEFAULT_SHOW_DURATION_MS = 2 * 60 * 60 * 1000;
+
+/** Two taps can also race to create the same linked show. The replay finds the one that won. */
+function isBookingReplay(error: unknown) {
+  return isAbortedSerialization(error) || isUniqueConstraintViolation(error);
+}
+export const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
 
 async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
   const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -137,13 +144,13 @@ export class BookingOpportunitiesService {
     if (!Number.isFinite(expectedVersion.getTime())) {
       throw new BadRequestException("A valid opportunity version is required");
     }
-    let confirmedEventId: string | undefined;
-    const updated = await this.stageTransaction(async (tx) => {
+    const confirming = input.stage === BookingStage.confirmed;
+    const { updated, changed, eventId } = await this.stageTransaction(confirming, async (tx) => {
       const existing = await this.loadForStage(tx, artistId, id);
       if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
       }
-      if (existing.stage === input.stage) return existing;
+      if (existing.stage === input.stage) return { updated: existing, changed: false };
       if (!nextBookingStages(existing.stage).includes(input.stage)) throw new BadRequestException("Invalid booking stage transition");
       const linked = input.stage === "confirmed" ? await this.linkedEvent(tx, artistId, id) : undefined;
       const eventDay = linked && linked.status !== "cancelled" ? eventLocalDate(linked) : null;
@@ -152,14 +159,13 @@ export class BookingOpportunitiesService {
         ? await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: id }, input.acknowledgeConflicts) : [];
       const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
       const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts, day) ?? linked;
-      // An unchanged stage returned above, so reaching here is a real move.
-      onConfirmed?.(input.stage === BookingStage.confirmed);
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
-      if (input.stage === BookingStage.confirmed) confirmedEventId = event?.id;
-      return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
+      const updated = await tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
+      return { updated, changed: true, eventId: event?.id };
     });
-    if (input.stage === BookingStage.confirmed) {
-      await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, confirmedEventId, actorOperatorId, actorLabel);
+    if (changed) onConfirmed?.(confirming);
+    if (confirming) {
+      await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel);
     }
     return updated;
   }
@@ -169,7 +175,7 @@ export class BookingOpportunitiesService {
     input: { date: string; timezone: string; acknowledgeConflicts?: boolean | undefined },
     actor: { actorLabel: string; actorOperatorId: string }
   ) {
-    const eventId = await this.stageTransaction(async (tx) => {
+    const result = await saveShowOnce(this.prisma.client, artistId, async (tx) => {
       const { opportunityId, venue, status } = await linkPitch(tx, artistId, campaignId, recipientId);
       const linked = await this.linkedEvent(tx, artistId, opportunityId);
       if (linked && (linked.type !== "gig" || (linked.venueId && linked.venueId !== venue.id))) {
@@ -178,30 +184,33 @@ export class BookingOpportunitiesService {
       if (status === "booked" || linked?.status === "confirmed") {
         if (status === "booked" && linked?.status === "confirmed" && linked.venueId === venue.id &&
             linked.startsAt?.getTime() === Date.parse(input.date) && linked.timezone === input.timezone) {
-          return linked.id;
+          return { eventId: linked.id, confirmedOpportunityId: null };
         }
         throw new ConflictException("This booking has changed. Check its details in Shows.");
       }
       if (Date.parse(input.date) <= Date.now()) throw new BadRequestException("Choose an upcoming show date and time.");
-      const { event } = await this.bookedWithin(tx, artistId, opportunityId, input, actor, undefined,
+      let newlyConfirmed = false;
+      const { event } = await this.bookedWithin(tx, artistId, opportunityId, input, actor,
+        (value) => { newlyConfirmed = value; },
         { recipientId, timezone: input.timezone, venue });
       await this.audit.log({
         artistId, ...actor, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
         action: "booking_campaign_recipient.booked",
         metadata: { from: status, to: "booked", campaignId, opportunityId, eventId: event.id }
       }, tx);
-      return event.id;
-    }, 1);
-    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actor.actorOperatorId, actor.actorLabel);
-    return { eventId };
+      return { eventId: event.id, confirmedOpportunityId: newlyConfirmed ? opportunityId : null };
+    }, BOOKING_REPLAY);
+    await this.preparePromotion(artistId, result.eventId, actor.actorOperatorId, actor.actorLabel);
+    return result;
   }
 
   async booked(
     artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string,
     onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
-    const booked = await this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }, onConfirmed), 1);
-    await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, booked.event?.id, actorOperatorId, actorLabel);
+    const booked = await saveShowOnce(this.prisma.client, artistId,
+      (tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }, onConfirmed), BOOKING_REPLAY);
+    await this.preparePromotion(artistId, booked.event?.id, actorOperatorId, actorLabel);
     return booked;
   }
 
@@ -285,12 +294,19 @@ export class BookingOpportunitiesService {
     return { opportunity, event, tasks: opportunity.tasks };
   }
 
-  private async stageTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>, retries = 0): Promise<T> {
+  private async preparePromotion(artistId: string, eventId: string | undefined, actorOperatorId: string, actorLabel: string) {
+    await replayAfterShowSave(() => prepareShowPromotionIfReady(
+      this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, { rethrowSerializationAbort: true }
+    ));
+  }
+
+  private async stageTransaction<T>(confirming: boolean, run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
+      // A newly linked gig needs fresh review here. Only replay serialization aborts.
+      if (confirming) return await saveShowOnce(this.prisma.client, null, run, { queueFrom: 2 });
       return await this.prisma.client.$transaction(run, { isolationLevel: "Serializable" });
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && (error.code === "P2034" || error.code === "P2002")) {
-        if (retries) return this.stageTransaction(run, retries - 1);
+      if (isAbortedSerialization(error) || isUniqueConstraintViolation(error)) {
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
       }
       throw error;

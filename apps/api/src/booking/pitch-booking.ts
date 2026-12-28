@@ -33,7 +33,20 @@ export async function linkPitch(tx: Prisma.TransactionClient, artistId: string, 
     if (kind !== "venue" || !name.trim() || !city.trim()) {
       throw new BadRequestException("Add the venue name and city to this pitch before confirming the show.");
     }
-    venue = await tx.venue.create({ data: { artistId, name, city, region, country, capacity, notes } });
+    // A second match makes the room ambiguous. Never guess from creation order.
+    const matches = region?.trim() && country?.trim() ? await tx.$queryRaw<{ id: string; name: string }[]>`
+      SELECT id, name FROM "Venue"
+      WHERE "artistId" = ${artistId}
+        AND lower(trim(name)) = lower(${name.trim()})
+        AND lower(trim(city)) = lower(${city.trim()})
+        AND lower(trim(region)) = lower(${region.trim()})
+        AND lower(trim(country)) = lower(${country.trim()})
+      LIMIT 2
+    ` : [];
+    const saved = matches.length === 1 ? matches[0] : undefined;
+    venue = saved ?? await tx.venue.create({
+      data: { artistId, name, city, region, country, capacity, notes }
+    });
   }
   const opportunityId = id ?? (await tx.bookingOpportunity.create({ data: {
     artistId, venueId: venue.id, title: venue.name, stage: "conversation",

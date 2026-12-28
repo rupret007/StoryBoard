@@ -1,10 +1,12 @@
 import test from "node:test";
+import { BOOKING_STAGE_STALE_MESSAGE } from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (file) => { const mod = await import(pathToFileURL(join(dir, "..", "dist", "booking", file)).href); return mod.default ?? mod; };
+const { DealFlowService } = await load("deal-flow.service.js");
 const { BookingOpportunitiesService } = await load("booking-opportunities.service.js");
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
 const { rulesReplyAnalysis } = await load("booking-replies.service.js");
@@ -14,6 +16,8 @@ function serviceFixture(approvals) {
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
   let event = null;
   const tx = {
+    // Booked it queues on its band's lock before it reads.
+    $executeRaw: async () => 0,
     managerSettings: { findUnique: async () => null },
     memberUnavailability: { findMany: async () => [] },
     memberUnavailabilityRule: { findMany: async () => [] },
@@ -199,6 +203,68 @@ test("serialization and concurrent linked-gig creation errors require a fresh re
     await assert.rejects(() => service.updateStage("artist-a", "opp-a", input("confirmed")), (error) => error.getStatus() === 409);
   }
   assert.equal(calls.updated + calls.created + calls.audits.length, 0);
+});
+
+const writerQueue = 'LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE';
+
+function stageWithAborts(...errors) {
+  const { service, row, input, tx, calls } = serviceFixture();
+  const steps = [];
+  const read = tx.bookingOpportunity.findFirst;
+  tx.$executeRaw = async (sql) => { steps.push(sql.join("?")); };
+  tx.bookingOpportunity.findFirst = async (args) => {
+    steps.push("read");
+    if (errors.length) throw errors.shift();
+    return read(args);
+  };
+  return { steps, calls, confirm: () => service.updateStage(row.artistId, row.id, input("confirmed")) };
+}
+
+test("Confirmed retries a serialization abort behind show writers without taking the band lock", async () => {
+  const { steps, calls, confirm } = stageWithAborts({ code: "P2034" });
+  assert.equal((await confirm()).stage, "confirmed");
+  assert.deepEqual(steps, ["read", writerQueue, "read"]);
+  assert.equal(calls.created, 1);
+  assert.equal(calls.updated, 1);
+});
+
+test("Confirmed still asks for review if another show was linked during a retry", async () => {
+  const { steps, calls, confirm } = stageWithAborts({ code: "P2034" }, { code: "P2002" });
+  await assert.rejects(confirm(), { status: 409, message: BOOKING_STAGE_STALE_MESSAGE });
+  assert.deepEqual(steps, ["read", writerQueue, "read"]);
+  assert.equal(calls.created + calls.updated, 0);
+});
+
+test("Confirmed stops after three aborts without claiming the booking changed", async () => {
+  const { steps, confirm } = stageWithAborts(...Array(3).fill({ code: "P2034" }));
+  await assert.rejects(confirm(), { status: 409, message: "Could not save the show. Try again." });
+  assert.deepEqual(steps, ["read", writerQueue, "read", writerQueue, "read"]);
+});
+
+test("deal acceptance rechecks the locked deal after a PostgreSQL abort", async () => {
+  const steps = [];
+  let first = true;
+  const client = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      return work({
+        $executeRaw: async (sql) => { steps.push(sql.join("?")); },
+        $queryRaw: async () => {
+          steps.push("lock deal");
+          if (first) {
+            first = false;
+            throw { name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } };
+          }
+          return [{ id: "deal-a" }];
+        },
+        dealOffer: { findFirstOrThrow: async () => ({ id: "deal-a", status: "accepted" }) }
+      });
+    }
+  };
+  const deals = new DealFlowService({ client }, {}, {});
+  await assert.rejects(deals.accept("artist-a", "deal-a", { basis: "their_offer" }, {}),
+    { status: 409, message: "This deal is already accepted." });
+  assert.deepEqual(steps, ["lock deal", writerQueue, "lock deal"]);
 });
 
 test("stage HTTP input requires a precise version and rejects unknown data", () => {
