@@ -80,7 +80,10 @@ test("Shows gives the after-show step in plain words, without a disclaimer", () 
     [past, "read_only", /An owner or member can add attendance, money, lessons and how it went with the venue\./, /Open after-show wrap-up/],
     [saved, "manage", /Next, draft the settlement\. You check the numbers before it is final\./, /Open draft settlement/],
     [{ ...saved, settlement: { id: "s", status: "draft" } }, "manage", /Check the draft settlement, then finalize it\. That locks this show’s expenses\./, /Open draft settlement/],
-    [{ ...saved, settlement: { id: "s", status: "finalized" } }, "manage", /The money is settled\. Mark the show completed when you are ready\./, /Review recorded wrap-up/]
+    [{ ...saved, settlement: { id: "s", status: "finalized" } }, "manage", /The money is settled\. Mark the show completed when you are ready\./, /Review recorded wrap-up/],
+    [saved, "read_only", /An owner or member can draft the settlement next\./, /Open draft settlement/],
+    [{ ...saved, settlement: { id: "s", status: "draft" } }, "read_only", /An owner or member can check the draft settlement and finalize it\./, /Open draft settlement/],
+    [{ ...saved, settlement: { id: "s", status: "finalized" } }, "read_only", /The money is settled\. An owner or member can mark the show completed\./, /Review recorded wrap-up/]
   ];
   for (const [event, accessState, step, button] of cases) {
     const html = shows({ events: [event], accessState });

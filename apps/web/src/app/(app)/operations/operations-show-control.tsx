@@ -74,14 +74,30 @@ function showStep(control: OpsShowControl, access: OperationsAccessState): {
           : "An owner or member can add attendance, money, lessons and how it went with the venue."
       };
     case "after_show_settlement":
-      return { ...next, description: "Next, draft the settlement. You check the numbers before it is final." };
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Next, draft the settlement. You check the numbers before it is final."
+          : "An owner or member can draft the settlement next."
+      };
     case "after_show_recorded":
-      return { ...next, description: "The money is settled. Mark the show completed when you are ready." };
+      return {
+        ...next,
+        description: access === "manage"
+          ? "The money is settled. Mark the show completed when you are ready."
+          : "The money is settled. An owner or member can mark the show completed."
+      };
     case "finalize_settlement":
-      // This draft can belong to an older show than the one in the heading. Then keep its name.
-      return control.show.phase === "overdue"
-        ? { ...next, description: "Check the draft settlement, then finalize it. That locks this show’s expenses." }
-        : { ...next, description: next.nextAction };
+      // A draft can belong to an older show than the one in the heading. Then keep its name.
+      if (control.show.phase !== "overdue" || !next.href.includes(`event=${control.show.eventId}`)) {
+        return { ...next, description: next.nextAction };
+      }
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Check the draft settlement, then finalize it. That locks this show’s expenses."
+          : "An owner or member can check the draft settlement and finalize it."
+      };
     default:
       return { ...next, label: next.focus === "details" ? "Review show details" : next.label, description: next.nextAction };
   }

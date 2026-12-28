@@ -51,3 +51,12 @@ test("every readiness step is written for a bandmate, not for a record keeper", 
     assert.doesNotMatch(nextAction, /active performer|availability response|lineup conflict|signature evidence|compensation|production requirements|deadline|practical setlist/i, code);
   }
 });
+
+test("a bandmate who is not sure yet is part of the availability step", () => {
+  const unsure = { ...show, participants: [
+    { id: "p1", bandMemberId: "a", response: "available" }, { id: "p2", bandMemberId: "b", response: "tentative" }
+  ] };
+  const step = eventReadiness.deterministicShowReadiness(unsure, [{ id: "a", name: "Alex" }, { id: "b", name: "Sam" }], now)
+    .gaps.find((row) => row.code === "availability_unresolved");
+  assert.match(step?.nextAction ?? "", /isn’t sure/);
+});
