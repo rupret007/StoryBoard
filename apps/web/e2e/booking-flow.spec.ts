@@ -1960,6 +1960,7 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
     await page.goto("/booking");
     await expect(page.getByText("No bookings yet", { exact: true })).toBeVisible();
+    await expect(page.getByText(/No open bookings/i)).toHaveCount(0);
     await expect(page.getByLabel("View booking stage", { exact: true })).toHaveCount(0);
     const booking = await artistApi<{ id: string }>(page, artistId, "/booking-opportunities", "POST", { title: bookingTitle, stage: "hold" });
     let writes = 0;

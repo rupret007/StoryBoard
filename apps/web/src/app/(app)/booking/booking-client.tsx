@@ -1,7 +1,7 @@
 "use client";
 
 import { bookingStages, describeBookingTarget, describeTaskDueDate } from "@storyboard/shared";
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
+import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Kanban, Plus } from "lucide-react";
@@ -216,20 +216,14 @@ export function BookingClient({
         <BookingDatePreview artistId={artistId} date={targetDate} />
       </SurfaceCard> : null}
 
-      <div>
-        <div className="mb-4 flex items-center gap-2">
-          <Kanban className="h-4 w-4 text-[var(--accent)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            Pipeline
-          </h2>
-        </div>
-        {loadError ? null : opportunities.length === 0 ? (
-          <EmptyState
-            title="No bookings yet"
-            description={canManage ? "Add your first booking above." : "An owner or member can add the first booking."}
-            icon={<Kanban className="h-6 w-6" />}
-          />
-        ) : (
+      {!loadError && opportunities.length > 0 && (
+        <div>
+          <div className="mb-4 flex items-center gap-2">
+            <Kanban className="h-4 w-4 text-[var(--accent)]" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Pipeline
+            </h2>
+          </div>
           <div>
             <div className="mb-4 sm:hidden">
               <label className="sb-label" htmlFor="booking-stage-view">View booking stage</label>
@@ -290,8 +284,8 @@ export function BookingClient({
             ))}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
