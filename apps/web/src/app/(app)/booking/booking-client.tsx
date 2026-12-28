@@ -5,7 +5,7 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { ApiHttpError, apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
@@ -64,6 +64,7 @@ export function BookingClient({
   const [venueId, setVenueId] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkBeforeRetry, setCheckBeforeRetry] = useState(false);
   const [error, setError] = useState("");
   const [chosenStage, setChosenStage] = useState<(typeof STAGES)[number] | null>(null);
   const [dateConflicts, setDateConflicts] = useState<Record<string, BookingDateConflicts>>({});
@@ -128,18 +129,27 @@ export function BookingClient({
   async function createOpp(e: React.FormEvent) {
     e.preventDefault();
     if (!canManage || !artistId || busy || !title.trim()) return;
-    const duplicate = targetDate && opportunities.find((row) =>
-      row.stage !== "closed" && row.targetDate?.slice(0, 10) === targetDate &&
-      (row.venueId ?? "") === venueId && row.title.trim().toLowerCase() === title.trim().toLowerCase()
-    );
-    if (duplicate) {
-      setChosenStage(duplicate.stage as (typeof STAGES)[number]);
-      setError(`${duplicate.title} is already on the booking board for this date. Check the existing booking below.`);
-      return;
-    }
     setBusy(true);
     setError("");
     try {
+      // The previous POST may have committed even if the phone lost its response.
+      const current = checkBeforeRetry ? await apiFetch<BookingOpportunity[]>("/booking-opportunities", {
+        artistId, cache: "no-store", signal: AbortSignal.timeout(15_000)
+      }) : opportunities;
+      if (checkBeforeRetry) {
+        setOpportunities(current);
+        setCheckBeforeRetry(false);
+      }
+      const duplicate = current.find((row) =>
+        row.stage !== "closed" && (row.targetDate?.slice(0, 10) ?? "") === targetDate &&
+        (row.venueId ?? "") === venueId && row.title.trim().toLowerCase() === title.trim().toLowerCase()
+      );
+      if (duplicate) {
+        if (checkBeforeRetry) router.refresh();
+        setChosenStage(duplicate.stage as (typeof STAGES)[number]);
+        setError(`${duplicate.title} is already on the booking board${targetDate ? " for this date" : ""}. Check the existing booking below.`);
+        return;
+      }
       const created = await apiFetch<BookingOpportunity>("/booking-opportunities", {
         method: "POST",
         artistId,
@@ -157,7 +167,12 @@ export function BookingClient({
       setChosenStage("target");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save this booking");
+      if (err instanceof ApiHttpError && err.status < 500 && err.status !== 408) {
+        setError(err.message);
+      } else {
+        setCheckBeforeRetry(true);
+        setError("We couldn’t confirm the save. Tap Add booking again to check for a saved copy before retrying.");
+      }
     } finally {
       setBusy(false);
     }

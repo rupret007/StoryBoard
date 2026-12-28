@@ -2382,3 +2382,29 @@ test("phone booking keeps one dated pitch and opens its existing show after conf
   await expect(lead).toContainText("No open bookings");
   await expect(card).toContainText("Stage: Cancelled");
 });
+
+test("retrying a booking after a lost response checks the saved list before posting again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Booking retry");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  await page.goto("/booking");
+  let writes = 0;
+  await page.route("**/booking-opportunities", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes++;
+    const saved = await route.fetch();
+    expect(saved.ok()).toBe(true);
+    await route.abort("failed");
+  });
+  const add = page.getByRole("button", { name: "Add booking", exact: true });
+  for (const [index, date] of ["", "2099-09-11"].entries()) {
+    await page.getByLabel("Title", { exact: true }).fill("Maple Room");
+    await page.getByLabel("Target date (optional)").fill(date);
+    await add.click();
+    await expect(page.getByRole("alert").filter({ hasText: "couldn’t confirm" })).toBeVisible();
+    await add.click();
+    await expect(page.getByRole("alert").filter({ hasText: "already on the booking board" })).toBeVisible();
+    expect(writes).toBe(index + 1);
+    expect(await artistApi(page, artistId, "/booking-opportunities")).toHaveLength(index + 1);
+  }
+});
