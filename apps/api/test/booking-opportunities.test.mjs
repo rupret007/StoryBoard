@@ -14,6 +14,8 @@ function serviceFixture(approvals) {
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
   let event = null;
   const tx = {
+    // Booked it queues on its band's lock before it reads.
+    $executeRaw: async () => 0,
     managerSettings: { findUnique: async () => null },
     memberUnavailability: { findMany: async () => [] },
     memberUnavailabilityRule: { findMany: async () => [] },
