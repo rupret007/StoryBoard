@@ -81,7 +81,14 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await expect(waiting.getByRole("heading", { name: "4 requests are waiting for you" })).toBeVisible();
   // On the first screen, not below the fold.
   await expect(waiting).toBeInViewport({ ratio: 1 });
-  await expect(waiting.getByText("These requests haven’t been sent.")).toBeVisible();
+  const today = page.getByTestId("manager-today");
+  const badge = page.getByRole("banner").getByTestId("approval-count-badge");
+  await expect(badge).toHaveText("4");
+  await expect(waiting).toContainText("Follow-up pitch to The Pet Shop");
+  await expect(waiting).toContainText("Approve or reject each request.");
+  await expect(waiting).not.toContainText("sent");
+  await expect(today.locator(".sb-btn-primary")).toHaveCount(1);
+  await expect(today.getByRole("link", { name: /^Review approvals?$/ })).toHaveCount(1);
   const review = waiting.getByRole("link", { name: "Review approvals" });
   await capture("02-home");
   await tap(review);
@@ -107,11 +114,13 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
 
   const holdCard = page.locator(`#approval-${hold}`);
   await holdCard.scrollIntoViewIfNeeded();
+  await expect(holdCard.getByTestId("approval-age")).toContainText("Check the details before you approve.");
   await capture("04-hold");
   await tap(holdCard.getByRole("button", { name: "Approve", exact: true }));
   await expect(pending.getByRole("article")).toHaveCount(3);
   await expectReceipt("Approval saved.");
   await page.locator(`#ready-to-execute #approval-${hold}`).scrollIntoViewIfNeeded();
+  await expect(holdCard.getByTestId("approval-age")).toContainText("Check the details before you carry it out.");
   await capture("05-approved");
 
   const folderCard = page.locator(`#approval-${folder}`);
@@ -127,6 +136,9 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
 
   await tap(page.getByTestId("band-tab-bar").getByRole("link", { name: "Home", exact: true }));
   await expect(waiting.getByRole("heading", { name: "2 requests are waiting for you" })).toBeVisible();
+  await expect(badge).toHaveText("3");
+  await expect(today).toContainText("1 approved request is ready to carry out");
+  await expect(today.locator(".sb-btn-primary")).toHaveCount(1);
   await capture("08-home");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
@@ -145,7 +157,34 @@ test("Home counts only requests the signed-in person can decide", async ({ page 
     await expect(waiting).toContainText("1 request is waiting for you");
     await expect(badge).toHaveText("1");
 
+    // Social posts are executable, so only the checklist belongs in approvedNotExecutable.
+    const reconciled = randomUUID();
+    await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"executionAttemptedAt","updatedAt")
+      VALUES ($1,$6,'Friday post','approved','social_post_batch','{}',NULL,NOW()),
+             ($2,$6,'Saturday post','approved','social_post_batch','{}',NOW() AT TIME ZONE 'UTC',NOW()),
+             ($3,$6,'Sunday post','failed','social_post_batch','{}',NOW() AT TIME ZONE 'UTC',NOW()),
+             ($4,$6,'Monday post','failed','social_post_batch','{}',NOW() AT TIME ZONE 'UTC',NOW()),
+             ($5,$6,'Release checklist','approved','release_checklist_draft','{}',NULL,NOW())`,
+    [randomUUID(), randomUUID(), randomUUID(), reconciled, randomUUID(), artistId]);
+    await db.query(`INSERT INTO "ApprovalReconciliation"
+      (id,"artistId","approvalId",outcome,note,evidence,"idempotencyKey","observedAt")
+      VALUES ($1,$2,$3,'no_external_effect_observed','Checked the post history.','{}',$4,NOW())`,
+    [randomUUID(), artistId, reconciled, randomUUID()]);
+
+    const checkCounts = async (social: number) => {
+      const expected = {
+        pendingDecision: social, readyToExecute: social, executionInProgress: social,
+        needsReconciliation: social, reconciled: social, approvedNotExecutable: 1, attentionTotal: social * 3
+      };
+      const home = await (await page.request.get(`${api}/dashboard/home`)).json();
+      const me = await (await page.request.get(`${api}/auth/me?shell=1`)).json();
+      expect(home.stats.approvalAttention).toEqual(expected);
+      expect(me.shell.approvalAttention).toEqual(expected);
+      expect(home.oldestPendingTitle).toBe(social ? "Publish the Friday show announcement" : null);
+    };
+    await checkCounts(1);
     await changeRole("member");
+    await checkCounts(0);
     const queue = await (await page.request.get(`${api}/approvals/work-queue`)).json();
     expect(queue.capabilities.canDecide).toBe(false);
     expect(queue.counts.pendingDecision).toBe(0);
@@ -160,6 +199,8 @@ test("Home counts only requests the signed-in person can decide", async ({ page 
     await page.reload();
     await expect(waiting).toContainText("1 request is waiting for you");
     await expect(badge).toHaveText("1");
+    await expect(waiting).toContainText("Create the show folder");
+    await expect(waiting).not.toContainText("Publish the Friday show announcement");
     await waiting.getByRole("link", { name: "Review approvals" }).tap();
     const pending = page.getByRole("region", { name: "Needs a decision" });
     await expect(pending.getByRole("article")).toHaveCount(1);

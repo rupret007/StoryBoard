@@ -35,6 +35,7 @@ type DashboardHome = {
   automation?: HomeAutomationSummary | null;
   artistId: string;
   stats: DashboardStats | null;
+  oldestPendingTitle?: string | null;
   tasks: Pick<Task, "id" | "title" | "dueAt">[] | null;
   summary: Pick<WeeklySummary, "recommendations" | "bookingPipelineByStage"> | null;
   bandWeek: DashboardBandWeek | null;
@@ -222,23 +223,11 @@ export default async function DashboardPage() {
         permissionDenied={denied}
       >
       <TodayCard today={today} loadError={todayLoadError}
-        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)}>
-        {access?.canManage && pendingDecisions > 0 ? (
-          <section aria-labelledby="approvals-waiting-heading" data-testid="approvals-waiting">
-            <h2 id="approvals-waiting-heading" className="text-lg font-semibold text-[var(--text-primary)]">
-              {pendingDecisions === 1 ? "1 request is waiting for you" : `${pendingDecisions} requests are waiting for you`}
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-              {pendingDecisions === 1
-                ? "This request hasn’t been sent. Approve or reject it."
-                : "These requests haven’t been sent. Approve or reject each one."}
-            </p>
-            <Link href="/approvals#pending-decisions" className="sb-btn-primary mt-3 w-full sm:w-auto">
-              Review approvals
-            </Link>
-          </section>
-        ) : null}
-      </TodayCard>
+        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)}
+        waitingApprovals={access?.canManage && approvalAttention && pendingDecisions > 0 ? {
+          pending: pendingDecisions, oldestTitle: home?.oldestPendingTitle ?? null,
+          ready: approvalAttention.readyToExecute
+        } : null} />
       {approvalAttention && approvalAttention.needsReconciliation > 0 && !today?.items.some(item => item.kind === "reconcile_approvals") ? (
         <SurfaceCard padding="sm">
           <h2 className="font-semibold text-[var(--warning)]">Approval results to check</h2>
