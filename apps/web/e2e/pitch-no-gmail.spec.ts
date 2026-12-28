@@ -119,16 +119,35 @@ test("five selected pitches stay below the phone header and decision result", as
   const pitch = await preparePitches(page, artistId);
   for (const room of ["Willow", "Cedar", "Elm", "Aspen", "Pine", "Oak"]) await pitch(room + " Room");
 
+  const button = page.getByRole("button", { name: "Approve and send 5 selected" });
+  async function selectFiveAndScroll(cards: Locator) {
+    await expect(cards).toHaveCount(6);
+    for (let i = 0; i < 5; i++) await cards.nth(i).getByRole("checkbox", { name: /^Select / }).check();
+    await cards.last().evaluate(card => card.scrollIntoView({ block: "center" }));
+    await expectOnPhone(button);
+    const header = (await page.getByRole("banner").boundingBox())!;
+    const box = (await button.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await page.goto("/approvals/quick");
+  await selectFiveAndScroll(page.getByTestId("quick-queue").locator("ol > li"));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-quick.png", scale: "css" });
+
   await page.goto("/approvals");
   const cards = page.locator("#pending-decisions").getByRole("article");
-  await expect(cards).toHaveCount(6);
-  for (let i = 0; i < 5; i++) await cards.nth(i).getByRole("checkbox", { name: /^Select / }).check();
-  const button = page.getByRole("button", { name: "Approve and send 5 selected" });
-  await cards.last().evaluate(card => card.scrollIntoView({ block: "center" }));
-  await expect(button).toBeInViewport({ ratio: 1 });
-  const header = (await page.getByRole("banner").boundingBox())!;
-  expect.soft((await button.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+  await selectFiveAndScroll(cards);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-selected.png", scale: "css" });
 
+  async function checkSummaryJump() {
+    await page.getByRole("link", { name: /Needs a decision/ }).click();
+    const heading = page.locator("#pending-decisions-heading");
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    const bar = (await button.boundingBox())!;
+    expect.soft((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  }
+  await checkSummaryJump();
   await cards.last().getByRole("button", { name: "Reject", exact: true }).click();
   await cards.last().getByRole("button", { name: "Confirm reject" }).click();
   await expect(cards).toHaveCount(5);
@@ -139,6 +158,8 @@ test("five selected pitches stay below the phone header and decision result", as
   const result = (await receipt.boundingBox())!;
   expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(result.y + result.height);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk.png", scale: "css" });
+  await checkSummaryJump();
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-summary.png", scale: "css" });
 });
 
 async function waitingPitches({ page }: { page: Page }, use: (pitches: Pitches) => Promise<void>) {
