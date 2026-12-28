@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import process from "node:process";
+import { URL } from "node:url";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 import prismaMod from "../../dist/lib/prisma.js";
 import auditMod from "../../dist/audit/audit.service.js";
@@ -130,4 +132,18 @@ test("the migration marks bands that already have such drafts, and no others", a
   await add("show_promotion_review", {});
   assert.deepEqual(await run(), ["first_booking_draft", "first_social_draft"]);
   assert.deepEqual(await run(), ["first_booking_draft", "first_social_draft"]);
+});
+
+test("two members asking Duder together leave one pending draft for the same venue", async (t) => {
+  const f = await setup(t);
+  const { artistId, client } = f;
+  const commands = new commandsMod.CommandsService(f.prisma, f.audit, f.approvals, {}, f.registry, {});
+  const venue = await client.venue.create({ data: { artistId, name: "River Hall", city: "Austin" } });
+  await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Robin", email: "robin@river.test" } });
+  const replies = await Promise.all(f.people.map(person =>
+    commands.execute(artistId, { intent: "draft_venue_outreach" }, person.email, person.id)));
+  const pending = await client.approvalRequest.findMany({ where: { artistId, status: "pending", actionType: "outbound_email_batch" } });
+  assert.deepEqual(pending.flatMap(row => row.payload.drafts.map(draft => draft.venueId)), [venue.id]);
+  assert.deepEqual(replies.flatMap(({ result }) => result.approvalId ? [result.approvalId] : []), [pending[0].id]);
+  assert.equal((await f.settle()).length, 1);
 });

@@ -6,6 +6,7 @@ import {
   researchBookingIntelPayloadSchema,
   venueContactEmailSchema
 } from "@storyboard/shared";
+import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
@@ -228,10 +229,10 @@ export class CommandsService {
     };
   }
 
-  private async *rankedOutreachVenues(artistId: string) {
+  private async *rankedOutreachVenues(tx: Prisma.TransactionClient, artistId: string) {
     const pageSize = 50;
     for (let skip = 0; ; skip += pageSize) {
-      const venues = await this.prisma.client.venue.findMany({
+      const venues = await tx.venue.findMany({
         where: { artistId },
         orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
         skip, take: pageSize,
@@ -251,7 +252,23 @@ export class CommandsService {
     adapters: StoryboardAdapterRegistry,
     actorOperatorId?: string | null
   ) {
-    const pending = await this.prisma.client.approvalRequest.findMany({
+    const createdIds: string[] = [];
+    const result = await this.prisma.client.$transaction(async tx => {
+      // A second confirmation must see the first pending batch before choosing recipients.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`venue-outreach:${artistId}`}, 0))`;
+      return this.prepareVenueOutreach(tx, createdIds, artistId, actorLabel, actorOperatorId);
+    });
+    if (createdIds.length) {
+      this.approvals.notifyCreatedApprovals(artistId, createdIds);
+      this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
+    }
+    return { intent: "draft_venue_outreach", result: { ...result, gmailModeAtProposal: adapters.gmail.mode } };
+  }
+
+  private async prepareVenueOutreach(
+    tx: Prisma.TransactionClient, createdIds: string[], artistId: string, actorLabel: string, actorOperatorId?: string | null
+  ) {
+    const pending = await tx.approvalRequest.findMany({
       where: {
         artistId, actionType: "outbound_email_batch", status: ApprovalStatus.pending,
         payload: { path: ["proposedInCommand"], equals: true }
@@ -287,7 +304,7 @@ export class CommandsService {
     const alreadyWaiting: string[] = [];
     const outdated: string[] = [];
     const blocked: string[] = [];
-    for await (const v of this.rankedOutreachVenues(artistId)) {
+    for await (const v of this.rankedOutreachVenues(tx, artistId)) {
       if (blockedVenues.has(v.id)) blocked.push(v.name);
       const to = v.contacts.map(contact => contact.email?.trim()).find(email => venueContactEmailSchema.safeParse(email).success);
       if (!to) {
@@ -312,7 +329,7 @@ export class CommandsService {
       draftPreviews.push({ venueId: v.id, subject, preview });
       if (drafts.length === 3) break;
     }
-    const approval = drafts.length ? await this.approvals.create(artistId, {
+    const [approval] = drafts.length ? await this.approvals.createMany(artistId, [{
       title: "Draft outreach emails (do not send)",
       actionType: "outbound_email_batch",
       payload: {
@@ -323,8 +340,7 @@ export class CommandsService {
       proposedBy: actorLabel,
       status: ApprovalStatus.pending,
       actorOperatorId: actorOperatorId ?? null
-    }) : null;
-    if (approval) this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
+    }], { tx, collectCreatedIds: createdIds }) : [];
 
     const names = new Intl.ListFormat("en");
     const note = [
@@ -338,16 +354,7 @@ export class CommandsService {
       blocked.length > 0 && `An older batch for ${names.format(blocked)} is blocked by a placeholder address. Reject that batch in Approvals.`,
       approval && "Nothing is emailed until you approve."
     ].filter(Boolean).join("\n\n");
-    return {
-      intent: "draft_venue_outreach",
-      result: {
-        draftPreviews,
-        skippedVenues,
-        approvalId: approval?.id ?? null,
-        note,
-        gmailModeAtProposal: adapters.gmail.mode
-      }
-    };
+    return { draftPreviews, skippedVenues, approvalId: approval?.id ?? null, note };
   }
 
   private async runRankVenuesByFit(

@@ -232,6 +232,8 @@ function makeOutreachService(venues, contacts) {
   const service = new commandsMod.CommandsService(
     {
       client: {
+        $transaction(work) { return work(this); },
+        $executeRaw: async () => 1,
         venue: { findMany: async ({ skip = 0, take = venues.length }) => venues.slice(skip, skip + take).map(venue => ({
           ...venue, contacts: contacts.filter(c => c.venueId === venue.id)
         })) },
@@ -254,6 +256,12 @@ function makeOutreachService(venues, contacts) {
     { log: async () => { calls.audits += 1; } },
     {
       create: async (artistId, input) => { approvalsCreated.push({ artistId, ...input }); return { id: "approval-1" }; },
+      async createMany(artistId, inputs, { collectCreatedIds }) {
+        const rows = await Promise.all(inputs.map(input => this.create(artistId, input)));
+        collectCreatedIds.push(...rows.map(row => row.id));
+        return rows;
+      },
+      notifyCreatedApprovals: () => {},
       recordFirstDraft: (...args) => draftEvents.push(args)
     },
     {},
