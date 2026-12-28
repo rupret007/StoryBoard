@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadWebModule } from "./component-harness.mjs";
 
@@ -130,7 +129,8 @@ test("Shows leads an actionable gig with its name and local time, then the step 
   assert.doesNotMatch(html, /One clear next move|Do this next/);
   assert.match(html, /<h2[^>]*>Harbor Night<.*Apr 11, 2099.*Choose a setlist and check how long it runs.*<button[^>]*>Attach a setlist</);
   assert.equal(html.match(/Attach a setlist/g)?.length, 1);
-  const booking = html.split(">Booking<")[1];
+  const booking = html.split('<section aria-label="Booking"')[1];
+  assert.match(booking, /^[^>]*><h3[^>]*>The Lantern Room<\/h3>/);
   assert.match(booking, /The Lantern Room.*Offer.*Mar 12, 2027.*Review terms with the venue/);
   assert.doesNotMatch(booking, /will not send a pitch|a person still books|<button|<a /i);
 });

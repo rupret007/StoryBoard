@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { URL } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadWebModule } from "./component-harness.mjs";
 
@@ -21,6 +22,9 @@ test("Booking has no standalone pitch disclaimer before the record", () => {
     startsAt: "2020-01-01T00:00:00Z", endsAt: "2099-01-01T00:00:00Z" };
   for (const events of [[], [gig]]) {
     const html = shows({ bookings, events });
+    const card = html.match(/<section aria-label="Booking"[^>]*>(.*?)<\/section>/)?.[1];
+    assert.ok(card, "Expected a named Booking region");
+    assert.ok(card.replace(/<[^>]+>/g, "").trim().startsWith(title), "The pitch must be the first text on the Booking card");
     const beforeTitle = html.indexOf(title);
     assert.ok(beforeTitle >= 0, "Expected the booking title");
     assert.equal(html.match(/The Lantern Room/g)?.length, 1, "The title already names the venue");

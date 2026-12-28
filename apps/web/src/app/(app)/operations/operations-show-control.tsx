@@ -57,7 +57,7 @@ function showStep(control: OpsShowControl, access: OperationsAccessState) {
       case "after_show_settlement":
         return { ...next, description: "Check the show income and expenses." };
       case "finalize_settlement":
-        return { ...next, description: "Check the expenses before finalizing the settlement locks them in." };
+        return { ...next, description: "Check the expenses now. Finalizing the settlement locks them in." };
       case "after_show_recorded":
         return { ...next, description: "Check the show notes and the final settlement." };
     }
@@ -175,8 +175,7 @@ export function OperationsShowControl({
     : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
   const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
   const bookingDetails = opportunity ? (
-    <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-      {!bookingAction && <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>}
+    <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere] max-lg:not-first:border-t max-lg:not-first:border-[var(--border)] max-lg:not-first:pt-3">
       {bookingAction ? (
         <h2 id="ops-show-control-heading" className="text-xl font-semibold tracking-tight">{opportunity.title}</h2>
       ) : (
