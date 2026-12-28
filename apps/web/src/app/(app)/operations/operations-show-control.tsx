@@ -91,6 +91,7 @@ function SetSummary({ set }: { set: OpsShowControl["set"] }) {
 }
 
 export function OperationsShowControl({
+  hideWhenEmpty = false,
   eventsAvailable,
   readinessAvailable,
   setlistsAvailable,
@@ -104,6 +105,7 @@ export function OperationsShowControl({
   accessState,
   onOpenWorkspace
 }: {
+  hideWhenEmpty?: boolean;
   eventsAvailable: boolean;
   readinessAvailable: boolean;
   setlistsAvailable: boolean;
@@ -129,6 +131,9 @@ export function OperationsShowControl({
     invoices,
     settlements
   });
+  const { show, set, booking } = control;
+  if (hideWhenEmpty && show.availability === "empty" && set.availability === "empty" && booking.availability === "empty") return null;
+
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -143,7 +148,6 @@ export function OperationsShowControl({
       })()
     : null;
 
-  const { show, set, booking } = control;
   const opportunity = bookings.find((row) => row.id === booking.opportunityId);
   const target = opportunity && describeBookingTarget({ targetDate: opportunity.targetDate, stage: opportunity.stage });
   const step = showStep(control, accessState);
