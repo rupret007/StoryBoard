@@ -1,4 +1,5 @@
 import { formatRecordedShowTime, isTaskOverdueByUtcDay } from "@storyboard/shared";
+import { recordedCurrency, settleUpReceipt, showDeposit, showFee, showInvoices, type SettleUpFields } from "./deal-money";
 import type { ShowReadiness } from "./event-readiness";
 
 export type DayOfTimelineItem = {
@@ -26,6 +27,8 @@ export type EventDayOfView = {
   unresolvedAvailabilityCount: number;
   expectedFeeMinor: number | null;
   expectedDepositMinor: number;
+  /** Says when several accepted deals are behind the amounts, and what they leave out. */
+  dealMoneyNote: string | null;
   recordedPaidMinor: number;
   openInvoiceBalanceMinor: number;
   depositRemainingMinor: number;
@@ -36,7 +39,7 @@ export type EventDayOfView = {
   evidenceIds: string[];
 };
 
-export type EventDayOfInput = {
+export type EventDayOfInput = SettleUpFields & {
   id: string;
   status: string;
   startsAt: Date | null;
@@ -53,16 +56,11 @@ export type EventDayOfInput = {
   participants: { id: string; bandMemberId: string; response: string }[];
   tasks: { id: string; title: string; status: string; dueAt: Date | null }[];
   schedule: { id: string; title: string; startsAt: Date; endsAt: Date | null; location: string | null; notes: string | null }[];
-  deals: { id: string; status: string; currency?: string; offerAmountMinor?: number | null; depositMinor?: number | null; invoices?: DayOfInvoice[] }[];
+  deals: { id: string; title?: string; status: string; currency?: string; offerAmountMinor?: number | null; depositMinor?: number | null; invoices?: DayOfInvoice[] }[];
   invoices: DayOfInvoice[];
 };
 
 type DayOfInvoice = { id: string; totalMinor: number; paidMinor: number; status: string; currency: string };
-
-function recordedCurrency(value: string | undefined | null): string | null {
-  const recorded = value?.trim();
-  return recorded ? recorded.toUpperCase() : null;
-}
 
 function matchesEventCurrency(value: string | undefined | null, eventCurrency: string): boolean {
   const recorded = recordedCurrency(value);
@@ -122,20 +120,18 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const unavailableCount = activeMembers.filter((member) => responseByMember.get(member.id) === "unavailable").length;
   const unresolvedAvailabilityCount = activeMembers.filter((member) => !responseByMember.has(member.id) || ["unknown", "tentative"].includes(responseByMember.get(member.id) ?? "unknown")).length;
   const eventCurrency = recordedCurrency(event.currency) ?? event.currency;
-  const matchingDeals = event.deals.filter((deal) => matchesEventCurrency(deal.currency, eventCurrency));
-  const acceptedDeal = matchingDeals.find((deal) => ["accepted", "completed"].includes(deal.status));
-  const expectedFeeMinor = acceptedDeal?.offerAmountMinor ?? event.guaranteeMinor ?? null;
-  const expectedDepositMinor = Math.max(event.depositMinor ?? 0, ...matchingDeals.map((deal) => deal.depositMinor ?? 0), 0);
-  const invoices = [...event.invoices, ...event.deals.flatMap((deal) => deal.invoices ?? [])].filter((invoice, index, rows) => rows.findIndex((candidate) => candidate.id === invoice.id) === index);
+  const { feeMinor: expectedFeeMinor, note: dealMoneyNote } = showFee(event);
+  const { expectedMinor: expectedDepositMinor, remainingMinor: depositRemainingMinor } = showDeposit(event, eventCurrency);
+  const invoices = showInvoices(event);
   const payableInvoices = invoices.filter((invoice) => invoice.status !== "voided");
   const compatibleInvoices = payableInvoices.filter((invoice) => matchesEventCurrency(invoice.currency, eventCurrency));
   const foreignInvoices = payableInvoices.filter((invoice) => !matchesEventCurrency(invoice.currency, eventCurrency));
   const currencyReviewCurrencies = unique(foreignInvoices.map((invoice) => recordedCurrency(invoice.currency)).filter((value): value is string => Boolean(value))).sort();
   const currencyReviewInvoiceCount = foreignInvoices.length;
   const currencyReviewMessage = describeCurrencyReview(currencyReviewInvoiceCount, currencyReviewCurrencies, eventCurrency);
-  const recordedPaidMinor = compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
+  // The same payment can sit on an invoice and under Settle up, so the two are not added.
+  const recordedPaidMinor = Math.max(compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0), settleUpReceipt(event, eventCurrency).totalMinor);
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
-  const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
   const nextAction = mode === "closed"
     ? event.status === "cancelled" ? "Record the cancellation outcome and any buyer, payment, or rescheduling follow-up." : "Record the settlement, attendance, notes, and relationship follow-up."
     : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
@@ -169,6 +165,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
     unresolvedAvailabilityCount,
     expectedFeeMinor,
     expectedDepositMinor,
+    dealMoneyNote,
     recordedPaidMinor,
     openInvoiceBalanceMinor,
     depositRemainingMinor,

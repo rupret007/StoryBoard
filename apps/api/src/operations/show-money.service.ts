@@ -15,7 +15,7 @@ import { BandEventStatus, BandEventType, TaskStatus } from "../generated/prisma/
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
-import { BOOKED_SHOW_STATUSES, showMoneyInput, showMoneySelect } from "./show-money-data";
+import { BOOKED_SHOW_STATUSES, severalDealsNote, showMoneyInput, showMoneySelect } from "./show-money-data";
 
 type Db = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -73,6 +73,8 @@ export class ShowMoneyService {
         depositDueAt: input.deposit.dueAt?.toISOString() ?? null,
         balanceDueAt: input.balance.dueAt?.toISOString() ?? null
       },
+      /** Set when the show has more accepted deals than the one these terms come from. */
+      severalDealsNote: severalDealsNote(row),
       summary,
       settlementId: saved?.id ?? null,
       // Profit can include commission and house cuts. The ledger always pays

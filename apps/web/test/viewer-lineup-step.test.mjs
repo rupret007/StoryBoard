@@ -78,7 +78,7 @@ for (const { code, members, help } of [
     assert.equal(gap.code, code);
     const html = dayOfView("read_only", readiness, dayOf);
     assert.match(html, help);
-    assert.ok(html.includes(`Highest gap: ${gap.title} - ${gap.detail}`));
+    assert.ok(html.includes(`Sort out first: ${gap.title}. ${gap.detail}`));
     assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), managerInstructions);
   });
 

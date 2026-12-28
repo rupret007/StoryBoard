@@ -65,3 +65,8 @@ test("a failed money load is stated, never drawn as zeros", () => {
   assert.match(read("app/(app)/operations/events/[id]/page.tsx"), /Money for this show could not be loaded/);
   assert.match(moneyPage, /Money could not be loaded/);
 });
+
+test("a payment saved under Settle up reloads the readiness box and Money checkpoint on the same page", () => {
+  const save = card.slice(card.indexOf("async function run("), card.indexOf("const patch ="));
+  assert.match(save, /setMessage\(done\);[\s\S]*router\.refresh\(\);[\s\S]*\} catch/);
+});

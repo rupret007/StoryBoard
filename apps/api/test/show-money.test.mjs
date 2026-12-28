@@ -147,6 +147,14 @@ test("shows fall back to the accepted deal only in the same currency", () => {
   assert.equal(data.showMoneyInput({ ...blank, currency: "CAD" }).plan.guaranteeMinor, null);
 });
 
+test("a show with several accepted deals says which one fills the blanks", () => {
+  const [deal] = showRow().deals;
+  const deals = [{ ...deal, title: "Late set" }, { ...deal, id: "deal-2", title: "Main stage" }];
+  assert.equal(data.severalDealsNote(showRow()), null);
+  assert.equal(data.severalDealsNote(showRow({ deals, guaranteeMinor: null })), "This show has 2 accepted deals. Anything not saved here comes from “Late set” only. Check that the guarantee and deposit cover them all.");
+  assert.equal(data.severalDealsNote(showRow({ deals })), "This show has 2 accepted deals. Check that the guarantee and deposit cover them all.");
+});
+
 test("member shares must cover exactly the active members", async () => {
   const { service } = harness();
   await assert.rejects(service.setMemberShares("band-a", { shares: [{ bandMemberId: "m1", basisPoints: 10000 }] }, actor), { status: 400 });
