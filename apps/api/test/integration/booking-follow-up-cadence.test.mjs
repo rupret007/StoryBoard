@@ -1295,12 +1295,12 @@ test("reminder dates preserve both recipients when returning an unclaimed send b
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
 
-async function scheduledPitch(t) {
+async function scheduledPitch(t, mode = "scheduled") {
   const now = new Date("2027-02-08T16:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
-  const ctx = await setup();
+  const ctx = await setup(mode === "manual" ? "draft_only" : "send_on_execution");
   const artistId = ctx.artist.id;
-  const venue = await pitchedVenue(ctx, "Riverside Hall", { daysAgo: 7 });
+  const venue = await pitchedVenue(ctx, "Riverside Hall", { daysAgo: 7, status: mode === "manual" ? "drafted" : "sent" });
   const recipientId = venue.recipient.id;
   const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId } });
   const checked = [{ deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>" }];
@@ -1463,34 +1463,37 @@ test("scheduled pitch day 7 and day 14 each produce one draft, with no third ste
   assert.deepEqual(campaign.recipients[0].followUpHistory.map(item => [item.step, item.status]), [[1, "executed"], [2, "executed"]]);
 });
 
-for (const stop of ["replied", "declined", "opt-out", "pause"]) {
-  test(`scheduled pitch preserves the ${stop} decision recorded while Gmail saves the first draft`, async t => {
-    const ctx = await scheduledPitch(t);
-    const { artistId, recipientId, operator, venue, gmail, run } = ctx;
-    const { approvals: [{ approval }] } = await run();
-    const save = gmail.adapter.draftMessage;
-    gmail.adapter.draftMessage = async input => {
-      const receipt = await save(input);
-      if (stop === "opt-out") {
-        const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
-        await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
-      } else {
-        await ctx.patch(stop === "pause" ? { followUpDueAt: null } : { status: stop });
-      }
-      return receipt;
-    };
-    await approveAndExecute(ctx, approval.id);
-    const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
-    assert.equal(saved.followUpCount, 1);
-    assert.equal(saved.followUpDueAt, null);
-    assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
-    const later = new Date(ctx.now.getTime() + 7 * DAY);
-    t.mock.timers.setTime(later.getTime());
-    assert.equal((await run(later)).prepared, 0);
-    assert.deepEqual([gmail.drafted.length, gmail.sent.length], [1, 0]);
-    const [row] = (await ctx.campaigns.get(artistId, ctx.campaign.id)).recipients;
-    assert.deepEqual(row.followUpHistory.map(item => [item.step, item.status]), [[1, "executed"]]);
-  });
+for (const mode of ["scheduled", "manual"]) {
+  for (const stop of ["replied", "declined", "opt-out", "pause"]) {
+    test(`${mode} pitch preserves the ${stop} decision recorded while Gmail saves the first draft`, async t => {
+      const ctx = await scheduledPitch(t, mode);
+      const { artistId, recipientId, operator, venue, gmail } = ctx;
+      const run = mode === "manual" ? () => ctx.followUps.prepare(artistId, {}, operator.email, operator.id) : ctx.run;
+      const { approvals: [{ approval }] } = await run();
+      const save = gmail.adapter.draftMessage;
+      gmail.adapter.draftMessage = async input => {
+        const receipt = await save(input);
+        if (stop === "opt-out") {
+          const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+          await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+        } else {
+          await ctx.patch(stop === "pause" ? { followUpDueAt: null } : { status: stop });
+        }
+        return receipt;
+      };
+      await approveAndExecute(ctx, approval.id);
+      const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+      assert.equal(saved.followUpCount, 1);
+      assert.equal(saved.followUpDueAt, null);
+      assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+      const later = new Date(ctx.now.getTime() + (mode === "manual" ? 14 : 7) * DAY);
+      t.mock.timers.setTime(later.getTime());
+      assert.equal((await run(later)).prepared, 0);
+      assert.deepEqual([gmail.drafted.length, gmail.sent.length], [1, 0]);
+      const [row] = (await ctx.campaigns.get(artistId, ctx.campaign.id)).recipients;
+      assert.deepEqual(row.followUpHistory.map(item => [item.step, item.status]), [[1, "executed"]]);
+    });
+  }
 }
 
 test("manual follow-up drafts appear in history and stop independently for each venue", async t => {

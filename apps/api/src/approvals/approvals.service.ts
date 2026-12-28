@@ -1182,7 +1182,7 @@ export class ApprovalsService {
       // The provider call ran outside the claim transaction. Read any pause or
       // stop recorded during that call before replacing the linked reminder.
       const ids = followUp.recipients.map(row => row.recipientId);
-      if (followUp.scheduledPitchSentAt) await lockBookingRecipients(tx, artistId, ids);
+      if (followUp.deliveryMode === "draft_only") await lockBookingRecipients(tx, artistId, ids);
       const [recipients, artist] = await Promise.all([
         tx.bookingCampaignRecipient.findMany({
           where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId } },
@@ -1235,8 +1235,9 @@ export class ApprovalsService {
         if (recipient.followUpTaskId) {
           await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
         }
-        const nextDue = followUp.scheduledPitchSentAt &&
-          (recipient.status !== BookingCampaignRecipientStatus.sent || !recipient.followUpDueAt) ? null : cadenceDue;
+        const stopped = !recipient.followUpDueAt || (recipient.status !== BookingCampaignRecipientStatus.sent &&
+          recipient.status !== BookingCampaignRecipientStatus.drafted);
+        const nextDue = followUp.deliveryMode === "draft_only" && stopped ? null : cadenceDue;
         const task = nextDue ? await tx.task.create({ data: {
           artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
           ownerLabel: "Booking campaign", dueAt: nextDue

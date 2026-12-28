@@ -43,7 +43,7 @@ export async function cancelStoppedDrafts(
         { deliveries: { some: waiting } },
         // At recording time the first reminder may still be days away.
         ...("scan" in stop ? [] : [{
-          ...("optOut" in stop && { status: "sent" as const }),
+          ...("optOut" in stop && { status: { in: ["sent" as const, "drafted" as const] } }),
           OR: [{ followUpDueAt: { not: null } }, { followUpTask: { artistId, status: { not: "done" as const } } }]
         }])
       ]
