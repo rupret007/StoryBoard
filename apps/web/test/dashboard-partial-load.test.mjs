@@ -44,7 +44,7 @@ async function renderHome(payload, access = { artistId: "a", memberships: [], is
 
 test("Home leads with decisions waiting for this band, excluding work already approved", async () => {
   const home = (pendingDecision, artistId = "a") => ({
-    artistId, setupStatus: { artistId }, stats: { approvalAttention: { pendingDecision, readyToExecute: 2 } }
+    artistId, setupStatus: { artistId }, stats: { approvalAttention: { pendingDecision, readyToExecute: 2, needsReconciliation: 1 } }
   });
   const waiting = (node) => node.props["data-testid"] === "approvals-waiting";
   const tree = await renderHome(home(1));
@@ -53,9 +53,14 @@ test("Home leads with decisions waiting for this band, excluding work already ap
   assert.ok(tree.indexOf(card) < tree.findIndex(({ type }) => type === "setup"));
   const content = elements(card);
   assert.equal(content.find(({ type }) => type === "h2").props.children, "1 request is waiting for you");
+  assert.ok(tree.some(({ type, props }) => type === "h2" && props.children === "Approval results to check"));
+  assert.match(content.find(({ type }) => type === "p").props.children, /^This request hasn’t been sent\./);
   const review = content.find(({ type }) => type === "a");
   assert.equal(review.props.children, "Review approvals");
   assert.equal(review.props.href, "/approvals#pending-decisions");
+  // Exercise the capability check even when the separate viewer layout isn't used.
+  const restricted = { artistId: "a", memberships: [], isOwner: false, role: "member", canManage: false, operatorId: "op-1" };
+  assert.ok(!(await renderHome(home(1), restricted)).some(waiting));
   assert.ok(!(await renderHome(home(0))).some(waiting));
   assert.ok(!(await renderHome(home(3, "b"))).some(waiting));
 });

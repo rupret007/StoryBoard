@@ -243,19 +243,19 @@ export default async function DashboardPage() {
         permissionDenied={denied}
       >
       {access?.canManage && pendingDecisions > 0 ? (
-        <SurfaceCard elevated padding="sm">
-          <section aria-labelledby="approvals-waiting-heading" data-testid="approvals-waiting">
-            <h2 id="approvals-waiting-heading" className="text-lg font-semibold text-[var(--text-primary)]">
-              {pendingDecisions === 1 ? "1 request is waiting for you" : `${pendingDecisions} requests are waiting for you`}
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-              Nothing has been sent. Open each one to approve it or turn it down.
-            </p>
-            <Link href="/approvals#pending-decisions" className="sb-btn-primary mt-3 w-full sm:w-auto">
-              Review approvals
-            </Link>
-          </section>
-        </SurfaceCard>
+        <section aria-labelledby="approvals-waiting-heading" data-testid="approvals-waiting">
+          <h2 id="approvals-waiting-heading" className="text-lg font-semibold text-[var(--text-primary)]">
+            {pendingDecisions === 1 ? "1 request is waiting for you" : `${pendingDecisions} requests are waiting for you`}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+            {pendingDecisions === 1
+              ? "This request hasn’t been sent. Approve or reject it."
+              : "These requests haven’t been sent. Approve or reject each one."}
+          </p>
+          <Link href="/approvals#pending-decisions" className="sb-btn-primary mt-3 w-full sm:w-auto">
+            Review approvals
+          </Link>
+        </section>
       ) : null}
       {setupCard}
       {hub}

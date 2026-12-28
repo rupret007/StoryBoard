@@ -61,7 +61,7 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await expect(waiting.getByRole("heading", { name: "4 requests are waiting for you" })).toBeVisible();
   // On the first screen, not below the fold.
   await expect(waiting).toBeInViewport({ ratio: 1 });
-  await expect(waiting.getByText("Nothing has been sent.")).toBeVisible();
+  await expect(waiting.getByText("These requests haven’t been sent.")).toBeVisible();
   const review = waiting.getByRole("link", { name: "Review approvals" });
   const box = await review.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
