@@ -1137,6 +1137,11 @@ test("What needs my attention lists what is waiting, not a list of other questio
     const { answer } = await ask(busy, question);
     assert.equal(answer, "Start with these:\n• Pitch to Maple Room: waiting for approval\n• Find a PA: stuck\n• Friday dates: new reply from Dec 16, 2026");
   }
+  const from = (id, name, artistId = "band-a") => ({ ...busy.replies[0], id, recipient: { prospect: { artistId, name } } });
+  const two = await ask({ ...none, replies: [from("r1", "Maple Room"), from("r2", "Willow Hall"), from("r3", "Private Room", "band-b")] }, "What needs my attention?");
+  assert.equal(two.answer, "Start with these:\n• Maple Room: new reply from Dec 16, 2026\n• Willow Hall: new reply from Dec 16, 2026\n• Friday dates: new reply from Dec 16, 2026",
+    "two venues answering the same subject never read as one reply twice, and another band's venue is never named");
+  assert.deepEqual(two.citations.map((item) => item.label), ["Maple Room: Friday dates", "Willow Hall: Friday dates", "Friday dates"]);
   assert.deepEqual([...new Set(reads)], ["unread"], "open bookings and deals are not things waiting on the band");
   assert.match((await ask(none, "What needs my attention?")).answer, /^Nothing is waiting on you here\./);
   const other = (await ask(none, "Tell me something")).answer;

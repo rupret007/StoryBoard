@@ -923,9 +923,10 @@ export class AskStoryBoardService {
     };
   }
 
-  private replyEvidence(row: { id: string; intent: string | null; receivedAt: Date; subject: string | null }) {
+  private replyEvidence(row: { id: string; intent: string | null; receivedAt: Date; subject: string | null }, venue?: string | null) {
     const day = recordDate(row.receivedAt);
-    return evidence(row.id, row.subject ?? "Booking reply", `/booking-inbox#reply-${idPath(row.id)}`,
+    const subject = row.subject ?? "Booking reply";
+    return evidence(row.id, venue ? `${venue}: ${subject}` : subject, `/booking-inbox#reply-${idPath(row.id)}`,
       `${row.subject ?? "Booking reply"} · ${day}${row.intent ? ` · ${row.intent.replaceAll("_", " ")}` : ""}`, { type: "reply", date: day, intent: row.intent });
   }
 
@@ -1073,14 +1074,17 @@ export class AskStoryBoardService {
         select: { id: true, title: true, status: true, offerAmountMinor: true, currency: true },
         orderBy: [...RECENT], take: share }) : [],
       replies || !any ? db.bookingReply.findMany({ where: { artistId, processingStatus: attention ? "unread" : { not: "archived" }, ...(search ? { subject: match(search) } : {}) },
-        select: { id: true, subject: true, intent: true, receivedAt: true }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: share }) : []
+        select: { id: true, subject: true, intent: true, receivedAt: true, recipient: { select: { prospect: { select: { artistId: true, name: true } } } } },
+        orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: share }) : []
     ]);
+    // Two venues can answer the same subject on the same day. Without the venue they read as one reply twice.
+    const replyVenue = (row: (typeof replyRows)[number]) => row.recipient?.prospect?.artistId === artistId ? row.recipient.prospect.name : null;
     const rows = [
       ...this.bookingEvidence(artistId, any ? bookingRows : bookingRows.slice(0, 2), bandToday(now, zone)),
       ...approvalRows.map((row) => this.approvalEvidence(row)),
       ...taskRows.map((row) => this.taskEvidence(row)),
       ...dealRows.map((row) => this.dealEvidence(row)),
-      ...replyRows.map((row) => this.replyEvidence(row))
+      ...replyRows.map((row) => this.replyEvidence(row, replyVenue(row)))
     ];
     if (any && rows.length) return { ...listed("Matching records in this band", rows), useProvider: true };
     if (any) return { answer: "No matching records are in this band’s current booking and operations view.", evidence: [] };
@@ -1093,7 +1097,7 @@ export class AskStoryBoardService {
         return `${row.title}: ${status}${due ? `, ${due}` : ""}`;
       }),
       ...dealRows.map((row) => `${row.title}: deal ${row.status}`),
-      ...replyRows.map((row) => `${row.subject ?? "Booking reply"}: ${attention ? "new reply" : "reply"} from ${bandShortDayLabel(bandDay(row.receivedAt, zone))}`)
+      ...replyRows.map((row) => `${replyVenue(row) ?? row.subject ?? "Booking reply"}: ${attention ? "new reply" : "reply"} from ${bandShortDayLabel(bandDay(row.receivedAt, zone))}`)
     ].map((line) => `• ${line}`);
     const heading = attention
       ? rows.length ? "Start with these:" : "Nothing is waiting on you here. No open approvals, tasks or new booking replies are recorded."
