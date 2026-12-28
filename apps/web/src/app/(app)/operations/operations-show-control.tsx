@@ -84,8 +84,8 @@ function showStep(control: OpsShowControl, access: OperationsAccessState): {
       return {
         ...next,
         description: access === "manage"
-          ? "The money is settled. Mark the show completed when you are ready."
-          : "The money is settled. An owner or member can mark the show completed."
+          ? "The settlement is final. Mark the show completed when you are ready."
+          : "The settlement is final. An owner or member can mark the show completed."
       };
     case "finalize_settlement":
       // A draft can belong to an older show than the one in the heading. Then keep its name.
