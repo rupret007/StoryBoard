@@ -1525,3 +1525,26 @@ test("manual follow-up drafts appear in history and stop independently for each 
   assert.deepEqual(gmail.sent, []);
   assert.equal((await prepare()).prepared, 0);
 });
+
+test("campaign history keeps step 1 and the latest step 2 after a rejected draft is prepared again", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, campaigns, campaign, followUps, operator, now } = ctx;
+  const prepare = async () => {
+    const result = await followUps.prepare(artistId, {}, operator.email, operator.id);
+    assert.equal(result.prepared, 1);
+    return result.approvals[0].approval;
+  };
+  const first = await prepare();
+  await approveAndExecute(ctx, first.id);
+  t.mock.timers.setTime(now.getTime() + 14 * DAY);
+  const second = await prepare();
+  await afterReview(ctx.approvals).reject(artistId, second.id, operator.email, "Revise the note", operator.id);
+  const retry = await prepare();
+  assert.notEqual(retry.id, second.id);
+  for (const view of [await campaigns.get(artistId, campaign.id), ...await campaigns.list(artistId)]) {
+    assert.deepEqual(view.recipients[0].followUpHistory.map(item => [item.step, item.status]), [
+      [1, "executed"], [2, "pending"]
+    ]);
+  }
+  assert.deepEqual(ctx.gmail.sent, []);
+});
