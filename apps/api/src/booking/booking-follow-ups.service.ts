@@ -610,13 +610,15 @@ export class BookingFollowUpsService {
               recipients: batch.map(({ row }) => ({ recipientId: row.id }))
             }
           };
-          // Only a new manual request after rejection starts a fresh review.
+          // A manual retry after rejection or expiry needs a fresh review.
           // Scheduled requests retain their once-per-recipient, once-per-step key.
-          const rejected = new Set(batch.flatMap(({ row }) => row.deliveries
+          const retiredIds = new Set(batch.flatMap(({ row }) => row.deliveries
             .filter(d => d.artistId === artistId && d.approval.artistId === artistId &&
-              d.approval.status === ApprovalStatus.rejected && isFollowUpPayload(d.approval.payload))
+              (d.approval.status === ApprovalStatus.rejected || d.approval.status === ApprovalStatus.expired) &&
+              isFollowUpPayload(d.approval.payload))
             .map(d => d.approvalId)));
-          const identity = { actionType, payload, ...(rejected.size && { rejected: [...rejected].sort() }) };
+          // Preserve the existing fingerprint field for previously rejected approvals.
+          const identity = { actionType, payload, ...(retiredIds.size && { rejected: [...retiredIds].sort() }) };
           const fingerprint = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
           approvals.push(await this.recordApproval(tx, artistId, {
             title: sendOnExecution ? `Send follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`

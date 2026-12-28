@@ -1590,3 +1590,27 @@ test("a legacy multi-venue draft expires as a batch but only the declining venue
   assert.equal((await prepare()).prepared, 0);
   assert.deepEqual([gmail.sent, gmail.drafted], [[], []]);
 });
+
+test("undoing an opt-out allows a fresh review of the same manual draft on the same day", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, operator, venue, followUps, gmail, patch, now } = ctx;
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const { approvals: [{ approval: original }] } = await prepare();
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const agent = new BookingAgentService(prisma, audit);
+  const optOut = await agent.addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+  const expired = await client.approvalRequest.findUniqueOrThrow({ where: { artistId, id: original.id } });
+  assert.equal(expired.status, "expired");
+
+  await agent.removeOptOut(artistId, operator, optOut.id);
+  assert.equal((await prepare()).prepared, 0);
+  await patch({ followUpDueAt: now.toISOString() });
+  const { approvals: [{ approval: replacement }] } = await prepare();
+  assert.deepEqual(replacement.payload, original.payload);
+  assert.notEqual(replacement.id, original.id);
+  assert.equal(replacement.status, "pending");
+  assert.equal((await prepare()).prepared, 0);
+  await approveAndExecute(ctx, replacement.id);
+  assert.deepEqual(gmail.drafted.map(message => message.to), [venue.contact.email]);
+  assert.deepEqual(gmail.sent, []);
+});
