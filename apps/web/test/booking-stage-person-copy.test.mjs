@@ -143,7 +143,7 @@ test("Shows displays a Set card only when there is a show to plan", () => {
   }));
   const noShow = render([]);
   assert.match(noShow, /The Lantern Room.*No upcoming shows/);
-  assert.match(noShow, />Booking<.*The Lantern Room/);
+  assert.match(noShow, /aria-label="Booking"[^>]*><h2[^>]*>The Lantern Room/);
   assert.doesNotMatch(noShow, />Set<|Waiting for a show/);
 
   const withShow = render([{
@@ -172,7 +172,7 @@ for (const [stage, step] of [
     assert.doesNotMatch(html, /One clear next move|Do this next/);
     assert.equal(html.match(/The Lantern Room/g)?.length, 1, "Show the active booking once");
     assert.match(html, /<h2[^>]*>The Lantern Room<.*Mar 12, 2027.*ops-show-control-primary/);
-    const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes(">Booking<"));
+    const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes('aria-label="Booking"'));
     assert.ok(booking, "Expected a Booking card");
     const title = booking.indexOf("The Lantern Room");
     const note = booking.indexOf(shared.NO_AUTO_PITCH_COPY);

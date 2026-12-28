@@ -148,17 +148,16 @@ export function OperationsShowControl({
   const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
   const bookingLeads = bookingAction && show.availability === "empty";
   const bookingDetails = opportunity ? (
-    <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-      <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>
+    <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+      {!bookingLeads && <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>}
       {bookingLeads ? (
         <h2 id="ops-show-control-heading" className="text-xl font-semibold tracking-tight">{opportunity.title}</h2>
       ) : (
         <h3 className="text-lg font-semibold">{opportunity.title}</h3>
       )}
-      {opportunity.venue?.name && opportunity.venue.name !== opportunity.title ? <p>{opportunity.venue.name}</p> : null}
       <BookingStatus booking={opportunity} />
       {!bookingAction && <p className="text-sm">{dealNextStep(opportunity.stage, canManage)}</p>}
-    </div>
+    </section>
   ) : null;
   const description = lineupStep ?? step.description;
 

@@ -63,7 +63,7 @@ test("Booking leads with the active pitch, its UTC day and one next step before 
   const BookingPage = bookingPage({
     artistId: "test-band", role: "member",
     opportunities: [
-      { id: "other", title: "Another room", stage: "target" },
+      { id: "other", title: "Friday residency", venue: { name: "Another room" }, stage: "target" },
       { id: "pitch", title, stage: "offer", targetDate: "2027-03-12T00:00:00Z" }
     ]
   });
@@ -77,7 +77,7 @@ test("Booking leads with the active pitch, its UTC day and one next step before 
   assert.equal(lead.match(/<a /g)?.length, 1);
   assert.ok(page.indexOf("Manage email accounts") > page.indexOf(title));
   const focused = (await render({ opportunity: "other" })).split("Follow up today")[0];
-  assert.match(focused, /Another room.*Want to play.*No target date/);
+  assert.match(focused, /Friday residency.*Another room.*Want to play.*No target date/);
   assert.doesNotMatch(focused, /Beer City|Mar 12/);
 });
 
