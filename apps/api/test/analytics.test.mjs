@@ -14,6 +14,7 @@ const { OnboardingController } = require("../dist/memberships/onboarding.control
 const { MembershipsController } = require("../dist/memberships/memberships.controller.js");
 const { ApprovalsController } = require("../dist/approvals/approvals.controller.js");
 const { BookingHoldsController } = require("../dist/booking/booking-holds.controller.js");
+const { BookingOpportunitiesService } = require("../dist/booking/booking-opportunities.service.js");
 const { BookingOpportunitiesController } = require("../dist/booking/booking-opportunities.controller.js");
 const { BookingRepliesController } = require("../dist/booking/booking-replies.controller.js");
 const { SettlementsController } = require("../dist/operations/operations.controller.js");
@@ -202,7 +203,9 @@ test("band progress records each successful step once across members, with no na
     const analytics = newAnalytics();
     const manager = new ManagerController({ completeIntake: saved }, membership, roles, analytics);
     const social = new SocialController({ createDrop: saved }, {}, membership, roles, {}, analytics);
-    const plans = new SocialWeeklyPlanController(membership, roles, { draftPlan: saved }, analytics);
+    const plans = new SocialWeeklyPlanController(membership, roles, {
+      draftPlan: async (artistId, input) => ({ ...await saved(artistId, input), plans: [{ items: [{ caption: "Doors at seven" }] }] })
+    }, analytics);
     const booking = new BookingCampaignsController({ create: saved }, {}, membership, roles, analytics);
     const steps = [
       ["setup_completed", () => manager.intake({
@@ -345,6 +348,36 @@ function once() {
   let changed = true;
   return () => { const now = changed; changed = false; return now; };
 }
+
+test("confirming a pitch records one booking for the linked opportunity even on a repeated tap", async () => {
+  const { events, analytics } = recorder();
+  const details = { localStart: "2041-06-15T21:30", timezone: "America/Chicago" };
+  const prospect = { venueId: "venue", opportunityId: ROW };
+  const pitch = { status: "replied", opportunityId: ROW, prospect };
+  let event = null;
+  const tx = {
+    $executeRaw: async () => {},
+    bookingCampaignRecipient: { findFirst: async () => pitch },
+    bookingOpportunity: { findFirst: async () => ({ venueId: prospect.venueId }) },
+    venue: { findFirst: async () => ({ id: prospect.venueId, name: "June Hall" }) },
+    bandEvent: { findUnique: async () => event }
+  };
+  const service = new BookingOpportunitiesService({ client: { $transaction: (run) => run(tx) } }, { log: async () => {} });
+  service.bookedWithin = async (tx, artistId, opportunityId, input, actor, onConfirmed) => {
+    onConfirmed?.(true);
+    pitch.status = "booked";
+    event = { id: "show", artistId, opportunityId, venueId: prospect.venueId, type: "gig", status: "confirmed",
+      startsAt: new Date(input.date), timezone: input.timezone };
+    return { event };
+  };
+  const controller = new BookingOpportunitiesController(service, membership, roles, analytics);
+  const confirm = () => controller.confirmPitch("campaign", "recipient", details, operator, req, REAL);
+  const expected = [["booking_confirmed", REAL, { opportunity_id: ROW, source: "booked" }]];
+  assert.deepEqual(await confirm(), { eventId: "show" });
+  assert.deepEqual(events, expected);
+  assert.deepEqual(await confirm(), { eventId: "show" });
+  assert.deepEqual(events, expected);
+});
 
 test("holds and bookings are recorded once, and an idempotent repeat records nothing", async () => {
   const { events, analytics } = recorder();

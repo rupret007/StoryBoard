@@ -11,7 +11,7 @@ import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalWorkQueue } from "@/lib/types";
 import { GuardrailBadge, GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
-import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
+import { PitchSendResults, revealRefusal, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
 function voiceFlagCopy(flag: string) {
   if (flag === "as_an_ai" || flag === "assistant_voice") return "This draft has wording that sounds automated.";
@@ -23,7 +23,11 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
-  const sends = usePitchSends(apiFetch, () => router.refresh(), queue, true);
+  const [error, setError] = useState<{ id: string; text: string } | null>(null);
+  const sends = usePitchSends(apiFetch, () => {
+    setError(null);
+    router.refresh();
+  }, queue, true);
   const latestResult = sends.results.at(-1);
   useEffect(() => {
     if (latestResult && !sends.sending) {
@@ -33,7 +37,6 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
 
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, "approved" | "rejected">>({});
-  const [error, setError] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const publish = useCallback((id: string, revision: number, isBlocked: boolean) => {
     setChecks((old) => ({ ...old, [`${artistId}:${id}:${revision}`]: isBlocked }));
@@ -61,6 +64,12 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => !done[item.id] && item.capabilities.canApprove && pitchSendChoice(item)) : [];
 
+  const decisionError = error ? (
+    <p role="alert" ref={revealRefusal} className="mt-3 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-sm text-[var(--text-primary)]">
+      {error.text}
+    </p>
+  ) : null;
+
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
     setError(null);
@@ -69,7 +78,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
-      setError(savedPitchRefusalText(cause) ?? operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION));
+      setError({ id, text: savedPitchRefusalText(cause) ?? operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION) });
     } finally {
       setBusy(null);
     }
@@ -110,6 +119,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
                   </>
                 )}
                 {voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">{voiceFlags.join(" ")} Edit the draft before approving.</p> : null}
+                {error?.id === item.id ? decisionError : null}
                 {decided ? (
                   <p role="status" className="mt-3 text-sm font-semibold">{decided === "approved" ? "Approved. Nothing was sent." : "Set aside. Nothing was sent."}</p>
                 ) : (
@@ -141,7 +151,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
         })}
         </GuardrailResult.Provider>
       </ol>
-      {error ? <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
+      {error && !pending.some(row => row.id === error.id) ? decisionError : null}
       <p className="text-sm"><Link href="/approvals" className="underline">Open Approvals</Link></p>
     </section>
   );

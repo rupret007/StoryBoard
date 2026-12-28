@@ -1,10 +1,12 @@
 import { describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
+import { lineupNextStep } from "./manager-team-load";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
 // Read-only answers about recorded band work. Facts are loaded for
 // one authenticated band; names never stand in for the caller's account link.
-export function managerPilotQuestion(question: string) {
+export function managerPilotQuestion(question: string, noActiveMembers = false) {
   const text = question.trim().replace(/[?!.]+$/, "").replaceAll("’", "'");
+  if (noActiveMembers && /^who(?: is|'s) (?:available(?: for (?:our |the )?next (?:show|gig|rehearsal|event))?|in (?:the |our )?lineup)$/i.test(text)) return "missing_lineup";
   if (/^(?:what do i need to do|what are my (?:tasks|next actions)|what should i do next)$/i.test(text)) return "my_tasks";
   if (/^what(?:'s| is) blocking (?:our |the )?next (?:show|gig)$/i.test(text)) return "next_show";
   if (/^who (?:has not|hasn't|hasn't yet|has not yet) responded(?: (?:for|to) (?:our |the )?next (?:show|gig|rehearsal|event))?$/i.test(text)) return "responses";
@@ -45,13 +47,14 @@ function taskLine(task: ManagerFacts["tasks"][number], now: Date) {
 }
 
 export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Date): ManagerChatResult | null {
-  const intent = managerPilotQuestion(question);
+  const intent = managerPilotQuestion(question, !facts.members.length);
   if (!intent) return null;
   const result = (answer: string, citations: string[] = []): ManagerChatResult => ({
     answer: `${facts.artist.name.trim() || "Your band"}: ${answer}`,
     citations: [...new Set(citations)].slice(0, 10), recommendation: null
   });
   const scope = "This is a bounded view of this band's recorded work; missing records and work outside BandDuder are not included.";
+  if (intent === "missing_lineup") return result(lineupNextStep(facts.inactivePeople));
   if (intent === "my_tasks") {
     const member = facts.members.find((item) => item.id === facts.currentMemberId);
     if (!member) return result("Your signed-in account is not linked to an active performer here. Ask a band owner to link your account in Manager → Band context before using My tasks. A name match does not establish ownership.");
@@ -73,7 +76,10 @@ export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Da
       const blockerLines = blockers.map((task) => `${taskLine(task, now)} Owner: ${facts.members.find((member) => member.id === task.bandMemberId)?.name ?? task.ownerLabel ?? "unassigned"}.`);
       return result(`Next recorded show: ${label}.${blockerLines.length ? `\nRecorded task blockers:\n${blockerLines.join("\n")}` : ""}${!event.readiness ? " Show-readiness facts are unavailable; open the event before relying on a readiness answer." : shown.length ? `\n${shown.map((gap) => `• ${gap.title}: ${gap.detail} Next: ${gap.nextAction}`).join("\n")}${gaps.length > shown.length ? `\n${gaps.length - shown.length} more recorded gaps are listed on the event.` : ""}` : "  No readiness gap was detected in the recorded show assessment; task blockers and facts outside that assessment still need review."}\n\nOpen the linked show to review its advance, lineup, and day-of details. ${scope} Manager reads at most 30 active events and 100 tasks.`, [event.id, ...blockers.map((task) => task.id), ...shown.flatMap((gap) => gap.evidenceIds)]);
     }
-    if (!facts.members.length) return result(`For ${label}, no active lineup is recorded. Add the real performers in Manager → Band context before treating response counts as meaningful.`, [event.id]);
+    if (!facts.members.length) {
+      const reason = facts.inactivePeople ? "everyone in the lineup is inactive" : "no active lineup is recorded";
+      return result(`For ${label}, ${reason}. ${lineupNextStep(facts.inactivePeople)}`, [event.id]);
+    }
     const responseByMember = new Map(event.participants.map((participant) => [participant.bandMemberId, participant]));
     const missing = facts.members.filter((member) => !responseByMember.has(member.id) || responseByMember.get(member.id)?.response === "unknown");
     const tentative = facts.members.filter((member) => responseByMember.get(member.id)?.response === "tentative");

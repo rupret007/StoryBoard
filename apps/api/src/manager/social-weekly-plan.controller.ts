@@ -49,7 +49,10 @@ export class SocialWeeklyPlanController {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const result = await this.plans.draftPlan(artistId, body, { label: operator.email, operatorId: operator.id });
-    this.analytics?.captureFor(operator, artistId, "first_campaign_plan", {});
+    // A week with nothing in it is saved too, but it is not a plan yet.
+    if (result.plans.some((plan) => plan.items.length)) {
+      this.analytics?.captureFor(operator, artistId, "first_campaign_plan", {});
+    }
     return result;
   }
 

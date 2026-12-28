@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as shared from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
-const { approvalAge, approvalEmailPreviews, bookingCopyLintViolations, GROKBOT_RESULT_REVIEW_ACTION } = shared;
+const { approvalAge, approvalEmailPreviews, bookingCopyLintViolations, GMAIL_NOT_CONNECTED, GROKBOT_RESULT_REVIEW_ACTION } = shared;
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
@@ -547,6 +547,73 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
     const alert = all(render(component, q)).find((node) => node.props.role === "alert");
     assert.match(words(alert), expected);
   }
+});
+
+function selectPitches(component, q) {
+  const publish = all(render(component, q)).find(node => typeof node.props.value === "function").props.value;
+  for (const row of q.pendingDecision) publish(row.id, row.revision, false);
+  for (const checkbox of all(render(component, q)).filter(node => node.props.type === "checkbox")) {
+    checkbox.props.onChange();
+  }
+}
+
+const noGmail = () => { throw Object.assign(new Error(GMAIL_NOT_CONNECTED), { status: 400 }); };
+
+test("two selected pitches refused for Gmail reveal one alert and never execute", async () => {
+  const { component, calls } = load({ respond: noGmail });
+  const q = queue([approval(), approval({ id: "a2", title: "Pitch to Willow Room" })]);
+  selectPitches(component, q);
+  button(render(component, q), "Approve and send 2 selected").props.onClick();
+  await settle();
+  const tree = render(component, q);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a2/approve"]);
+  assert.equal(words(tree).split(GMAIL_NOT_CONNECTED).length - 1, 1);
+  const alert = all(tree).find(node => node.props.role === "alert" && words(node) === GMAIL_NOT_CONNECTED);
+  const scrolls = [];
+  alert.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+  assert.deepEqual(scrolls, ["center"]);
+});
+
+for (const count of [2, 3]) {
+  test(`a mixed send names the ${count - 1} Gmail refusal(s) beside the confirmed result`, async () => {
+    const { component, calls } = load({ respond: async path => {
+      if (path === "/approvals/a1/approve") return approval();
+      if (path === "/approvals/a1/execute") return {
+        status: "executed", payload: { executionResult: { gmailMode: "real", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
+      };
+      return noGmail();
+    } });
+    const pitches = [approval(), approval({ id: "a2", title: "Pitch to Willow Room" }), approval({ id: "a3", title: "Pitch to Pine Hall" })].slice(0, count);
+    const q = queue(pitches);
+    selectPitches(component, q);
+    button(render(component, q), `Approve and send ${count} selected`).props.onClick();
+    await settle();
+    const tree = render(component, queue(pitches.slice(1)));
+    const results = all(tree).find(node => node.props["aria-labelledby"] === "pitch-send-results");
+    assert.match(words(results), /Pitch to Example Hall.*Sent/);
+    const alert = all(results).find(node => node.props.role === "alert");
+    assert.match(words(alert), /Gmail is not connected/);
+    assert.doesNotMatch(words(alert), /Example Hall|Nothing was drafted or sent/);
+    for (const pitch of pitches.slice(1)) assert.ok(words(alert).includes(pitch.title));
+    // The list of names may be taller than a phone. Reveal the explanation itself.
+    const explanation = all(alert).find(node => node.type === "p" && words(node).includes("Gmail is not connected"));
+    const scrolls = [];
+    explanation.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+    assert.deepEqual(scrolls, ["center"]);
+    assert.deepEqual(calls.map(([path]) => path).filter(path => path.endsWith("/execute")), ["/approvals/a1/execute"]);
+  });
+}
+
+test("a selected pitch still shows the Gmail refusal with its reject form open", async () => {
+  const { component } = load({ respond: noGmail });
+  const q = queue([approval()]);
+  selectPitches(component, q);
+  button(render(component, q), "Reject").props.onClick();
+  button(render(component, q), "Approve and send 1 selected").props.onClick();
+  await settle();
+  const card = all(render(component, q)).find(node => node.props.id === "approval-a1");
+  assert.ok(button(card, "Confirm reject"));
+  assert.ok(all(card).some(node => node.props.role === "alert" && words(node) === GMAIL_NOT_CONNECTED));
 });
 
 test("a refreshed pitch loses its selection instead of inheriting consent", () => {

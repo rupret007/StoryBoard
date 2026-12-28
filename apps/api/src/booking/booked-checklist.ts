@@ -2,6 +2,7 @@
 import { GROKBOT_RESULT_REVIEW_ACTION, HOLD_TASK_PREFIX, venueDayMs } from "@storyboard/shared";
 import type { AuditService } from "../audit/audit.service";
 import type { Prisma } from "../generated/prisma/client";
+import { cancelStoppedDrafts } from "./scheduled-follow-ups";
 
 const checklistPrefix = "booked-checklist:";
 const checklist = [
@@ -51,7 +52,7 @@ export async function finishBooking(
   });
 
   // Use the existing terminal recipient outcome that stops campaign and agent follow-ups.
-  await tx.bookingCampaignRecipient.updateMany({
+  const booked = await tx.bookingCampaignRecipient.updateManyAndReturn({
     where: {
       ...(recipientId && { id: recipientId }),
       campaign: { artistId }, status: { in: ["sent", "replied", "drafted"] },
@@ -59,8 +60,10 @@ export async function finishBooking(
       OR: [{ opportunityId: id }, { prospect: { artistId, opportunityId: id } },
         ...(venueId ? [{ prospect: { artistId, venueId } }, { opportunity: { artistId, venueId } }] : [])]
     },
-    data: { status: "booked", followUpDueAt: null }
+    data: { status: "booked", followUpDueAt: null },
+    select: { id: true }
   });
+  if (booked.length) await cancelStoppedDrafts(tx, artistId, { recipientIds: booked.map(row => row.id) }, actor);
 
   const prospects = await tx.bookingProspect.updateManyAndReturn({
     where: { artistId, opportunityId: id, status: { not: "converted" } },
