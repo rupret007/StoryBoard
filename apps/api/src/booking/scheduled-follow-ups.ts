@@ -48,8 +48,9 @@ export async function cancelStoppedDrafts(
         }])
       ]
     },
+    orderBy: { id: "asc" }, // Match the recipient lock order in finalizeFollowUps.
     select: {
-      id: true, campaignId: true, status: true, followUpTaskId: true, opportunityId: true,
+      id: true, campaignId: true, status: true, opportunityId: true,
       prospect: { select: { opportunityId: true } },
       replies: { where: { artistId }, take: 1, select: { id: true } },
       contact: { where: { artistId }, select: { email: true } },
@@ -96,12 +97,20 @@ export async function cancelStoppedDrafts(
       } });
     }
     if (!stopped) continue;
+    // Finalization can replace the reminder after the scan. Read its current
+    // link under the same recipient lock and hold it through both updates.
+    const [current] = await tx.$queryRaw<{ followUpTaskId: string | null }[]>`
+      SELECT r."followUpTaskId" FROM "BookingCampaignRecipient" r
+      JOIN "BookingCampaign" c ON c.id = r."campaignId"
+      WHERE r.id = ${row.id} AND c."artistId" = ${artistId}
+      FOR UPDATE OF r`;
+    if (!current) continue;
     await tx.bookingCampaignRecipient.updateMany({
-      where: { id: row.id, campaign: { artistId }, followUpTaskId: row.followUpTaskId, followUpDueAt: { not: null } },
+      where: { id: row.id, campaign: { artistId }, followUpDueAt: { not: null } },
       data: { followUpDueAt: null }
     });
-    if (row.followUpTaskId) await tx.task.updateMany({
-      where: { id: row.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
+    if (current.followUpTaskId) await tx.task.updateMany({
+      where: { id: current.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" }
     });
   }
 }
