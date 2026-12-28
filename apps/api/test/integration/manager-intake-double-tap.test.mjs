@@ -35,14 +35,17 @@ const members = [
   { name: "Morgan", instruments: ["drums"], roles: ["production"], active: true }
 ];
 
-test("four setup completions at once for one new band never answer Internal server error", async (t) => {
+test("four setup completions at once for one new band never answer Internal server error", (t) => checkIntake(t, 1));
+test("four setup completions across two API instances save the lineup once", (t) => checkIntake(t, 2));
+
+async function checkIntake(t, instanceCount) {
   const client = createPrismaClient();
   const artistId = `test-intake-double-tap-${randomUUID()}`;
   const operatorIds = [];
-  let app;
+  const apps = [];
   t.after(async () => {
     try {
-      await app?.close();
+      await Promise.all(apps.map((app) => app.close()));
       await client.auditEvent.deleteMany({ where: { artistId } });
       await client.artist.deleteMany({ where: { id: artistId } });
       await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
@@ -65,35 +68,45 @@ test("four setup completions at once for one new band never answer Internal serv
     get: (key) => ({ OPENAI_ENABLED: false })[key],
     getOrThrow: (key) => { assert.equal(key, "SESSION_SECRET"); return sessionSecret; }
   };
-  const module = await Test.createTestingModule({
-    controllers: [ManagerController],
-    providers: [
-      { provide: AuthService, useValue: new AuthService(config, prisma, null) },
-      { provide: MembershipService, useValue: new MembershipService(prisma) },
-      { provide: RolePolicyService, useValue: new RolePolicyService(prisma) },
-      { provide: ManagerService, useValue: new ManagerService(prisma, audit, config, new ApprovalsService(prisma, audit, { resolveForArtist: async () => mockAdapters }, { enqueueApprovalNotify: async () => undefined })) }
-    ]
-  }).compile();
-  app = await module.createNestApplication(new FastifyAdapter(), { logger: false });
-  await app.init();
+  for (let i = 0; i < instanceCount; i++) {
+    const module = await Test.createTestingModule({
+      controllers: [ManagerController],
+      providers: [
+        { provide: AuthService, useValue: new AuthService(config, prisma, null) },
+        { provide: MembershipService, useValue: new MembershipService(prisma) },
+        { provide: RolePolicyService, useValue: new RolePolicyService(prisma) },
+        { provide: ManagerService, useValue: new ManagerService(prisma, audit, config, new ApprovalsService(prisma, audit, { resolveForArtist: async () => mockAdapters }, { enqueueApprovalNotify: async () => undefined })) }
+      ]
+    }).compile();
+    const app = await module.createNestApplication(new FastifyAdapter(), { logger: false });
+    await app.init();
+    apps.push(app);
+  }
 
   const cookieFor = (operatorId) => `${SESSION_COOKIE_NAME}=${signSessionPayload({
     v: 1, operatorId, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 300_000
   }, sessionSecret)}`;
-  const complete = (cookie) => app.inject({
+  const complete = (cookie, app = apps[0]) => app.inject({
     method: "POST", url: "/manager/intake/complete", headers: { cookie },
     payload: { profile, members }
   });
 
   // One member double-tapping and a second member pressing at the same moment.
   const [ownerCookie, memberCookie] = operatorIds.map(cookieFor);
-  const responses = await Promise.all([complete(ownerCookie), complete(ownerCookie), complete(memberCookie), complete(ownerCookie)]);
+  const responses = await Promise.all([complete(ownerCookie), complete(ownerCookie), complete(memberCookie, apps.at(-1)), complete(ownerCookie, apps.at(-1))]);
 
   for (const response of responses) {
     assert.notEqual(response.statusCode, 500, `Internal server error: ${response.body}`);
     assert.ok([201, 409].includes(response.statusCode), `unexpected ${response.statusCode}: ${response.body}`);
   }
-  assert.equal(responses.filter((response) => response.statusCode === 201).length, 4, "the same setup sent again saves once and answers the same brief");
+  if (instanceCount === 1) {
+    assert.equal(responses.filter((response) => response.statusCode === 201).length, 4, "the same setup sent again saves once and answers the same brief");
+  } else {
+    assert.ok(responses.some((response) => response.statusCode === 201));
+    for (const response of responses.filter((response) => response.statusCode === 409)) {
+      assert.match(response.json().message, /setup is already saved/i);
+    }
+  }
 
   const template = managerPlanTemplate(profile.bandMode);
   assert.equal(await client.managerGoal.count({ where: { artistId } }), template.goals.length, "one 90-day plan, saved once");
@@ -101,4 +114,4 @@ test("four setup completions at once for one new band never answer Internal serv
   assert.equal(await client.task.count({ where: { artistId } }), template.goals.reduce((total, goal) => total + goal.initiative.tasks.length, 0));
   assert.equal(await client.bandMember.count({ where: { artistId } }), members.length, "no member saved twice");
   assert.equal(await client.artistOperatingProfile.count({ where: { artistId, intakeCompletedAt: { not: null } } }), 1);
-});
+}
