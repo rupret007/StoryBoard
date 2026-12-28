@@ -60,7 +60,7 @@ export function SocialHub({
         ))}
       </div>
       <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
-        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} showAccounts={false} /> : null}
+        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} showAccounts={false} /> : null}
         {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
         {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} isOwner={isOwner} /> : null}
         {tab === "analytics" && artistId ? (

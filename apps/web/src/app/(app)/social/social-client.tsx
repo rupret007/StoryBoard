@@ -20,7 +20,7 @@ import {
   type SocialVoiceKey
 } from "@storyboard/shared";
 import { Link2, ShieldCheck, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
@@ -180,16 +180,21 @@ export function SocialClient({
   canManage,
   isOwner,
   initial,
+  onRefresh,
   showAccounts = true
 }: {
   artistId: string | null;
   canManage: boolean;
   isOwner: boolean;
   initial: SocialWorkspace | null;
+  onRefresh?: Dispatch<SetStateAction<SocialWorkspace | null>>;
   showAccounts?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
-  const [workspace, setWorkspace] = useState(initial);
+  // The hub keeps saved posts when a tab switch unmounts the composer.
+  const [localWorkspace, setLocalWorkspace] = useState(initial);
+  const workspace = onRefresh ? initial : localWorkspace;
+  const setWorkspace = onRefresh ?? setLocalWorkspace;
   const [note, setNote] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaKind, setMediaKind] = useState<"photo" | "video">("photo");
