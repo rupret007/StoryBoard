@@ -113,7 +113,7 @@ function campaignStatus(card) {
   return [status?.props.children].flat().filter((child) => typeof child === "string").join("");
 }
 
-function campaignTab(profileResponse, access = {}) {
+function campaignTab(profileResponse, access = {}, responses = {}) {
   const paths = [];
   const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/tab.tsx", {
     imports: {
@@ -127,10 +127,11 @@ function campaignTab(profileResponse, access = {}) {
       "./trip-routes-card": { TripRoutesCard: "div" },
       "./outcome-learning-card": { OutcomeLearningCard: "div" },
       "@/lib/api-server": {
+        serverBandZone: async () => "America/Chicago",
         serverBandAccess: async () => ({ artistId: "example-band", artistName: "Example Band", isOwner: false, canManage: true, accessState: "manage", ...access }),
         serverApiFetch: async (path) => {
           paths.push(path);
-          return path === "/booking-profile" ? profileResponse() : [];
+          return path === "/booking-profile" ? profileResponse() : responses[path] ?? [];
         }
       }
     }
@@ -140,6 +141,31 @@ function campaignTab(profileResponse, access = {}) {
     return { paths, props: elements(page).find(({ type }) => type === "campaign-client").props };
   };
 }
+
+test("an expired legacy batch leaves date and resume controls on eligible venues only", async () => {
+  const history = [{ step: 1, preparedAt: "2027-02-08T16:00:00Z", status: "expired" }];
+  const recipients = ["Declined", "Due", "Paused", "Opted out", "On hold", "Replied"].map(name => ({
+    id: name, status: name === "Declined" ? "declined" : "drafted", prospect: { id: name, name },
+    followUpHistory: history, followUpDueAt: name === "Due" ? "2027-02-08T12:00:00Z" : null
+  }));
+  const { props } = await campaignTab(async () => ({ profile: null }), {}, {
+    "/booking-campaigns": [{ id: "run", name: "Spring", status: "active", deliveryMode: "draft_only", recipients }],
+    "/booking-campaigns/follow-ups": [
+      { recipientId: "Due", due: true, reason: null },
+      { recipientId: "Paused", due: false, reason: "not_due" },
+      { recipientId: "Opted out", due: false, reason: "opted_out" },
+      { recipientId: "On hold", due: false, reason: "pipeline_moved_on" }
+    ]
+  })();
+  const card = campaignCard(campaignClient(undefined, props)());
+  const rows = card.filter(node => node.type.name === "RecipientRow");
+  assert.equal(rows.length, recipients.length);
+  const controls = rows.flatMap(row => elements(row.type(row.props)));
+  assert.deepEqual(controls.filter(node => node.type === "input" && node.props.type === "date")
+    .map(node => node.props["aria-label"]).sort(), ["Follow-up date for Due", "Resume on a date for Paused"]);
+  assert.equal(controls.filter(node => node.props["aria-label"] === "Pause follow-ups for Due").length, 1);
+  assert.equal(controls.filter(node => node.type === "li" && node.props.children.includes("Cancelled")).length, recipients.length);
+});
 
 function mountFactsForm(profile, respond) {
   const requests = [];

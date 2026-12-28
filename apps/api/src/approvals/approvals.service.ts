@@ -1180,9 +1180,13 @@ export class ApprovalsService {
   ) {
     return this.prisma.client.$transaction(async (tx) => {
       const completedAt = new Date();
+      // The provider call ran outside the claim transaction. Read any pause or
+      // stop recorded during that call before replacing the linked reminder.
+      const ids = followUp.recipients.map(row => row.recipientId);
+      await lockBookingRecipients(tx, artistId, ids);
       const [recipients, artist] = await Promise.all([
         tx.bookingCampaignRecipient.findMany({
-          where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
+          where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId } },
           include: { prospect: { select: { name: true, opportunityId: true } } }
         }),
         tx.artist.findUnique({
@@ -1195,7 +1199,7 @@ export class ApprovalsService {
         firstDays: artist?.followUpFirstDays,
         secondDays: artist?.followUpSecondDays
       });
-      const nextDue = followUp.scheduledPitchSentAt
+      const cadenceDue = followUp.scheduledPitchSentAt
         ? followUp.step === 1 ? scheduledCampaignFollowUpDueAt(2, new Date(followUp.scheduledPitchSentAt), cadence) : null
         : nextFollowUpDueAt(followUp.step, completedAt, bookingFollowUpCadenceDays(cadence));
       for (const result of results) {
@@ -1232,6 +1236,9 @@ export class ApprovalsService {
         if (recipient.followUpTaskId) {
           await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
         }
+        const stopped = !recipient.followUpDueAt || (recipient.status !== BookingCampaignRecipientStatus.sent &&
+          recipient.status !== BookingCampaignRecipientStatus.drafted);
+        const nextDue = stopped ? null : cadenceDue;
         const task = nextDue ? await tx.task.create({ data: {
           artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
           ownerLabel: "Booking campaign", dueAt: nextDue
