@@ -177,3 +177,24 @@ test("repeated serialization aborts never tell the editor its saved version chan
   assert.deepEqual(await client.setlist.findUniqueOrThrow({ where: { id: list.id }, select: { updatedAt: true } }),
     { updatedAt: list.updatedAt });
 });
+
+test("a blocked final setlist attempt asks the editor to try again", async (t) => {
+  const { client, actor, artistIds: [artistId], service } = await setup(t, 1);
+  const list = await service().createSetlist(artistId, { name: "Friday", status: "draft", items: [] }, actor.email, actor.id);
+  let attempts = 0;
+  const api = service(client.$extends({ query: { setlist: {
+    async findFirst({ args, query }) {
+      if (++attempts <= 2) throw Object.assign(new Error("serialization abort"), { code: "P2034" });
+      return query(args);
+    }
+  } } }));
+
+  await client.$transaction(async (writer) => {
+    await writer.$executeRaw`LOCK TABLE "SetlistItem" IN ROW EXCLUSIVE MODE`;
+    await assert.rejects(api.patchSetlist(artistId, list.id, {
+      expectedUpdatedAt: list.updatedAt.toISOString(), name: "New name"
+    }, actor.email, actor.id), error => error.getStatus?.() === 503 && /try again/i.test(error.message));
+  }, { timeout: 8000 });
+  assert.equal(attempts, 2, "the blocked save must stop before the final read");
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "setlist.updated" } }), 0);
+});

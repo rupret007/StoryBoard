@@ -80,6 +80,12 @@ function prismaErrorCode(error: unknown) {
   return isRecord(error) && typeof error.code === "string" ? error.code : null;
 }
 
+function isRawLockTimeout(error: unknown) {
+  if (!isRecord(error) || error.code !== "P2010" || !isRecord(error.meta)) return false;
+  const adapter = error.meta.driverAdapterError;
+  return isRecord(adapter) && isRecord(adapter.cause) && adapter.cause.originalCode === "55P03";
+}
+
 function invoiceStatusFromRecordedPayments(
   paidMinor: number,
   totalMinor: number,
@@ -258,13 +264,16 @@ export class OperationsService {
           // Predicate locks can span bands. On the last attempt, wait for writers
           // before the first read fixes the snapshot, as we do for show saves.
           if (attempt === maxAttempts) {
+            // Cancel a blocked lock in PostgreSQL before Prisma's 5s transaction expires.
+            await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
             if (record === "setlist") await tx.$executeRaw`LOCK TABLE "SetlistItem" IN SHARE ROW EXCLUSIVE MODE`;
             else await tx.$executeRaw`LOCK TABLE "MemberUnavailabilityRule" IN SHARE ROW EXCLUSIVE MODE`;
           }
           return write(tx);
         }, { isolationLevel: "Serializable" });
       } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
+        const lockTimedOut = attempt === maxAttempts && isRawLockTimeout(error);
+        if (!lockTimedOut && !isAbortedSerialization(error)) throw error;
         // The editor treats a 409 as proof that its saved version changed.
         if (attempt >= maxAttempts) throw new ServiceUnavailableException(`Could not save the ${record}. Try again.`);
         await pauseBeforeReplay(attempt);
