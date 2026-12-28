@@ -76,7 +76,11 @@ test("createDrop rejects a supplied show and leaves an unselected show empty", a
   const harness = dropHarness([]);
   await assert.rejects(() => harness.instance.createDrop("band-a", {
     note: "Live clip", show: { name: "Invented show" }
-  }, actor), /Unrecognized key/);
+  }, actor), (error) => {
+    assert.match(error.message, /Unrecognized key/);
+    assert.equal(error.getStatus?.(), 400);
+    return true;
+  });
   assert.equal(harness.queries.length, 0);
   assert.equal(harness.drafts.length, 0);
   await assert.rejects(() => harness.instance.createDrop("band-a", {

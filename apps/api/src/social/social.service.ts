@@ -257,9 +257,13 @@ export class SocialService {
   ) {
     const parsed = socialDropInputSchema.safeParse(raw);
     if (!parsed.success) {
-      throw new BadRequestException(parsed.error.issues.some(issue => issue.path[0] === "mediaUrl")
-        ? "Use a public media link starting with https:// or remove the link."
-        : "Check the post details and try drafting captions again.");
+      if (parsed.error.issues.some(issue => issue.path[0] === "mediaUrl")) {
+        throw new BadRequestException("Use a public media link starting with https:// or remove the link.");
+      }
+      if (parsed.error.issues.some(issue => issue.code === "unrecognized_keys")) {
+        throw new BadRequestException("Unrecognized key in the post details. Remove unsupported fields and try again.");
+      }
+      throw new BadRequestException("Check the post details and try drafting captions again.");
     }
     const input = parsed.data;
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
