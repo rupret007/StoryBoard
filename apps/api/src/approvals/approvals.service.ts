@@ -38,6 +38,7 @@ import {
   repairCampaignFollowUpDueAt,
   type CampaignFollowUpChange,
   type CampaignFollowUpLookup,
+  CALENDAR_NOT_CONNECTED,
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
@@ -2433,8 +2434,16 @@ export class ApprovalsService {
       });
     }
 
-    let outboundAdapters: Awaited<ReturnType<AdapterRegistryResolver["resolveForOperator"]>> | undefined;
-    if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
+    let outboundAdapters: StoryboardAdapterRegistry | undefined;
+    if (approvalRow.actionType === "calendar_hold_batch") {
+      // Refuse before the one-shot claim. Reuse this band's adapter after the claim
+      // so a second lookup cannot fall back to a shared account or a mock.
+      outboundAdapters = await this.registryResolver.resolveForArtist(artistId);
+      const { calendar, calendarSource } = outboundAdapters;
+      const connected = calendarSource === "band" && calendar.mode === "real";
+      const simulation = calendarSource === "simulation" && calendar.mode === "mock" && process.env.NODE_ENV !== "production";
+      if (!connected && !simulation) throw new BadRequestException(CALENDAR_NOT_CONNECTED);
+    } else if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
       const gmailAdapters = await this.registryResolver.resolveForArtist(artistId, options?.actorOperatorId);

@@ -1331,7 +1331,7 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   const managerApprovals = new approvalsMod.ApprovalsService(
     prisma,
     audit,
-    { resolveForArtist: async () => mockAdaptersMod.mockAdapters },
+    { resolveForArtist: async () => ({ ...mockAdaptersMod.mockAdapters, calendarSource: "simulation" }) },
     managerQueue
   );
   const manager = new managerMod.ManagerService(prisma, audit, { get: () => false }, managerApprovals);

@@ -58,6 +58,7 @@ export class AdapterRegistryResolver {
       const onRevoked = () => this.markReconnectRequired(artistId, override.connectionUpdatedAt);
       return {
         ...registry,
+        calendarSource: "band",
         ...(registry.gmail.mode === "real" ? { gmailReplyTracking: override.mailboxId
           ? { kind: "band" as const, mailboxId: override.mailboxId } : { kind: "unverified_band" as const } } : {}),
         gmail: registry.gmail.mode === "real" ? withGoogleAuthHealth(registry.gmail, onRevoked) : registry.gmail,
