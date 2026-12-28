@@ -125,6 +125,36 @@ for (const [description, variation] of [
   });
 }
 
+test("two pitches confirmed together for different nights share one venue and keep separate bookings", async (t) => {
+  const { client, artistId, campaign, prospect, yes, yesTo, details } = await setup(t);
+  await client.bookingProspect.update({ where: { id: prospect.id }, data: location });
+  const second = await client.bookingProspect.create({ data: {
+    artistId, kind: "venue", status: "qualified", name: prospect.name, city: prospect.city, ...location
+  } });
+  const pitch = await client.bookingCampaignRecipient.create({ data: {
+    campaignId: campaign.id, prospectId: second.id, status: "replied"
+  } });
+
+  const [firstShow, secondShow] = await Promise.all([
+    yes(details),
+    yesTo(pitch.id, { ...details, localStart: "2041-06-22T21:30" })
+  ]);
+
+  const venues = await client.venue.findMany({ where: { artistId } });
+  assert.equal(venues.length, 1);
+  assert.notEqual(firstShow.eventId, secondShow.eventId);
+  for (const [id, show] of [[prospect.id, firstShow], [second.id, secondShow]]) {
+    const linked = await client.bookingProspect.findUniqueOrThrow({
+      where: { id }, include: { opportunity: { include: { event: true } } }
+    });
+    assert.equal(linked.venueId, venues[0].id);
+    assert.equal(linked.opportunity.venueId, venues[0].id);
+    assert.equal(linked.opportunity.event.id, show.eventId);
+    assert.equal(linked.opportunity.event.venueId, venues[0].id);
+    assert.equal(linked.opportunity.event.status, "confirmed");
+  }
+});
+
 for (const [description, pitched, saved] of [
   ["in another state", location, [{ ...location, region: "MO" }]],
   ["in another country", location, [{ ...location, country: "CA" }]],
