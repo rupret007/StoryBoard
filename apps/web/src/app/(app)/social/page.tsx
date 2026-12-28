@@ -34,11 +34,11 @@ export default async function SocialPage({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-3 [&>header]:border-0 [&>header]:pb-0">
       <PageHeader
         title="Social"
-        description="Prepare posts and check results by platform. Comment replies are simulated. Eligible posts can publish on connected accounts with live publishing enabled. Approve first is the default."
-        actions={<ControlledAutomationLink />}
+        eyebrow=""
+        description="Drafts, posts and this week’s plan."
       />
       {loadError ? (
         <p role="alert" className="text-sm text-rose-200">
@@ -57,6 +57,10 @@ export default async function SocialPage({
           tab={one(query.tab)}
         />
       )}
+      <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
+        <ControlledAutomationLink />
+        <p>Comment replies are simulated.</p>
+      </div>
     </div>
   );
 }
