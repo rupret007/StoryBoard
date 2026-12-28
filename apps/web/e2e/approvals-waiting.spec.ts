@@ -130,3 +130,42 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await capture("08-home");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+test("Home counts only requests the signed-in person can decide", async ({ page }) => {
+  const { artistId, operatorId, db } = await createBand(page.request, "Cedar Run");
+  const waiting = page.getByTestId("approvals-waiting");
+  const badge = page.getByRole("banner").getByTestId("approval-count-badge");
+  const changeRole = (role: string) => db.query(
+    'UPDATE "ArtistMembership" SET role=$1 WHERE "artistId"=$2 AND "operatorId"=$3', [role, artistId, operatorId]);
+  try {
+    await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"updatedAt")
+      VALUES ($1,$2,'Publish the Friday show announcement','pending','social_post_batch',$3,NOW())`,
+    [randomUUID(), artistId, { postId: randomUUID() }]);
+    await page.goto("/dashboard");
+    await expect(waiting).toContainText("1 request is waiting for you");
+    await expect(badge).toHaveText("1");
+
+    await changeRole("member");
+    const queue = await (await page.request.get(`${api}/approvals/work-queue`)).json();
+    expect(queue.capabilities.canDecide).toBe(false);
+    expect(queue.counts.pendingDecision).toBe(0);
+    await page.reload();
+    await expect(page.getByTestId("dashboard-loaded")).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await expect(badge).toHaveText("0");
+
+    await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"updatedAt")
+      VALUES ($1,$2,'Create the show folder','proposed','drive_ensure_folder',$3,NOW())`,
+    [randomUUID(), artistId, { folderName: "Friday show" }]);
+    await page.reload();
+    await expect(waiting).toContainText("1 request is waiting for you");
+    await expect(badge).toHaveText("1");
+    await waiting.getByRole("link", { name: "Review approvals" }).tap();
+    const pending = page.getByRole("region", { name: "Needs a decision" });
+    await expect(pending.getByRole("article")).toHaveCount(1);
+    await expect(pending.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  } finally {
+    await changeRole("owner");
+    await db.end();
+  }
+});

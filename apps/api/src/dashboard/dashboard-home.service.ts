@@ -74,7 +74,7 @@ export class DashboardHomeService {
       const bandmateShow = await section(() => readBandmateShow(db, artistId, now));
       return { artistId, generatedAt, bandmateShow };
     }
-    const attention = this.intelligence.getApprovalAttention(artistId);
+    const attention = this.intelligence.getApprovalAttention(artistId, role);
     const metrics = dashboardMetrics(db, artistId, now, attention);
     const week = section(() => readBandWeek(db, artistId, operatorId, now));
     const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts] =

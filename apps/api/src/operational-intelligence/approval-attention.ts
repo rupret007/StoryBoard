@@ -16,7 +16,12 @@ export type ApprovalAttention = {
   attentionTotal: number;
 };
 
-export async function readApprovalAttention(db: PrismaService["client"], artistId: string): Promise<ApprovalAttention> {
+export async function readApprovalAttention(
+  db: PrismaService["client"], artistId: string, role?: "owner" | "member"
+): Promise<ApprovalAttention> {
+  // Match workQueue's owner-only social requests on Home and its header.
+  // Background scans without a signed-in operator still count the whole band.
+  const scope = role === "member" ? { artistId, NOT: { actionType: "social_post_batch" as const } } : { artistId };
   const executableActions = [...APPROVAL_EXECUTABLE_ACTION_TYPES];
   const leaseCutoff = new Date(Date.now() - APPROVAL_EXECUTION_LEASE_MS);
   const [
@@ -29,13 +34,13 @@ export async function readApprovalAttention(db: PrismaService["client"], artistI
   ] = await Promise.all([
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
         }
       }),
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           status: ApprovalStatus.approved,
           executionAttemptedAt: null,
           actionType: { in: executableActions }
@@ -43,7 +48,7 @@ export async function readApprovalAttention(db: PrismaService["client"], artistI
       }),
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           status: ApprovalStatus.approved,
           executionAttemptedAt: { gt: leaseCutoff },
           reconciliations: {
@@ -57,7 +62,7 @@ export async function readApprovalAttention(db: PrismaService["client"], artistI
       }),
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           OR: [
             { status: ApprovalStatus.failed },
             {
@@ -76,7 +81,7 @@ export async function readApprovalAttention(db: PrismaService["client"], artistI
       }),
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           OR: [
             { status: ApprovalStatus.failed },
             {
@@ -95,7 +100,7 @@ export async function readApprovalAttention(db: PrismaService["client"], artistI
       }),
       db.approvalRequest.count({
         where: {
-          artistId,
+          ...scope,
           status: ApprovalStatus.approved,
           executionAttemptedAt: null,
           actionType: { notIn: executableActions }
