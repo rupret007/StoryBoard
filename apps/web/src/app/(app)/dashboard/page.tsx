@@ -35,6 +35,7 @@ type DashboardHome = {
   automation?: HomeAutomationSummary | null;
   artistId: string;
   stats: DashboardStats | null;
+  oldestPendingTitle?: string | null;
   tasks: Pick<Task, "id" | "title" | "dueAt">[] | null;
   summary: Pick<WeeklySummary, "recommendations" | "bookingPipelineByStage"> | null;
   bandWeek: DashboardBandWeek | null;
@@ -196,6 +197,7 @@ export default async function DashboardPage() {
   }
 
   const approvalAttention = stats?.approvalAttention;
+  const pendingDecisions = approvalAttention?.pendingDecision ?? 0;
   const statCards = stats && approvalAttention
     ? [
         { label: "Venues", value: stats.venues, href: "/venues" },
@@ -221,7 +223,11 @@ export default async function DashboardPage() {
         permissionDenied={denied}
       >
       <TodayCard today={today} loadError={todayLoadError}
-        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)} />
+        hasSeparateAlerts={Boolean(access?.isOwner || approvalAttention?.needsReconciliation)}
+        waitingApprovals={access?.canManage && approvalAttention && pendingDecisions > 0 ? {
+          pending: pendingDecisions, oldestTitle: home?.oldestPendingTitle ?? null,
+          ready: approvalAttention.readyToExecute
+        } : null} />
       {approvalAttention && approvalAttention.needsReconciliation > 0 && !today?.items.some(item => item.kind === "reconcile_approvals") ? (
         <SurfaceCard padding="sm">
           <h2 className="font-semibold text-[var(--warning)]">Approval results to check</h2>
