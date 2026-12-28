@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = readFileSync(join(root, "src/app/(app)/operations/page.tsx"), "utf8");
+const summary = readFileSync(join(root, "src/app/(app)/operations/operations-show-control.tsx"), "utf8");
 const client = readFileSync(join(root, "src/app/(app)/operations/operations-client.tsx"), "utf8");
 
 test("operations tracks whether projects loaded instead of treating a rejected list as empty", () => {
@@ -19,8 +20,12 @@ test("operations tracks whether projects loaded instead of treating a rejected l
 
 test("Events and Projects empty states require a successful load", () => {
   assert.match(client, /function Events\(\{ eventsAvailable,/);
-  assert.match(client, /events.length > 0 \|\| !eventsAvailable/);
   assert.match(client, /!eventsAvailable \? <p role="alert"/);
+  assert.match(client, /const emptyCalendar = eventsAvailable && events\.length === 0/);
+  assert.match(client, /id=\{emptyCalendar \? "upcoming-shows" : undefined\}[^>]*>Add an event/);
+  assert.match(client, /!emptyCalendar && <SurfaceCard[^>]*>\s*<h2 id="upcoming-shows"/);
+  assert.match(summary, /document\.getElementById\("ops-add-event"\)\?\.scrollIntoView/);
+  assert.doesNotMatch(client, /No events yet|href="#ops-add-event">Add an event/);
   assert.match(client, /Events could not be loaded/);
   assert.match(client, /function Projects\(\{ projectsAvailable,/);
   assert.match(client, /projectsAvailable \? <EmptyState title="No projects"/);
@@ -52,7 +57,7 @@ test("Shows names the empty schedule once and offers one way to reach the event 
     initialInvoices: [], initialSettlements: [], contacts: [], venues: [], members: []
   }));
   const empty = render(true, "manage");
-  assert.doesNotMatch(empty, /One clear next move|Do this next|will not invent|No events yet|Add a dated draft/);
+  assert.doesNotMatch(empty, /One clear next move|Do this next|will not invent|will not send a pitch|a person still books|No events yet|Add a dated draft/);
   assert.match(empty, /<h2[^>]*>No upcoming shows<.*<button[^>]*>Add an event<.*id="ops-add-event"/);
   assert.equal(empty.match(/No upcoming/gi)?.length, 1);
   assert.equal(empty.match(/<(?:a|button) [^>]*>Add an event</g)?.length, 1);

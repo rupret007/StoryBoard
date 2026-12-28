@@ -55,12 +55,16 @@ function EmailBlock({ email, heading, id }: { email: { to: string | null; subjec
 }
 
 /** How long a decision has been waiting, with a note once it is old enough that the facts may have changed. */
-export function ApprovalAgeNote({ createdAt, observedAt }: { createdAt: string; observedAt: string }) {
+export function ApprovalAgeNote({ createdAt, observedAt, email = true, approved = false }: {
+  createdAt: string; observedAt: string; email?: boolean; approved?: boolean;
+}) {
   const age = approvalAge(createdAt, observedAt);
   if (!age) return null;
+  const reminder = approved ? "Check the details before you carry it out."
+    : email ? "Check the message before you approve." : "Check the details before you approve.";
   return (
     <p className={`mt-2 text-xs ${age.stale ? "font-medium text-amber-200" : "text-[var(--text-muted)]"}`} data-testid="approval-age">
-      {`${age.label}.${age.stale ? " Dates, rules or venue details may have changed. Check the message before you approve." : ""}`}
+      {`${age.label}.${age.stale ? ` Dates, rules or venue details may have changed. ${reminder}` : ""}`}
     </p>
   );
 }

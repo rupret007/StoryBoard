@@ -69,6 +69,8 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
   assert.match(showControl, /Nothing needs attention\./);
   assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
+  assert.match(showControl, /"Open day-of view"/);
+  assert.match(showControl, /"Check the schedule and lineup for this show\."/);
   assert.match(showControl, />\s*Add an event\s*</);
 });
 
@@ -126,8 +128,8 @@ test("Shows leads an actionable gig with its name and local time, then the step 
       gaps: [{ code: "setlist_missing", nextAction: "Choose the set for this show." }] }]
   }));
   assert.doesNotMatch(html, /One clear next move|Do this next/);
-  assert.match(html, /<h2[^>]*>Harbor Night<.*Apr 11, 2099.*Choose the set for this show.*<button[^>]*>Open setlist assignment</);
-  assert.equal(html.match(/Open setlist assignment/g)?.length, 1);
+  assert.match(html, /<h2[^>]*>Harbor Night<.*Apr 11, 2099.*Choose a setlist and check how long it runs.*<button[^>]*>Attach a setlist</);
+  assert.equal(html.match(/Attach a setlist/g)?.length, 1);
   const booking = html.split(">Booking<")[1];
   assert.match(booking, /The Lantern Room.*Offer.*Mar 12, 2027.*Review terms in Replies/);
   assert.doesNotMatch(booking, /will not send a pitch|a person still books|<button|<a /i);
@@ -140,17 +142,19 @@ test("Shows displays a Set card only when there is a show to plan", () => {
     bookings: [{ id: "pitch", title: "The Lantern Room", stage: "offer" }]
   }));
   const noShow = render([]);
-  assert.match(noShow, /No upcoming or live gig is recorded/);
+  assert.match(noShow, /The Lantern Room.*No upcoming shows/);
   assert.match(noShow, />Booking<.*The Lantern Room/);
   assert.doesNotMatch(noShow, />Set<|Waiting for a show/);
 
   const withShow = render([{
     id: "gig", type: "gig", status: "confirmed", title: "Spring show", startsAt: "2099-03-12T21:00:00Z"
   }]);
-  assert.match(withShow, />Set<.*No setlist assigned/);
+  assert.match(withShow, /Spring show.*No setlist assigned/);
+  assert.doesNotMatch(noShow, /No setlist assigned/);
 });
 
 for (const [stage, step] of [
+  ["target", "Mark this as Pitched after you contact the venue"],
   ["outreach", "Check the pitch in Campaigns"],
   ["conversation", "Check for replies"],
   ["offer", "Review terms in Replies"],

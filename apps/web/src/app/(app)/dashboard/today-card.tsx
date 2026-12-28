@@ -101,7 +101,8 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
   }
 }
 
-export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSeparateAlerts }: {
+export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSeparateAlerts, waitingApprovals }: {
+  waitingApprovals?: { pending: number; oldestTitle: string | null; ready: number } | null;
   today: ManagerToday | null;
   loadError: boolean;
   nextShows?: TodayNextShow[];
@@ -237,6 +238,39 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
         onClick={() => void openBandLink(artistId, href)}>{label}</button>;
   }
 
+  // Use the ranked row when present. A snoozed or unavailable Today list
+  // must not make the band's undecided requests disappear from Home.
+  const decision = items.find(item => item.kind === "approval_decisions" && item.artistId === activeArtistId);
+  const readyCount = waitingApprovals?.ready ?? 0;
+  const readyLabel = readyCount === 1 ? "1 approved request is ready to carry out" : `${readyCount} approved requests are ready to carry out`;
+  const showReadyRow = items.some(item => item.kind === "ready_to_execute" && item.artistId === activeArtistId);
+  function waitingSection(primary: boolean, controls?: React.ReactNode) {
+    if (!waitingApprovals) return null;
+    const { pending, oldestTitle } = waitingApprovals;
+    return (
+      <section aria-labelledby="approvals-waiting-heading" data-testid="approvals-waiting">
+        <h2 id="approvals-waiting-heading" className="text-lg font-semibold text-[var(--text-primary)]">
+          {pending === 1 ? "1 request is waiting for you" : `${pending} requests are waiting for you`}
+        </h2>
+        {oldestTitle ? (
+          <p className="mt-1 line-clamp-2 text-sm font-medium wrap-anywhere">
+            {pending === 1 ? oldestTitle : `Oldest request: ${oldestTitle}`}
+          </p>
+        ) : null}
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          {pending === 1 ? "Approve or reject this request." : "Approve or reject each request."}
+        </p>
+        {readyCount > 0 && !showReadyRow ? <p className="mt-1 text-sm text-[var(--text-secondary)]">{readyLabel}.</p> : null}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/approvals#pending-decisions" className={`${primary ? "sb-btn-primary" : "sb-btn-secondary"} flex-auto sm:flex-none`}>
+            Review approvals
+          </Link>
+          {controls}
+        </div>
+      </section>
+    );
+  }
+
   const now = new Date();
   const holdCount = countTodayHolds(filtered.map((band) => ({ artistId: band.artistId, items: band.list.items })), showing);
   const upcomingPool = showing ? nextShows.filter((show) => show.artistId === showing) : nextShows;
@@ -256,6 +290,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
           <h2 id="today-heading" className="text-2xl font-semibold tracking-tight">Needs you</h2>
           <time dateTime={commandDateValue(now)} className="text-sm text-[var(--text-muted)]">{commandDate(now)}</time>
         </div>
+        {waitingApprovals && !decision ? <div className="mt-3">{waitingSection(items.length === 0)}</div> : null}
         {showBand ? (
           <div className="mt-3 min-w-0">
             <div role="group" aria-label="Filter Today by band" data-testid="today-band-pills" className="flex gap-2 overflow-x-auto pb-1">
@@ -291,7 +326,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
           <p role="alert" className="mt-3 text-sm text-amber-100">
             Today&apos;s list could not be loaded. Refresh to try again; a missing list is not a day off.
           </p>
-        ) : showing && filtered.length === 0 ? null : items.length === 0 ? (
+        ) : (showing && filtered.length === 0) || (waitingApprovals && items.length === 0) ? null : items.length === 0 ? (
           <p className="mt-3 text-sm text-[var(--text-secondary)]">
             {incomplete.length || scope?.contextUnavailable
               ? "Nothing is due in the bands that loaded."
@@ -309,6 +344,25 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
                 const viewerStep = !canPrepare && item.href === BAND_MEMBERS_HREF
                   ? lineupStepForAccess(item.key.split(":").at(-1), "read_only")
                   : null;
+                const controls = canPrepare ? (
+                  <>
+                    <button type="button" className="sb-btn-ghost min-h-11 sm:hidden" disabled={busyKey !== null}
+                      aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`}
+                      onClick={() => setMarkSheet({ artistId: item.artistId, item })}>Mark</button>
+                    <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11 w-full max-sm:hidden sm:w-auto" value="" disabled={busyKey !== null}
+                      onChange={(event) => mark(item.artistId, item, event.target.value)}>
+                      <option value="">Mark…</option>
+                      <option value="done">Done</option>
+                      <option value="snooze1">Snooze 1 day</option>
+                      <option value="snooze3">Snooze 3 days</option>
+                      {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
+                    </select>
+                  </>
+                ) : null;
+                if (waitingApprovals && item === decision) {
+                  return <li key={key} className="min-w-0 py-3 last:pb-0">{waitingSection(index === 0, controls)}</li>;
+                }
+                const showReady = readyCount > 0 && item.kind === "ready_to_execute" && item.artistId === activeArtistId;
                 const action = item.action;
                 const preparing = Boolean(action && canPrepare);
                 return (
@@ -316,7 +370,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
                     {item.kind === "reconcile_approvals" ? (
                       <h3 className="text-sm font-medium text-[var(--warning)]">Approval results to check</h3>
                     ) : null}
-                    <p className="text-base font-semibold wrap-anywhere">{item.title}</p>
+                    <p className="text-base font-semibold wrap-anywhere">{showReady ? readyLabel : item.title}</p>
                     {showBand || item.dueOn ? <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
                       {showBand ? <span className="font-semibold">{band.artistName}</span> : null}
                       {item.dueOn ? <span>{item.dueType === "suggested" ? "Suggested date" : item.dueType === "show_date" ? "Show date" : "Due"}{" "}
@@ -332,22 +386,8 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
                           {busyKey === key ? "Preparing…" : action?.label}
                         </button>
                       ) : null}
-                      {workLink(item.artistId, item.href, itemLinkLabel(item, canPrepare), index === 0 && !preparing)}
-                      {canPrepare ? (
-                        <>
-                          <button type="button" className="sb-btn-ghost min-h-11 sm:hidden" disabled={busyKey !== null}
-                            aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`}
-                            onClick={() => setMarkSheet({ artistId: item.artistId, item })}>Mark</button>
-                          <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11 w-full max-sm:hidden sm:w-auto" value="" disabled={busyKey !== null}
-                            onChange={(event) => mark(item.artistId, item, event.target.value)}>
-                            <option value="">Mark…</option>
-                            <option value="done">Done</option>
-                            <option value="snooze1">Snooze 1 day</option>
-                            <option value="snooze3">Snooze 3 days</option>
-                            {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
-                          </select>
-                        </>
-                      ) : null}
+                      {workLink(item.artistId, item.href, showReady ? "Review approved work" : itemLinkLabel(item, canPrepare), index === 0 && !preparing)}
+                      {controls}
                     </div>
                   </li>
                 );

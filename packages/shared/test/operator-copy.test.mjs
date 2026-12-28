@@ -136,5 +136,7 @@ test("S08 booking next-action and stage review name no individual", () => {
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
   assert.match(showControl, /Nothing needs attention\./);
   assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
+  assert.match(showControl, /"Open day-of view"/);
+  assert.match(showControl, /"Check the schedule and lineup for this show\."/);
   assert.match(showControl, /Add an event/);
 });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
 const source = readFileSync(new URL("../src/app/(app)/operations/operations-show-control.tsx", import.meta.url), "utf8");
 
@@ -13,9 +15,64 @@ test("Shows omits the preamble above the Show, Set and Booking cards", () => {
 });
 
 test("Booking has no standalone pitch disclaimer before the record", () => {
-  const card = source.match(/>Booking<\/p>(.*?)<\/SurfaceCard>/s)?.[1];
-  assert.ok(card, "Expected the Booking card");
-  const title = card.indexOf("{control.booking.title}");
-  assert.ok(title >= 0, "Expected the booking title");
-  assert.doesNotMatch(card.slice(0, title), /NO_AUTO_PITCH_COPY|BandDuder will not send a pitch/i);
+  const title = "Beer City Music Hall — Rad Dad";
+  const bookings = [{ id: "pitch", stage: "offer", title, targetDate: "2027-03-12" }];
+  const gig = { id: "live", type: "gig", status: "confirmed", title: "Live session",
+    startsAt: "2020-01-01T00:00:00Z", endsAt: "2099-01-01T00:00:00Z" };
+  for (const events of [[], [gig]]) {
+    const html = shows({ bookings, events });
+    const beforeTitle = html.indexOf(title);
+    assert.ok(beforeTitle >= 0, "Expected the booking title");
+    assert.doesNotMatch(html.slice(0, beforeTitle), /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
+    assert.match(html.slice(beforeTitle), /Offer.*Mar 12, 2027.*Review terms in Replies/);
+  }
+});
+
+const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
+  globals: { URL },
+  imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
+});
+
+function shows(overrides = {}) {
+  const html = renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, events: [], readiness: [], setlists: [], bookings: [], invoices: [], settlements: [],
+    ...overrides
+  }));
+  const copy = html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;|’/g, "'").replace(/\s+/g, " ");
+  assert.doesNotMatch(copy, /what's recorded|why this action is first|evidence, not extra action choices/i);
+  assert.equal(html.match(/data-testid="ops-show-control-primary"/g)?.length, 1);
+  return html;
+}
+
+test("Shows has one compact prompt and one step without a gig, including a booking on hold", () => {
+  const hold = {
+    id: "hold", stage: "hold", title: "Friday night residency",
+    venue: { name: "The Lantern Room" }, targetDate: "2099-01-16T12:00:00Z"
+  };
+  for (const bookings of [[], [{ id: "other", stage: "target", title: "Another venue" }, hold]]) {
+    const html = shows({ bookings });
+    assert.equal(html.match(/<article\b/g)?.length, 1, "Do not stack empty Show and Set cards");
+    assert.doesNotMatch(html, /Waiting for a show|Record the next gig first|>Set</i);
+    assert.equal(html.match(/No upcoming shows/g)?.length, 1);
+    assert.doesNotMatch(html, /will not send a pitch|a person still books|will not invent|One clear next move|Do this next/i);
+    assert.equal(html.match(/<(?:button|a)\b/g)?.length, 1);
+    if (bookings.length) {
+      assert.match(html, /<h2[^>]*>Friday night residency<.*The Lantern Room.*On hold.*Jan 16, 2099.*href="\/booking\?opportunity=hold#opportunity-hold".*Review and confirm show.*No upcoming shows/s);
+      assert.equal(html.match(/Friday night residency/g)?.length, 1);
+    } else {
+      assert.match(html, /<h2[^>]*>No upcoming shows<\/h2>/);
+      assert.match(html, /<button[^>]*>Add an event<\/button>/);
+    }
+  }
+});
+
+test("Shows leads with the selected gig, venue and local date before the action", () => {
+  const gig = {
+    id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", venue: { name: "The Lantern Room" },
+    startsAt: "2099-01-17T02:00:00Z", timezone: "America/Chicago"
+  };
+  const html = shows({ events: [gig] });
+  assert.match(html, /confirmed.*<h2[^>]*>Winter kickoff<\/h2>.*The Lantern Room.*Jan 16, 2099, 8:00 PM CST.*ops-show-control-primary/s);
+  assert.match(html, /href="\/operations\/events\/gig"[^>]*>Open day-of view<\/a>/);
 });

@@ -1414,7 +1414,9 @@ test("confirmed event logistics move through approvals before provider execution
   const recordedPosture = showControl.getByTestId("ops-show-control-posture");
   await expect(showControl).toBeVisible();
   // Shows only navigates. The stage review checks the send boundary before a save.
-  await expect(recordedPosture).toContainText("Booking");
+  await expect(primaryAction.getByRole("heading", { name: "No upcoming shows" })).toBeVisible();
+  await expect(primaryAction.getByRole("button", { name: "Add an event", exact: true })).toBeVisible();
+  await expect(recordedPosture).toBeEmpty();
   await expect(showControl).not.toContainText(/will not send a pitch|a person still books/i);
   await expect(primaryAction).toBeVisible();
   await expect(primaryAction.getByTestId("ops-show-control-primary")).toHaveCount(1);
