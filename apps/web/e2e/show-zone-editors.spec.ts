@@ -383,7 +383,8 @@ test("Deals keeps the offer form in view without empty show and booking cards", 
   const record = page.getByRole("button", { name: "Record offer" });
   await expect(record).toBeInViewport({ ratio: 1 });
   const path = "e2e-artifacts/mobile-390/deals-first-offer.png";
-  await page.screenshot({ path });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path, animations: "disabled" });
   await test.info().attach("Deals before the first offer (390×844)", { path, contentType: "image/png" });
   await deals.click({ trial: true });
   await record.click({ trial: true });

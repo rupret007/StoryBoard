@@ -162,6 +162,7 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
     </div> : null}
     {error ? <div role="alert" className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-4 text-sm text-[var(--danger)]">{error}</div> : null}
     <OperationsShowControl
+      hideWhenEmpty={tab === "deals"}
       eventsAvailable={eventsAvailable}
       readinessAvailable={readinessAvailable}
       setlistsAvailable={setlistsAvailable}
