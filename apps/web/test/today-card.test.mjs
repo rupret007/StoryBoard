@@ -72,6 +72,25 @@ test("Home writes the same command date on a UTC server and a Perth phone", (t) 
   assert.deepEqual(renderInZone("Australia/Perth"), server);
 });
 
+test("Home leads with one ranked action and has no repeated status tiles on a quiet day", () => {
+  const component = load([], []);
+  const primary = (tree) => elements(tree).filter(({ props }) => props.className?.includes("sb-btn-primary"));
+  const render = (items) => component.render({ today: today({ items }), loadError: false });
+  const empty = render([]);
+  assert.match(text(empty), /Nothing needs you right now/);
+  assert.equal(primary(empty).length, 0);
+  assert.doesNotMatch(text(empty), /Needs tap|Upcoming show|Holds/);
+  const separateAlerts = component.render({ today: today({ items: [] }), loadError: false, hasSeparateAlerts: true });
+  assert.doesNotMatch(text(separateAlerts), /Nothing needs you/);
+
+  const busy = render(today().items);
+  assert.deepEqual(primary(busy).map(text), ["Open reply"]);
+  assert.equal(primary(busy)[0].props.href, "/booking-inbox");
+  assert.doesNotMatch(text(busy), /Needs your tap|Most important first|Nothing needs you/);
+  const preparing = render(today().items.slice(1));
+  assert.deepEqual(primary(preparing).map(text), ["Prepare 3 follow-ups"]);
+});
+
 test("today lists ranked items with a link each and prepares only approvals", async () => {
   const requests = [];
   const refreshes = [];
@@ -152,7 +171,8 @@ test("the dashboard checks Today against the open band and shows a load error in
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   assert.match(page, /list.artistId === activeBandId/);
   assert.match(page, /const todayLoadError = !today/);
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /const showDetails = readiness\s*\? <NextShowReadiness model=\{readiness\} showTitle=\{readiness.eventId !== bandWeek\?\.nextShow\?\.id\} \/>\s*: bandWeek && !bandWeek.nextShow \? <NextShowEmpty \/> : null/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>\s*<ComingUpCard week=\{bandWeek\}>\{showDetails\}<\/ComingUpCard>/);
   assert.match(page, /<NetworkingLeadsCard list=\{networkLeads\} loadError=\{networkLoadError\} \/>/);
 });
 
