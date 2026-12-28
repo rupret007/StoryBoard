@@ -15,7 +15,6 @@ import {
   type OpsWorkspaceFocus,
   type OpsWorkspaceTab
 } from "@storyboard/shared";
-import { CalendarDays, ListMusic } from "lucide-react";
 import { bookingActionLink, dealNextStep } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
@@ -199,10 +198,7 @@ export function OperationsShowControl({
           <p className="text-sm text-[var(--text-secondary)] lg:col-span-3">{control.show.title}.</p>
         )}
         {control.show.availability === "ok" && <SurfaceCard padding="sm" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
-            <CalendarDays className="h-4 w-4 text-[var(--accent)]" aria-hidden />
-          </div>
+          <p className="text-sm font-medium text-[var(--text-muted)]">Show</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Badge variant={phaseVariant(control.show.phase)}>{phaseLabel(control.show.phase)}</Badge>
             {control.show.status ? <Badge variant={eventStatusVariant(control.show.status)}>{control.show.status}</Badge> : null}
@@ -244,10 +240,7 @@ export function OperationsShowControl({
         </SurfaceCard>}
 
         {control.show.availability === "ok" && <SurfaceCard padding="sm" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Set</p>
-            <ListMusic className="h-4 w-4 text-[var(--accent)]" aria-hidden />
-          </div>
+          <p className="text-sm font-medium text-[var(--text-muted)]">Set</p>
           {control.set.availability === "unavailable" ? (
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
@@ -259,7 +252,7 @@ export function OperationsShowControl({
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. BandDuder will not invent a running order.
+                {control.show.title} has no recorded set. Choose a setlist in the show details.
               </p>
             </>
           ) : control.set.availability === "missing_record" ? (

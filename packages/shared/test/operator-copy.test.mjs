@@ -82,7 +82,9 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
   assert.equal(shared.showControlActionLabel("record_gig"), "Add an event");
 
   const opsPage = source("apps/web/src/app/(app)/operations/page.tsx");
-  assert.match(opsPage, /NO_AUTO_PITCH_COPY/);
+  // Every tab shares the Shows booking card. Only the stage review can imply a send.
+  assert.doesNotMatch(opsPage, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
+  assert.ok(shared.bookingStageReviewCopy("outreach").includes(shared.NO_AUTO_PITCH_COPY));
   assert.doesNotMatch(opsPage, /Travis still books|Travis books/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
