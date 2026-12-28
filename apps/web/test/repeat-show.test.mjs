@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { URL } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, holdRefresh = false, globals } = {}) {
@@ -50,11 +51,12 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
   };
   const page = mountComponent(OperationsClient);
   mounted = page;
-  const pageChild = (name) => {
+  const pageNodes = () => {
     const current = mounted;
     mounted = page;
-    try { return elements(page.render(props)).find(({ type }) => type?.name === name); } finally { mounted = current; }
+    try { return elements(page.render(props)); } finally { mounted = current; }
   };
+  const pageChild = (name) => pageNodes().find(({ type }) => type?.name === name);
   const eventsNode = pageChild("Events");
   assert.ok(eventsNode, "Shows workspace is rendered");
   mounted = mountComponent(eventsNode.type);
@@ -73,6 +75,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
     opened,
     nodes: render,
     pageChild,
+    pageNodes,
     renderChild(node, afterMount) {
       const parent = mounted;
       mounted = mountComponent(node.type);
@@ -281,6 +284,21 @@ function firstSaveConflicts() {
     }
   });
 }
+
+test("a date conflict after leaving Shows reports the unsaved edit on Deals", async () => {
+  const form = firstSaveConflicts();
+  const show = form.showEditor("ShowPromotionNextStep");
+  show.fill("Starts for", "2027-09-11T20:00");
+  const saving = show.submit();
+  form.workspace().openWorkspace("deals");
+  assert.ok(form.pageChild("Deals"));
+  await saving;
+
+  const alert = form.pageNodes().find(({ props }) => props.role === "alert");
+  assert.ok(alert, "Deals must tell the bandleader the show was not saved");
+  assert.match(renderToStaticMarkup(alert), /show not saved.*date conflict/i);
+  assert.equal(form.requests.length, 1);
+});
 
 test("changing the show card date after a hold conflict sends a fresh save", async () => {
   const form = firstSaveConflicts();
