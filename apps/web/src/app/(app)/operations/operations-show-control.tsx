@@ -90,6 +90,7 @@ function SetSummary({ set }: { set: OpsShowControl["set"] }) {
 }
 
 export function OperationsShowControl({
+  hideWhenEmpty = false,
   eventsAvailable,
   readinessAvailable,
   setlistsAvailable,
@@ -103,6 +104,7 @@ export function OperationsShowControl({
   accessState,
   onOpenWorkspace
 }: {
+  hideWhenEmpty?: boolean;
   eventsAvailable: boolean;
   readinessAvailable: boolean;
   setlistsAvailable: boolean;
@@ -128,6 +130,8 @@ export function OperationsShowControl({
     invoices,
     settlements
   });
+  const { show, set, booking } = control;
+
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -142,7 +146,6 @@ export function OperationsShowControl({
       })()
     : null;
 
-  const { show, set, booking } = control;
   // A date-only booking is real, but it cannot be treated as a timed or live gig.
   const pendingTimes = new Set(events.filter((event) =>
     event.type === "gig" && event.status === "confirmed" && !event.startsAt
@@ -150,6 +153,8 @@ export function OperationsShowControl({
   const booked = show.availability === "empty" && bookingsAvailable
     ? latestBookedShow(bookings.filter((row) => row.event && pendingTimes.has(row.event.id)))
     : undefined;
+  if (hideWhenEmpty && !booked && show.availability === "empty" && set.availability === "empty" && booking.availability === "empty") return null;
+
   const missingStart = next?.code === "record_gig" ? booked?.event?.id : undefined;
   const opportunity = missingStart ? booked : bookings.find((row) => row.id === booking.opportunityId);
   const bookingAction = missingStart
