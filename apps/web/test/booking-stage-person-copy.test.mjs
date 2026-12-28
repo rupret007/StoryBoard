@@ -73,6 +73,7 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
 });
 
 const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
+  globals: { URL },
   imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
 });
 
@@ -81,15 +82,18 @@ test("Shows leads with the show and its local date when nothing needs attention"
     id: "gig", type: "gig", status: "confirmed", title: "Harbor Night",
     startsAt: "2099-04-12T01:00:00Z", timezone: "America/Chicago"
   };
-  const render = (events) => renderToStaticMarkup(OperationsShowControl({
+  const render = (events, bookingsAvailable = true) => renderToStaticMarkup(OperationsShowControl({
     accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
-    bookingsAvailable: true, events, setlists: [], invoices: [], settlements: [], bookings: [],
+    bookingsAvailable, events, setlists: [], invoices: [], settlements: [], bookings: [],
     readiness: [{ eventId: show.id, status: "ready", gaps: [], score: 100 }]
   })).split('data-testid="ops-show-control-posture"')[0];
 
   const lead = render([show]);
   assert.match(lead, /Harbor Night.*Apr 11, 2099.*Nothing needs attention\./);
   assert.doesNotMatch(lead, /Current records|recorded action|empty queue|One clear next move|Do this next|Add an event/i);
+  const unavailable = render([show], false);
+  assert.match(unavailable, /Harbor Night.*Apr 11, 2099.*Refresh Shows/);
+  assert.doesNotMatch(unavailable, /Nothing needs attention/);
   assert.match(render([]), /<button[^>]*>Add an event<\/button>/);
 });
 

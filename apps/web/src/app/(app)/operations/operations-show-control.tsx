@@ -91,6 +91,11 @@ export function OperationsShowControl({
     settlements
   });
   const next = control.nextAction;
+  const showTime = (
+    <p className="mt-2 text-sm text-[var(--text-secondary)]">
+      {formatRecordedShowTime(control.show.startsAt, control.show.timezone)}
+    </p>
+  );
   const canManage = accessState === "manage";
   const booking = bookings.find(({ id }) => id === control.booking.opportunityId);
   const bookingAction = booking && next?.code === control.booking.code ? bookingActionLink(booking, canManage) : null;
@@ -113,13 +118,29 @@ export function OperationsShowControl({
       className="rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)]"
     >
       <header className="mb-4">
-        <p className="sb-kicker">Shows</p>
-        <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
-          One clear next move
-        </h2>
+        {next ? (
+          <>
+            <p className="sb-kicker">Shows</p>
+            <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
+              One clear next move
+            </h2>
+          </>
+        ) : (
+          <>
+            <h2 id="ops-show-control-heading" className="text-xl font-semibold [overflow-wrap:anywhere]">
+              {control.show.title}
+            </h2>
+            {showTime}
+            <p data-testid="ops-show-control-next" className="mt-2 text-sm">
+              {bookingsAvailable && readinessAvailable && accessState !== "unavailable"
+                ? "Nothing needs attention."
+                : "Refresh Shows to check what needs attention."}
+            </p>
+          </>
+        )}
       </header>
 
-      <div
+      {next && <div
         data-testid="ops-show-control-action"
         className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--accent)]/40 bg-[var(--surface-0)] p-5 shadow-[var(--shadow-sm)]"
       >
@@ -127,10 +148,10 @@ export function OperationsShowControl({
         <div className="flex flex-col gap-5 pl-1 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-3xl">
             {!bookingAction && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
-              {next ? `Do this next · ${showControlActionContextLabel(next.code)}` : "Current records"}
+              Do this next · {showControlActionContextLabel(next.code)}
             </p>}
             <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
-              {bookingAction ? control.booking.title : lineupStep ? "No active lineup" : next?.label ?? "No recorded action right now"}
+              {bookingAction ? control.booking.title : lineupStep ? "No active lineup" : next.label}
             </h3>
             <p
               id="ops-show-control-next-description"
@@ -139,7 +160,7 @@ export function OperationsShowControl({
             >
               {bookingAction && booking ? (
                 <><BookingStatus booking={booking} />{bookingAction.detail}</>
-              ) : lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
+              ) : lineupStep ?? next.nextAction}
             </p>
             {!canManage && !lineupStep ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -147,7 +168,7 @@ export function OperationsShowControl({
               </p>
             ) : null}
           </div>
-          {next && !lineupStep && next.code !== "record_gig" ? (
+          {!lineupStep && next.code !== "record_gig" ? (
             workspaceTarget ? (
               <button
                 type="button"
@@ -168,7 +189,7 @@ export function OperationsShowControl({
                 {bookingAction?.label ?? next.label}
               </a>
             )
-          ) : canManage && (!next || next.code === "record_gig") ? (
+          ) : canManage && next.code === "record_gig" ? (
             <button
               type="button"
               data-testid="ops-show-control-primary"
@@ -184,7 +205,7 @@ export function OperationsShowControl({
             </button>
           ) : null}
         </div>
-      </div>
+      </div>}
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <SurfaceCard padding="sm" className="flex flex-col">
@@ -212,10 +233,12 @@ export function OperationsShowControl({
                 <Badge variant={phaseVariant(control.show.phase)}>{phaseLabel(control.show.phase)}</Badge>
                 {control.show.status ? <Badge variant={eventStatusVariant(control.show.status)}>{control.show.status}</Badge> : null}
               </div>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                {formatRecordedShowTime(control.show.startsAt, control.show.timezone)}
-              </p>
+              {next && (
+                <>
+                  <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
+                  {showTime}
+                </>
+              )}
               <p className="mt-1 text-sm text-[var(--text-muted)] [overflow-wrap:anywhere]">{control.show.location ?? "Location not recorded"}</p>
               {control.show.phase === "overdue" ? (
                 <div data-testid="ops-show-control-wrap-up" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
