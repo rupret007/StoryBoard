@@ -28,8 +28,8 @@ function page(rows) {
 
 test("the day-of page shows the fee and deposit of both accepted deals and says so", () => {
   const html = page(deals);
-  assert.match(html, /Expected fee<\/dt><dd[^>]*>\$925\.00</);
-  assert.match(html, /Expected deposit<\/dt><dd[^>]*>\$150\.00</);
+  assert.match(html, /Expected fee<\/dt><dd[^>]*>USD 925\.00</);
+  assert.match(html, /Expected deposit<\/dt><dd[^>]*>USD 150\.00</);
   assert.match(html, /data-testid="day-of-deal-money"[^>]*>This show has 2 accepted deals\. The fee and deposit shown add them up\.</);
   assert.equal(page([...deals].reverse()), html);
   assert.doesNotMatch(page(deals.slice(0, 1)), /day-of-deal-money/);
