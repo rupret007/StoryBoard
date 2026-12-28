@@ -2,7 +2,6 @@ import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
-import { ApprovalsWaitingCard } from "./approvals-waiting-card";
 import { HomeHub } from "./home-hub";
 import type { CommentAlerts, HomeAutomationSummary, HomeScorecard, NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
 import type {
@@ -218,6 +217,7 @@ export default async function DashboardPage() {
   }
 
   const approvalAttention = stats?.approvalAttention;
+  const pendingDecisions = approvalAttention?.pendingDecision ?? 0;
   const statCards = stats && approvalAttention
     ? [
         { label: "Venues", value: stats.venues, href: "/venues" },
@@ -242,7 +242,21 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
-      {access?.canManage ? <ApprovalsWaitingCard count={approvalAttention?.pendingDecision ?? 0} /> : null}
+      {access?.canManage && pendingDecisions > 0 ? (
+        <SurfaceCard elevated padding="sm">
+          <section aria-labelledby="approvals-waiting-heading" data-testid="approvals-waiting">
+            <h2 id="approvals-waiting-heading" className="text-lg font-semibold text-[var(--text-primary)]">
+              {pendingDecisions === 1 ? "1 request is waiting for you" : `${pendingDecisions} requests are waiting for you`}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+              Nothing has been sent. Open each one to approve it or turn it down.
+            </p>
+            <Link href="/approvals#pending-decisions" className="sb-btn-primary mt-3 w-full sm:w-auto">
+              Review approvals
+            </Link>
+          </section>
+        </SurfaceCard>
+      ) : null}
       {setupCard}
       {hub}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />

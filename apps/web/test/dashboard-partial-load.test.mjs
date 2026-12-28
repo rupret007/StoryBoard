@@ -42,6 +42,24 @@ async function renderHome(payload, access = { artistId: "a", memberships: [], is
   return elements(tree);
 }
 
+test("Home leads with decisions waiting for this band, excluding work already approved", async () => {
+  const home = (pendingDecision, artistId = "a") => ({
+    artistId, setupStatus: { artistId }, stats: { approvalAttention: { pendingDecision, readyToExecute: 2 } }
+  });
+  const waiting = (node) => node.props["data-testid"] === "approvals-waiting";
+  const tree = await renderHome(home(1));
+  const card = tree.find(waiting);
+  assert.ok(card);
+  assert.ok(tree.indexOf(card) < tree.findIndex(({ type }) => type === "setup"));
+  const content = elements(card);
+  assert.equal(content.find(({ type }) => type === "h2").props.children, "1 request is waiting for you");
+  const review = content.find(({ type }) => type === "a");
+  assert.equal(review.props.children, "Review approvals");
+  assert.equal(review.props.href, "/approvals#pending-decisions");
+  assert.ok(!(await renderHome(home(0))).some(waiting));
+  assert.ok(!(await renderHome(home(3, "b"))).some(waiting));
+});
+
 test("Home keeps working cards on partial failure and has no follow-up show requests", async () => {
   const tree = await renderHome({
     artistId: "a", tasks: [], readiness: { eventId: "show" },
