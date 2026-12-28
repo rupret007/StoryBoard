@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
+
+const { SocialClient } = loadWebModule("../src/app/(app)/social/social-client.tsx", {
+  imports: {
+    "@/lib/api": { scopedApiFetch: () => assert.fail, publicApiBaseUrl: () => "https://api.example.test" },
+    "@storyboard/ui": { EmptyState: () => null, SurfaceCard: "section" }
+  }
+});
+
+function social(posts) {
+  const html = renderToStaticMarkup(createElement(SocialClient, {
+    artistId: "band", canManage: true, isOwner: true, showAccounts: false,
+    initial: {
+      artist: { id: "band", name: "North Wind" }, adapterMode: "mock", posts,
+      accounts: [], connections: [], events: [],
+      captionDrafting: { llmReady: false, notice: "Template captions - no LLM key is set." }
+    }
+  }));
+  assert.doesNotMatch(html, /LLM|Recent sends|pending_approval|scheduled_in_metricool|platform IDs/);
+  return html.split('data-testid="social-composer"')[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+}
+
+test("an empty Social workspace points to the first draft before the form", () => {
+  assert.match(social([]), /No drafts or posts yet.*note.*Draft captions/);
+});
+
+test("Social leads with named drafts, who needs to approve and what to check for each post", () => {
+  const target = { platform: "instagram", enabled: true, status: "pending", externalPostId: null };
+  const draft = { id: "one", note: "Maple Hall ticket giveaway", status: "pending_approval",
+    targets: [target], approval: { status: "pending" }, sendLogs: [] };
+  const list = social([
+    { id: "reference", note: "Tour dates", status: "scheduled_in_metricool", sendLogs: [],
+      targets: [{ ...target, status: "scheduled_in_metricool", externalPostId: "private-reference" }] },
+    { id: "simulation", note: "Dress rehearsal", status: "simulated", sendLogs: [],
+      targets: [{ ...target, status: "simulated" }] },
+    draft,
+    { ...draft, id: "two", note: "Acoustic encore", targets: [{ ...target, platform: "youtube" }] }
+  ]);
+  assert.match(list, /Drafts.*Maple Hall ticket giveaway.*Instagram.*owner approval.*Review.*Acoustic encore.*YouTube.*owner approval/);
+  assert.match(list, /Recent posts.*Tour dates.*Check the date in Metricool.*Dress rehearsal.*Simulation/);
+  assert.doesNotMatch(list, /private-reference|Public post confirmed/);
+});
