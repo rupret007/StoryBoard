@@ -67,6 +67,22 @@ export function BookingClient({
   const [chosenStage, setChosenStage] = useState<(typeof STAGES)[number] | null>(null);
   const [dateConflicts, setDateConflicts] = useState<Record<string, BookingDateConflicts>>({});
 
+  // A second tap on the same deep link leaves the URL unchanged. Reveal its
+  // stage before Next scrolls to the card, keeping unsaved reviews mounted.
+  useEffect(() => {
+    const link = document.getElementById("current-booking-action");
+    if (!(link instanceof HTMLAnchorElement) || !link.hash) return;
+    function revealBooking(event: MouseEvent) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      setChosenStage(null);
+      if (focusedOpportunityId) {
+        requestAnimationFrame(() => document.getElementById(`opportunity-${focusedOpportunityId}`)?.scrollIntoView({ block: "start" }));
+      }
+    }
+    link.addEventListener("click", revealBooking);
+    return () => link.removeEventListener("click", revealBooking);
+  }, [initialOpportunities, focusedOpportunityId]);
+
   useEffect(() => {
     if (!artistId || loadError) return;
     const bandId = artistId;

@@ -31,7 +31,7 @@ export function dealNextStep(stage: string | null | undefined, canManage: boolea
   switch (stage) {
     case "hold":
       return canManage
-        ? "Only record the confirmed show once the venue agrees to the date and terms."
+        ? "You can record the confirmed show once the venue agrees to the date and terms."
         : "An owner or member can record the show once the venue agrees to the date and terms.";
     case "offer": return "Review terms in Replies.";
     case "conversation": return "Check for replies.";

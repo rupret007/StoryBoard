@@ -90,7 +90,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
               <p className="text-xl font-semibold tracking-tight">{active.title}</p>
               <BookingStatus booking={active} />
               {action.detail && <p className="text-sm text-[var(--text-secondary)]">{action.detail}</p>}
-              <Link className="sb-btn-primary w-full sm:w-auto" href={action.href}>{action.label}</Link>
+              <Link id="current-booking-action" className="sb-btn-primary w-full sm:w-auto" href={action.href}>{action.label}</Link>
             </section>
           </SurfaceCard>
         </>

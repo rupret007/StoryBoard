@@ -1995,6 +1995,18 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(8);
     await expect(review).toBeVisible();
     expect(writes).toBe(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const lead = page.getByRole("region", { name: "Current booking" });
+    await expect(lead).toContainText(bookingTitle);
+    for (const stage of ["target", "conversation"]) {
+      await picker.selectOption(stage);
+      await lead.getByRole("link", { name: "Review and confirm show" }).click();
+      await expect(picker).toHaveValue("hold");
+      await expect(page.locator(`#opportunity-${booking.id}`)).toBeInViewport();
+      await expect(review).toBeVisible();
+      expect(writes).toBe(0);
+    }
   } finally {
     await artistApi(page, originalArtistId, "/auth/session/artist", "POST", { artistId: originalArtistId });
     await db.end();
