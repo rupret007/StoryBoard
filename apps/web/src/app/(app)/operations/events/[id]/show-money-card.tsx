@@ -201,6 +201,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
 
         <details open={!loadOut} className="min-w-0">
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Deal and commission</summary>
+        {view.severalDealsNote ? <p data-testid="show-money-several-deals" className="mb-3 text-sm text-[var(--text-secondary)]">{view.severalDealsNote}</p> : null}
         {canManage ? (
           <form key={view.event.updatedAt} onSubmit={saveDetails} className="space-y-3" aria-label="Deal and splits">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -4062,8 +4062,8 @@ test("show readiness never presents a known song subtotal as the complete set le
   const result = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
   const durationGap = result.gaps.find((gap) => gap.code === "setlist_duration_incomplete");
   assert.ok(durationGap);
-  assert.match(durationGap.detail, /4:00 known \+ 1 song duration missing/i);
-  assert.match(durationGap.detail, /Breaks are not included/i);
+  assert.match(durationGap.detail, /1 song has no length yet\. The rest add up to 4:00/);
+  assert.match(durationGap.detail, /not counting breaks/i);
   assert.equal(result.categories.find((category) => category.category === "performance")?.score, 8);
   assert.equal(result.status, "attention");
 });

@@ -1,4 +1,5 @@
-import { isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
+import { formatSetlistDuration, isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
+import { dealNames, dealsInOrder, isAcceptedDeal, openDeposits, showInvoices } from "./deal-money";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -53,15 +54,17 @@ export type ShowReadinessInput = {
   setlist?: { id: string; items: { id: string; itemType?: string; label?: string | null; song?: { id?: string; title?: string; durationSeconds?: number | null } | null }[] } | null;
   deals: {
     id: string;
+    title?: string;
     status: string;
+    currency?: string;
     offerAmountMinor?: number | null;
     depositMinor?: number | null;
     buyerName?: string | null;
     buyerEmail?: string | null;
     agreements?: { id: string; status: string }[];
-    invoices?: { id: string; totalMinor: number; paidMinor: number; status: string }[];
+    invoices?: { id: string; totalMinor: number; paidMinor: number; status: string; currency?: string }[];
   }[];
-  invoices: { id: string; totalMinor: number; paidMinor: number; status: string }[];
+  invoices: { id: string; totalMinor: number; paidMinor: number; status: string; currency?: string }[];
 };
 
 function unique(items: string[]) { return [...new Set(items)]; }
@@ -90,52 +93,63 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
     }, 0);
     peopleScore = Math.round((points / activeMembers.length) * 25);
   }
-  if (!activeMembers.length && inactivePeople) addGap({ code: "lineup_all_inactive", category: "people", severity: "high", title: "Everyone is inactive", detail: "Every person recorded for this band is inactive, so availability cannot be planned.", nextAction: "Open Band profile and tap Reactivate for each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
-  else if (!activeMembers.length) addGap({ code: "no_active_lineup", category: "people", severity: "high", title: "No people recorded", detail: "Nobody who plays in this band is recorded yet, so availability cannot be planned.", nextAction: "Open Band profile and add each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
-  if (unavailable.length) addGap({ code: "member_unavailable", category: "people", severity: "high", title: "Availability conflict", detail: `${unavailable.length} active member${unavailable.length === 1 ? " is" : "s are"} unavailable.`, nextAction: "Resolve the lineup conflict or record a replacement before treating the show as ready.", evidenceIds: unique([event.id, ...unavailable.flatMap((member) => responseByMember.get(member.id) ? [responseByMember.get(member.id)!.id, member.id] : [member.id])]) });
-  if (unknown.length || tentative.length) addGap({ code: "availability_unresolved", category: "people", title: "Availability unresolved", detail: `${unknown.length + tentative.length} active member response${unknown.length + tentative.length === 1 ? " is" : "s are"} unknown or tentative.`, nextAction: "Collect a clear availability response from every active performer.", evidenceIds: unique([event.id, ...unknown.map((member) => member.id), ...tentative.map((member) => member.id)]) });
+  if (!activeMembers.length && inactivePeople) addGap({ code: "lineup_all_inactive", category: "people", severity: "high", title: "Everyone is inactive", detail: "Everyone in this band is marked inactive, so you can’t see who can play.", nextAction: "Open Band profile and tap Reactivate for each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
+  else if (!activeMembers.length) addGap({ code: "no_active_lineup", category: "people", severity: "high", title: "Nobody in the band yet", detail: "Nobody who plays in this band has been added, so you can’t see who can play.", nextAction: "Open Band profile and add each person who plays. Then come back to Shows to record who is available.", evidenceIds: [event.id] });
+  if (unavailable.length) addGap({ code: "member_unavailable", category: "people", severity: "high", title: "Someone can’t play", detail: `${unavailable.length} ${unavailable.length === 1 ? "person" : "people"} in the band can’t play this show.`, nextAction: "Find someone to fill in, or change the date with the venue.", evidenceIds: unique([event.id, ...unavailable.flatMap((member) => responseByMember.get(member.id) ? [responseByMember.get(member.id)!.id, member.id] : [member.id])]) });
+  if (unknown.length || tentative.length) addGap({ code: "availability_unresolved", category: "people", title: "Not sure who can play", detail: unknown.length + tentative.length === 1 ? "1 person still needs to say yes or no." : `${unknown.length + tentative.length} people still need to say yes or no.`, nextAction: "Ask anyone who hasn’t answered or isn’t sure if they can play, then save their availability.", evidenceIds: unique([event.id, ...unknown.map((member) => member.id), ...tentative.map((member) => member.id)]) });
   categories.push({ category: "people", score: peopleScore, maxScore: 25, detail: `${activeMembers.length - unknown.length - tentative.length - unavailable.length}/${activeMembers.length} active members are recorded available.` });
 
   let scheduleScore = 0;
   if (event.startsAt) scheduleScore += 5;
-  else addGap({ code: "start_missing", category: "schedule", severity: "high", title: "Show date missing", detail: "The event has no start date or time.", nextAction: "Record the confirmed show date and time.", evidenceIds: [event.id] });
+  else addGap({ code: "start_missing", category: "schedule", severity: "high", title: "No show date yet", detail: "This show has no date or start time.", nextAction: "Add the show date and start time.", evidenceIds: [event.id] });
   if (event.venueId || event.locationName) scheduleScore += 5;
-  else addGap({ code: "location_missing", category: "schedule", title: "Location missing", detail: "No venue or client location is recorded.", nextAction: "Attach the venue or record the event location.", evidenceIds: [event.id] });
+  else addGap({ code: "location_missing", category: "schedule", title: "No venue yet", detail: "This show has no venue or place name.", nextAction: "Choose the venue, or name the place.", evidenceIds: [event.id] });
   if (event.setAt) scheduleScore += 4;
-  else addGap({ code: "set_time_missing", category: "schedule", title: "Set time missing", detail: "The performance time is not recorded.", nextAction: "Confirm and record the set time with the buyer or venue.", evidenceIds: [event.id] });
+  else addGap({ code: "set_time_missing", category: "schedule", title: "No set time yet", detail: "The time you go on hasn’t been added.", nextAction: "Ask the venue for your set time, then add it here.", evidenceIds: [event.id] });
   if (event.loadInAt) scheduleScore += 2;
   if (event.soundcheckAt) scheduleScore += 2;
   if (event.doorsAt || event.curfewAt) scheduleScore += 2;
-  if (!event.loadInAt && !event.soundcheckAt) addGap({ code: "arrival_schedule_missing", category: "schedule", title: "Arrival schedule missing", detail: "Neither load-in nor soundcheck is recorded.", nextAction: "Confirm arrival, load-in, and soundcheck timing.", evidenceIds: [event.id] });
+  if (!event.loadInAt && !event.soundcheckAt) addGap({ code: "arrival_schedule_missing", category: "schedule", title: "No arrival times yet", detail: "The venue’s load-in and soundcheck times haven’t been added.", nextAction: "Ask the venue when to load in and soundcheck, then add the times.", evidenceIds: [event.id] });
   categories.push({ category: "schedule", score: scheduleScore, maxScore: 20, detail: `${scheduleScore}/20 timing and location points are recorded.` });
 
-  const buyerEvidence = event.deals.find((deal) => deal.buyerName || deal.buyerEmail);
+  const deals = dealsInOrder(event.deals);
+  const buyerEvidence = deals.find((deal) => deal.buyerName || deal.buyerEmail);
   const contactScore = event.contactId ? 10 : buyerEvidence ? 5 : 0;
-  if (!event.contactId) addGap({ code: "day_of_contact_missing", category: "contacts", title: "Day-of contact missing", detail: buyerEvidence ? "Buyer information exists, but no event contact is attached." : "No buyer, venue, or day-of contact is attached to the event.", nextAction: "Attach the person the band should call on show day.", evidenceIds: unique([event.id, ...(buyerEvidence ? [buyerEvidence.id] : [])]) });
+  if (!event.contactId) addGap({ code: "day_of_contact_missing", category: "contacts", title: "No show-day contact yet", detail: buyerEvidence ? "The deal names a buyer, but this show doesn’t say who to call." : "This show doesn’t say who to call if something comes up.", nextAction: "Add the person to call on show day.", evidenceIds: unique([event.id, ...(buyerEvidence ? [buyerEvidence.id] : [])]) });
   categories.push({ category: "contacts", score: contactScore, maxScore: 10, detail: event.contactId ? "An event contact is attached." : buyerEvidence ? "Buyer details are partial contact coverage." : "No contact is attached." });
 
-  const acceptedDeal = event.deals.find((deal) => ["accepted", "completed"].includes(deal.status));
-  const allInvoices = [...event.invoices, ...event.deals.flatMap((deal) => deal.invoices ?? [])].filter((invoice, index, rows) => rows.findIndex((candidate) => candidate.id === invoice.id) === index);
-  const expectedDeposit = Math.max(event.depositMinor ?? 0, ...event.deals.map((deal) => deal.depositMinor ?? 0), 0);
-  const paid = allInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
+  const acceptedDeals = deals.filter(isAcceptedDeal);
+  const severalDeals = acceptedDeals.length > 1;
+  const unpaidDeposits = openDeposits(event);
   let dealScore = 0;
-  if (acceptedDeal) dealScore += 8;
-  else addGap({ code: "deal_not_accepted", category: "deal", title: "Terms not accepted", detail: "No accepted deal is linked to this show.", nextAction: "Record the agreed fee, key terms, and accepted deal status.", evidenceIds: unique([event.id, ...event.deals.map((deal) => deal.id)]) });
-  if ((acceptedDeal?.offerAmountMinor ?? event.guaranteeMinor) != null) dealScore += 4;
-  else addGap({ code: "fee_missing", category: "deal", title: "Fee missing", detail: "No guarantee or accepted offer amount is recorded.", nextAction: "Record the agreed compensation or explicitly note that the show is unpaid.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id] : [])]) });
-  const signedAgreement = acceptedDeal?.agreements?.find((agreement) => agreement.status === "signed");
-  if (signedAgreement) dealScore += 4;
-  else addGap({ code: "agreement_unsigned", category: "deal", title: "Agreement not signed", detail: "No signed agreement is recorded for the accepted terms.", nextAction: "Review the agreement state or record signature evidence.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id, ...(acceptedDeal.agreements ?? []).map((agreement) => agreement.id)] : [])]) });
-  if (expectedDeposit <= 0 || paid >= expectedDeposit) dealScore += 4;
-  else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit outstanding", detail: `${event.currency ?? "USD"} ${((expectedDeposit - paid) / 100).toFixed(2)} of the recorded deposit remains unpaid.`, nextAction: "Verify payment, record it, or prepare a reviewed reminder.", evidenceIds: unique([event.id, ...allInvoices.map((invoice) => invoice.id)]) });
+  if (acceptedDeals.length) dealScore += 8;
+  else addGap({ code: "deal_not_accepted", category: "deal", title: "No agreed deal yet", detail: "This show has no deal marked accepted.", nextAction: "Save the fee and terms you agreed, then mark the deal accepted.", evidenceIds: unique([event.id, ...deals.map((deal) => deal.id)]) });
+  // The show's guarantee stands in for a fee only while no accepted deal has its own. After that it can't speak for the others.
+  const withoutFee = acceptedDeals.filter((deal) => deal.offerAmountMinor == null);
+  const guaranteeCovers = event.guaranteeMinor != null && withoutFee.length === acceptedDeals.length;
+  if (guaranteeCovers || (acceptedDeals.length && !withoutFee.length)) dealScore += 4;
+  else addGap({ code: "fee_missing", category: "deal", title: "Fee not settled yet",
+    detail: severalDeals ? `${dealNames(withoutFee)} ${withoutFee.length === 1 ? "is accepted but has no fee on it" : "are accepted but have no fee on them"}.` : acceptedDeals.length ? "An accepted deal for this show has no fee on it." : "This show has no guarantee and no accepted deal with a fee.",
+    nextAction: severalDeals ? `Add the fee for ${dealNames(withoutFee)}, or note that it is unpaid.` : "Add what the show pays, or note that it is unpaid.",
+    evidenceIds: unique([event.id, ...withoutFee.map((deal) => deal.id)])
+  });
+  const unsigned = acceptedDeals.filter((deal) => !deal.agreements?.some((agreement) => agreement.status === "signed"));
+  if (acceptedDeals.length && !unsigned.length) dealScore += 4;
+  else addGap({ code: "agreement_unsigned", category: "deal", title: "Agreement not settled yet",
+    detail: severalDeals ? `${dealNames(unsigned)} ${unsigned.length === 1 ? "is accepted but has" : "are accepted but have"} no signed agreement.` : acceptedDeals.length ? "An accepted deal for this show has no signed agreement." : "This show has no accepted deal with a signed agreement.",
+    nextAction: severalDeals ? `Check whether the agreement for ${dealNames(unsigned)} is signed, then record it.` : "Check whether the agreement is signed, then record it.",
+    evidenceIds: unique([event.id, ...unsigned.flatMap((deal) => [deal.id, ...(deal.agreements ?? []).map((agreement) => agreement.id)])])
+  });
+  if (!unpaidDeposits.length) dealScore += 4;
+  else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit not fully paid", detail: `${unpaidDeposits.map((deposit) => `${deposit.currency} ${(deposit.remainingMinor / 100).toFixed(2)}`).join(" and ")} of the deposit isn’t marked paid.`, nextAction: "Check whether the deposit came in. Record it, or draft a reminder.", evidenceIds: unique([event.id, ...showInvoices(event).map((invoice) => invoice.id)]) });
   categories.push({ category: "deal", score: dealScore, maxScore: 20, detail: `${dealScore}/20 deal, agreement, and deposit points are satisfied.` });
 
   const advanceTasks = event.tasks.filter((task) => task.ownerLabel === "Show advance" || /confirm|readiness/i.test(task.title));
   const completedAdvance = advanceTasks.filter((task) => task.status === "done");
   const overdueAdvance = advanceTasks.filter((task) => task.status !== "done" && isTaskOverdueByUtcDay(task.dueAt, now));
   const advanceScore = advanceTasks.length ? Math.round((completedAdvance.length / advanceTasks.length) * 15) : 0;
-  if (!advanceTasks.length) addGap({ code: "advance_missing", category: "advance", title: "Advance not generated", detail: "No show-advance checklist is linked to this event.", nextAction: "Generate the advance checklist, then assign and review each deadline.", evidenceIds: [event.id] });
-  if (overdueAdvance.length) addGap({ code: "advance_overdue", category: "advance", severity: "high", title: "Advance work overdue", detail: `${overdueAdvance.length} show-advance task${overdueAdvance.length === 1 ? " is" : "s are"} overdue.`, nextAction: "Finish, reschedule, or mark the blocker on every overdue advance item.", evidenceIds: unique([event.id, ...overdueAdvance.map((task) => task.id)]) });
+  if (!advanceTasks.length) addGap({ code: "advance_missing", category: "advance", title: "No advance checklist yet", detail: "The list of jobs to do before this show hasn’t been made.", nextAction: "Make the advance checklist, then give each job a person and a date.", evidenceIds: [event.id] });
+  if (overdueAdvance.length) addGap({ code: "advance_overdue", category: "advance", severity: "high", title: "Advance jobs are late", detail: `${overdueAdvance.length} ${overdueAdvance.length === 1 ? "job" : "jobs"} on the advance checklist ${overdueAdvance.length === 1 ? "is" : "are"} overdue.`, nextAction: "Finish each overdue job, move its date, or say what is holding it up.", evidenceIds: unique([event.id, ...overdueAdvance.map((task) => task.id)]) });
   categories.push({ category: "advance", score: advanceScore, maxScore: 15, detail: `${completedAdvance.length}/${advanceTasks.length} advance tasks are complete.` });
 
   let performanceScore = 0;
@@ -143,10 +157,10 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   if (setlistSummary?.songCount) {
     performanceScore += 3;
     if (setlistSummary.timingStatus === "timed") performanceScore += 2;
-    else addGap({ code: "setlist_duration_incomplete", category: "performance", title: "Setlist duration incomplete", detail: `${setlistSummary.unknownDurationSongCount} setlist song duration${setlistSummary.unknownDurationSongCount === 1 ? " is" : "s are"} unknown; ${setlistSummary.durationLabel}. Breaks are not included in song time.`, nextAction: "Record every song duration before relying on the set length.", evidenceIds: unique([event.id, event.setlist!.id, ...event.setlist!.items.map((item) => item.id)]) });
-  } else addGap({ code: "setlist_missing", category: "performance", title: "Setlist missing", detail: "No populated setlist is linked to the show.", nextAction: "Attach a practical setlist and confirm its total duration.", evidenceIds: unique([event.id, ...(event.setlist ? [event.setlist.id] : [])]) });
+    else addGap({ code: "setlist_duration_incomplete", category: "performance", title: "Some songs have no length", detail: `${setlistSummary.unknownDurationSongCount} ${setlistSummary.unknownDurationSongCount === 1 ? "song has" : "songs have"} no length yet.${setlistSummary.knownDurationSongCount ? ` The rest add up to ${formatSetlistDuration(setlistSummary.totalSongDurationSeconds)}, not counting breaks.` : ""}`, nextAction: "Add a length to every song so you know how long the set runs.", evidenceIds: unique([event.id, event.setlist!.id, ...event.setlist!.items.map((item) => item.id)]) });
+  } else addGap({ code: "setlist_missing", category: "performance", title: event.setlist ? "Setlist is empty" : "No setlist yet", detail: event.setlist ? "The setlist for this show has no songs in it." : "This show has no setlist.", nextAction: "Choose a setlist and check how long it runs.", evidenceIds: unique([event.id, ...(event.setlist ? [event.setlist.id] : [])]) });
   if (event.productionNotes || event.stagePlotUrl || event.inputListUrl || event.techRiderUrl) performanceScore += 5;
-  else addGap({ code: "production_details_missing", category: "performance", title: "Production details missing", detail: "No production notes, stage plot, input list, or technical rider is recorded.", nextAction: "Record the production requirements appropriate for this show.", evidenceIds: [event.id] });
+  else addGap({ code: "production_details_missing", category: "performance", title: "Stage needs not added yet", detail: "There are no production notes, stage plot, input list or tech rider.", nextAction: "Add what you need on stage for this show.", evidenceIds: [event.id] });
   categories.push({ category: "performance", score: performanceScore, maxScore: 10, detail: setlistSummary?.songCount ? `${performanceScore}/10 performance points are recorded; ${setlistSummary.durationLabel}.` : `${performanceScore}/10 setlist and production points are recorded.` });
 
   const score = categories.reduce((sum, category) => sum + category.score, 0);
@@ -172,11 +186,11 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   const headline = status === "ready"
-    ? `${event.title} is show-ready based on the records currently in BandDuder.`
+    ? `${event.title} is show-ready. Nothing needs sorting out right now.`
     : status === "blocked"
-      ? `${event.title} is blocked by ${gaps[0]?.title.toLowerCase() ?? "a critical missing detail"}.`
+      ? `${event.title} isn’t ready: ${gaps[0]?.title.toLowerCase() ?? "something important is missing"}.`
       : status === "not_ready"
-        ? `${event.title} is not show-ready yet; ${gaps.length} recorded gap${gaps.length === 1 ? " needs" : "s need"} attention.`
-        : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
+        ? `${event.title} is not show-ready yet. ${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`
+        : `${event.title} is coming together. ${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`;
   return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }
