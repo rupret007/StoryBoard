@@ -112,6 +112,26 @@ test("a manual save rechecks the date when Booking confirms the same night", asy
   }, actor.email, actor.id), opportunity.title);
 });
 
+test("Booking can retry while a manual save still holds the same band's lock", async (t) => {
+  const ctx = await setup(t, 1);
+  const { client, actor, artistIds: [artistId], audit } = ctx;
+  let attempts = 0;
+  const bookingClient = client.$extends({ query: { bandEvent: {
+    async create({ args, query }) {
+      if (++attempts === 1) throw Object.assign(new Error("serialization abort"), { code: "P2034" });
+      return query(args);
+    }
+  } } });
+  const booking = new bookingMod.BookingOpportunitiesService({ client: bookingClient }, audit);
+  const opportunity = await client.bookingOpportunity.create({
+    data: { artistId, stage: "target", title: "Retried booking", targetDate: new Date(start) }
+  });
+  await raceManualSave(ctx, () => booking.updateStage(artistId, opportunity.id, {
+    stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
+  }, actor.email, actor.id), opportunity.title);
+  assert.equal(attempts, 2);
+});
+
 test("bands sharing a musician cannot confirm the same night without acknowledgment", async (t) => {
   const ctx = await setup(t, 2);
   const { client, actor, artistIds, operations } = ctx;
