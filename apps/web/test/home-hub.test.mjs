@@ -68,8 +68,19 @@ test("real zero, unsupported, disconnected, missing and sample results remain di
   const live = { workspace: "live", venuesResearched: { state: "available", value: 0 },
     bookingReplies: { state: "not_connected" }, showsBooked: { state: "unavailable" },
     postsScheduled: { state: "not_tracked" }, postsPublished: { state: "available", value: 3 } };
-  assert.deepEqual(values(live), [0, "Unavailable", "Not connected", "Unavailable", "Not tracked yet", 3]);
+  const tree = elements(Scorecard({ data: live }));
+  assert.deepEqual(tree.filter(({ type }) => type === "span" || type === "h2" || type === "h3").map(({ props }) => props.children), [
+    "Already handled", "All time", "Venues researched", "Booking emails sent", "Shows booked", "Posts published",
+    "Other activity", "Posts scheduled", "Booking replies"
+  ]);
+  assert.deepEqual(values(live), [0, "Unavailable", "Unavailable", 3, "Not tracked yet", "Not connected"]);
+  for (const data of [null, { ...live, workspace: "sample" }, { ...live, postsPublished: { state: "available", value: 0 } }]) {
+    assert.equal(elements(Scorecard({ data })).some(({ props }) => props.children === "Already handled"), false);
+  }
   assert.deepEqual(values(null), Array(6).fill("Unavailable"));
+  const missing = elements(Scorecard({ data: null })).find(({ type }) => type === "details");
+  assert.ok(missing && !missing.props.open);
+  assert.equal(elements(missing).filter(({ type }) => type === "a").length, 6);
   assert.deepEqual(values({ ...live, workspace: "sample" }), []);
 });
 

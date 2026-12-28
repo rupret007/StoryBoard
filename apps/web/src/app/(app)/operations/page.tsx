@@ -203,14 +203,6 @@ export default async function OperationsPage({
         title={tab === "music" ? APP_NAV_LABELS["/operations?tab=music"] : tab === "projects" ? "Projects" : tab === "deals" ? "Deals" : APP_NAV_LABELS["/operations"]}
         description={tab === "events" ? "Your gigs, setlists, and show money." : NO_AUTO_PITCH_COPY}
       />
-      {artistId && tab === "events" ? (
-        <CalendarFeedCard
-          key={`${currentOperatorId ?? ""}:${artistId}`}
-          artistId={artistId}
-          initialStatus={calendarFeedRows.status === "fulfilled" ? calendarFeedRows.value : null}
-        />
-      ) : null}
-      {artistId ? <a href="#merch" className="sb-btn-secondary min-h-11 w-fit">Merch inventory</a> : null}
       <OperationsClient
         artistId={artistId}
         currentOperatorId={currentOperatorId}
@@ -248,7 +240,16 @@ export default async function OperationsPage({
         accessState={accessState}
         isOwner={isOwner}
         loadError={loadError}
-      />
+      >
+        {artistId && tab === "events" ? (
+          <CalendarFeedCard
+            key={`${currentOperatorId ?? ""}:${artistId}`}
+            artistId={artistId}
+            initialStatus={calendarFeedRows.status === "fulfilled" ? calendarFeedRows.value : null}
+          />
+        ) : null}
+        {artistId ? <a href="#merch" className="sb-btn-secondary min-h-11 w-fit">Merch inventory</a> : null}
+      </OperationsClient>
       {artistId ? <MerchInventory key={artistId} artistId={artistId} canManage={accessState === "manage"}
         items={merchRows.status === "fulfilled" ? merchRows.value : null} /> : null}
     </div>

@@ -87,7 +87,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     {
       slug: "03-shows",
       path: "/operations?tab=events",
-      ready: page.getByRole("heading", { name: "One clear next move", exact: true })
+      ready: page.getByTestId("ops-show-control-action").getByRole("heading", { name: "Example Visual Show", exact: true })
     },
     {
       slug: "04-show-day",
@@ -142,6 +142,10 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       await expect(view.ready).toBeVisible();
       if (view.slug === "03-shows") {
         await expect(page.getByText("Example Visual Show", { exact: true }).first()).toBeVisible();
+        const summary = page.getByTestId("ops-show-control-action");
+        await expect(summary).toContainText("Example Visual Hall");
+        await expect(summary).toContainText("Sun, Jun 16, 2030, 1:00 AM UTC");
+        await expect(summary.getByTestId("ops-show-control-primary")).toBeInViewport({ ratio: 1 });
       }
       if (view.slug === "05-advance-settlement") {
         await expect(page.getByRole("heading", { name: "Show-night settlement sheet", exact: true })).toBeVisible();
