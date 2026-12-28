@@ -9,7 +9,8 @@ import { bookingActionLink } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "./booking-status";
 import { BookingClient } from "./booking-client";
 import { HoldsPanel, type HoldList } from "./holds-panel";
-import { serverApiFetch } from "@/lib/api-server";
+import { ConnectGmailBanner } from "@/components/connect-gmail-banner";
+import { serverApiFetch, serverSession } from "@/lib/api-server";
 import type {
   BookingOpportunity,
   DashboardInsights,
@@ -21,12 +22,26 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   const source = await bookingSource(params.planBand);
   if (source?.notice) return source.notice;
   const { opportunity, tab } = params;
-  if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") return <BookingTabs params={params} />;
+  const me = source?.session ?? await serverSession().catch(() => null);
+  const band = me?.memberships.find(({ artistId }) => artistId === me.currentArtistId) ?? me?.memberships[0];
+  const artistId = band?.artistId ?? null;
+  const artistSlug = band?.artistSlug ?? null;
+  const managesBand = band?.role === "owner" || band?.role === "member";
+  const email = managesBand ? (
+    <ConnectGmailBanner
+      key={band.artistId}
+      artistId={band.artistId}
+      artistName={band.artistName}
+      canConnectBand={band.role === "owner"}
+      initialStatus={me?.shell?.artistId === band.artistId ? me.shell.gmail : null}
+    />
+  ) : null;
+  if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") {
+    return <>{email}<BookingTabs params={params} /></>;
+  }
   let opportunities: BookingOpportunity[] = [];
   let venues: Venue[] = [];
   let opportunityRisks: Record<string, "low" | "med" | "high"> = {};
-  let artistId: string | null = null;
-  let artistSlug: string | null = null;
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
   let loadError = "";
   let insightsLoadError = false;
@@ -34,15 +49,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let holds: HoldList | null = null;
   let holdsLoadError = false;
   try {
-    const me = source?.session ?? await serverApiFetch<{
-      currentArtistId: string | null;
-      memberships: { artistId: string; role: string; artistSlug?: string }[];
-    }>("/auth/me", { cache: "no-store" });
-    artistId = me.currentArtistId && me.memberships.some((membership) => membership.artistId === me.currentArtistId)
-      ? me.currentArtistId : me.memberships[0]?.artistId ?? null;
-    const role = me.memberships.find((membership) => membership.artistId === artistId)?.role;
-    artistSlug = me.memberships.find((membership) => membership.artistId === artistId)?.artistSlug ?? null;
-    accessState = role === "owner" || role === "member" ? "manage" : role === "viewer" ? "read_only" : "unavailable";
+    accessState = managesBand ? "manage" : band?.role === "viewer" ? "read_only" : "unavailable";
     if (!artistId) throw new Error("No band available");
     const readOptions = { artistId, cache: "no-store" as const };
     [loop, opportunities, venues] = await Promise.all([
@@ -97,6 +104,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         />
       )}
       <BookingTabs params={{}} />
+      {email}
       {artistId && <FollowUpToday key={`today-${artistId}`} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
