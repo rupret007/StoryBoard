@@ -1463,6 +1463,43 @@ test("scheduled pitch day 7 and day 14 each produce one draft, with no third ste
   assert.deepEqual(campaign.recipients[0].followUpHistory.map(item => [item.step, item.status]), [[1, "executed"], [2, "executed"]]);
 });
 
+test("an opt-out overlaps finalization and closes the replacement reminder", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, operator, venue, recipientId } = ctx;
+  const { approvals: [{ approval }] } = await ctx.run();
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const scanned = Promise.withResolvers();
+  const optingOut = client.$extends({ query: { bookingCampaignRecipient: {
+    async findMany({ args, query }) {
+      const rows = await query(args);
+      scanned.resolve(rows.map(row => row.id));
+      return rows;
+    }
+  } } });
+  const agent = new BookingAgentService({ client: optingOut }, audit);
+  let optOut;
+  const finalizing = client.$extends({ query: { bookingCampaignRecipient: {
+    async updateMany({ args, query }) {
+      const result = await query(args);
+      if (args.data.followUpCount === 1) {
+        // Hold the replacement uncommitted until cancellation has seen the old reminder.
+        optOut = agent.addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+        assert.deepEqual(await Promise.race([scanned.promise, optOut]), [recipientId]);
+      }
+      return result;
+    }
+  } } });
+  ctx.approvals = new approvalsMod.ApprovalsService({ client: finalizing }, audit, ctx.registry, { enqueueApprovalNotify: async () => undefined });
+  await approveAndExecute(ctx, approval.id);
+  await optOut;
+
+  const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+  assert.equal(saved.followUpCount, 1);
+  assert.equal(saved.followUpDueAt, null);
+  assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+  assert.deepEqual([ctx.gmail.drafted.length, ctx.gmail.sent.length], [1, 0]);
+});
+
 for (const mode of ["scheduled", "manual"]) {
   for (const stop of ["replied", "declined", "opt-out", "pause"]) {
     test(`${mode} pitch preserves the ${stop} decision recorded while Gmail saves the first draft`, async t => {
