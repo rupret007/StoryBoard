@@ -581,3 +581,18 @@ test("two different shows on one day still save from the form", async () => {
   assert.equal(form.requests[1].init.json.title, "Sunday Evening");
   assert.doesNotMatch(form.text(), /already on the list/i);
 });
+
+test("the Shows setlist action opens the editor before scrolling to its picker", () => {
+  const details = { open: false };
+  const scrolled = [];
+  const document = {
+    getElementById: (id) => ({
+      closest: (selector) => selector === "details" ? details : null,
+      scrollIntoView: () => scrolled.push({ id, visible: details.open })
+    })
+  };
+  const form = addEventForm({ globals: { document } });
+  form.workspace().openWorkspace("events", "show-1", "setlist");
+  form.renderChild(form.pageChild("Events"), () => {});
+  assert.deepEqual(scrolled, [{ id: "event-setlist-show-1", visible: true }]);
+});
