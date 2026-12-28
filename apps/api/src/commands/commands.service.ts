@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   enqueueResearchRefreshPayloadSchema,
+  isBookingOptedOut,
   isPlaceholderRecipient,
   outboundEmailBatchPayloadSchema,
   researchBookingIntelPayloadSchema,
@@ -237,7 +238,7 @@ export class CommandsService {
         orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
         skip, take: pageSize,
         select: {
-          id: true, name: true,
+          id: true, name: true, doNotContact: true,
           contacts: { where: { artistId }, orderBy: { createdAt: "asc" }, select: { id: true, email: true } }
         }
       });
@@ -304,11 +305,21 @@ export class CommandsService {
     const alreadyWaiting: string[] = [];
     const outdated: string[] = [];
     const blocked: string[] = [];
+    const excluded: string[] = [];
+    const optOuts = await tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
     for await (const v of this.rankedOutreachVenues(tx, artistId)) {
       if (blockedVenues.has(v.id)) blocked.push(v.name);
+      if (v.doNotContact) {
+        excluded.push(`${v.name} is marked do not contact.`);
+        continue;
+      }
       const to = v.contacts.map(contact => contact.email?.trim()).find(email => venueContactEmailSchema.safeParse(email).success);
       if (!to) {
         skippedVenues.push({ venueId: v.id, name: v.name, contactId: v.contacts[0]?.id ?? null });
+        continue;
+      }
+      if (isBookingOptedOut(to, optOuts)) {
+        excluded.push(`The contact for ${v.name} opted out of booking email.`);
         continue;
       }
       const recipients = pendingRecipients.get(v.id);
@@ -347,8 +358,9 @@ export class CommandsService {
       approval
         ? `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.`
         : "No drafts were prepared.",
-      !drafts.length && !skippedVenues.length && !alreadyWaiting.length && "This band has no venues yet. Add a venue, then ask again.",
+      !drafts.length && !skippedVenues.length && !alreadyWaiting.length && !excluded.length && "This band has no venues yet. Add a venue, then ask again.",
       skippedVenues.length > 0 && `I left out ${names.format(skippedVenues.map(v => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`,
+      ...excluded,
       alreadyWaiting.length > 0 && `${names.format(alreadyWaiting)} already ${alreadyWaiting.length === 1 ? "has a draft" : "have drafts"} in Approvals.`,
       outdated.length > 0 && `An older draft for ${names.format(outdated)} uses a different email address. Check it in Approvals before approving.`,
       blocked.length > 0 && `An older batch for ${names.format(blocked)} is blocked by a placeholder address. Reject that batch in Approvals.`,

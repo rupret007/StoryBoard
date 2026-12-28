@@ -234,6 +234,7 @@ function makeOutreachService(venues, contacts) {
       client: {
         $transaction(work) { return work(this); },
         $executeRaw: async () => 1,
+        bookingOptOut: { findMany: async () => [] },
         venue: { findMany: async ({ skip = 0, take = venues.length }) => venues.slice(skip, skip + take).map(venue => ({
           ...venue, contacts: contacts.filter(c => c.venueId === venue.id)
         })) },

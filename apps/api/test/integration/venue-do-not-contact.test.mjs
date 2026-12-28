@@ -83,7 +83,7 @@ async function band(label, mailbox = null) {
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
   const deals = new dealFlowMod.DealFlowService(prisma, approvals, new opportunitiesMod.BookingOpportunitiesService(prisma, audit));
   const triage = new triageMod.ReplyTriageService(prisma, approvals, registry);
-  return { artist, owner, gmail, approvals, campaigns, followUps, deals, triage };
+  return { artist, owner, gmail, approvals, campaigns, followUps, deals, triage, registry };
 }
 
 /** A venue with a booking contact and a qualified prospect pointing at it. */
@@ -267,4 +267,37 @@ test("replies and counters refuse a do-not-contact venue; accepting books the sh
   assert.equal(accepted.approval, null);
   assert.equal(accepted.draftSkipped, "Example Hall is marked do not contact. Nothing was prepared.");
   assert.equal(await client.approvalRequest.count({ where: { artistId, actionType: "outbound_email_batch" } }), 0, "nothing was drafted to either venue");
+});
+
+async function askDuder(ctx) {
+  const { CommandsService } = await load("commands/commands.service.js");
+  const commands = new CommandsService(prisma, audit, ctx.approvals, {}, ctx.registry, {});
+  return (await commands.execute(ctx.artist.id, { intent: "draft_venue_outreach" }, ctx.owner.email, ctx.owner.id)).result;
+}
+
+test("Duder skips a sixth venue marked do not contact and an opted-out mailbox", async () => {
+  const ctx = await band("outreach");
+  const artistId = ctx.artist.id;
+  await client.venue.createMany({ data: Array.from({ length: 5 }, (_, i) =>
+    ({ artistId, name: `Room ${i + 1}`, city: "Austin", fitScore: 90 - i })) });
+  const { venue, contact } = await venueWithProspect(ctx, "River Hall");
+  await client.venue.update({ where: { id: venue.id }, data: { fitScore: 70 } });
+  await mark(ctx, venue.id);
+  const held = await askDuder(ctx);
+  assert.equal(held.approvalId, null);
+  assert.match(held.note, /River Hall.*do not contact/i);
+  await clear(ctx, venue.id);
+  const optOut = await client.bookingOptOut.create({ data: { artistId, kind: "email", value: contact.email, source: "manual" } });
+  const optedOut = await askDuder(ctx);
+  assert.equal(optedOut.approvalId, null);
+  assert.match(optedOut.note, /River Hall.*opted out/i);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+
+  await client.bookingOptOut.delete({ where: { id: optOut.id } });
+  const { approvalId } = await askDuder(ctx);
+  const review = afterReview(ctx.approvals, ctx.owner.id);
+  await review.approve(artistId, approvalId, ctx.owner.email);
+  await mark(ctx, venue.id);
+  await assert.rejects(review.executeApproved(artistId, approvalId, ctx.owner.email), /marked do not contact/);
+  assert.equal((await ctx.approvals.get(artistId, approvalId)).executionAttemptedAt, null);
 });
