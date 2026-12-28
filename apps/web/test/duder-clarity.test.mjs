@@ -14,7 +14,7 @@ test("Duder leads with the venue and next step before any disclaimer, once", asy
   const result = {
     bandName: "River Crossing", mode: "deterministic", proposal: null,
     answer: stateDetail + "\n• " + venue.venueName + " - " + venue.action + " Evidence: gmail_draft",
-    marketPitch: { state: "ready", stateDetail, venues: [venue] },
+    marketPitch: { city: "Tulsa", state: "ready", incomplete: false, stateDetail, venues: [venue] },
     citations: [{ id: venue.recordId, label: venue.venueName, href: venue.href }]
   };
   let panel;
@@ -39,8 +39,9 @@ test("Duder leads with the venue and next step before any disclaimer, once", asy
   const text = html.replace(/<[^>]*>/g, " ");
   const answer = text.indexOf(venue.venueName);
   assert.ok(answer >= 0);
-  assert.doesNotMatch(text.slice(0, answer), /did not call|nothing (?:was|has been)|does not send|no AI key|recorded facts only/i);
-  assert.match(text.slice(answer), /decide whether to send/i);
+  const next = text.search(/decide whether to send/i);
+  assert.ok(next > answer);
+  assert.doesNotMatch(text.slice(0, next), /did not call|nothing (?:was|has been)|does not send|no AI key|recorded facts only|no model|I (?:didn’t|haven’t) (?:send|sent)/i);
   assert.doesNotMatch(text, /gmail_draft|Evidence:|Ready for human review/);
   assert.equal(html.split('href="' + venue.href + '"').length - 1, 1);
 });
