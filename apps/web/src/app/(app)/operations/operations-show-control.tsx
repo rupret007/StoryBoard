@@ -89,6 +89,9 @@ export function OperationsShowControl({
     invoices,
     settlements
   });
+  const hasSummary = control.show.availability !== "empty"
+    || control.set.availability !== "empty"
+    || control.booking.availability !== "empty";
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -181,7 +184,7 @@ export function OperationsShowControl({
         </div>
       </div>
 
-      <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
+      {hasSummary && <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
@@ -326,8 +329,7 @@ export function OperationsShowControl({
             </>
           )}
         </SurfaceCard>
-      </div>
-
+      </div>}
     </section>
   );
 }
