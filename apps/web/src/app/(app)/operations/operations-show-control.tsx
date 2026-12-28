@@ -49,6 +49,19 @@ function showStep(control: OpsShowControl, access: OperationsAccessState) {
       href: `/operations/events/${show.eventId}`
     };
   }
+  // Keep the open pitch in view alongside an unfinished show's wrap-up.
+  if (show.phase === "overdue" && booking.availability === "ok") {
+    switch (next.code) {
+      case "review_overdue_gig":
+        return { ...next, description: "Add attendance, earnings and notes from the show." };
+      case "after_show_settlement":
+        return { ...next, description: "Check the show income and expenses." };
+      case "finalize_settlement":
+        return { ...next, description: "Check the expenses before finalizing the settlement locks them in." };
+      case "after_show_recorded":
+        return { ...next, description: "Check the show notes and the final settlement." };
+    }
+  }
   switch (next.code) {
     case "record_gig":
       return {

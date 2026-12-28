@@ -133,3 +133,22 @@ test("when the next step is reviewing an offer, its date and button precede the 
     assert.equal(html.match(/The Lantern Room/g)?.length, 1);
   }
 });
+
+test("after-show work keeps its action without putting a disclaimer above the open offer", () => {
+  const gig = { id: "past", type: "gig", status: "confirmed", title: "Summer kickoff",
+    startsAt: "2020-06-01T20:00:00Z", timezone: "America/Chicago" };
+  const bookings = [{ id: "pitch", stage: "offer", title: "The Lantern Room", targetDate: "2099-03-12" }];
+  for (const [wrapUp, action] of [
+    [{}, "Open after-show wrap-up"],
+    [{ attendance: 80 }, "Open draft settlement"],
+    [{ attendance: 80, settlement: { id: "bill", status: "draft" } }, "Open draft settlement"],
+    [{ attendance: 80, settlement: { id: "bill", status: "finalized" } }, "Review recorded wrap-up"]
+  ]) {
+    const html = shows({ events: [{ ...gig, ...wrapUp }], bookings });
+    const [lead, offer] = html.split('aria-label="Booking"');
+    assert.match(lead, /Summer kickoff.*Jun 1, 2020/);
+    assert.ok(lead.includes(action));
+    assert.doesNotMatch(lead, /will not|recorded show window|when you are ready/i);
+    assert.match(offer, /The Lantern Room.*Offer.*Mar 12, 2099.*Review terms with the venue/);
+  }
+});
