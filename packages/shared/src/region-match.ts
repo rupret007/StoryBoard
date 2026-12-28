@@ -475,3 +475,12 @@ export function sameRegion(a: string | null | undefined, b: string | null | unde
   if (left || right) return left === right;
   return normalizePlace(a) === normalizePlace(b);
 }
+
+/** Two countries are the same: any way to write the United States, or the same text. */
+export function sameCountry(a: string | null | undefined, b: string | null | undefined) {
+  const key = (text: string | null | undefined) => {
+    const country = clean(text) || (text ?? "").trim().toLowerCase();
+    return US_COUNTRY.test(country) ? "us" : country;
+  };
+  return key(a) === key(b);
+}
