@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
@@ -60,7 +61,7 @@ test("Approve & post replaces the button with the no-account receipt for that dr
   const button = approve(pending);
   assert.equal(button.props.disabled, false);
   button.props.onClick();
-  await new Promise(setImmediate);
+  await setImmediate();
   const approved = render();
   assert.deepEqual(calls, [["/social/approve-and-post", post.id]]);
   assert.match(receipt(approved), /Captions approved.*No social account is connected.*Nothing was posted.*Download CSV/);

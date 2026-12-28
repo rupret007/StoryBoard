@@ -732,7 +732,7 @@ export function SocialClient({
             ))}
           </div>
           {approvedForExport ? (
-            <p role="status" className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-100">
+            <p role="status" className="mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">
               {socialApprovalNotice(activePost.targets)}
             </p>
           ) : (

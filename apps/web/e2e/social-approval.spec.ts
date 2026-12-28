@@ -1,3 +1,4 @@
+import { bandInstantDay } from "@storyboard/shared";
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
@@ -69,15 +70,18 @@ test("both approval routes show an unobstructed no-account receipt and keep capt
   const approved = workspace.posts.filter((post: { status: string }) => post.status === "approved");
   expect(approved).toHaveLength(2);
   await page.goto("/social");
-  await page.getByLabel("Approval month").fill(approved[0].approval.approvedAt.slice(0, 7));
+  await page.getByLabel("Approval month").fill(bandInstantDay(approved[0].approval.approvedAt, null)!.slice(0, 7));
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download CSV" }).click();
-  const text = await readFile(await (await download).path(), "utf8");
+  const file = await download;
+  const text = await readFile(await file.path(), "utf8");
   expect(text).toContain("Friday rehearsal at seven");
   for (const post of approved) {
     expect(post.sendLogs).toHaveLength(0);
     expect(post.approval.status).toBe("executed");
-    for (const target of post.targets) expect(text).toContain(target.caption.replaceAll('"', '""'));
+    for (const target of post.targets) {
+      expect(text).toContain(`"${target.platform}","${target.caption.replaceAll('"', '""')}"`);
+    }
   }
 });
 
