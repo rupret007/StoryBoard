@@ -125,6 +125,15 @@ const PLATFORM_LABEL: Record<string, string> = {
   tiktok: "TikTok"
 };
 
+function approvedWithoutAccount(post: SocialPost) {
+  const enabled = post.targets.filter(target => target.enabled);
+  return enabled.length > 0 && enabled.every(target => target.status === "approved_no_account");
+}
+
+function awaitingApproval(post: SocialPost) {
+  return post.status === "pending_approval" && post.approval?.status === "pending";
+}
+
 export function SocialClient({
   artistId,
   canManage,
@@ -193,6 +202,9 @@ export function SocialClient({
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
   }
+  const approvedForExport = activePost && approvedWithoutAccount(activePost);
+  const noDestination = activePost && awaitingApproval(activePost) && drafts.some(target => target.enabled) &&
+    drafts.every(target => !target.enabled || (!target.accountExternalId && !target.accountLabel));
   const approveBlock = socialApproveBlockReason(activePost, drafts);
   const approveEnabled = isOwner && busy === null && activePost !== null &&
     uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed;
@@ -342,7 +354,9 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      setNotice(socialApprovalNotice(posted.targets));
+      if (!approvedWithoutAccount(posted)) {
+        setNotice(socialApprovalNotice(posted.targets));
+      }
     } catch {
       setUncertainPostId(activePost.id);
       setError(SOCIAL_APPROVAL_UNCERTAIN);
@@ -571,25 +585,26 @@ export function SocialClient({
         <SurfaceCard elevated>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="sb-kicker">Approve once</p>
-              <h3 className="mt-2 text-lg font-semibold">Per-platform preview</h3>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Approval {activePost.approval?.status ?? "pending"}
-                {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
-                {" · "}
-                {activePost.status}
-              </p>
+              <h3 className="text-lg font-semibold">Per-platform preview</h3>
+              {!approvedForExport && !awaitingApproval(activePost) ? (
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Approval {activePost.approval?.status ?? "pending"}
+                  {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
+                  {" · "}
+                  {activePost.status}
+                </p>
+              ) : null}
               {activePost.captionNotice ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-caption-notice">
                   {activePost.captionNotice}
                 </p>
               ) : null}
-              {approveBlockReason ? (
+              {!approvedForExport && approveBlockReason ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-approve-blocked">
                   {approveBlockReason}
                 </p>
               ) : null}
-              {approveBlock === "already_posted" ? (
+              {!approvedForExport && approveBlock === "already_posted" ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="social-already-posted">
                   This drop already has an approval record. Draft a new drop to post again. Nothing extra
                   will send from here.
@@ -601,7 +616,13 @@ export function SocialClient({
           <button type="button" className="sb-btn-secondary mt-3 min-h-11 px-3 text-sm" disabled={busy !== null} onClick={() => void refreshStatus()}>
             Refresh status
           </button>
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">{publishingStatus.detail}</p>
+          {!approvedForExport ? (
+            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+              {noDestination
+                ? "No social account is connected for this drop. Nothing will be posted. After approval, use Download CSV to get your captions."
+                : publishingStatus.detail}
+            </p>
+          ) : null}
           {activePost.media ? (
             <div className="mt-4">
               <p className="text-sm text-[var(--text-secondary)]">Media for this approval: {activePost.media.filename}</p>
@@ -691,11 +712,11 @@ export function SocialClient({
                 />
                 {target.platform === "youtube" ? (
                   <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-                    <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p>
+                    {!approvedForExport ? <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p> : null}
                     {target.tags.length > 0 && <p className="[overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>}
                   </div>
                 ) : null}
-                {target.platform === "tiktok" ? (
+                {!approvedForExport && target.platform === "tiktok" ? (
                   <p className="mt-3 text-xs text-[var(--text-muted)]">
                     TikTok sends an inbox draft. Finish it in the TikTok app.
                   </p>
@@ -710,25 +731,31 @@ export function SocialClient({
               </article>
             ))}
           </div>
-          <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
-            <button
-              type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
-              onClick={() => void approveAndPost()}
-              disabled={!approveEnabled}
-              data-testid="social-approve-and-post"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
-            </button>
-            <button
-              type="button"
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden
-              disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
-            />
-          </div>
+          {approvedForExport ? (
+            <p role="status" className="mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">
+              {socialApprovalNotice(activePost.targets)}
+            </p>
+          ) : (
+            <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
+              <button
+                type="button"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
+                onClick={() => void approveAndPost()}
+                disabled={!approveEnabled}
+                data-testid="social-approve-and-post"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
+              </button>
+              <button
+                type="button"
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
+              />
+            </div>
+          )}
           {isOwner && artistId && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
             <MetricoolCopy
               key={JSON.stringify([artistId, activePost.id, activePost.approvalRequestId, activePost.reviewFingerprint])}
@@ -782,9 +809,10 @@ export function SocialClient({
               <li key={post.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
                 <button
                   type="button"
-                  className="text-left text-sm font-medium"
+                  className="min-h-11 w-full text-left text-sm font-medium"
                   disabled={busy !== null}
                   onClick={() => {
+                    setNotice("");
                     setActivePost(post);
                     setDrafts(post.targets);
                   }}
@@ -792,7 +820,9 @@ export function SocialClient({
                   {post.note}
                 </button>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {post.status} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
+                  {approvedWithoutAccount(post) ? "Approved for export. Use Download CSV."
+                    : awaitingApproval(post) ? "Awaiting approval"
+                    : `${post.status} · ${post.targets.filter(row => row.externalPostId).length} platform IDs`}
                 </p>
                 {post.sendLogs.length ? (
                   <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
