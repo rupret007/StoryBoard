@@ -171,7 +171,7 @@ export function OperationsShowControl({
         <h3 className="text-lg font-semibold">{opportunity.title}</h3>
       )}
       <BookingStatus booking={opportunity} />
-      {!bookingAction && <p className="text-sm">{dealNextStep(opportunity.stage, canManage)}</p>}
+      {!bookingAction && <p className="text-sm">{dealNextStep(opportunity.stage, canManage, opportunity.campaignRecipients?.[0])}</p>}
     </section>
   ) : null;
   const description = lineupStep ?? step.description;

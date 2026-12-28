@@ -106,3 +106,14 @@ test("an open pitch keeps its action without hiding a booked date that still nee
   assert.doesNotMatch(html, /No upcoming shows|Add an event/);
   assert.match(shows({ bookings: [booking], events, hideWhenEmpty: true }), /Maple Room.*Add start time/);
 });
+
+test("Shows links manual pitches to their card and campaign pitches to their recipient", () => {
+  for (const stage of ["outreach", "conversation"]) {
+    const pitch = { id: "manual", stage, title: "Maple Room", campaignRecipients: [] };
+    const html = shows({ bookings: [pitch] });
+    assert.match(html, /Maple Room.*href="\/booking\?opportunity=manual#opportunity-manual".*View booking/);
+    assert.doesNotMatch(html, /Campaigns|booking-inbox|tab=replies/);
+  }
+  const linked = { id: "linked", stage: "outreach", title: "Maple Room", campaignRecipients: [{ id: "contact" }] };
+  assert.match(shows({ bookings: [linked] }), /tab=campaigns#campaign-recipient-contact.*Check the pitch in Campaigns/);
+});

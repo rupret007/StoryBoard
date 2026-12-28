@@ -166,7 +166,7 @@ for (const [stage, step] of [
       bookingsAvailable: true, events: [], readiness: [], setlists: [], invoices: [], settlements: [],
       bookings: [
         { id: "other", title: "Another room", stage: "target", targetDate: "2027-04-11" },
-        { id: "pitch", title: "The Lantern Room", stage, targetDate: "2027-03-12T00:00:00Z" }
+        { id: "pitch", title: "The Lantern Room", stage, targetDate: "2027-03-12T00:00:00Z", campaignRecipients: [{ id: "contact" }] }
       ]
     }));
     assert.doesNotMatch(html, /One clear next move|Do this next/);

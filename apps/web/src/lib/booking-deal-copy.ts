@@ -7,6 +7,7 @@ export type DealSummaryCopyInput = {
   title?: string | null;
   stage?: string | null;
   event?: BookingOpportunity["event"];
+  campaignRecipients?: BookingOpportunity["campaignRecipients"];
   targetDate?: string | Date | null;
   proposedFeeMinor?: number | null;
   proposedCurrency?: string | null;
@@ -28,15 +29,17 @@ export function latestBookedShow(bookings: BookingOpportunity[]) {
     describeBookingTarget({ stage: row.stage, targetDate: row.targetDate }).timing !== "past");
 }
 
-export function bookingActionLink(booking: Pick<BookingOpportunity, "id" | "stage" | "event">, canManage: boolean) {
+export function bookingActionLink(booking: DealSummaryCopyInput & { id: string; stage: string }, canManage: boolean) {
   const { stage } = booking;
   if (stage === "confirmed" && booking.event) {
     const href = opsWorkspaceHref({ tab: "events", eventId: booking.event.id, focus: "details" });
     return { href, detail: null, label: "Check show details in Shows" };
   }
   const { href } = bookingStageNextAction(stage);
-  // Manually entered offers need not have a reply in the inbox.
-  if (href === "/booking" || stage === "offer") {
+  const recipient = booking.campaignRecipients?.[0];
+  // A stage alone is no guarantee that Campaigns or Replies contains this pitch.
+  const manualPitch = !recipient && (stage === "outreach" || stage === "conversation");
+  if (href === "/booking" || stage === "offer" || manualPitch) {
     const id = encodeURIComponent(booking.id);
     return {
       href: `/booking?opportunity=${id}#opportunity-${id}`,
@@ -44,10 +47,14 @@ export function bookingActionLink(booking: Pick<BookingOpportunity, "id" | "stag
       label: stage === "offer" ? "Review offer" : stage === "hold" && canManage ? "Review and confirm show" : "View booking"
     };
   }
-  return { href, detail: null, label: dealNextStep(stage, canManage).replace(/\.$/, "") };
+  return {
+    href: stage === "outreach" && recipient ? `/booking?tab=campaigns#campaign-recipient-${encodeURIComponent(recipient.id)}` : href,
+    detail: null,
+    label: dealNextStep(stage, canManage, recipient).replace(/\.$/, "")
+  };
 }
 
-export function dealNextStep(stage: string | null | undefined, canManage: boolean): string {
+export function dealNextStep(stage: string | null | undefined, canManage: boolean, recipient?: { id: string }): string {
   switch (stage) {
     case "hold":
       return canManage
@@ -55,7 +62,7 @@ export function dealNextStep(stage: string | null | undefined, canManage: boolea
         : "An owner or member can record the show once the venue agrees to the date and terms.";
     case "offer": return "Review terms with the venue before confirming.";
     case "conversation": return "Check for replies.";
-    case "outreach": return "Check the pitch in Campaigns.";
+    case "outreach": return recipient ? "Check the pitch in Campaigns." : "Check for a reply from the venue.";
     case "nurture": return "Check when the venue wants to hear from you again.";
     case "confirmed": return "Check show details in Shows.";
     case "closed": return "No further action needed.";
@@ -90,7 +97,7 @@ export function formatDealSummaryCopyText(
   const when = `${target.label}${target.note ? ` - ${target.note}` : ""}`;
   const terms = termsLine(deal?.proposedFeeMinor, deal?.proposedCurrency);
   const conditions = scrubCopiedField(deal?.negotiationConditions);
-  const next = scrubCopiedField(dealNextStep(stage, options.canManage === true));
+  const next = scrubCopiedField(dealNextStep(stage, options.canManage === true, deal?.campaignRecipients?.[0]));
   const lines = [
     "Deal summary",
     `Title: ${title}`,

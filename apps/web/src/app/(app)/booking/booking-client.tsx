@@ -317,7 +317,7 @@ function OppCard({
   onSaved: (saved: BookingOpportunity, notice?: string) => void;
 }) {
   const target = describeBookingTarget({ targetDate: o.targetDate, stage: o.stage });
-  const nextStep = dealNextStep(o.stage, canManage);
+  const nextStep = dealNextStep(o.stage, canManage, o.campaignRecipients?.[0]);
 
   return (
     <SurfaceCard id={`opportunity-${o.id}`} padding="sm" className="border-[var(--border-strong)]">

@@ -507,3 +507,13 @@ test("an explicit later start clears a recorded end that would precede it", asyn
   assert.equal(event.endsAt, null);
   assert.equal(event.timezone, "America/Chicago");
 });
+
+test("Booking links only to a recipient of this band's campaign", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.campaignRecipients
+  } } });
+  const recipients = await service.list("artist-a");
+  assert.deepEqual(recipients.where, { campaign: { artistId: "artist-a" } });
+  assert.deepEqual(recipients.select, { id: true });
+  assert.equal(recipients.take, 1);
+});

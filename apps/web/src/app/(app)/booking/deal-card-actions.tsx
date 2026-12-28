@@ -76,7 +76,7 @@ export function DealCardActions({
       <textarea aria-label="Deal summary" data-testid={`copy-deal-fallback-${opportunity.id}`} className="sb-input box-border mt-1.5 min-h-11 w-full min-w-0 max-w-full" readOnly value={copy.text} rows={6} />
       <button type="button" className="sb-btn-secondary mt-2 min-h-11 max-w-full whitespace-normal" data-testid={`copy-deal-dismiss-${opportunity.id}`} onClick={() => { clearCopyTimer(); setCopy(null); }}>Dismiss</button>
     </div> : null}
-    {!["hold", "target", "closed"].includes(opportunity.stage) ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-open-next-${opportunity.id}`} href={next.href}>
+    {!next.href.startsWith("/booking?opportunity=") ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-open-next-${opportunity.id}`} href={next.href}>
       {next.label}
     </a> : null}
     {opportunity.approvals?.[0] ? <a className="inline-flex min-h-11 max-w-full items-center text-sm font-medium text-[var(--accent)]" data-testid={`booking-review-result-${opportunity.id}`} href={`/approvals#approval-${encodeURIComponent(opportunity.approvals[0].id)}`}>

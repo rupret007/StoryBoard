@@ -241,3 +241,14 @@ test("a cancelled gig cannot be the booked show on Booking, even via its link", 
   assert.match(focused, /Maple Room.*Cancelled/);
   assert.doesNotMatch(focused, /Booked/);
 });
+
+test("a hand-entered pitch opens the exact booking, with or without a conversation", async () => {
+  for (const stage of ["outreach", "conversation"]) {
+    const Page = bookingPage({
+      artistId: "band", role: "member", opportunities: [{ id: "manual", stage, title: "Maple Room" }]
+    });
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) })).split("Follow up today")[0];
+    assert.match(html, /Maple Room.*href="\/booking\?opportunity=manual#opportunity-manual".*View booking/);
+    assert.doesNotMatch(html, /Campaigns|booking-inbox|tab=replies/);
+  }
+});
