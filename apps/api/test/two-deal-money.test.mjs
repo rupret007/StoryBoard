@@ -37,6 +37,7 @@ test("a declined or open deal alone asks for no deposit", () => {
 test("money paid on one deal does not hide the other deal's open deposit", () => {
   const all = money([{ ...main, invoices: [paid("i", 62500, "USD", "paid")] }, late]);
   assert.equal(all.left, 5000);
+  assert.match(all.note, /add them up\. Money paid on one deal doesn’t count toward another deal’s deposit\.$/);
   assert.equal(all.gap, "USD 50.00 of the deposit isn’t marked paid.");
   const loose = money([main, late], { invoices: [paid("i", 15000)] });
   assert.equal(loose.left, 0);

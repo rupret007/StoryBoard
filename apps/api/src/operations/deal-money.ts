@@ -74,6 +74,7 @@ export function showFee<I extends MoneyInvoice>(event: MoneyEvent<I>) {
     note.push(`This show has ${accepted.length} accepted deals.`);
     if (added.length) note.push(`The ${added.join(" and ")} shown ${added.length > 1 ? "add" : "adds"} them up.`);
     if (withoutFee.length) note.push(`${dealNames(withoutFee)} ${withoutFee.length === 1 ? "has" : "have"} no fee yet.`);
+    if (deposit.remainingMinor > deposit.expectedMinor - deposit.paidMinor && deposit.remainingMinor > 0) note.push("Money paid on one deal doesn’t count toward another deal’s deposit.");
   }
   if (foreign.length) note.push(`${dealNames(foreign)} ${foreign.length === 1 ? "is" : "are"} in ${[...new Set(foreign.map((deal) => recordedCurrency(deal.currency)))].sort().join(" and ")}, so ${foreign.length === 1 ? "it isn’t" : "they aren’t"} in these ${own} amounts.`);
   return { feeMinor, note: note.length ? note.join(" ") : null };
