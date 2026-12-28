@@ -146,7 +146,7 @@ test("asking the market question does not call a model", async () => {
         recordId: "room-1", venueName: "Example Room", href: "/booking?tab=venues#prospect-room-1",
         action: "Prepare a pitch for human review.", bucket: "ready_for_review", evidenceKind: "qualified_prospect"
       }],
-      state: "ready", stateDetail: "Example City", counts: {}, scope: {}, incomplete: false
+      state: "ready", stateDetail: "Example City", counts: {}, scope: { market: { city: "Example City" } }, incomplete: false
     })
   };
   const service = new AskStoryBoardService(
@@ -167,6 +167,8 @@ test("asking the market question does not call a model", async () => {
   assert.equal(result.proposal, null);
   assert.equal(result.citations[0].href, "/booking?tab=venues#prospect-room-1");
   assert.match(result.answer, /did not call a model/);
+  assert.equal(result.marketPitch.city, "Example City");
+  assert.equal(result.marketPitch.venues[0].href, result.citations[0].href);
 });
 
 test("a public reference distinguishes saved aliases without leaking a private link or calling it verified", async () => {

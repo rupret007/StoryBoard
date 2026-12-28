@@ -52,7 +52,7 @@ const moneyHref = (kind: "deal" | "settlement", id: string) => `/operations?tab=
 const venueHref = (id: string) => `/venues?venue=${idPath(id)}`;
 const musicHref = "/operations?tab=music";
 
-type Answer = { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
+type Answer = Pick<AskStoryBoardAnswer, "marketPitch"> & { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
 
 function evidence(id: string, label: string, href: string, summary: string, facts: AskEvidence["facts"]): AskEvidence {
   return { id, label, href, summary, facts };
@@ -375,6 +375,7 @@ export class AskStoryBoardService {
       : null;
     const result: AskStoryBoardAnswer = {
       ...(intent.kind === "silence" && { unansweredDays: intent.days }),
+      ...(read.marketPitch && { marketPitch: read.marketPitch }),
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
@@ -465,6 +466,7 @@ export class AskStoryBoardService {
     const desk = await this.marketPitchDesk.read(artistId, operator.id, now);
     return {
       answer: desk.brief,
+      marketPitch: { city: desk.scope.market.city, state: desk.state, stateDetail: desk.stateDetail, venues: desk.venues, incomplete: desk.incomplete },
       evidence: desk.venues.slice(0, ASK_EVIDENCE_LIMIT).map((row) => evidence(
         row.recordId, row.venueName, row.href, `${row.venueName} - ${row.action}`,
         { type: "market_pitch", bucket: row.bucket, evidence: row.evidenceKind }

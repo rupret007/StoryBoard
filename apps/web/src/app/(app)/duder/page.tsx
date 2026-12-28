@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { serverApiFetch } from "@/lib/api-server";
 import type { BandMember, BandMemberCheckIn, ManagerCommitmentHealth, ManagerContextHealth, ManagerConversation, ManagerConversationSummary, ManagerDecision, ManagerEvalExample, ManagerEvaluationRun, ManagerEvidenceHealth, ManagerFollowThrough, ManagerGoal, ManagerGoalMeasurement, ManagerGoalPath, ManagerKnowledgeHealth, ManagerLearningSummary, ManagerMemoryFact, ManagerOutcomeReview, ManagerPlanHealth, ManagerProfile, ManagerProviderContextPolicy, ManagerRecommendationEvalReviewQueue, ManagerResponseEvalExample, ManagerResponseEvalReviewQueue, ManagerResponseReviewQueue, ManagerRun, ManagerSettings, ManagerTeamLoad, ManagerWorkSequence } from "@/lib/types";
-import { AskStoryBoardPanel } from "../manager/ask-storyboard-panel";
 import { MarketPitchDeskCard } from "../manager/market-pitch-desk-card";
 import { SocialStatusLinkCard } from "../manager/social-status-card";
 import { ManagerClient } from "../manager/manager-client";
@@ -68,13 +67,16 @@ export default async function ManagerPage() {
     } catch { accountsLoadError = true; }
   }
   return <div className="space-y-8">
-    {canManage && activeArtistId ? <AskStoryBoardPanel key={"ask-" + activeArtistId} artistId={activeArtistId} artistName={artistName ?? "Selected band"} savedChat={!profileLoadError} /> : null}
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      {canManage && activeArtistId ? <h2 className="text-lg font-semibold">Duder tools</h2> : <h1 className="text-xl font-semibold">Duder tools</h1>}
-      <div className="flex flex-wrap gap-2">
-        <ControlledAutomationLink />
-        <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href="/duder/routines">Routines</Link>
-      </div>
-    </header>
-    {activeArtistId ? <SocialStatusLinkCard key={`${activeArtistId}-social`} artistId={activeArtistId} /> : null}{activeArtistId ? <MarketPitchDeskCard key={activeArtistId} artistId={activeArtistId} /> : null}<ManagerClient activeArtistId={activeArtistId} initialProfile={profile} profileLoadError={profileLoadError} commandCenterLoadError={commandCenterLoadError} initialMembers={members} initialMemberCheckIns={memberCheckIns} initialGoals={goals} initialGoalMeasurements={goalMeasurements} initialDecisions={decisions} initialBrief={brief} initialConversations={conversations} initialConversation={conversation} initialMemory={memory} initialLearning={learning} initialFollowThrough={followThrough} initialRecommendationEvalReview={recommendationEvalReview} initialResponseReview={responseReview} initialResponseEvalReview={responseEvalReview} initialPlanHealth={planHealth} initialContextHealth={contextHealth} initialKnowledgeHealth={knowledgeHealth} initialEvidenceHealth={evidenceHealth} initialGoalPath={goalPath} initialWorkSequence={workSequence} initialCommitmentHealth={commitmentHealth} initialTeamLoad={teamLoad} initialOutcomeReview={outcomeReview} initialEvalExamples={evalExamples} initialResponseEvalExamples={responseEvalExamples} initialEvaluation={latestEvaluation} initialSettings={settings} initialProviderContextPolicy={providerContextPolicy} isOwner={isOwner} canManage={canManage} />{isOwner && activeArtistId ? <MemberAccounts artistId={activeArtistId} members={accountMembers} accounts={accounts} loadError={accountsLoadError} /> : null}</div>;
+    <ManagerClient artistName={artistName ?? "Selected band"} activeArtistId={activeArtistId} initialProfile={profile} profileLoadError={profileLoadError} commandCenterLoadError={commandCenterLoadError} initialMembers={members} initialMemberCheckIns={memberCheckIns} initialGoals={goals} initialGoalMeasurements={goalMeasurements} initialDecisions={decisions} initialBrief={brief} initialConversations={conversations} initialConversation={conversation} initialMemory={memory} initialLearning={learning} initialFollowThrough={followThrough} initialRecommendationEvalReview={recommendationEvalReview} initialResponseReview={responseReview} initialResponseEvalReview={responseEvalReview} initialPlanHealth={planHealth} initialContextHealth={contextHealth} initialKnowledgeHealth={knowledgeHealth} initialEvidenceHealth={evidenceHealth} initialGoalPath={goalPath} initialWorkSequence={workSequence} initialCommitmentHealth={commitmentHealth} initialTeamLoad={teamLoad} initialOutcomeReview={outcomeReview} initialEvalExamples={evalExamples} initialResponseEvalExamples={responseEvalExamples} initialEvaluation={latestEvaluation} initialSettings={settings} initialProviderContextPolicy={providerContextPolicy} isOwner={isOwner} canManage={canManage}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        {canManage && activeArtistId ? <h2 className="text-lg font-semibold">Duder tools</h2> : <h1 className="text-xl font-semibold">Duder tools</h1>}
+        <div className="flex flex-wrap gap-2">
+          <ControlledAutomationLink />
+          <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href="/duder/routines">Routines</Link>
+        </div>
+      </header>
+      {activeArtistId ? <SocialStatusLinkCard key={`${activeArtistId}-social`} artistId={activeArtistId} /> : null}
+      {!canManage && activeArtistId ? <MarketPitchDeskCard key={activeArtistId} artistId={activeArtistId} /> : null}
+    </ManagerClient>
+    {isOwner && activeArtistId ? <MemberAccounts artistId={activeArtistId} members={accountMembers} accounts={accounts} loadError={accountsLoadError} /> : null}</div>;
 }
