@@ -44,14 +44,14 @@ test("Shows has one compact prompt and one step without a gig, including a booki
     id: "hold", stage: "hold", title: "Friday night residency",
     venue: { name: "The Lantern Room" }, targetDate: "2099-01-16T12:00:00Z"
   };
-  for (const bookings of [[], [hold]]) {
+  for (const bookings of [[], [{ id: "other", stage: "target", title: "Another venue" }, hold]]) {
     const html = shows({ bookings });
     assert.equal(html.match(/<article\b/g)?.length, 1, "Do not stack empty Show and Set cards");
     assert.doesNotMatch(html, /Waiting for a show|Record the next gig first|>Set</i);
     assert.match(html, /<h2[^>]*>No upcoming shows<\/h2>/);
     assert.equal(html.match(/<(?:button|a)\b/g)?.length, 1);
     if (bookings.length) {
-      assert.match(html, /On hold.*Friday night residency.*The Lantern Room.*Jan 16, 2099.*href="\/booking".*Open booking hold/s);
+      assert.match(html, /On hold.*Friday night residency.*The Lantern Room.*Jan 16, 2099.*href="\/booking\?opportunity=hold#opportunity-hold".*Open booking hold/s);
       assert.equal(html.match(/Friday night residency/g)?.length, 1);
     } else {
       assert.match(html, /<button[^>]*>Add an event<\/button>/);

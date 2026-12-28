@@ -46,7 +46,9 @@ function showStep(control: OpsShowControl, access: OperationsAccessState): {
     };
   }
   if (booking.availability === "ok" && next.code === booking.code) {
-    return { ...next, description: booking.nextAction, showBooking: true };
+    const id = booking.opportunityId && encodeURIComponent(booking.opportunityId);
+    const href = next.href === "/booking" && id ? `/booking?opportunity=${id}#opportunity-${id}` : next.href;
+    return { ...next, href, description: booking.nextAction, showBooking: true };
   }
   switch (next.code) {
     case "record_gig":
