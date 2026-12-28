@@ -16,6 +16,7 @@ test("event cards and settlement rows let unbroken titles wrap inside the phone 
 
 test("the show-control posture cards can shrink and wrap long show titles", () => {
   assert.match(showControl, /ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 \[&>\*\]:min-w-0"/);
-  assert.equal(showControl.match(/<h3 className="mt-3 text-lg font-semibold \[overflow-wrap:anywhere\]">\{control\.show\.title\}/g)?.length, 3);
+  assert.match(showControl, /<h2 id="ops-show-control-heading" tabIndex=\{-1\} className="text-xl font-semibold \[overflow-wrap:anywhere\]">\s*\{heading\}/);
+  assert.match(showControl, /<h3 className="mt-3 text-lg font-semibold \[overflow-wrap:anywhere\]">\{control\.show\.title\}/);
   assert.match(showControl, /\[overflow-wrap:anywhere\]">\s*\{control\.show\.title\} has no recorded set\./);
 });

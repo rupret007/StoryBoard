@@ -115,6 +115,24 @@ test("Shows only gives the all-clear for a ready assessment belonging to this gi
   assert.doesNotMatch(render([{ eventId: show.id, status: "attention", gaps: [], score: 75 }]), /Nothing needs attention/);
 });
 
+test("Shows leads an actionable gig with its name and local time, then the step and one action", () => {
+  const html = renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, setlists: [], invoices: [], settlements: [],
+    bookings: [{ id: "pitch", title: "The Lantern Room", stage: "offer", targetDate: "2027-03-12" }],
+    events: [{ id: "gig", type: "gig", status: "confirmed", title: "Harbor Night",
+      startsAt: "2099-04-12T01:00:00Z", timezone: "America/Chicago" }],
+    readiness: [{ eventId: "gig", status: "attention", score: 75,
+      gaps: [{ code: "setlist_missing", nextAction: "Choose the set for this show." }] }]
+  }));
+  assert.doesNotMatch(html, /One clear next move|Do this next/);
+  assert.match(html, /<h2[^>]*>Harbor Night<.*Apr 11, 2099.*Choose the set for this show.*<button[^>]*>Open setlist assignment</);
+  assert.equal(html.match(/Open setlist assignment/g)?.length, 1);
+  const booking = html.split(">Booking<")[1];
+  assert.match(booking, /The Lantern Room.*Offer.*Mar 12, 2027.*Review terms in Replies/);
+  assert.doesNotMatch(booking, /will not send a pitch|a person still books|<button|<a /i);
+});
+
 test("Shows displays a Set card only when there is a show to plan", () => {
   const render = (events) => renderToStaticMarkup(OperationsShowControl({
     accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
@@ -147,6 +165,9 @@ for (const [stage, step] of [
         { id: "pitch", title: "The Lantern Room", stage, targetDate: "2027-03-12T00:00:00Z" }
       ]
     }));
+    assert.doesNotMatch(html, /One clear next move|Do this next/);
+    assert.equal(html.match(/The Lantern Room/g)?.length, 1, "Show the active booking once");
+    assert.match(html, /<h2[^>]*>The Lantern Room<.*Mar 12, 2027.*ops-show-control-primary/);
     const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes(">Booking<"));
     assert.ok(booking, "Expected a Booking card");
     const title = booking.indexOf("The Lantern Room");

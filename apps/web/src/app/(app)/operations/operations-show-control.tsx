@@ -5,7 +5,6 @@ import {
   catalogSourceLabel,
   formatRecordedShowTime,
   projectOpsShowControl,
-  showControlActionContextLabel,
   type OpsShowControl,
   type OpsShowControlBooking,
   type OpsShowControlEvent,
@@ -42,7 +41,6 @@ function readinessVariant(status: string | null): BadgeVariant {
   if (status === "not_ready" || status === "blocked") return "danger";
   return "neutral";
 }
-
 
 function phaseLabel(phase: OpsShowControl["show"]["phase"]) {
   if (phase === "live") return "live now";
@@ -107,6 +105,12 @@ export function OperationsShowControl({
   const canManage = accessState === "manage";
   const booking = bookings.find(({ id }) => id === control.booking.opportunityId);
   const bookingAction = booking && next?.code === control.booking.code ? bookingActionLink(booking, canManage) : null;
+  const addEvent = next?.code === "record_gig";
+  // A payment or settlement can belong to a different gig from the one on the calendar.
+  const moneyStatus = next?.code === "record_payment" ? "Unpaid invoice"
+    : next?.code === "create_settlement" || next?.code === "finalize_settlement" ? "Unfinished settlement" : null;
+  const showLeads = !bookingAction && !moneyStatus && control.show.availability === "ok";
+  const heading = bookingAction ? control.booking.title : addEvent ? "No upcoming shows" : moneyStatus ?? control.show.title;
   const lineupStep = lineupStepForAccess(next?.code, accessState);
   const workspaceTarget = next?.tab
     ? (() => {
@@ -125,157 +129,119 @@ export function OperationsShowControl({
       aria-labelledby="ops-show-control-heading"
       className="rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)]"
     >
-      <header className="mb-4">
-        {next ? (
-          <>
-            <p className="sb-kicker">Shows</p>
-            <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
-              One clear next move
-            </h2>
-          </>
-        ) : (
-          <>
-            <h2 id="ops-show-control-heading" className="text-xl font-semibold [overflow-wrap:anywhere]">
-              {control.show.title}
-            </h2>
-            {showTime}
-            <p data-testid="ops-show-control-next" className="mt-2 text-sm">
-              {summary}
-            </p>
-          </>
-        )}
-      </header>
-
-      {next && <div
-        data-testid="ops-show-control-action"
-        className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--accent)]/40 bg-[var(--surface-0)] p-5 shadow-[var(--shadow-sm)]"
+      <article
+        data-testid={next ? "ops-show-control-action" : undefined}
+        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
       >
-        {!bookingAction && <div className="absolute inset-y-0 left-0 w-1 bg-[var(--accent)]" aria-hidden />}
-        <div className="flex flex-col gap-5 pl-1 sm:flex-row sm:items-center sm:justify-between">
-          <div className="max-w-3xl">
-            {!bookingAction && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
-              Do this next · {showControlActionContextLabel(next.code)}
-            </p>}
-            <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
-              {bookingAction ? control.booking.title : lineupStep ? "No active lineup" : next.label}
-            </h3>
+        <div className="min-w-0">
+          {bookingAction && <p className="mb-2 text-sm font-medium text-[var(--text-muted)]">Booking</p>}
+          <h2 id="ops-show-control-heading" tabIndex={-1} className="text-xl font-semibold [overflow-wrap:anywhere]">
+            {heading}
+          </h2>
+          {showLeads && showTime}
+          {!addEvent && (
             <p
               id="ops-show-control-next-description"
-              className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+              className="mt-2 text-sm leading-relaxed [overflow-wrap:anywhere]"
               data-testid="ops-show-control-next"
             >
               {bookingAction && booking ? (
                 <><BookingStatus booking={booking} />{bookingAction.detail}</>
-              ) : lineupStep ?? next.nextAction}
+              ) : next?.code === "refresh_ops" ? "Refresh Shows to try again." : lineupStep ?? next?.nextAction ?? summary}
             </p>
-            {!canManage && !lineupStep ? (
-              <p className="mt-3 text-xs text-[var(--text-muted)]">
-                Read-only. An owner or member must make changes; this action only opens existing records.
-              </p>
-            ) : null}
-          </div>
-          {!lineupStep && next.code !== "record_gig" ? (
-            workspaceTarget ? (
-              <button
-                type="button"
-                data-testid="ops-show-control-primary"
-                className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
-                aria-describedby="ops-show-control-next-description"
-                onClick={() => onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
-              >
-                {next.label}
-              </button>
-            ) : (
-              <a
-                data-testid="ops-show-control-primary"
-                className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
-                href={bookingAction?.href ?? next.href}
-                aria-describedby="ops-show-control-next-description"
-              >
-                {bookingAction?.label ?? next.label}
-              </a>
-            )
-          ) : canManage && next.code === "record_gig" ? (
+          )}
+          {addEvent && accessState === "read_only" && (
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">An owner or member can add a show.</p>
+          )}
+        </div>
+        {next && !lineupStep && !addEvent ? (
+          workspaceTarget ? (
             <button
               type="button"
               data-testid="ops-show-control-primary"
               className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
-              onClick={() => {
-                onOpenWorkspace("events");
-                window.requestAnimationFrame(() => {
-                  document.getElementById("ops-add-event")?.scrollIntoView({ block: "start" });
-                });
-              }}
+              aria-describedby="ops-show-control-next-description"
+              onClick={() => onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
             >
-              Add an event
+              {next.label}
             </button>
-          ) : null}
-        </div>
-      </div>}
+          ) : (
+            <a
+              data-testid="ops-show-control-primary"
+              className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
+              href={bookingAction?.href ?? next.href}
+              aria-describedby="ops-show-control-next-description"
+            >
+              {bookingAction?.label ?? next.label}
+            </a>
+          )
+        ) : canManage && addEvent ? (
+          <button
+            type="button"
+            data-testid="ops-show-control-primary"
+            className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
+            onClick={() => {
+              onOpenWorkspace("events");
+              window.requestAnimationFrame(() => {
+                const form = document.getElementById("ops-add-event");
+                form?.scrollIntoView({ block: "start" });
+                form?.querySelector("input")?.focus({ preventScroll: true });
+              });
+            }}
+          >
+            Add an event
+          </button>
+        ) : null}
+      </article>
 
       <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
-        <SurfaceCard padding="sm" className="flex flex-col">
+        {control.show.availability === "empty" && !addEvent && (
+          <p className="text-sm text-[var(--text-secondary)] lg:col-span-3">{control.show.title}.</p>
+        )}
+        {control.show.availability === "ok" && <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
             <CalendarDays className="h-4 w-4 text-[var(--accent)]" aria-hidden />
           </div>
-          {control.show.availability === "unavailable" ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Badge variant={phaseVariant(control.show.phase)}>{phaseLabel(control.show.phase)}</Badge>
+            {control.show.status ? <Badge variant={eventStatusVariant(control.show.status)}>{control.show.status}</Badge> : null}
+          </div>
+          {!showLeads && (
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                BandDuder could not verify the event list. It will not guess which gig is live.
-              </p>
-            </>
-          ) : control.show.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                Add a dated draft, hold, or confirmed gig when the date is known.
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Badge variant={phaseVariant(control.show.phase)}>{phaseLabel(control.show.phase)}</Badge>
-                {control.show.status ? <Badge variant={eventStatusVariant(control.show.status)}>{control.show.status}</Badge> : null}
-              </div>
-              {next && (
-                <>
-                  <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
-                  {showTime}
-                </>
-              )}
-              <p className="mt-1 text-sm text-[var(--text-muted)] [overflow-wrap:anywhere]">{control.show.location ?? "Location not recorded"}</p>
-              {control.show.phase === "overdue" ? (
-                <div data-testid="ops-show-control-wrap-up" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-                  <p className="text-sm font-semibold text-amber-100">{control.show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
-                    {control.show.wrapUpRecorded
-                      ? "Attendance, money, lessons, or the relationship outcome is already saved. Next is a draft settlement when you are ready. BandDuder will not invent net or close the gig."
-                      : "Record attendance, gross revenue, lessons, and the buyer or venue relationship outcome. Pre-show gaps stay visible in the record, but they no longer hide this follow-through."}
-                  </p>
-                </div>
-              ) : control.show.readinessAvailability === "ok" ? (
-                <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={readinessVariant(control.show.readinessStatus)}>
-                      {(control.show.readinessStatus ?? "unknown").replaceAll("_", " ")}
-                    </Badge>
-                    <span className="text-sm font-semibold">{control.show.readinessScore}/100</span>
-                    <span className="text-xs text-[var(--text-muted)]">{control.show.confidenceLabel} record confidence</span>
-                  </div>
-                  {control.show.readinessHeadline ? (
-                    <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{control.show.readinessHeadline}</p>
-                  ) : null}
-                </div>
-              ) : needsRefresh || next ? (
-                <p className="mt-3 text-sm text-[var(--text-muted)]">
-                  {readinessMissing ? missingCheck : "Readiness data unavailable."}
-                </p>
-              ) : null}
+              {showTime}
             </>
           )}
-        </SurfaceCard>
+          <p className="mt-1 text-sm text-[var(--text-muted)] [overflow-wrap:anywhere]">{control.show.location ?? "Location not recorded"}</p>
+          {control.show.phase === "overdue" ? (
+            <div data-testid="ops-show-control-wrap-up" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+              <p className="text-sm font-semibold text-amber-100">{control.show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}</p>
+              <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
+                {control.show.wrapUpRecorded
+                  ? "Attendance, money, lessons, or the relationship outcome is already saved. Next is a draft settlement when you are ready. BandDuder will not invent net or close the gig."
+                  : "Record attendance, gross revenue, lessons, and the buyer or venue relationship outcome. Pre-show gaps stay visible in the record, but they no longer hide this follow-through."}
+              </p>
+            </div>
+          ) : control.show.readinessAvailability === "ok" ? (
+            <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={readinessVariant(control.show.readinessStatus)}>
+                  {(control.show.readinessStatus ?? "unknown").replaceAll("_", " ")}
+                </Badge>
+                <span className="text-sm font-semibold">{control.show.readinessScore}/100</span>
+                <span className="text-xs text-[var(--text-muted)]">{control.show.confidenceLabel} record confidence</span>
+              </div>
+              {control.show.readinessHeadline ? (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{control.show.readinessHeadline}</p>
+              ) : null}
+            </div>
+          ) : needsRefresh || next ? (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">
+              {readinessMissing ? missingCheck : "Readiness data unavailable."}
+            </p>
+          ) : null}
+        </SurfaceCard>}
 
         {control.show.availability === "ok" && <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
@@ -320,7 +286,7 @@ export function OperationsShowControl({
           )}
         </SurfaceCard>}
 
-        <SurfaceCard padding="sm" className={control.show.availability === "ok" ? "" : "lg:col-span-2"}>
+        {!bookingAction && <SurfaceCard padding="sm" className={control.show.availability === "ok" ? "" : "lg:col-span-3"}>
           <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>
           {control.booking.availability === "unavailable" ? (
             <p className="mt-2 text-sm">Bookings couldn&apos;t be loaded. Refresh Shows to try again.</p>
@@ -331,11 +297,10 @@ export function OperationsShowControl({
               <p className="mt-3 text-sm">{dealNextStep(booking.stage, canManage)}</p>
             </>
           ) : (
-            <p className="mt-2 text-sm">No open bookings. {canManage ? "Add a venue or pitch in Booking." : "An owner or member can add a booking."}</p>
+            <p className="mt-2 text-sm">No open bookings.</p>
           )}
-        </SurfaceCard>
+        </SurfaceCard>}
       </div>
-
     </section>
   );
 }

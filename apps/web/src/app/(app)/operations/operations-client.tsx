@@ -239,7 +239,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     if (!focusEventId) {
       // The show list can arrive after the browser tries to follow the fragment.
       if (window.location.hash === "#upcoming-shows") {
-        const heading = document.getElementById("upcoming-shows");
+        const heading = document.getElementById("upcoming-shows") ?? document.getElementById("ops-show-control-heading");
         heading?.focus({ preventScroll: true });
         heading?.scrollIntoView({ block: "start" });
       }
@@ -314,7 +314,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
-    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    {(events.length > 0 || !eventsAvailable) && <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!eventsAvailable ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>}
   </div>;
 }
 
