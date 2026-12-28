@@ -117,3 +117,19 @@ test("Shows links manual pitches to their card and campaign pitches to their rec
   const linked = { id: "linked", stage: "outreach", title: "Maple Room", campaignRecipients: [{ id: "contact" }] };
   assert.match(shows({ bookings: [linked] }), /tab=campaigns#campaign-recipient-contact.*Check the pitch in Campaigns/);
 });
+
+test("when the next step is reviewing an offer, its date and button precede the scheduled gig", () => {
+  const events = [{ id: "gig", type: "gig", status: "confirmed", title: "Spring kickoff",
+    venue: { name: "Maple Room" }, startsAt: "2099-02-20T02:00:00Z", timezone: "America/Chicago" }];
+  const bookings = [{ id: "pitch", stage: "offer", title: "The Lantern Room", targetDate: "2099-03-12" }];
+  for (const readiness of [[], [{ eventId: "gig", status: "ready", score: 100, gaps: [] }]]) {
+    const html = shows({ events, bookings, readiness });
+    const [action, details] = html.split('data-testid="ops-show-control-posture"');
+    assert.match(action, /<h2 id="ops-show-control-heading"[^>]*>The Lantern Room<.*Offer.*Mar 12, 2099.*href="\/booking\?opportunity=pitch#opportunity-pitch".*Review offer/);
+    assert.doesNotMatch(action, /Spring kickoff|Maple Room|Feb 19|will not send a pitch|a person still books/i);
+    assert.match(details, /Next show.*confirmed.*Spring kickoff.*Maple Room.*Feb 19, 2099, 8:00 PM CST/);
+    assert.match(details, readiness.length ? /Show readiness 100\/100/ : /No readiness check on file/);
+    assert.doesNotMatch(html, /No upcoming shows|Nothing needs attention/);
+    assert.equal(html.match(/The Lantern Room/g)?.length, 1);
+  }
+});

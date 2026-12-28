@@ -161,11 +161,10 @@ export function OperationsShowControl({
     ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
     : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
   const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
-  const bookingLeads = bookingAction && show.availability === "empty";
   const bookingDetails = opportunity ? (
     <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-      {!bookingLeads && <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>}
-      {bookingLeads ? (
+      {!bookingAction && <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>}
+      {bookingAction ? (
         <h2 id="ops-show-control-heading" className="text-xl font-semibold tracking-tight">{opportunity.title}</h2>
       ) : (
         <h3 className="text-lg font-semibold">{opportunity.title}</h3>
@@ -174,6 +173,31 @@ export function OperationsShowControl({
       {!bookingAction && <p className="text-sm">{dealNextStep(opportunity.stage, canManage, opportunity.campaignRecipients?.[0])}</p>}
     </section>
   ) : null;
+  const showDetails = (
+    <>
+      {show.availability === "ok" && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className={show.phase === "live" ? "sb-kicker" : "text-sm font-semibold"}>
+            {show.phase === "live" ? "Live now" : show.phase === "overdue" ? "Still open" : "Next show"}
+          </span>
+          {show.status && <Badge variant={eventStatusVariant(show.status)}>{show.status}</Badge>}
+        </div>
+      )}
+      {bookingAction ? (
+        <h3 className="text-lg font-semibold">{show.title}</h3>
+      ) : (
+        <h2 id="ops-show-control-heading" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+          {show.availability === "empty" ? booked?.title ?? "No upcoming shows" : show.title}
+        </h2>
+      )}
+      {show.availability === "ok" && (
+        <>
+          {show.location && show.location !== show.title ? <p className="mt-1">{show.location}</p> : null}
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(show.startsAt, show.timezone)}</p>
+        </>
+      )}
+    </>
+  );
   const description = lineupStep ?? step.description;
 
   return (
@@ -181,24 +205,7 @@ export function OperationsShowControl({
       <SurfaceCard>
         <div data-testid="ops-show-control-action" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 max-w-3xl [overflow-wrap:anywhere]">
-            {show.availability === "ok" ? (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className={show.phase === "live" ? "sb-kicker" : "text-sm font-semibold"}>
-                  {show.phase === "live" ? "Live now" : show.phase === "overdue" ? "Still open" : "Next show"}
-                </span>
-                {show.status ? <Badge variant={eventStatusVariant(show.status)}>{show.status}</Badge> : null}
-              </div>
-            ) : null}
-            {!bookingLeads && <h2 id="ops-show-control-heading" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-              {show.availability === "empty" ? booked?.title ?? "No upcoming shows" : show.title}
-            </h2>}
-            {show.availability === "ok" ? (
-              <>
-                {show.location && show.location !== show.title ? <p className="mt-1">{show.location}</p> : null}
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(show.startsAt, show.timezone)}</p>
-              </>
-            ) : null}
-            {bookingAction && <div className={bookingLeads ? undefined : "mt-3"}>{bookingDetails}</div>}
+            {bookingAction ? bookingDetails : showDetails}
             {description && <p id="ops-show-control-next-description" className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next">{description}</p>}
           </div>
@@ -250,6 +257,7 @@ export function OperationsShowControl({
         <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
           {show.availability === "ok" ? (
             <>
+              {bookingAction && <div className="[overflow-wrap:anywhere]">{showDetails}</div>}
               {show.phase === "overdue" ? (
                 <p data-testid="ops-show-control-wrap-up" className="text-sm font-semibold">
                   {show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}
@@ -274,12 +282,12 @@ export function OperationsShowControl({
           {!bookingAction && bookingDetails}
           {booked && !missingStart && (
             <div className="space-y-1 [overflow-wrap:anywhere]">
-              {bookingLeads && <h3 className="font-semibold">{booked.title}</h3>}
+              {bookingAction && <h3 className="font-semibold">{booked.title}</h3>}
               <BookingStatus booking={booked} />
               <p className="text-sm text-[var(--text-secondary)]">Start time not set.</p>
             </div>
           )}
-          {bookingLeads && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
+          {bookingAction && show.availability === "empty" && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
           {booking.availability === "unavailable" && (
             <p className="text-sm text-[var(--text-muted)] lg:col-span-full">Couldn’t load bookings. Refresh Shows to try again.</p>
           )}
