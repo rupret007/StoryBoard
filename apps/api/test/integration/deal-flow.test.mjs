@@ -962,6 +962,48 @@ function offerFor(opportunity) {
   } });
 }
 
+test("two bandmates accepting the same deal get one booking and one already-accepted conflict", async () => {
+  const { artist: { id: artistId }, actor, approvals, opportunities, notifications } = await band("same-deal");
+  const member = await client.operator.create({ data: { email: `member-${randomUUID()}@example.test` } });
+  created.operators.push(member.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "member" } });
+  const deal = await offerFor(await client.bookingOpportunity.create({ data: {
+    artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
+  } }));
+
+  // Pin both serializable snapshots before either SELECT FOR UPDATE can win.
+  // The second lock then hits PostgreSQL 40001 even on a slow test runner.
+  const ready = Promise.withResolvers();
+  let snapshots = 0;
+  const db = { client: {
+    bandEvent: client.bandEvent,
+    $transaction: (work, options) => client.$transaction(async tx => {
+      if (snapshots < 2) {
+        await tx.$queryRaw`SELECT 1`;
+        if (++snapshots === 2) ready.resolve();
+        await ready.promise;
+      }
+      return work(tx);
+    }, options)
+  } };
+  const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
+  const accept = who => deals.accept(artistId, deal.id, {
+    basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
+  }, who);
+  const results = await Promise.allSettled([
+    accept(actor), accept({ actorLabel: member.email, actorOperatorId: member.id })
+  ]);
+  const rejected = results.filter(result => result.status === "rejected");
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.status, 409, rejected[0].reason.message);
+  assert.equal(rejected[0].reason.message, "This deal is already accepted.");
+  assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "deal.accepted" } }), 1);
+  const drafts = await client.approvalRequest.findMany({ where: { artistId, actionType: "outbound_email_batch" } });
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(notifications, [drafts[0].id]);
+});
+
 test("deal acceptance reuses a competing show after a serialization abort and a unique conflict", async () => {
   const { artist: { id: artistId }, opportunities, approvals, actor, notifications } = await band("deal-retry", { calendar: true });
   const opportunity = await client.bookingOpportunity.create({ data: {
