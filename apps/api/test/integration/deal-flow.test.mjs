@@ -36,7 +36,7 @@ after(async () => {
   await client.$disconnect();
 });
 
-async function band(label) {
+async function band(label, { calendar = false } = {}) {
   const suffix = randomUUID().slice(0, 8);
   const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-deal-${label}-${suffix}` } });
   created.artists.push(artist.id);
@@ -50,7 +50,7 @@ async function band(label) {
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, {
     async enqueueApprovalNotify({ approvalId }) { notifications.push(approvalId); }
   });
-  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit, approvals);
+  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit, calendar ? approvals : undefined);
   const deals = new dealFlowMod.DealFlowService(prisma, approvals, opportunities);
   const campaign = await client.bookingCampaign.create({
     data: { artistId: artist.id, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
@@ -855,7 +855,7 @@ for (const mode of ["automatic reply", "contact changed"]) {
 const ROUNDS = 12;
 
 async function confirmAcrossBands(prepare, confirm) {
-  const bands = await Promise.all(Array.from({ length: 5 }, (_, index) => band(`concurrent-${index}`)));
+  const bands = await Promise.all(Array.from({ length: 5 }, (_, index) => band(`concurrent-${index}`, { calendar: true })));
   const refusals = [];
   for (let round = 0; round < ROUNDS; round++) {
     const targetDate = new Date(Date.UTC(2041, 6, round + 1, 12));
@@ -879,11 +879,31 @@ async function confirmAcrossBands(prepare, confirm) {
   return bands;
 }
 
+function moveToConfirmed({ opportunities, actor }, opportunity) {
+  return opportunities.updateStage(opportunity.artistId, opportunity.id, {
+    stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
+  }, actor.actorLabel, actor.actorOperatorId);
+}
+
 test("five bands moving bookings to Confirmed at once have no refusals", async () => {
-  await confirmAcrossBands(opportunity => opportunity, ({ opportunities, actor }, opportunity) =>
-    opportunities.updateStage(opportunity.artistId, opportunity.id, {
-      stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
-    }, actor.actorLabel, actor.actorOperatorId));
+  await confirmAcrossBands(opportunity => opportunity, moveToConfirmed);
+});
+
+test("five bands confirming scheduled holds leave one pending Calendar approval per show", async () => {
+  const bands = await confirmAcrossBands(async opportunity => {
+    await client.bandEvent.create({ data: {
+      artistId: opportunity.artistId, opportunityId: opportunity.id, title: opportunity.title, type: "gig", status: "hold",
+      startsAt: opportunity.targetDate, endsAt: new Date(+opportunity.targetDate + 7200000), timezone: "UTC"
+    } });
+    return opportunity;
+  }, moveToConfirmed);
+  for (const { artist: { id: artistId }, notifications } of bands) {
+    const shows = await client.bandEvent.findMany({ where: { artistId }, select: { id: true } });
+    const approvals = await client.approvalRequest.findMany({ where: { artistId, actionType: "calendar_hold_batch" } });
+    assert.deepEqual(approvals.map(row => row.eventId).sort(), shows.map(show => show.id).sort());
+    assert.ok(approvals.every(row => row.status === "pending"));
+    assert.ok(notifications.every(id => approvals.some(row => row.id === id)));
+  }
 });
 
 // Throw after all writes, while PostgreSQL can still roll back the show, audits and approvals.
@@ -943,7 +963,7 @@ function offerFor(opportunity) {
 }
 
 test("deal acceptance reuses a competing show after a serialization abort and a unique conflict", async () => {
-  const { artist: { id: artistId }, opportunities, approvals, actor, notifications } = await band("deal-retry");
+  const { artist: { id: artistId }, opportunities, approvals, actor, notifications } = await band("deal-retry", { calendar: true });
   const opportunity = await client.bookingOpportunity.create({ data: {
     artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
   } });
