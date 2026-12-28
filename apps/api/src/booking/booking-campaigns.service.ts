@@ -1,4 +1,4 @@
-import { cancelStoppedDrafts, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
+import { cancelStoppedDrafts, followUpDraftWhere, manualFollowUpPrefix, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -126,13 +126,10 @@ function projectCampaign(campaign: CampaignRow) {
   };
 }
 
-function scheduledDeliveries(artistId: string) {
+function followUpDraftDeliveries(artistId: string) {
   return {
     artistId,
-    approval: {
-      artistId, actionType: "outbound_email_batch", proposedBy: SCHEDULED_ACTOR,
-      sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX }
-    }
+    approval: followUpDraftWhere(artistId)
   } satisfies Prisma.BookingCampaignDeliveryWhereInput;
 }
 
@@ -153,7 +150,7 @@ function campaignReadInclude(artistId: string) {
           }
         },
         deliveries: receiptDeliveries(artistId),
-        _count: { select: { deliveries: { where: scheduledDeliveries(artistId) } } }
+        _count: { select: { deliveries: { where: followUpDraftDeliveries(artistId) } } }
       }
     }
   } satisfies Prisma.BookingCampaignInclude;
@@ -211,18 +208,22 @@ export class BookingCampaignsService {
   // Drafts must never displace a sent receipt. Batch only recipients with history,
   // without loading draft payloads or provider identifiers.
   private async followUpHistory(artistId: string, campaigns: CampaignReadRow[]) {
-    const ids = campaigns.flatMap(campaign =>
-      (campaign.recipients ?? []).filter(row => row._count?.deliveries).map(row => row.id)
+    const recipients = campaigns.flatMap(campaign =>
+      (campaign.recipients ?? []).filter(row => row._count?.deliveries)
     );
     const history = new Map<string, FollowUpHistory>();
-    if (!ids.length) return history;
+    if (!recipients.length) return history;
+    // A rejected draft and its retry occupy separate deliveries for the same step.
+    // Read every counted attempt so the newest match per step survives the retry.
+    const attemptLimit = recipients.reduce((max, row) => Math.max(max, row._count.deliveries), 0);
     const rows = await this.prisma.client.bookingCampaignRecipient.findMany({
-      where: { id: { in: ids }, campaign: { artistId } },
+      where: { id: { in: recipients.map(row => row.id) }, campaign: { artistId } },
       select: {
-        id: true,
+        id: true, campaignId: true,
         deliveries: {
-          where: scheduledDeliveries(artistId),
-          take: BOOKING_MAX_FOLLOW_UPS,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          where: followUpDraftDeliveries(artistId),
+          take: attemptLimit,
           select: { createdAt: true, approval: { select: { sourceKey: true, status: true } } }
         }
       }
@@ -231,7 +232,9 @@ export class BookingCampaignsService {
       const entries: FollowUpHistory = [];
       for (let step = 1; step <= BOOKING_MAX_FOLLOW_UPS; step++) {
         const key = `${SCHEDULED_SOURCE_PREFIX}${row.id}:${step}`;
-        const delivery = row.deliveries.find(item => item.approval.sourceKey === key);
+        const manualPrefix = manualFollowUpPrefix(row.campaignId, step);
+        const delivery = row.deliveries.find(item => item.approval.sourceKey === key ||
+          item.approval.sourceKey?.startsWith(manualPrefix));
         if (delivery) entries.push({ step, preparedAt: delivery.createdAt, status: delivery.approval.status });
       }
       history.set(row.id, entries);
