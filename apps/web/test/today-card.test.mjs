@@ -72,6 +72,23 @@ test("Home writes the same command date on a UTC server and a Perth phone", (t) 
   assert.deepEqual(renderInZone("Australia/Perth"), server);
 });
 
+test("Home leads with one ranked action and has no repeated status tiles on a quiet day", () => {
+  const component = load([], []);
+  const primary = (tree) => elements(tree).filter(({ props }) => props.className?.includes("sb-btn-primary"));
+  const render = (items) => component.render({ today: today({ items }), loadError: false });
+  const empty = render([]);
+  assert.match(text(empty), /Nothing needs you right now/);
+  assert.equal(primary(empty).length, 0);
+  assert.doesNotMatch(text(empty), /Needs tap|Upcoming show|Holds/);
+
+  const busy = render(today().items);
+  assert.deepEqual(primary(busy).map(text), ["Open reply"]);
+  assert.equal(primary(busy)[0].props.href, "/booking-inbox");
+  assert.doesNotMatch(text(busy), /Needs your tap|Most important first|Nothing needs you/);
+  const preparing = render(today().items.slice(1));
+  assert.deepEqual(primary(preparing).map(text), ["Prepare 3 follow-ups"]);
+});
+
 test("today lists ranked items with a link each and prepares only approvals", async () => {
   const requests = [];
   const refreshes = [];
