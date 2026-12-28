@@ -372,3 +372,13 @@ test("a conflict after leaving Shows disappears when switching bands", async ({ 
   expect(await documentBeforeSwitch.evaluate((before) => before === document)).toBe(true);
   await expect(warning).toHaveCount(0);
 });
+
+test("Deals keeps the offer form in view without empty show and booking cards", async ({ page }) => {
+  await openShows(page, "First Offer");
+  const deals = page.getByRole("tab", { name: "Deals" });
+  await deals.click();
+  await expect(deals).toHaveAttribute("aria-selected", "true");
+  await expect(deals).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Record offer" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("ops-show-control-posture")).toHaveCount(0);
+});
