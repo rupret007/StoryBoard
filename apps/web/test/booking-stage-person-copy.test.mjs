@@ -79,6 +79,23 @@ const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/ope
   imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
 });
 
+test("Shows displays a Set card only when there is a show to plan", () => {
+  const render = (events) => renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, events, readiness: [], setlists: [], invoices: [], settlements: [],
+    bookings: [{ id: "pitch", title: "The Lantern Room", stage: "offer" }]
+  }));
+  const noShow = render([]);
+  assert.match(noShow, /No upcoming or live gig is recorded/);
+  assert.match(noShow, />Booking<.*The Lantern Room/);
+  assert.doesNotMatch(noShow, />Set<|Waiting for a show/);
+
+  const withShow = render([{
+    id: "gig", type: "gig", status: "confirmed", title: "Spring show", startsAt: "2099-03-12T21:00:00Z"
+  }]);
+  assert.match(withShow, />Set<.*No setlist assigned/);
+});
+
 for (const [stage, step] of [
   ["outreach", "Check the pitch in Campaigns"],
   ["conversation", "Check for replies"],

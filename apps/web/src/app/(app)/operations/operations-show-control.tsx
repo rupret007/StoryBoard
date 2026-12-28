@@ -250,7 +250,7 @@ export function OperationsShowControl({
           )}
         </SurfaceCard>
 
-        <SurfaceCard padding="sm" className="flex flex-col">
+        {control.show.availability === "ok" && <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Set</p>
             <ListMusic className="h-4 w-4 text-[var(--accent)]" aria-hidden />
@@ -259,15 +259,8 @@ export function OperationsShowControl({
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                {control.set.setlistId
-                  ? "This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set."
-                  : "BandDuder cannot verify a show or its set while event or setlist data is unavailable."}
+                This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set.
               </p>
-            </>
-          ) : control.set.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">Record the next gig first. Its exact assigned set will appear here.</p>
             </>
           ) : control.set.availability === "unassigned" ? (
             <>
@@ -298,9 +291,9 @@ export function OperationsShowControl({
               </p>
             </>
           )}
-        </SurfaceCard>
+        </SurfaceCard>}
 
-        <SurfaceCard padding="sm" className="flex flex-col">
+        <SurfaceCard padding="sm" className={control.show.availability === "ok" ? "" : "lg:col-span-2"}>
           <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>
           {control.booking.availability === "unavailable" ? (
             <p className="mt-2 text-sm">Bookings couldn&apos;t be loaded. Refresh Shows to try again.</p>
