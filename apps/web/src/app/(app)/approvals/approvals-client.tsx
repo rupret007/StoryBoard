@@ -50,6 +50,18 @@ function canReturnToReview(row: ApprovalLifecycleItem) {
     Array.isArray(data.drafts) && data.drafts.length === 1;
 }
 
+// The page already reserves the phone header. Let native fragment jumps
+// also clear the actions as receipts wrap, resize or disappear.
+function trackActionHeight(bar: HTMLDivElement | null) {
+  const queue = bar?.parentElement;
+  if (!bar || !queue) return;
+  const observer = new ResizeObserver(() => {
+    queue.style.setProperty("--approval-actions-height", `${bar.offsetHeight}px`);
+  });
+  observer.observe(bar);
+  return () => observer.disconnect();
+}
+
 export function ApprovalsClient({
   artistId,
   initialQueue,
@@ -263,15 +275,8 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
-  // Page scroll padding clears the header. Leave room for one sticky row
-  // or for both the receipt and the bulk action, including their gap.
   const hasReceipt = Boolean(notice || actionError);
-  const hasSelection = sends.selected.length > 0;
-  const sectionClass = hasReceipt && hasSelection
-    ? "scroll-mt-[calc(7rem+env(safe-area-inset-top))] space-y-4"
-    : hasReceipt || hasSelection
-      ? "scroll-mt-[calc(4rem+env(safe-area-inset-top))] space-y-4"
-      : "scroll-mt-6 space-y-4";
+  const sectionClass = "scroll-mt-[calc(var(--approval-actions-height,0px)+1.5rem+env(safe-area-inset-top))] space-y-4";
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
@@ -279,12 +284,12 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      <div className={`${stickyApprovalActions} flex flex-col items-start ${hasReceipt ? "gap-2" : ""}`}>
+      <div ref={trackActionHeight} className={`${stickyApprovalActions} flex flex-col items-start ${hasReceipt ? "gap-2" : ""}`}>
         <div className="w-full space-y-2" aria-live="polite" aria-atomic="true">
           {actionError ? (
             <p
               role="alert"
-              className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+              className="rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-200"
             >
               {actionError}
             </p>
