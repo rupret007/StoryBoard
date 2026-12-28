@@ -2387,10 +2387,10 @@ test("a room parked under Maybe later leads Booking and its button opens the car
   await page.setViewportSize({ width: 390, height: 844 });
   const artistId = await createBrowserTestWorkspace(page, "Parked room");
   await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
-  const { id } = await artistApi<{ id: string }>(page, artistId, "/booking-opportunities", "POST", {
+  const { id, updatedAt } = await artistApi<{ id: string; updatedAt: string }>(page, artistId, "/booking-opportunities", "POST", {
     title: "Maple Room", targetDate: "2099-09-11T12:00:00.000Z"
   });
-  await artistApi(page, artistId, `/booking-opportunities/${id}/stage`, "PATCH", { stage: "nurture" });
+  await artistApi(page, artistId, `/booking-opportunities/${id}/stage`, "PATCH", { stage: "nurture", expectedUpdatedAt: updatedAt });
   await page.goto("/booking");
   const lead = page.locator("#booking-summary");
   await expect(lead).toContainText(/Maple Room.*Maybe later.*Sep 11, 2099/);
