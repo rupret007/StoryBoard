@@ -1,4 +1,4 @@
-import { cancelStoppedDrafts, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
+import { cancelStoppedDrafts, followUpDraftWhere, manualFollowUpPrefix, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -126,13 +126,10 @@ function projectCampaign(campaign: CampaignRow) {
   };
 }
 
-function scheduledDeliveries(artistId: string) {
+function followUpDraftDeliveries(artistId: string) {
   return {
     artistId,
-    approval: {
-      artistId, actionType: "outbound_email_batch", proposedBy: SCHEDULED_ACTOR,
-      sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX }
-    }
+    approval: followUpDraftWhere(artistId)
   } satisfies Prisma.BookingCampaignDeliveryWhereInput;
 }
 
@@ -153,7 +150,7 @@ function campaignReadInclude(artistId: string) {
           }
         },
         deliveries: receiptDeliveries(artistId),
-        _count: { select: { deliveries: { where: scheduledDeliveries(artistId) } } }
+        _count: { select: { deliveries: { where: followUpDraftDeliveries(artistId) } } }
       }
     }
   } satisfies Prisma.BookingCampaignInclude;
@@ -219,9 +216,10 @@ export class BookingCampaignsService {
     const rows = await this.prisma.client.bookingCampaignRecipient.findMany({
       where: { id: { in: ids }, campaign: { artistId } },
       select: {
-        id: true,
+        id: true, campaignId: true,
         deliveries: {
-          where: scheduledDeliveries(artistId),
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          where: followUpDraftDeliveries(artistId),
           take: BOOKING_MAX_FOLLOW_UPS,
           select: { createdAt: true, approval: { select: { sourceKey: true, status: true } } }
         }
@@ -231,7 +229,9 @@ export class BookingCampaignsService {
       const entries: FollowUpHistory = [];
       for (let step = 1; step <= BOOKING_MAX_FOLLOW_UPS; step++) {
         const key = `${SCHEDULED_SOURCE_PREFIX}${row.id}:${step}`;
-        const delivery = row.deliveries.find(item => item.approval.sourceKey === key);
+        const manualPrefix = manualFollowUpPrefix(row.campaignId, step);
+        const delivery = row.deliveries.find(item => item.approval.sourceKey === key ||
+          item.approval.sourceKey?.startsWith(manualPrefix));
         if (delivery) entries.push({ step, preparedAt: delivery.createdAt, status: delivery.approval.status });
       }
       history.set(row.id, entries);
