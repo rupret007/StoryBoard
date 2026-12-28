@@ -88,6 +88,7 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await expectReceipt("Approval saved.");
   const folderCard = page.locator(`#approval-${folder}`);
   await folderCard.getByRole("button", { name: "Reject", exact: true }).click();
+  await expect(page.getByText("Approval saved.")).toBeHidden();
   await folderCard.getByRole("button", { name: "Confirm reject" }).click();
   await expectReceipt("Set aside.");
 

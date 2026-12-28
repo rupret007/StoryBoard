@@ -431,7 +431,10 @@ export function ApprovalsClient({
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => setRejectId(approval.id)}
+                          onClick={() => {
+                            setNotice(null);
+                            setRejectId(approval.id);
+                          }}
                           className="sb-btn-secondary min-h-11"
                         >
                           Reject
