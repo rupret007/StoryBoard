@@ -1,17 +1,19 @@
-# Returning to four requests on a phone
+# Deciding requests from Home on a phone
 
-Chromium, 390 × 844 CSS pixels, touch enabled. This local run used the production web build, the Nest API, a disposable PostgreSQL database and mock providers. All eight images show the viewport at the time of the tap or result.
+A returning owner signed in locally and selected Juniper Creek. The band had a six-day-old pitch, a four-day-old calendar hold, a three-day-old show folder and a two-day-old venue contact. The walkthrough used touch in Chromium at 390 × 844 CSS pixels, a production web build, the Nest API, disposable PostgreSQL and mock providers.
 
-| Home before scrolling | After approving the hold | After rejecting the folder |
-| --- | --- | --- |
-| ![Home shows four waiting requests and Review approvals above setup](02-home.png) | ![Approval saved below the header, with the hold ready to carry out](05-approved.png) | ![Set aside below the header, with the contact still waiting](07-rejected.png) |
+| 1. Sign in | 2. Open Review approvals on Home |
+| --- | --- |
+| ![Local sign-in screen](01-sign-in.png) | ![Home shows four waiting requests and names the oldest pitch to The Pet Shop](02-home.png) |
+| **3. Review the oldest pitch** | **4. Scroll to the hold and tap Approve** |
+| ![Needs a decision opens at the six-day-old pitch](03-review.png) | ![The March 14 hold includes the venue, time, Approve and Reject](04-hold.png) |
+| **5. Tap Ready to carry out to check the approved hold** | **6. Tap Reject on the folder, then Confirm reject** |
+| ![Approval saved sits below the phone header](05-approved.png) | ![The old receipt has cleared and the reason is optional](06-confirm-reject.png) |
+| **7. Check the rejection receipt** | **8. Tap Home** |
+| ![Set aside appears below the header and the contact still waits](07-rejected.png) | ![Two requests need a decision and one is approved, accounting for the header total of three](08-home.png) |
 
-1. [Sign in locally](01-sign-in.png) and select Juniper Creek. Home shows **4 requests are waiting for you**.
-2. Tap **Review approvals**. [Needs a decision](03-review.png) opens at the six-day-old pitch. The other requests are a four-day-old calendar hold, a three-day-old folder and a two-day-old venue contact.
-3. Scroll to [the hold at The Pet Shop](04-hold.png) and tap **Approve**. The hold moves to **Approved - ready to carry out**. The owner leaves it there.
-4. Tap **Reject** on the folder. The previous receipt clears. Leave the reason blank and tap [Confirm reject](06-confirm-reject.png).
-5. Tap [Home](08-home.png). Two decisions remain. The header counts three items because it also includes the approved hold awaiting execution.
+The test reads back all four requests through the API. The calendar hold was approved, the folder was rejected, and the pitch and contact stayed pending. None had an execution attempt.
 
-PostgreSQL recorded the hold as approved and the folder as rejected. The pitch and contact stayed pending. None of the four requests had an execution attempt.
+A second case compares all six counts on Home, in the header and in Approvals for an owner and a member. It checks that the member sees the proposed folder without seeing the older owner-only social post.
 
-With the repository’s disposable test database configured, run `pnpm test:e2e e2e/approvals-waiting.spec.ts`. The test refreshes the PNGs under `apps/web/e2e-artifacts/mobile-390/approvals-waiting/`. A second case checks that a member sees only requests they can decide.
+With a disposable test database configured, run `pnpm test:e2e e2e/approvals-waiting.spec.ts`. The eight viewport captures are written to `apps/web/e2e-artifacts/mobile-390/approvals-waiting/`.
