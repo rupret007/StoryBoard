@@ -1614,3 +1614,27 @@ test("undoing an opt-out allows a fresh review of the same manual draft on the s
   assert.deepEqual(gmail.drafted.map(message => message.to), [venue.contact.email]);
   assert.deepEqual(gmail.sent, []);
 });
+
+for (const stop of ["declined", "pause"]) {
+  test(`send-mode follow-up preserves a ${stop} decision made during delivery`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, recipientId, operator, gmail, followUps, patch } = ctx;
+    const prepare = () => followUps.prepare(artistId, { recipientIds: [recipientId] }, operator.email, operator.id);
+    const { approvals: [{ approval }] } = await prepare();
+    const send = gmail.adapter.sendMessage;
+    gmail.adapter.sendMessage = async input => {
+      const receipt = await send(input);
+      await patch(stop === "pause" ? { followUpDueAt: null } : { status: stop });
+      return receipt;
+    };
+    await approveAndExecute(ctx, approval.id);
+    assert.equal(gmail.sent.length, 1);
+    const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+    assert.equal(saved.followUpCount, 1);
+    assert.equal(saved.followUpDueAt, null);
+    assert.equal(saved.followUpTaskId, null);
+    assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+    t.mock.timers.setTime(ctx.now.getTime() + 14 * DAY);
+    assert.equal((await followUps.prepare(artistId, {}, operator.email, operator.id)).prepared, 0);
+  });
+}
