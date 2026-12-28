@@ -8,7 +8,6 @@ import {
   CircleCheck,
   Info,
   Play,
-  Shield,
   ShieldCheck,
   TriangleAlert
 } from "lucide-react";
@@ -365,7 +364,7 @@ export function ApprovalsClient({
             <ApprovalCard
               key={approval.id}
               approval={approval}
-              icon={<Shield className="h-4 w-4 shrink-0 text-violet-300" aria-hidden />}
+              icon={null}
               className="border-violet-500/20 bg-[var(--surface-2)]/90"
               waitingSince={queue.observedAt}
             >
@@ -860,6 +859,7 @@ function ApprovalCard({
   waitingSince?: string;
   children?: ReactNode;
 }) {
+  const email = approval.actionType === "outbound_email_batch" || approval.actionType === "outbound_email_send_batch";
   const grokResult = approval.actionType === GROKBOT_RESULT_REVIEW_ACTION && isRecord(approval.payload)
     ? grokBotReviewResultSchema.safeParse(approval.payload.result) : null;
   return (
@@ -883,7 +883,10 @@ function ApprovalCard({
               ) : null}
             </div>
             <ApprovalMetadata approval={approval} />
-            {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
+            {waitingSince ? (
+              <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince}
+                email={email} approved={approval.status === "approved"} />
+            ) : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
             <ApprovalEmailPreview payload={approval.payload} id={approval.id} binding={approval}
               check={["pending", "proposed", "approved"].includes(approval.status) &&
