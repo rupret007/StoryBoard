@@ -71,6 +71,7 @@ test("Booking leads with the active pitch, its UTC day and one next step before 
   const page = await render({});
   const lead = page.split("Follow up today")[0];
   assert.ok(lead.includes(title), "Expected the active booking before the queues");
+  assert.match(lead, /<h1 aria-describedby="booking-summary".*<section id="booking-summary".*Beer City Music Hall/);
   assert.doesNotMatch(lead.slice(0, lead.indexOf(title)), /will not send a pitch|a person still books/i);
   assert.match(lead, /Beer City Music Hall — Rad Dad.*Offer.*Mar 12, 2027.*Review terms in Replies/);
   assert.equal(lead.match(/<a /g)?.length, 1);

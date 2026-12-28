@@ -1,6 +1,6 @@
 import { bookingSource } from "@/components/booking-source";
 import { APP_NAV_LABELS, selectOpenBookingWork, type BookingLoop } from "@storyboard/shared";
-import { Badge, SurfaceCard } from "@storyboard/ui";
+import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { BookingTabs, type BookingParams } from "./booking-tabs";
@@ -79,29 +79,31 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">{APP_NAV_LABELS["/booking"]}</h1>
-        <ControlledAutomationLink />
-      </header>
-      {active && action ? (
+      {loadError ? (
+        <PageHeader title={APP_NAV_LABELS["/booking"]} description={loadError} actions={<ControlledAutomationLink />} />
+      ) : (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 aria-describedby="booking-summary" className="text-3xl font-semibold tracking-tight md:text-4xl">{APP_NAV_LABELS["/booking"]}</h1>
+          <ControlledAutomationLink />
+        </header>
+      )}
+      {!loadError && (active && action ? (
         <SurfaceCard padding="sm">
-          <section aria-label="Current booking" className="space-y-3">
+          <section id="booking-summary" aria-label="Current booking" className="space-y-3">
             <p className="text-xl font-semibold tracking-tight">{active.title}</p>
             <BookingStatus booking={active} />
             {action.detail && <p className="text-sm text-[var(--text-secondary)]">{action.detail}</p>}
             <Link id="current-booking-action" className="sb-btn-primary w-full sm:w-auto" href={action.href}>{action.label}</Link>
           </section>
         </SurfaceCard>
-      ) : loadError ? (
-        <p className="text-sm text-[var(--text-secondary)]">{loadError}</p>
       ) : (
-        <div className="space-y-1">
+        <div id="booking-summary" className="space-y-1">
           <h2 className="text-lg font-semibold">{opportunities.length ? "No open bookings" : "No bookings yet"}</h2>
           <p className="text-sm text-[var(--text-secondary)]">
             {canManage ? "Enter a venue or pitch in the Title field below." : "An owner or member can add a booking."}
           </p>
         </div>
-      )}
+      ))}
       <BookingTabs params={{}} />
       {email}
       {artistId && <FollowUpToday key={`today-${artistId}`} artistId={artistId} canManage={accessState === "manage"} />}
