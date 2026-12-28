@@ -33,3 +33,16 @@ test("Coming up separates unavailable and empty schedules and links to planning"
   assert.match(card, /href="\/rehearsals">Plan a rehearsal/);
   assert.match(card, /Couldn't load what's coming up\./);
 });
+
+test("Coming up retains one Show Day link when only the schedule loads", async () => {
+  const { elements, loadWebModule } = await import("./component-harness.mjs");
+  const { ComingUpCard } = loadWebModule("../src/app/(app)/dashboard/coming-up-card.tsx", {
+    imports: { "next/link": { default: "a" }, "@storyboard/ui": { SurfaceCard: "section" } }
+  });
+  const week = { nextShow: { id: "show 1" }, away: [], lowStock: [] };
+  const links = (children) => elements(ComingUpCard({ week, children }))
+    .filter(({ type, props }) => type === "a" && props.children === "Show Day");
+  assert.deepEqual(links(null).map(({ props }) => props.href), ["/show-day?eventId=show%201"]);
+  const ready = { type: "a", props: { href: "/show-day?eventId=show%201", children: "Show Day" } };
+  assert.deepEqual(links(ready), [ready]);
+});

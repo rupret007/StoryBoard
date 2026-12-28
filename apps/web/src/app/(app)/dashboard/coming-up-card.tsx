@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatRecordedShowTime } from "@storyboard/shared";
+import { formatRecordedShowTime, showDayHref } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import type { DashboardBandWeek } from "@/lib/types";
@@ -39,7 +39,9 @@ export function ComingUpCard({ week, children }: { week: DashboardBandWeek | nul
               </div>
             ) : null}
             {week.nextShow ? <EventRow event={week.nextShow} label="Next show" href={`/operations/events/${week.nextShow.id}`} /> : null}
-            {children}
+            {children ?? (week.nextShow ? (
+              <Link className={action} href={showDayHref(week.nextShow.id)}>Show Day</Link>
+            ) : null)}
             {week.nextRehearsal ? <EventRow event={week.nextRehearsal} label="Next rehearsal" href="/rehearsals" /> : null}
             {week.away.length > 0 ? (
               <div className="pt-2">
