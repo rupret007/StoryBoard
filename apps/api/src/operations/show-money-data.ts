@@ -11,6 +11,7 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { BandEventStatus, BandEventType, DealStatus, SettlementStatus, TaskStatus } from "../generated/prisma/enums";
 
+import { dealNames } from "./deal-money";
 import { summarizeMerchSales } from "./merch.service";
 
 /**
@@ -33,9 +34,8 @@ export function showMoneySelect(artistId: string) {
     deals: {
       where: { artistId, status: DealStatus.accepted },
       orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
-      take: 1,
       select: {
-        id: true, currency: true, offerAmountMinor: true, depositMinor: true, depositDueAt: true, balanceDueAt: true,
+        id: true, title: true, currency: true, offerAmountMinor: true, depositMinor: true, depositDueAt: true, balanceDueAt: true,
         buyerName: true, buyerEmail: true
       }
     },
@@ -95,6 +95,16 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
     },
     showDate: row.startsAt
   };
+}
+
+/** These terms can be edited, so they come from the newest accepted deal only. Say so when the show has others. */
+export function severalDealsNote(row: ShowMoneyRow): string | null {
+  const [used] = row.deals;
+  if (!used || row.deals.length < 2) return null;
+  const { plan, deposit, balance } = showMoneyInput(row);
+  const filled = (row.guaranteeMinor == null && plan.guaranteeMinor != null) || (row.depositMinor == null && deposit.dueMinor != null)
+    || (row.depositDueAt == null && deposit.dueAt != null) || (row.balanceDueAt == null && balance.dueAt != null);
+  return `This show has ${row.deals.length} accepted deals. ${filled ? `Anything not saved here comes from ${dealNames([used])} only. Check` : "Check"} that the guarantee and deposit cover them all.`;
 }
 
 export const BOOKED_SHOW_STATUSES = [BandEventStatus.confirmed, BandEventStatus.completed];

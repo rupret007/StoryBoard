@@ -1,0 +1,80 @@
+/**
+ * What the accepted deals on one show ask for. Readiness and the day-of page both
+ * read it, so the two boxes on that page cannot name different money.
+ */
+type MoneyInvoice = { id: string; paidMinor: number; status: string; currency?: string | null };
+type MoneyDeal<I> = { id: string; title?: string | null; status: string; currency?: string | null; offerAmountMinor?: number | null; depositMinor?: number | null; invoices?: I[] };
+type MoneyEvent<I> = { currency?: string | null; guaranteeMinor?: number | null; depositMinor?: number | null; deals: MoneyDeal<I>[]; invoices: I[] };
+
+export function recordedCurrency(value: string | undefined | null): string | null {
+  return value?.trim().toUpperCase() || null;
+}
+
+/** The database returns a show's deals in no fixed order. Sorted, nothing printed depends on it. */
+export function dealsInOrder<D extends { id: string }>(deals: D[]): D[] {
+  return [...deals].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+
+export function isAcceptedDeal(deal: { status: string }) { return deal.status === "accepted" || deal.status === "completed"; }
+
+/** Names two deals at most, so a long list still fits the one line a step gets on a phone. */
+export function dealNames(deals: { title?: string | null }[]) {
+  const names = deals.map((deal) => `“${deal.title?.trim() || "Untitled deal"}”`);
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ");
+}
+
+/** Every invoice of the show once, whether it hangs on the show, on a deal or on both. */
+export function showInvoices<I extends { id: string }>(event: { deals: { id: string; invoices?: I[] }[]; invoices: I[] }): I[] {
+  return [...new Map([...event.invoices, ...dealsInOrder(event.deals).flatMap((deal) => deal.invoices ?? [])].map((invoice) => [invoice.id, invoice])).values()];
+}
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+/** Deposit money in one currency. A blank currency means the show's own. */
+export function showDeposit<I extends MoneyInvoice>(event: MoneyEvent<I>, currency: string) {
+  const own = recordedCurrency(event.currency) ?? "USD";
+  const matches = (value: string | undefined | null) => (recordedCurrency(value) ?? own) === currency;
+  const paidOn = (invoices: I[]) => sum(invoices.filter((invoice) => invoice.status !== "voided" && matches(invoice.currency)).map((invoice) => invoice.paidMinor));
+  const accepted = event.deals.filter((deal) => isAcceptedDeal(deal) && matches(deal.currency));
+  const paidMinor = paidOn(showInvoices(event));
+  const fromDealsMinor = sum(accepted.map((deal) => deal.depositMinor ?? 0));
+  const expectedMinor = Math.max(currency === own ? event.depositMinor ?? 0 : 0, fromDealsMinor);
+  // Money paid on one deal's invoice is that deal's. Only money not tied to an accepted deal may cover any of them.
+  const tied = accepted.map((deal) => ({ depositMinor: deal.depositMinor ?? 0, paidMinor: paidOn(deal.invoices ?? []) }));
+  const looseMinor = paidMinor - sum(tied.map((deal) => deal.paidMinor));
+  const shortMinor = sum(tied.map((deal) => Math.max(0, deal.depositMinor - deal.paidMinor))) - looseMinor;
+  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor: Math.max(0, shortMinor, expectedMinor - paidMinor) };
+}
+
+/** The deposit still open in each currency an accepted deal or the show itself uses, the show's own first. */
+export function openDeposits<I extends MoneyInvoice>(event: MoneyEvent<I>) {
+  const own = recordedCurrency(event.currency) ?? "USD";
+  const others = event.deals.filter(isAcceptedDeal).map((deal) => recordedCurrency(deal.currency) ?? own).filter((currency) => currency !== own).sort();
+  return [...new Set([own, ...others])]
+    .map((currency) => ({ currency, remainingMinor: showDeposit(event, currency).remainingMinor }))
+    .filter((deposit) => deposit.remainingMinor > 0);
+}
+
+/** The fee of all accepted deals together, and one plain line about what the amounts leave out. */
+export function showFee<I extends MoneyInvoice>(event: MoneyEvent<I>) {
+  const own = recordedCurrency(event.currency) ?? "USD";
+  const accepted = dealsInOrder(event.deals).filter(isAcceptedDeal);
+  const matching = accepted.filter((deal) => (recordedCurrency(deal.currency) ?? own) === own);
+  const foreign = accepted.filter((deal) => !matching.includes(deal));
+  const withFee = matching.filter((deal) => deal.offerAmountMinor != null);
+  const withoutFee = matching.filter((deal) => deal.offerAmountMinor == null);
+  const feeMinor = withFee.length ? sum(withFee.map((deal) => deal.offerAmountMinor ?? 0)) : event.guaranteeMinor ?? null;
+  const deposit = showDeposit(event, own);
+  const added = [
+    ...(withFee.length > 1 ? ["fee"] : []),
+    ...(matching.filter((deal) => deal.depositMinor).length > 1 && deposit.expectedMinor === deposit.fromDealsMinor ? ["deposit"] : [])
+  ];
+  const note: string[] = [];
+  if (accepted.length > 1) {
+    note.push(`This show has ${accepted.length} accepted deals.`);
+    if (added.length) note.push(`The ${added.join(" and ")} shown ${added.length > 1 ? "add" : "adds"} them up.`);
+    if (withoutFee.length) note.push(`${dealNames(withoutFee)} ${withoutFee.length === 1 ? "has" : "have"} no fee yet.`);
+  }
+  if (foreign.length) note.push(`${dealNames(foreign)} ${foreign.length === 1 ? "is" : "are"} in ${[...new Set(foreign.map((deal) => recordedCurrency(deal.currency)))].sort().join(" and ")}, so ${foreign.length === 1 ? "it isn’t" : "they aren’t"} in these ${own} amounts.`);
+  return { feeMinor, note: note.length ? note.join(" ") : null };
+}
