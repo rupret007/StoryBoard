@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { OutboundEmailBatchPayload, VenueContactAddPayload } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 
@@ -39,13 +40,14 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
     // Different kinds, different ages, nobody has decided.
     const rows = [
       { id: randomUUID(), title: "Follow-up pitch to The Pet Shop", status: "pending", actionType: "outbound_email_batch", age: 6,
-        payload: { intent: "follow_up", drafts: [{ venueId: venue, message: { to: "buyer@example.test", subject: "Following up", body: "Checking on our dates." } }] } },
-      { id: hold, title: "Hold Sat Mar 14 at The Pet Shop", status: "pending", actionType: "calendar_hold_batch", age: 4,
+        payload: { drafts: [{ venueId: venue, message: { to: "buyer@example.test", subject: "Following up", body: "Checking on our dates." } }] } satisfies OutboundEmailBatchPayload },
+      { id: hold, title: "Hold Sun Mar 14 at The Pet Shop", status: "pending", actionType: "calendar_hold_batch", age: 4,
         payload: { holds: [{ kind: "hold", title: "The Pet Shop", start: "2027-03-14T20:00:00.000Z", end: "2027-03-14T23:00:00.000Z", timeZone: "America/Chicago" }] } },
       { id: folder, title: "Create the show folder", status: "proposed", actionType: "drive_ensure_folder", age: 3,
         payload: { folderName: "The Pet Shop" } },
       { id: randomUUID(), title: "Add The Pet Shop buyer as a contact", status: "pending", actionType: "venue_contact_add", age: 2,
-        payload: { venueId: venue, name: "Sam Buyer", email: "buyer@example.test" } }
+        payload: { bookingReplyId: randomUUID(), prospectId: null, venueId: venue, fullName: "Sam Buyer",
+          email: "buyer@example.test", reason: "The venue said Sam handles booking." } satisfies VenueContactAddPayload }
     ];
     for (const row of rows) {
       await db.query(`INSERT INTO "ApprovalRequest" (id,"artistId",title,status,"actionType",payload,"createdAt","updatedAt")
@@ -68,6 +70,9 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await review.click();
   await expect(page).toHaveURL(/\/approvals#pending-decisions$/);
   await expect(page.getByRole("heading", { name: "Needs a decision" })).toBeVisible();
+
+  const pitch = page.getByRole("article", { name: "Follow-up pitch to The Pet Shop" });
+  await expect(pitch.getByRole("region", { name: "Email checks" })).toBeVisible();
 
   const holdCard = page.locator(`#approval-${hold}`);
   await holdCard.getByRole("button", { name: "Approve", exact: true }).click();
