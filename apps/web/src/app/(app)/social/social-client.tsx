@@ -125,6 +125,15 @@ const PLATFORM_LABEL: Record<string, string> = {
   tiktok: "TikTok"
 };
 
+function approvedWithoutAccount(post: SocialPost) {
+  const enabled = post.targets.filter(target => target.enabled);
+  return enabled.length > 0 && enabled.every(target => target.status === "approved_no_account");
+}
+
+function awaitingApproval(post: SocialPost) {
+  return post.status === "pending_approval" && post.approval?.status === "pending";
+}
+
 export function SocialClient({
   artistId,
   canManage,
@@ -193,7 +202,9 @@ export function SocialClient({
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
   }
-  const approvedForExport = activePost?.targets.some(target => target.status === "approved_no_account");
+  const approvedForExport = activePost && approvedWithoutAccount(activePost);
+  const noDestination = activePost && awaitingApproval(activePost) && drafts.some(target => target.enabled) &&
+    drafts.every(target => !target.enabled || (!target.accountExternalId && !target.accountLabel));
   const approveBlock = socialApproveBlockReason(activePost, drafts);
   const approveEnabled = isOwner && busy === null && activePost !== null &&
     uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed;
@@ -343,7 +354,7 @@ export function SocialClient({
       });
       keepPost(posted);
       resetComposerForNewDrop();
-      if (!posted.targets.some(target => target.status === "approved_no_account")) {
+      if (!approvedWithoutAccount(posted)) {
         setNotice(socialApprovalNotice(posted.targets));
       }
     } catch {
@@ -574,9 +585,8 @@ export function SocialClient({
         <SurfaceCard elevated>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="sb-kicker">{approvedForExport ? "Approved for export" : "Approve once"}</p>
-              <h3 className="mt-2 text-lg font-semibold">Per-platform preview</h3>
-              {!approvedForExport ? (
+              <h3 className="text-lg font-semibold">Per-platform preview</h3>
+              {!approvedForExport && !awaitingApproval(activePost) ? (
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
                   Approval {activePost.approval?.status ?? "pending"}
                   {activePost.approvalRequestId ? ` · ${activePost.approvalRequestId}` : ""}
@@ -607,7 +617,11 @@ export function SocialClient({
             Refresh status
           </button>
           {!approvedForExport ? (
-            <p className="mt-3 text-sm text-[var(--text-secondary)]">{publishingStatus.detail}</p>
+            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+              {noDestination
+                ? "No social account is connected for this drop. Nothing will be posted. After approval, use Download CSV to get your captions."
+                : publishingStatus.detail}
+            </p>
           ) : null}
           {activePost.media ? (
             <div className="mt-4">
@@ -795,7 +809,7 @@ export function SocialClient({
               <li key={post.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
                 <button
                   type="button"
-                  className="text-left text-sm font-medium"
+                  className="min-h-11 w-full text-left text-sm font-medium"
                   disabled={busy !== null}
                   onClick={() => {
                     setNotice("");
@@ -806,7 +820,9 @@ export function SocialClient({
                   {post.note}
                 </button>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {post.status} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
+                  {approvedWithoutAccount(post) ? "Approved for export. Use Download CSV."
+                    : awaitingApproval(post) ? "Awaiting approval"
+                    : `${post.status} · ${post.targets.filter(row => row.externalPostId).length} platform IDs`}
                 </p>
                 {post.sendLogs.length ? (
                   <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">

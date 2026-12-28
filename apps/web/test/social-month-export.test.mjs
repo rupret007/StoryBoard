@@ -55,7 +55,9 @@ test("Approve & post replaces the button with the no-account receipt for that dr
   const approve = nodes => nodes.find(node => node.props["data-testid"] === "social-approve-and-post");
   const receipt = nodes => nodes.find(node => node.props.role === "status")?.props.children;
   select(post.note);
-  const button = approve(render());
+  const copy = nodes => nodes.flatMap(node => node.props.children).filter(value => typeof value === "string").join(" ");
+  const pending = render();
+  const button = approve(pending);
   assert.equal(button.props.disabled, false);
   button.props.onClick();
   await new Promise(setImmediate);
@@ -69,4 +71,9 @@ test("Approve & post replaces the button with the no-account receipt for that dr
   assert.equal(approve(render()).props.disabled, false);
   select(post.note);
   assert.equal(receipt(render()), receipt(approved));
+  assert.doesNotMatch(copy(pending), /approval-1|pending_approval|Approving records a simulated post/);
+  assert.match(copy(pending), /No social account is connected.*Download CSV/);
+  const result = approved.find(node => node.type === "li" && elements(node).some(child => child.props.children === post.note));
+  assert.match(copy(elements(result)), /Approved for export.*Download CSV/);
+  assert.doesNotMatch(copy(elements(result)), /platform IDs/);
 });
