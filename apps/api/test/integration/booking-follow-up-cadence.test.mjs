@@ -1492,3 +1492,33 @@ for (const stop of ["replied", "declined", "opt-out", "pause"]) {
     assert.deepEqual(row.followUpHistory.map(item => [item.step, item.status]), [[1, "executed"]]);
   });
 }
+
+test("manual follow-up drafts appear in history and stop independently for each venue", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-02-08T16:00:00Z") });
+  const ctx = await setup("draft_only");
+  const { artist: { id: artistId }, campaign, operator, campaigns, followUps, gmail } = ctx;
+  const venues = [];
+  for (const name of ["Hall", "Room", "Club", "Theater", "Cafe"]) {
+    venues.push(await pitchedVenue(ctx, name, { status: "drafted" }));
+  }
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const prepared = await prepare();
+  assert.equal(prepared.prepared, 5);
+  assert.equal((await prepare()).prepared, 0);
+  const history = async () => {
+    const { recipients } = await campaigns.get(artistId, campaign.id);
+    return venues.map(({ recipient }) => recipients.find(row => row.id === recipient.id).followUpHistory?.map(item => item.status));
+  };
+  assert.deepEqual(await history(), venues.map(() => ["pending"]));
+  for (const [index, status] of ["replied", "declined", "booked"].entries()) {
+    await campaigns.patchRecipient(artistId, campaign.id, venues[index].recipient.id, { status }, operator.email, operator.id);
+  }
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venues[3].contact.email });
+  assert.deepEqual(await history(), [["expired"], ["expired"], ["expired"], ["expired"], ["pending"]]);
+  const remaining = prepared.approvals.find(entry => entry.recipientIds.includes(venues[4].recipient.id));
+  await approveAndExecute(ctx, remaining.approval.id);
+  assert.deepEqual(gmail.drafted.map(message => message.to), [venues[4].contact.email]);
+  assert.deepEqual(gmail.sent, []);
+  assert.equal((await prepare()).prepared, 0);
+});
