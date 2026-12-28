@@ -324,6 +324,7 @@ export class CommandsService {
       status: ApprovalStatus.pending,
       actorOperatorId: actorOperatorId ?? null
     }) : null;
+    if (approval) this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
 
     const names = new Intl.ListFormat("en");
     const note = [

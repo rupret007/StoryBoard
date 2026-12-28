@@ -309,10 +309,15 @@ test("Today links to the missing advance, exact offer and due promotion step", a
     artistId, eventId: canceled.id, title: "No longer due", dueAt: new Date("2030-06-14T00:00:00Z"),
     sourceKey: showPromotionTaskKey(canceled.id, "remind")
   } });
-  const plan = (await ctx.today.candidates(artistId, now)).find(({ kind }) => kind === "promotion_due");
+  const emptyBand = await ctx.today.candidates(artistId, now);
+  const lineup = emptyBand.find(({ key }) => key === `advance_due:${show.id}:no_active_lineup`);
+  assert.equal(lineup.href, "/band#band-members");
+  const plan = emptyBand.find(({ kind }) => kind === "promotion_due");
   assert.equal(plan.title, `Prepare promotion · ${show.title}`);
   assert.equal(plan.dueOn, "2030-05-21");
 
+  // Once there is a performer, the next gap belongs to this show again.
+  await client.bandMember.create({ data: { artistId, name: "Sam" } });
   const promotion = await client.task.create({ data: {
     artistId, eventId: show.id, title: "Share today's reminder",
     dueAt: new Date("2030-06-15T00:00:00Z"), sourceKey: showPromotionTaskKey(show.id, "day-of")

@@ -7,7 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus }
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
-import { isAbortedSerialization, pauseBeforeReplay, SHOW_SAVE_ATTEMPTS } from "../lib/aborted-serialization";
+import { replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -481,7 +481,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // Repeat the date review on a fresh snapshot only after a proven abort.
-    const saved = await this.saveShowOnce(artistId, create);
+    const saved = await saveShowOnce(this.prisma.client, artistId, create);
     // The show is committed. A conflict in the step that follows can no longer add it a second time.
     if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
       await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
@@ -494,40 +494,9 @@ export class OperationsService {
   ) {
     await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, options);
   }
-  // Keep the same serializable date review as Booking, including shared musicians.
-  private async saveShowOnce<T>(artistId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.prisma.client.$transaction(async (tx) => {
-          if (attempt === SHOW_SAVE_ATTEMPTS) {
-            // Predicate locks can span unrelated shows. After two proven aborts,
-            // queue behind event writers before taking this last snapshot. LOCK
-            // must precede any SELECT (even an advisory lock) for that to work.
-            await tx.$executeRaw`LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE`;
-          } else {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
-          }
-          return write(tx);
-        }, { isolationLevel: "Serializable" });
-      } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("Could not save the show. Try again.");
-        await pauseBeforeReplay(attempt);
-      }
-    }
-  }
-  // Promotion writes share their own transaction. If it keeps aborting, return
-  // the saved show so the member can use Promote this show without saving again.
   private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId, { rethrowSerializationAbort: true });
-      } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) return;
-        await pauseBeforeReplay(attempt);
-      }
-    }
+    await replayAfterShowSave(() =>
+      this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId, { rethrowSerializationAbort: true }));
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
@@ -564,7 +533,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
-    const saved = await this.saveShowOnce(artistId, patch);
+    const saved = await saveShowOnce(this.prisma.client, artistId, patch);
     // The save is committed. A conflict in the step that follows can no longer replay it.
     await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     return saved;

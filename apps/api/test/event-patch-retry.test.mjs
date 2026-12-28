@@ -40,7 +40,7 @@ function loadOperationsService() {
   const calendar = load("calendar-approval", "export async function queueShowCalendarApproval", "queueShowCalendarApproval", logistics);
   const retry = require("../src/lib/aborted-serialization.ts");
   const promotionModule = load("show-promotion.service", "const fingerprint", "ShowPromotionService", {
-    createHash, SHOW_PROMOTION_APPROVAL: "show_promotion_review"
+    createHash, ...retry, SHOW_PROMOTION_APPROVAL: "show_promotion_review"
   });
   const promotion = load("prepare-show-promotion", "export async function prepareShowPromotionIfReady",
     "prepareShowPromotionIfReady", { ...retry, promotionModule });

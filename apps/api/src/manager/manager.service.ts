@@ -3,7 +3,7 @@ import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { assertDistinctAccountLinks, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
+import { assertDistinctAccountLinks, requireAccountLinkOwner, rethrowMemberAccountConflict, validateMemberAccountLink } from "./member-account-link";
 import OpenAI from "openai";
 import type { ResponseFunctionToolCall, ResponseInputItem } from "openai/resources/responses/responses";
 import { z } from "zod";
@@ -16,7 +16,7 @@ import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
 import { loadUnsettledShows } from "../booking/unsettled-shows";
-import { isAbortedSerialization } from "../lib/aborted-serialization";
+import { isAbortedSerialization, isUniqueConstraintViolation } from "../lib/aborted-serialization";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -524,7 +524,7 @@ export class ManagerService {
     const inactive = members.length ? 0 : await this.prisma.client.bandMember.count({ where: { artistId, active: false } });
     const eventsWithSignals = events.map((event) => event.type === "gig" ? { ...event, readiness: deterministicShowReadiness(event, members, new Date(), inactive) } : { ...event, readiness: null });
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
-    return deterministicManagerEvidenceHealth({ members, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
+    return deterministicManagerEvidenceHealth({ members, inactivePeople: inactive, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
   }
 
   async patchMemory(artistId: string, id: string, input: ManagerMemoryPatchInput, canManageSensitive: boolean, actorLabel: string, actorOperatorId: string) {
@@ -1030,7 +1030,11 @@ export class ManagerService {
         }, { isolationLevel: "Serializable" });
         break;
       } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
+        // Two members finishing setup at once: one transaction inserts the plan rows,
+        // the other loses the unique index on (artistId, sourceKey). Like a serialization
+        // abort, that rolls the whole transaction back, so the replay finds the committed
+        // rows and saves nothing twice.
+        if (!isAbortedSerialization(error) && !isUniqueConstraintViolation(error)) throw error;
         if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
       }
@@ -1152,7 +1156,41 @@ export class ManagerService {
     return row;
   }
 
+  private readonly intakeRuns = new Map<string, {
+    pending: Map<string, Promise<unknown>>;
+    tail: Promise<unknown>;
+  }>();
+
   async completeIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
+    // Authorize every caller, even when another operator is already saving this lineup.
+    // The queued save still validates the links against the roster at write time.
+    if (input.members.some((member) => member.linkedOperatorId !== undefined)) {
+      await requireAccountLinkOwner(this.prisma.client, artistId, actorOperatorId);
+    }
+
+    const key = JSON.stringify(input);
+    let queue = this.intakeRuns.get(artistId);
+    if (!queue) {
+      queue = { pending: new Map(), tail: Promise.resolve() };
+      this.intakeRuns.set(artistId, queue);
+    }
+    // A repeat can match any outstanding save, even after a different one queued.
+    const pending = queue.pending.get(key);
+    if (pending) return pending;
+
+    const save = () => this.runIntake(artistId, input, actorLabel, actorOperatorId);
+    const run = queue.tail.then(save, save);
+    queue.tail = run;
+    queue.pending.set(key, run);
+    try {
+      return await run;
+    } finally {
+      queue.pending.delete(key);
+      if (!queue.pending.size) this.intakeRuns.delete(artistId);
+    }
+  }
+
+  private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
     for (const member of input.members) await validateMemberAccountLink(this.prisma.client, artistId, actorOperatorId, member.linkedOperatorId);
     await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, true);
@@ -1232,8 +1270,8 @@ export class ManagerService {
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
     const contextHealth = deterministicManagerContextHealth({ profile, members, goals, events, projects, opportunities });
     const commitmentHealth = deterministicManagerCommitmentHealth(tasks);
-    const teamLoad = deterministicManagerTeamLoad({ members: members.map((member) => ({ ...member, checkIn: member.checkIns[0] ?? null })), tasks });
-    const evidenceHealth = deterministicManagerEvidenceHealth({ members, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
+    const teamLoad = deterministicManagerTeamLoad({ inactivePeople, members: members.map((member) => ({ ...member, checkIn: member.checkIns[0] ?? null })), tasks });
+    const evidenceHealth = deterministicManagerEvidenceHealth({ members, inactivePeople, goals, goalMeasurements, events: eventsWithSignals, projects: projectsWithSignals, opportunities, deals, invoices, settlements, bookingReplies, prospects });
     const workSequence = deterministicManagerWorkSequence(tasks);
     const goalPath = deterministicManagerGoalPath({ goals, measurements: goalMeasurements, initiatives, tasks, workSequence });
     return {
@@ -1242,6 +1280,7 @@ export class ManagerService {
       moneyRecord: { finalizedSettlementCount, unsettled },
       profile,
       members,
+      inactivePeople,
       goals,
       goalMeasurements,
       initiatives,
@@ -2496,7 +2535,7 @@ export class ManagerService {
     const workSequenceRoute = managerQuestionAsksAboutWorkSequence(input.message);
     const goalPathRoute = managerQuestionAsksAboutGoalPath(input.message);
     const planHealthRoute = managerQuestionAsksAboutPlanHealth(input.message);
-    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message);
+    const recordedDeskRoute = managerQuestionNeedsRecordedDeskAnswer(input.message, !facts.members.length);
     const followThroughRoute = managerQuestionAsksAboutFollowThrough(input.message);
     const continuityRoute = continuity.status !== "not_follow_up";
     const subjectRoute = subjectReference.status !== "not_requested";

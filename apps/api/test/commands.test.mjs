@@ -228,6 +228,7 @@ test("booking intel searches Ticketmaster only when the real adapter is configur
 function makeOutreachService(venues, contacts) {
   const calls = { resolved: [], events: [], venueCities: [], eventCities: [], commandRuns: 0, audits: 0 };
   const approvalsCreated = [];
+  const draftEvents = [];
   const service = new commandsMod.CommandsService(
     {
       client: {
@@ -251,12 +252,15 @@ function makeOutreachService(venues, contacts) {
       }
     },
     { log: async () => { calls.audits += 1; } },
-    { create: async (artistId, input) => { approvalsCreated.push({ artistId, ...input }); return { id: "approval-1" }; } },
+    {
+      create: async (artistId, input) => { approvalsCreated.push({ artistId, ...input }); return { id: "approval-1" }; },
+      recordFirstDraft: (...args) => draftEvents.push(args)
+    },
     {},
     { resolveForArtist: async () => makeAdapters(calls) },
     {}
   );
-  return { service, approvalsCreated };
+  return { service, approvalsCreated, draftEvents };
 }
 
 test("venue outreach never addresses a made-up email and makes no request when no venue has a contact", async () => {
@@ -290,6 +294,7 @@ test("venue outreach never addresses a made-up email and makes no request when n
       }
     }
   ]);
+  assert.deepEqual(mixed.draftEvents, [["artist-a", "first_booking_draft", "operator-a"]]);
   const shown = shared.presentCommandResult(withContact);
   assert.match(shown.answer, /Example Hall/);
   assert.ok(shown.answer.indexOf("Example Hall") < shown.answer.indexOf("Nothing is emailed"), shown.answer);
@@ -342,12 +347,13 @@ test("venue outreach names every venue with missing or invalid contact emails wi
 });
 
 test("venue outreach leaves out a venue with no contact at all and creates no approval", async () => {
-  const { service, approvalsCreated } = makeOutreachService([{ id: "hall", name: "River Hall" }], []);
+  const { service, approvalsCreated, draftEvents } = makeOutreachService([{ id: "hall", name: "River Hall" }], []);
   const response = await service.execute("artist-a", { intent: "draft_venue_outreach" }, "operator@test.invalid");
   assert.deepEqual(approvalsCreated, []);
   assert.equal(response.result.approvalId, null);
   assert.deepEqual(response.result.draftPreviews, []);
   assert.match(response.result.note, /River Hall.*Contacts/);
+  assert.deepEqual(draftEvents, []);
 });
 
 test("venue outreach makes no approval request for a band without venues", async () => {
@@ -360,6 +366,7 @@ test("venue outreach makes no approval request for a band without venues", async
     "operator-a"
   );
   assert.deepEqual(empty.approvalsCreated, []);
+  assert.deepEqual(empty.draftEvents, []);
   assert.equal(withNothing.result.approvalId, null);
   assert.match(withNothing.result.note, /no venues/i);
   assert.deepEqual(shared.presentCommandResult(withNothing).records, []);
