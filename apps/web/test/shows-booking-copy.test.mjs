@@ -15,15 +15,15 @@ test("Shows omits the preamble above the Show, Set and Booking cards", () => {
 });
 
 test("Booking has no standalone pitch disclaimer before the record", () => {
-  const title = "Beer City Music Hall — Rad Dad";
-  const bookings = [{ id: "pitch", stage: "offer", title, venue: { name: "Beer City Music Hall" }, targetDate: "2027-03-12" }];
+  const title = "The Lantern Room — Glass Harbor";
+  const bookings = [{ id: "pitch", stage: "offer", title, venue: { name: "The Lantern Room" }, targetDate: "2027-03-12" }];
   const gig = { id: "live", type: "gig", status: "confirmed", title: "Live session",
     startsAt: "2020-01-01T00:00:00Z", endsAt: "2099-01-01T00:00:00Z" };
   for (const events of [[], [gig]]) {
     const html = shows({ bookings, events });
     const beforeTitle = html.indexOf(title);
     assert.ok(beforeTitle >= 0, "Expected the booking title");
-    assert.equal(html.match(/Beer City Music Hall/g)?.length, 1, "The title already names the venue");
+    assert.equal(html.match(/The Lantern Room/g)?.length, 1, "The title already names the venue");
     assert.doesNotMatch(html.slice(0, beforeTitle), /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
     if (events.length) {
       assert.match(html.slice(beforeTitle), /Offer.*Mar 12, 2027.*Review terms with the venue/);

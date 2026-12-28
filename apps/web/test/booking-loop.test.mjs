@@ -59,7 +59,7 @@ function bookingPage({ artistId, role, opportunities = [], steps = [] }) {
 }
 
 test("Booking leads with the active pitch, its UTC day and one next step before any no-send note", async () => {
-  const title = "Beer City Music Hall — Rad Dad";
+  const title = "The Lantern Room — Glass Harbor";
   const BookingPage = bookingPage({
     artistId: "test-band", role: "member",
     opportunities: [
@@ -71,14 +71,14 @@ test("Booking leads with the active pitch, its UTC day and one next step before 
   const page = await render({});
   const lead = page.split("Follow up today")[0];
   assert.ok(lead.includes(title), "Expected the active booking before the queues");
-  assert.match(lead, /<h1 aria-describedby="booking-summary".*<section id="booking-summary".*Beer City Music Hall/);
+  assert.match(lead, /<h1 aria-describedby="booking-summary".*<section id="booking-summary".*The Lantern Room/);
   assert.doesNotMatch(lead.slice(0, lead.indexOf(title)), /will not send a pitch|a person still books/i);
-  assert.match(lead, /Beer City Music Hall — Rad Dad.*Offer.*Mar 12, 2027.*href="\/booking\?opportunity=pitch#opportunity-pitch".*Review offer/);
+  assert.match(lead, /The Lantern Room — Glass Harbor.*Offer.*Mar 12, 2027.*href="\/booking\?opportunity=pitch#opportunity-pitch".*Review offer/);
   assert.equal(lead.match(/<a /g)?.length, 1);
   assert.ok(page.indexOf("Manage email accounts") > page.indexOf(title));
   const focused = (await render({ opportunity: "other" })).split("Follow up today")[0];
   assert.match(focused, /Friday residency.*Another room.*Want to play.*No target date/);
-  assert.doesNotMatch(focused, /Beer City|Mar 12/);
+  assert.doesNotMatch(focused, /The Lantern Room|Mar 12/);
 });
 
 test("booking previews the first three actions and links to the full weekly loop", async () => {
