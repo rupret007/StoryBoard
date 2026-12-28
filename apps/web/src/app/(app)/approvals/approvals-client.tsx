@@ -19,7 +19,7 @@ import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guard
 import { scopedApiFetch } from "@/lib/api";
 import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, stickyApprovalActions, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -48,6 +48,18 @@ function canReturnToReview(row: ApprovalLifecycleItem) {
   return row.actionType === "outbound_email_batch" &&
     (typeof data.bookingReplyId === "string" || typeof data.quietNudgeFor === "string") &&
     Array.isArray(data.drafts) && data.drafts.length === 1;
+}
+
+// The page already reserves the phone header. Let native fragment jumps
+// also clear the actions as receipts wrap, resize or disappear.
+function trackActionHeight(bar: HTMLDivElement | null) {
+  const queue = bar?.parentElement;
+  if (!bar || !queue) return;
+  const observer = new ResizeObserver(() => {
+    queue.style.setProperty("--approval-actions-height", `${bar.offsetHeight}px`);
+  });
+  observer.observe(bar);
+  return () => observer.disconnect();
 }
 
 export function ApprovalsClient({
@@ -263,11 +275,8 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
-  // The page already reserves space for the phone header. Summary links
-  // also need to clear the sticky receipt after a decision.
-  const sectionClass = notice || actionError
-    ? "scroll-mt-[calc(4rem+env(safe-area-inset-top))] space-y-4"
-    : "scroll-mt-6 space-y-4";
+  const hasReceipt = Boolean(notice || actionError);
+  const sectionClass = "scroll-mt-[calc(var(--approval-actions-height,0px)+1.5rem+env(safe-area-inset-top))] space-y-4";
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
@@ -275,25 +284,23 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      {/* Leave room for the sticky phone header and its safe-area padding. */}
-      <div
-        className="sticky top-[calc(4rem+max(0.5rem,env(safe-area-inset-top)))] z-10 space-y-2 bg-[var(--canvas)] lg:top-2"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        {actionError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
-          >
-            {actionError}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            {notice}
-          </p>
-        ) : null}
+      <div ref={trackActionHeight} className={`${stickyApprovalActions} flex flex-col items-start ${hasReceipt ? "gap-2" : ""}`}>
+        <div className="w-full space-y-2" aria-live="polite" aria-atomic="true">
+          {actionError ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-200"
+            >
+              {actionError}
+            </p>
+          ) : null}
+          {notice ? (
+            <p className="rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+        <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
       </div>
 
       {!hasActiveWork ? (
@@ -364,7 +371,6 @@ export function ApprovalsClient({
               Review each request. For pitches, send one at a time or select several to send together.
             </p>
           </div>
-          <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
           {pending.map((approval) => (
             <ApprovalCard
               key={approval.id}
@@ -585,7 +591,7 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Approval work summary">
         {cards.map((card) => (
           <a key={card.label} href={card.href} className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-2)]">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{card.label}</p>
+            <p className="text-xs font-semibold text-[var(--text-muted)]">{card.label}</p>
             <p className={`mt-2 text-3xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
           </a>
         ))}
