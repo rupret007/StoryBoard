@@ -1,30 +1,27 @@
 import { ConflictException } from "@nestjs/common";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 
-function adapterCause(adapter: unknown) {
-  if (!adapter || typeof adapter !== "object" || !("cause" in adapter)) return;
+function isAdapterAbort(adapter: unknown): boolean {
+  if (!adapter || typeof adapter !== "object" || !("cause" in adapter)) return false;
   const cause = adapter.cause;
-  if (cause && typeof cause === "object" && "originalCode" in cause) return cause;
+  if (!cause || typeof cause !== "object" || !("originalCode" in cause)) return false;
+  // PostgreSQL rolls back deadlocks (40P01) and serialization failures (40001).
+  // The pg adapter maps only the latter to TransactionWriteConflict.
+  return cause.originalCode === "40P01" ||
+    (cause.originalCode === "40001" && "kind" in cause && cause.kind === "TransactionWriteConflict");
 }
 
 export function isAbortedSerialization(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if ("code" in error && error.code === "P2034") return true;
-  // $executeRaw wraps a deadlock at LOCK TABLE in Prisma's generic raw query error.
+  // Both SELECT FOR UPDATE and LOCK TABLE wrap adapter errors in Prisma P2010.
   if ("code" in error && error.code === "P2010") {
     const meta = "meta" in error ? error.meta : null;
     if (!meta || typeof meta !== "object" || !("driverAdapterError" in meta)) return false;
-    return adapterCause(meta.driverAdapterError)?.originalCode === "40P01";
+    return isAdapterAbort(meta.driverAdapterError);
   }
-  // Prisma's pg adapter can expose a COMMIT serialization failure directly,
-  // without a Prisma error code. SQLSTATE 40001 guarantees this transaction
-  // aborted; unknown COMMIT/connection failures must never be replayed.
-  if (!("name" in error) || error.name !== "DriverAdapterError") return false;
-  const cause = adapterCause(error);
-  if (!cause) return false;
-  // 40P01: PostgreSQL ended a deadlock by rolling this transaction back. The adapter does not map it.
-  return cause.originalCode === "40P01" ||
-    (cause.originalCode === "40001" && "kind" in cause && cause.kind === "TransactionWriteConflict");
+  // COMMIT can expose the adapter error directly. Never replay an uncertain commit.
+  return "name" in error && error.name === "DriverAdapterError" && isAdapterAbort(error);
 }
 
 /** A show save runs at most this many times, counting the first attempt. */
