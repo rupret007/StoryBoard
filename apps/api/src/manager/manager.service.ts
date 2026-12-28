@@ -253,9 +253,17 @@ export class ManagerService {
   ) {}
 
   profile(artistId: string) { return this.prisma.client.artistOperatingProfile.findUnique({ where: { artistId } }); }
-  async putProfile(artistId: string, input: ManagerProfileInput, actorLabel: string, actorOperatorId: string, complete = false) {
+  async putProfile(artistId: string, input: ManagerProfileInput, actorLabel: string, actorOperatorId: string, intakeTx?: Prisma.TransactionClient) {
+    const complete = Boolean(intakeTx);
     const data = clean({ ...input, ...(complete ? { intakeCompletedAt: new Date() } : {}) });
-    const row = await this.prisma.client.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
+      if (complete) {
+        // The profile may not exist yet. Lock the band so other API instances
+        // see the committed lineup before deciding whether to start setup.
+        await tx.$queryRaw`SELECT id FROM "Artist" WHERE id = ${artistId} FOR NO KEY UPDATE`;
+        const existing = await tx.artistOperatingProfile.findUnique({ where: { artistId }, select: { intakeCompletedAt: true } });
+        if (existing?.intakeCompletedAt) throw new ConflictException("Band setup is already saved. Refresh to see your plan.");
+      }
       const profile = await tx.artistOperatingProfile.upsert({ where: { artistId }, create: { artistId, ...data } as Prisma.ArtistOperatingProfileUncheckedCreateInput, update: data });
       const confirmedAt = new Date();
       for (const [key, value] of Object.entries(managerProfileMemoryValues(profile))) {
@@ -266,21 +274,22 @@ export class ManagerService {
           update: { value: memoryValue, sourceType: "operating_profile", sourceId: profile.id, confidence: 1, confirmedAt, archivedAt: null }
         });
       }
+      await this.audit.log({ artistId, aggregateType: "ArtistOperatingProfile", aggregateId: profile.id, action: complete ? "manager.intake_completed" : "manager.profile_updated", actorLabel, actorOperatorId, metadata: { bandMode: profile.bandMode, complete } }, tx);
       return profile;
-    });
-    await this.audit.log({ artistId, aggregateType: "ArtistOperatingProfile", aggregateId: row.id, action: complete ? "manager.intake_completed" : "manager.profile_updated", actorLabel, actorOperatorId, metadata: { bandMode: row.bandMode, complete } });
-    return row;
+    };
+    return intakeTx ? save(intakeTx) : this.prisma.client.$transaction(save);
   }
 
   members(artistId: string) { return this.prisma.client.bandMember.findMany({ where: { artistId }, orderBy: [{ active: "desc" }, { name: "asc" }] }); }
-  async createMember(artistId: string, input: BandMemberCreateInput, actorLabel: string, actorOperatorId: string) {
+  async createMember(artistId: string, input: BandMemberCreateInput, actorLabel: string, actorOperatorId: string, intakeTx?: Prisma.TransactionClient) {
+    const save = async (tx: Prisma.TransactionClient) => {
+      await validateMemberAccountLink(tx, artistId, actorOperatorId, input.linkedOperatorId);
+      const row = await tx.bandMember.create({ data: { artistId, ...clean(input) } as Prisma.BandMemberUncheckedCreateInput });
+      await this.audit.log({ artistId, aggregateType: "BandMember", aggregateId: row.id, action: "manager.member_created", actorLabel, actorOperatorId, metadata: { name: row.name, ...(input.linkedOperatorId !== undefined ? { linkedOperatorId: input.linkedOperatorId } : {}) } }, tx);
+      return row;
+    };
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
-        await validateMemberAccountLink(tx, artistId, actorOperatorId, input.linkedOperatorId);
-        const row = await tx.bandMember.create({ data: { artistId, ...clean(input) } as Prisma.BandMemberUncheckedCreateInput });
-        await this.audit.log({ artistId, aggregateType: "BandMember", aggregateId: row.id, action: "manager.member_created", actorLabel, actorOperatorId, metadata: { name: row.name, ...(input.linkedOperatorId !== undefined ? { linkedOperatorId: input.linkedOperatorId } : {}) } }, tx);
-        return row;
-      });
+      return await (intakeTx ? save(intakeTx) : this.prisma.client.$transaction(save));
     } catch (error) { rethrowMemberAccountConflict(error); }
   }
   async patchMember(artistId: string, id: string, input: OptionalFields<BandMemberCreateInput>, actorLabel: string, actorOperatorId: string) {
@@ -1192,9 +1201,10 @@ export class ManagerService {
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
-    for (const member of input.members) await validateMemberAccountLink(this.prisma.client, artistId, actorOperatorId, member.linkedOperatorId);
-    await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, true);
-    for (const member of input.members) await this.createMember(artistId, member, actorLabel, actorOperatorId);
+    await this.prisma.client.$transaction(async (tx) => {
+      await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, tx);
+      for (const member of input.members) await this.createMember(artistId, member, actorLabel, actorOperatorId, tx);
+    });
     await this.ensurePlan(artistId, actorLabel, actorOperatorId);
     const cadence = input.profile.communicationCadence === "weekly" ? "weekly" : "daily";
     return this.generateBrief(artistId, cadence, actorLabel, actorOperatorId);
