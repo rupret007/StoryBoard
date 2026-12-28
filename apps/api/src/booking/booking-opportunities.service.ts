@@ -176,7 +176,7 @@ export class BookingOpportunitiesService {
     input: { date: string; timezone: string; acknowledgeConflicts?: boolean | undefined },
     actor: { actorLabel: string; actorOperatorId: string }
   ) {
-    const eventId = await saveShowOnce(this.prisma.client, artistId, async (tx) => {
+    const result = await saveShowOnce(this.prisma.client, artistId, async (tx) => {
       const { opportunityId, venue, status } = await linkPitch(tx, artistId, campaignId, recipientId);
       const linked = await this.linkedEvent(tx, artistId, opportunityId);
       if (linked && (linked.type !== "gig" || (linked.venueId && linked.venueId !== venue.id))) {
@@ -185,22 +185,24 @@ export class BookingOpportunitiesService {
       if (status === "booked" || linked?.status === "confirmed") {
         if (status === "booked" && linked?.status === "confirmed" && linked.venueId === venue.id &&
             linked.startsAt?.getTime() === Date.parse(input.date) && linked.timezone === input.timezone) {
-          return linked.id;
+          return { eventId: linked.id, confirmedOpportunityId: null };
         }
         throw new ConflictException("This booking has changed. Check its details in Shows.");
       }
       if (Date.parse(input.date) <= Date.now()) throw new BadRequestException("Choose an upcoming show date and time.");
-      const { event } = await this.bookedWithin(tx, artistId, opportunityId, input, actor, undefined,
+      let newlyConfirmed = false;
+      const { event } = await this.bookedWithin(tx, artistId, opportunityId, input, actor,
+        (value) => { newlyConfirmed = value; },
         { recipientId, timezone: input.timezone, venue });
       await this.audit.log({
         artistId, ...actor, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
         action: "booking_campaign_recipient.booked",
         metadata: { from: status, to: "booked", campaignId, opportunityId, eventId: event.id }
       }, tx);
-      return event.id;
+      return { eventId: event.id, confirmedOpportunityId: newlyConfirmed ? opportunityId : null };
     }, BOOKING_REPLAY);
-    await this.preparePromotion(artistId, eventId, actor.actorOperatorId, actor.actorLabel);
-    return { eventId };
+    await this.preparePromotion(artistId, result.eventId, actor.actorOperatorId, actor.actorLabel);
+    return result;
   }
 
   async booked(
