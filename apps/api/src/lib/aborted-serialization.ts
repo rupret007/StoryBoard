@@ -1,18 +1,27 @@
 import { ConflictException } from "@nestjs/common";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 
+function isAdapterAbort(adapter: unknown): boolean {
+  if (!adapter || typeof adapter !== "object" || !("cause" in adapter)) return false;
+  const cause = adapter.cause;
+  if (!cause || typeof cause !== "object" || !("originalCode" in cause)) return false;
+  // PostgreSQL rolls back deadlocks (40P01) and serialization failures (40001).
+  // The pg adapter maps only the latter to TransactionWriteConflict.
+  return cause.originalCode === "40P01" ||
+    (cause.originalCode === "40001" && "kind" in cause && cause.kind === "TransactionWriteConflict");
+}
+
 export function isAbortedSerialization(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if ("code" in error && error.code === "P2034") return true;
-  // Prisma's pg adapter can expose a COMMIT serialization failure directly,
-  // without a Prisma error code. SQLSTATE 40001 guarantees this transaction
-  // aborted; unknown COMMIT/connection failures must never be replayed.
-  if (!("name" in error) || error.name !== "DriverAdapterError" || !("cause" in error)) return false;
-  const cause = error.cause;
-  if (!cause || typeof cause !== "object" || !("originalCode" in cause)) return false;
-  // 40P01: PostgreSQL ended a deadlock by rolling this transaction back. The adapter does not map it.
-  return cause.originalCode === "40P01" ||
-    (cause.originalCode === "40001" && "kind" in cause && cause.kind === "TransactionWriteConflict");
+  // Both SELECT FOR UPDATE and LOCK TABLE wrap adapter errors in Prisma P2010.
+  if ("code" in error && error.code === "P2010") {
+    const meta = "meta" in error ? error.meta : null;
+    if (!meta || typeof meta !== "object" || !("driverAdapterError" in meta)) return false;
+    return isAdapterAbort(meta.driverAdapterError);
+  }
+  // COMMIT can expose the adapter error directly. Never replay an uncertain commit.
+  return "name" in error && error.name === "DriverAdapterError" && isAdapterAbort(error);
 }
 
 /** A show save runs at most this many times, counting the first attempt. */
@@ -45,12 +54,13 @@ export async function queueBehindShowWriters(tx: Prisma.TransactionClient): Prom
  * band saved at the same moment. An abort leaves nothing behind, so the whole write, with its
  * date review, runs again on a fresh snapshot.
  *
- * The first attempt takes only its own band's lock. Predicate locks can span unrelated shows, so
- * a later attempt queues behind every show writer: Shows on its last one, Booking from its second,
- * because Booking writes the venue and the booking before it reaches the show.
+ * Stage changes and deal acceptance can run while a manual save holds the band's lock.
+ * They pass null to skip that lock. Other callers start under their own band's lock.
+ * Predicate locks can span unrelated shows, so later attempts queue behind all show writers
+ * before the first read: Shows on its last attempt, Booking from its second.
  */
 export async function saveShowOnce<T>(
-  client: Pick<PrismaClient, "$transaction">, artistId: string,
+  client: Pick<PrismaClient, "$transaction">, bandLockId: string | null,
   write: (tx: Prisma.TransactionClient) => Promise<T>,
   { canReplay = isAbortedSerialization, queueFrom = SHOW_SAVE_ATTEMPTS }: {
     canReplay?: (error: unknown) => boolean; queueFrom?: number;
@@ -60,7 +70,7 @@ export async function saveShowOnce<T>(
     try {
       return await client.$transaction(async (tx) => {
         if (attempt >= queueFrom) await queueBehindShowWriters(tx);
-        else await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
+        else if (bandLockId !== null) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${bandLockId}))`;
         return write(tx);
       }, { isolationLevel: "Serializable" });
     } catch (error) {

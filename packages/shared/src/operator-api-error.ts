@@ -1,3 +1,6 @@
+export const CALENDAR_NOT_CONNECTED =
+  "No Google Calendar is connected to this band. Nothing was added.";
+
 export const GMAIL_NOT_CONNECTED =
   "Gmail is not connected. Nothing was drafted or sent. Connect Gmail under Manage email accounts, or copy the message and send it yourself.";
 

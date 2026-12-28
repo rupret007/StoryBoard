@@ -57,6 +57,7 @@ export function socialReceiptLabel(target: SocialReceiptTarget): string {
     case "unknown": return "Outcome unknown - check the platform before any new approval";
     case "failed": return "Failed - publication unconfirmed";
     case "refused": return "Send refused";
+    case "approved_no_account": return "Caption approved for export";
     case "approved": return "Owner approved - no send attempt recorded";
     case "not_attempted": return "No send attempt recorded - review approval status";
     case "skipped": return "Disabled";
@@ -78,6 +79,9 @@ export function canApproveSocialPost(input: {
     ["draft", "pending_approval"].includes(input.postStatus);
 }
 
+export const SOCIAL_NO_ACCOUNT_NOTICE =
+  "Captions approved. No social account is connected for this drop. Nothing was posted. Use Download CSV in Social to get your captions.";
+
 export const SOCIAL_APPROVAL_UNCERTAIN =
   "The approval response could not be confirmed. A send may have started. Refresh status and check the platform before approving another post.";
 
@@ -86,6 +90,7 @@ export function socialApprovalNotice(targets: ReadonlyArray<SocialReceiptTarget 
   enabled: boolean; platform: string; isDraftOnly: boolean;
 }>): string {
   const enabled = targets.filter(row => row.enabled);
+  if (enabled.length && enabled.every(row => row.status === "approved_no_account")) return SOCIAL_NO_ACCOUNT_NOTICE;
   if (enabled.length && enabled.every(row => row.status === "simulated")) {
     return "Simulation only. Nothing was published.";
   }
