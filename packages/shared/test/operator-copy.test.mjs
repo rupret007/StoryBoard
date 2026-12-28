@@ -132,10 +132,7 @@ test("S08 booking next-action and stage review name no individual", () => {
   assert.doesNotMatch(inbox, /Travis/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /No recorded action right now/);
-  assert.match(
-    showControl,
-    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
-  );
+  assert.match(showControl, /Nothing needs attention\./);
+  assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
   assert.match(showControl, /Add an event/);
 });

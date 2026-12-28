@@ -67,16 +67,30 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   assert.match(shared.BOOKING_TERMS_APPLIED_COPY, /when you are ready/i);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /No recorded action right now/);
-  assert.match(
-    showControl,
-    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
-  );
+  assert.match(showControl, /Nothing needs attention\./);
+  assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
   assert.match(showControl, />\s*Add an event\s*</);
 });
 
 const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/operations-show-control.tsx", {
   imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
+});
+
+test("Shows leads with the show and its local date when nothing needs attention", () => {
+  const show = {
+    id: "gig", type: "gig", status: "confirmed", title: "Harbor Night",
+    startsAt: "2099-04-12T01:00:00Z", timezone: "America/Chicago"
+  };
+  const render = (events) => renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, events, setlists: [], invoices: [], settlements: [], bookings: [],
+    readiness: [{ eventId: show.id, status: "ready", gaps: [], score: 100 }]
+  })).split('data-testid="ops-show-control-posture"')[0];
+
+  const lead = render([show]);
+  assert.match(lead, /Harbor Night.*Apr 11, 2099.*Nothing needs attention\./);
+  assert.doesNotMatch(lead, /Current records|recorded action|empty queue|One clear next move|Do this next|Add an event/i);
+  assert.match(render([]), /<button[^>]*>Add an event<\/button>/);
 });
 
 test("Shows displays a Set card only when there is a show to plan", () => {
