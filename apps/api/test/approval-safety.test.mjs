@@ -26,6 +26,7 @@ function fakeHarness({
   membershipRole = "owner",
   failSuccessAudit = false,
   driveExecution = null,
+  calendar = { mode: "mock", source: "simulation" },
   social = undefined,
   contactRows = [],
   timeOffRows = [],
@@ -241,7 +242,8 @@ function fakeHarness({
   };
   const adapters = {
     gmail: { mode: "mock", draftMessage: async () => { throw new Error("unused"); }, sendMessage: async () => { throw new Error("unused"); } },
-    calendar: { mode: "mock", proposeHold: async () => (providerCalls.calendar += 1, { eventId: "calendar-1", htmlLink: "https://calendar.test/1" }) },
+    calendarSource: calendar.source,
+    calendar: { mode: calendar.mode, proposeHold: async () => (providerCalls.calendar += 1, { eventId: "calendar-1", htmlLink: "https://calendar.test/1" }) },
     drive: { mode: "mock", ensureStoryboardFolder: async () => {
       providerCalls.drive += 1;
       if (driveExecution) return driveExecution();
@@ -693,7 +695,7 @@ test("event logistics rejects a type change before provider work", async () => {
   assert.equal(harness.providerCalls.calendar, 0);
 });
 
-test("successful event logistics persists provider result and event link together", async () => {
+function approvedCalendarRequest() {
   const event = {
     id: "event-1", artistId: "artist-1", opportunityId: null, type: "gig", title: "Friday show", status: "confirmed",
     startsAt: new Date("2027-01-02T01:00:00.000Z"), endsAt: new Date("2027-01-02T03:00:00.000Z"), timezone: "America/Chicago",
@@ -704,6 +706,33 @@ test("successful event logistics persists provider result and event link togethe
     status: "approved", eventId: event.id, sourceKey, actionType: "calendar_hold_batch",
     payload: { holds: [{ title: event.title, start: event.startsAt.toISOString(), end: event.endsAt.toISOString(), timeZone: event.timezone }] }
   });
+  return { approval, event };
+}
+
+for (const [name, calendar] of [
+  ["no Google connection", { mode: "mock" }],
+  ["only a shared Google account", { mode: "real" }],
+  ["a band grant without Calendar access", { mode: "mock", source: "band" }]
+]) {
+  test(`calendar approval with ${name} stays approved and unclaimed`, async () => {
+    const { approval, event } = approvedCalendarRequest();
+    const harness = fakeHarness({ approval, event, calendar });
+    const result = await harness.service.executeApproved("artist-1", approval.id, "owner@test.invalid").catch(error => error);
+
+    assert.deepEqual([approval.status, approval.executionState], ["approved", "none"]);
+    assert.equal(approval.executionAttemptedAt, null);
+    assert.equal(approval.executionClaimId, null);
+    assert.equal(approval.payload.executionResult, undefined);
+    assert.equal(event.calendarEventId, null);
+    assert.equal(harness.providerCalls.calendar, 0);
+    assert.deepEqual(harness.notifications, []);
+    assert.equal(result.getStatus(), 400);
+    assert.match(result.message, /No Google Calendar is connected/);
+  });
+}
+
+test("successful event logistics persists provider result and event link together", async () => {
+  const { approval, event } = approvedCalendarRequest();
   const harness = fakeHarness({ approval, event });
   const result = await harness.service.executeApproved("artist-1", approval.id, "owner@test.invalid");
   assert.equal(result.status, "executed");
