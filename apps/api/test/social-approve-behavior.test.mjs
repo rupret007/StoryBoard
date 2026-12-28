@@ -14,6 +14,17 @@ const [{ SocialService }, { SocialExecutionService }, { socialReviewFingerprint 
   load("social-review.js")
 ]);
 
+test("drafting with an insecure media link gives the owner a correction before approval", async () => {
+  const service = new SocialService();
+  await assert.rejects(service.createDrop("artist-1", {
+    note: "Under the lights", mediaUrl: "http://example.invalid/lights.png"
+  }, { label: "Owner", operatorId: "operator-1" }), error => {
+    assert.equal(error.getStatus?.(), 400);
+    assert.match(error.message, /https:\/\//i);
+    return true;
+  });
+});
+
 function reviewTargetInput(target) {
   return {
     id: target.id,
@@ -274,9 +285,9 @@ function executionFixture(existingReceipt, disconnect = false) {
     }
   };
   approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
-  const post = { id: "post-1", artistId: "artist-1", status: "approved",
-    approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null };
   const sends = [], writes = [], logs = [];
+  const post = { id: "post-1", artistId: "artist-1", status: "approved",
+    approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null, sendLogs: logs };
   const matches = (row, where) => Object.entries(where).every(([key, value]) =>
     value?.in ? value.in.includes(row[key]) : row[key] === value);
   const client = {
