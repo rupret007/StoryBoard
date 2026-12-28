@@ -33,6 +33,42 @@ test("the loop renders setup for a new band and highlights the first actionable 
   assert.doesNotMatch(active, /href="\/setup\?goal=dates"/);
 });
 
+test("Booking leads with the active pitch, its UTC day and one next step before any no-send note", async () => {
+  const artistId = "test-band";
+  const title = "Beer City Music Hall — Rad Dad";
+  const { default: BookingPage } = loadWebModule("../src/app/(app)/booking/page.tsx", {
+    imports: {
+      "@storyboard/ui": { PageHeader: ({ description }) => description, SurfaceCard: "article", Badge: "span" },
+      "next/link": { default: "a" },
+      "@/components/controlled-automation-card": { ControlledAutomationLink: () => null },
+      "@/components/booking-source": { bookingSource: async () => null },
+      "./booking-tabs": { BookingTabs: () => null },
+      "./follow-up-today": { FollowUpToday: () => "Follow up today" },
+      "./booking-client": { BookingClient: () => "Pipeline" },
+      "./holds-panel": { HoldsPanel: () => null },
+      "@/lib/api-server": { serverApiFetch: async (path) => {
+        if (path === "/auth/me") return { currentArtistId: artistId, memberships: [{ artistId, role: "member" }] };
+        if (path === "/booking-opportunities") return [
+          { id: "other", title: "Another room", stage: "target" },
+          { id: "pitch", title, stage: "offer", targetDate: "2027-03-12T00:00:00Z" }
+        ];
+        if (path === "/booking-loop") return { steps: [] };
+        return path === "/dashboard/insights" ? { opportunityRisks: [] } : [];
+      } }
+    }
+  });
+  const render = async (params) => renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve(params) }));
+  const page = await render({});
+  const lead = page.split("Follow up today")[0];
+  assert.ok(lead.includes(title), "Expected the active booking before the queues");
+  assert.doesNotMatch(lead.slice(0, lead.indexOf(title)), /will not send a pitch|a person still books/i);
+  assert.match(lead, /Beer City Music Hall — Rad Dad.*Offer.*Mar 12, 2027.*Review terms in Replies/);
+  assert.equal(lead.match(/<a /g)?.length, 1);
+  const focused = (await render({ opportunity: "other" })).split("Follow up today")[0];
+  assert.match(focused, /Another room.*Want to play.*No target date/);
+  assert.doesNotMatch(focused, /Beer City|Mar 12/);
+});
+
 test("booking previews the first three actions and links to the full weekly loop", async () => {
   const artistId = "test-band";
   const { default: BookingPage } = loadWebModule("../src/app/(app)/booking/page.tsx", {

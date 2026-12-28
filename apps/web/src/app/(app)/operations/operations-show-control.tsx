@@ -16,8 +16,9 @@ import {
   type OpsWorkspaceFocus,
   type OpsWorkspaceTab
 } from "@storyboard/shared";
-import { CalendarDays, ListMusic, Ticket } from "lucide-react";
-import { bookingStageLabel } from "@/lib/booking-stage-labels";
+import { CalendarDays, ListMusic } from "lucide-react";
+import { bookingActionLink, dealNextStep } from "@/lib/booking-deal-copy";
+import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
 type BadgeVariant = "neutral" | "warning" | "success" | "danger" | "accent";
@@ -91,6 +92,8 @@ export function OperationsShowControl({
   });
   const next = control.nextAction;
   const canManage = accessState === "manage";
+  const booking = bookings.find(({ id }) => id === control.booking.opportunityId);
+  const bookingAction = booking && next?.code === control.booking.code ? bookingActionLink(booking, canManage) : null;
   const lineupStep = lineupStepForAccess(next?.code, accessState);
   const workspaceTarget = next?.tab
     ? (() => {
@@ -120,21 +123,23 @@ export function OperationsShowControl({
         data-testid="ops-show-control-action"
         className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--accent)]/40 bg-[var(--surface-0)] p-5 shadow-[var(--shadow-sm)]"
       >
-        <div className="absolute inset-y-0 left-0 w-1 bg-[var(--accent)]" aria-hidden />
+        {!bookingAction && <div className="absolute inset-y-0 left-0 w-1 bg-[var(--accent)]" aria-hidden />}
         <div className="flex flex-col gap-5 pl-1 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
+            {!bookingAction && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
               {next ? `Do this next · ${showControlActionContextLabel(next.code)}` : "Current records"}
-            </p>
-            <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {lineupStep ? "No active lineup" : next?.label ?? "No recorded action right now"}
+            </p>}
+            <h3 id="ops-show-control-next-heading" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {bookingAction ? control.booking.title : lineupStep ? "No active lineup" : next?.label ?? "No recorded action right now"}
             </h3>
             <p
               id="ops-show-control-next-description"
               className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
               data-testid="ops-show-control-next"
             >
-              {lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
+              {bookingAction && booking ? (
+                <><BookingStatus booking={booking} />{bookingAction.detail}</>
+              ) : lineupStep ?? next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
             </p>
             {!canManage && !lineupStep ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -157,10 +162,10 @@ export function OperationsShowControl({
               <a
                 data-testid="ops-show-control-primary"
                 className="sb-btn-primary w-full shrink-0 justify-center sm:w-auto"
-                href={next.href}
+                href={bookingAction?.href ?? next.href}
                 aria-describedby="ops-show-control-next-description"
               >
-                {next.label}
+                {bookingAction?.label ?? next.label}
               </a>
             )
           ) : canManage && (!next || next.code === "record_gig") ? (
@@ -296,34 +301,17 @@ export function OperationsShowControl({
         </SurfaceCard>
 
         <SurfaceCard padding="sm" className="flex flex-col">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Booking</p>
-            <Ticket className="h-4 w-4 text-[var(--accent)]" aria-hidden />
-          </div>
+          <p className="text-sm font-medium text-[var(--text-muted)]">Booking</p>
           {control.booking.availability === "unavailable" ? (
+            <p className="mt-2 text-sm">Bookings couldn&apos;t be loaded. Refresh Shows to try again.</p>
+          ) : booking ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Booking list couldn&apos;t be loaded</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
-            </>
-          ) : control.booking.availability === "empty" ? (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No open pipeline work</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
-              <p className="mt-2 text-xs text-[var(--text-muted)]">
-                {control.booking.totalCount} recorded booking{control.booking.totalCount === 1 ? "" : "s"}
-              </p>
+              <h3 className="mt-2 text-lg font-semibold [overflow-wrap:anywhere]">{control.booking.title}</h3>
+              <div className="mt-2"><BookingStatus booking={booking} /></div>
+              <p className="mt-3 text-sm">{dealNextStep(booking.stage, canManage)}</p>
             </>
           ) : (
-            <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.booking.title}</h3>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge variant={control.booking.stage === "hold" ? "warning" : "violet"}>{bookingStageLabel(control.booking.stage)}</Badge>
-                <span className="text-xs text-[var(--text-muted)]">
-                  {control.booking.openCount} open · {control.booking.totalCount} recorded
-                </span>
-              </div>
-              <p className="mt-3 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
-            </>
+            <p className="mt-2 text-sm">No open bookings. {canManage ? "Add a venue or pitch in Booking." : "An owner or member can add a booking."}</p>
           )}
         </SurfaceCard>
       </div>

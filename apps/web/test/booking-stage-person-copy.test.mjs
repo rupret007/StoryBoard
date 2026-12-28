@@ -79,12 +79,20 @@ const { OperationsShowControl } = loadWebModule("../src/app/(app)/operations/ope
   imports: { "@storyboard/ui": { Badge: "span", SurfaceCard: "article" } }
 });
 
-for (const stage of ["outreach", "conversation"]) {
+for (const [stage, step] of [
+  ["outreach", "Check the pitch in Campaigns"],
+  ["conversation", "Check for replies"],
+  ["offer", "Review terms in Replies"],
+  ["hold", "once the venue agrees to the date and terms"]
+]) {
   test(`Shows names the booking before any no-send note for ${stage}`, () => {
     const html = renderToStaticMarkup(OperationsShowControl({
       accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
       bookingsAvailable: true, events: [], readiness: [], setlists: [], invoices: [], settlements: [],
-      bookings: [{ id: "pitch", title: "The Lantern Room", stage }]
+      bookings: [
+        { id: "other", title: "Another room", stage: "target", targetDate: "2027-04-11" },
+        { id: "pitch", title: "The Lantern Room", stage, targetDate: "2027-03-12T00:00:00Z" }
+      ]
     }));
     const booking = html.match(/<article\b.*?<\/article>/gs)?.find(card => card.includes(">Booking<"));
     assert.ok(booking, "Expected a Booking card");
@@ -92,7 +100,10 @@ for (const stage of ["outreach", "conversation"]) {
     const note = booking.indexOf(shared.NO_AUTO_PITCH_COPY);
     assert.ok(title >= 0, "Expected the booking title");
     assert.ok(note < 0 || title < note, "Booking title must precede the first no-send note");
-    assert.ok(booking.includes(shared.bookingStageNextAction(stage).nextAction), "Expected the stage's next step");
+    assert.ok(booking.includes(shared.bookingStageLabel(stage)));
+    const day = booking.indexOf("Mar 12, 2027");
+    assert.ok(title < day && day < booking.indexOf(step), "Expected the selected booking’s date and stage-specific next step");
+    assert.doesNotMatch(booking, /Apr 11|open ·|will not send a pitch/i);
     const firstNote = html.indexOf(shared.NO_AUTO_PITCH_COPY);
     assert.ok(firstNote < 0 || html.indexOf("The Lantern Room") < firstNote, "Nothing on Shows may put the no-send note ahead of the booking");
     assert.doesNotMatch(html, /What(?:&#x27;|')s recorded|Why this action is first|Show, set, and booking records support the priority above/i);

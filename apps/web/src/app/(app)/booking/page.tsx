@@ -1,10 +1,12 @@
 import { bookingSource } from "@/components/booking-source";
-import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
+import { APP_NAV_LABELS, selectOpenBookingWork, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { BookingTabs, type BookingParams } from "./booking-tabs";
 import { FollowUpToday } from "./follow-up-today";
+import { bookingActionLink } from "@/lib/booking-deal-copy";
+import { BookingStatus } from "./booking-status";
 import { BookingClient } from "./booking-client";
 import { HoldsPanel, type HoldList } from "./holds-panel";
 import { serverApiFetch } from "@/lib/api-server";
@@ -60,18 +62,41 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       opportunityRisks = Object.fromEntries(insights.opportunityRisks.map((r) => [r.opportunityId, r.level]));
     }
   } catch {
-    loadError = "The pipeline could not be loaded. Reload to see your opportunities.";
+    loadError = "Bookings could not be loaded. Reload to try again.";
     accessState = "unavailable";
   }
 
+  const active = opportunities.find(({ id }) => id === opportunity) ?? selectOpenBookingWork(opportunities);
+  const canManage = accessState === "manage";
+  const action = active && bookingActionLink(active, canManage);
+
   return (
     <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+      {active && action ? (
+        <>
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">{APP_NAV_LABELS["/booking"]}</h1>
+            <ControlledAutomationLink />
+          </header>
+          <SurfaceCard padding="sm">
+            <section aria-label="Current booking" className="space-y-3">
+              <p className="text-xl font-semibold tracking-tight">{active.title}</p>
+              <BookingStatus booking={active} />
+              {action.detail && <p className="text-sm text-[var(--text-secondary)]">{action.detail}</p>}
+              <Link className="sb-btn-primary w-full sm:w-auto" href={action.href}>{action.label}</Link>
+            </section>
+          </SurfaceCard>
+        </>
+      ) : (
+        <PageHeader
+          title={APP_NAV_LABELS["/booking"]}
+          description={loadError || (canManage
+            ? "No open bookings. Find a venue to pitch or add a booking below."
+            : "No open bookings. An owner or member can add a booking.")}
+          actions={<ControlledAutomationLink />}
+        />
+      )}
       <BookingTabs params={{}} />
-      <PageHeader
-        title={APP_NAV_LABELS["/booking"]}
-        description={`Every booking you are working on, grouped by where it stands. Each card shows the venue, where the lead came from, the date and fee, and your next step. ${NO_AUTO_PITCH_COPY}.`}
-        actions={<ControlledAutomationLink />}
-      />
       {artistId && <FollowUpToday key={`today-${artistId}`} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
