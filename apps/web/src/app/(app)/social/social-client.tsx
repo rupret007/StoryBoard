@@ -143,7 +143,7 @@ function isDraft(post: SocialPost) {
 function postStatus(post: SocialPost) {
   const enabled = post.targets.filter(target => target.enabled);
   if (approvedWithoutAccount(post)) return "Approved for export. Use Download CSV.";
-  if (post.status === "scheduled_in_metricool" || post.metricoolPostId) return "Check the date in Metricool.";
+  if (post.status === "scheduled_in_metricool" || post.metricoolPostId) return "Schedule unconfirmed. Check the date in Metricool.";
   if (awaitingApproval(post)) {
     if (!enabled.length) return "Choose a platform to review.";
     return enabled.every(target => !target.accountExternalId && !target.accountLabel)
@@ -151,7 +151,7 @@ function postStatus(post: SocialPost) {
       : "Needs owner approval";
   }
   switch (post.status) {
-    case "draft": return "Saved draft. Edit in This week.";
+    case "draft": return "Open This week to edit this draft.";
     case "pending_approval": return "Check the decision in Approvals.";
     case "approved": return "Approved. Check progress in Approvals.";
     case "cancelled": return "Approval closed. Start a new post to try again.";
@@ -376,7 +376,7 @@ export function SocialClient({
       });
       keepPost(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The drop could not be drafted.");
+      setError(err instanceof Error ? err.message : "Couldn’t draft captions. Check your note and try again.");
     } finally {
       setBusy(null);
     }
@@ -459,7 +459,7 @@ export function SocialClient({
               <button
                 type="button"
                 id={`post-${post.id}`}
-                className="min-h-11 text-left font-semibold hover:text-[var(--accent-hover)] disabled:opacity-45"
+                className="line-clamp-2 min-h-11 min-w-11 text-left font-semibold hover:text-[var(--accent-hover)] disabled:opacity-45"
                 aria-label={post.note}
                 aria-describedby={`status-${post.id} action-${post.id}`}
                 disabled={busy !== null}
@@ -515,24 +515,31 @@ export function SocialClient({
           </p>
         ) : (
           <ul className="mt-2 space-y-2">
-            {planSeeds.map(seed => (
-              <li key={seed.itemId}>
-                <button
-                  type="button"
-                  className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
-                  disabled={!canManage || busy !== null}
-                  onClick={() => applySeed(seed)}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[var(--text-secondary)]">
-                      {seed.dueOn ? bandDayLabel(seed.dueOn) : "No date set"} · {seed.planStatus === "approved" ? "Plan approved" : "Plan needs approval"}
-                    </span>
-                    <span className="mt-1 block">{seed.title}</span>
-                    {canManage ? <span className="mt-2 block text-[var(--accent)]">Use in a new post</span> : null}
+            {planSeeds.map(seed => {
+              const details = (
+                <span className="block min-w-0">
+                  <span className="block text-[var(--text-secondary)]">
+                    {seed.dueOn ? bandDayLabel(seed.dueOn) : "No date set"} · {seed.planStatus === "approved" ? "Plan approved" : "Plan needs approval"}
                   </span>
-                </button>
-              </li>
-            ))}
+                  <span className="mt-1 block">{seed.title}</span>
+                  {canManage ? <span className="mt-2 block text-[var(--accent)]">Use in a new post</span> : null}
+                </span>
+              );
+              return (
+                <li key={seed.itemId} className="text-sm">
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
+                      disabled={busy !== null}
+                      onClick={() => applySeed(seed)}
+                    >
+                      {details}
+                    </button>
+                  ) : details}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
@@ -672,9 +679,8 @@ export function SocialClient({
           </div>
           {selectedEvent ? (
             <p className="text-xs text-[var(--text-muted)]" data-testid="social-recorded-show">
-              Using recorded show: {selectedEvent.title}
-              {selectedEvent.locationName ? ` · ${selectedEvent.locationName}` : ""}. Captions will
-              not add a city, date, or ticket URL that is not on this event.
+              Using details from {selectedEvent.title}
+              {selectedEvent.locationName ? ` · ${selectedEvent.locationName}` : ""}
             </p>
           ) : null}
           <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)]">
@@ -754,7 +760,9 @@ export function SocialClient({
                     On
                   </label>
                 </div>
-                {target.accountLabel ? <p className="mt-1 text-sm text-[var(--text-secondary)]">{target.accountLabel}</p> : null}
+                {!noDestination && !approvedForExport ? (
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">{target.accountLabel ?? "No connected account"}</p>
+                ) : null}
                 {(target.captionVariants?.length ?? 0) > 1 ? (
                   <div className="mt-3 flex flex-wrap gap-2" data-testid={`social-caption-variants-${target.platform}`}>
                     {target.captionVariants!.map((variant, variantIndex) => (
@@ -817,11 +825,11 @@ export function SocialClient({
                 />
                 {target.platform === "youtube" ? (
                   <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-                    {!approvedForExport ? <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p> : null}
+                    {!approvedForExport && !noDestination ? <p>YouTube uploads stay private. Publish separately in YouTube Studio.</p> : null}
                     {target.tags.length > 0 && <p className="[overflow-wrap:anywhere]">Tags: {target.tags.join(", ")}</p>}
                   </div>
                 ) : null}
-                {!approvedForExport && target.platform === "tiktok" ? (
+                {!approvedForExport && !noDestination && target.platform === "tiktok" ? (
                   <p className="mt-3 text-xs text-[var(--text-muted)]">
                     TikTok sends an inbox draft. Finish it in the TikTok app.
                   </p>
@@ -887,10 +895,9 @@ export function SocialClient({
       ) : null}
 
       <SurfaceCard>
-        <h3 className="text-base font-semibold">Approved posts</h3>
+        <h2 className="text-lg font-semibold">Download approved captions</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Get captions and image names for {workspace.artist.name}, one row per platform.
-          Approval dates use the band’s time zone. No social account needed.
+          Choose the month {workspace.artist.name} approved the captions, in the band’s time zone.
         </p>
         <form action={`${publicApiBaseUrl()}/social/export.csv`} method="get" className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
           <input type="hidden" name="artistId" value={artistId} />
