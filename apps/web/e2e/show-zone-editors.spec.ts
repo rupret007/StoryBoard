@@ -338,6 +338,7 @@ test("a date conflict after leaving Shows tells the user on Deals that the show 
   await expect(warning).toContainText("River Night");
   await expect(warning).toContainText("date conflict");
   await expect(warning).toContainText("May 9, 2042");
+  await expect(warning).toContainText("8:00 PM CDT");
   await expect(warning).toContainText(/enter .*again/i);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const path = "e2e-artifacts/mobile-390/show-conflict-on-deals.png";
@@ -379,6 +380,12 @@ test("Deals keeps the offer form in view without empty show and booking cards", 
   await deals.click();
   await expect(deals).toHaveAttribute("aria-selected", "true");
   await expect(deals).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("button", { name: "Record offer" })).toBeInViewport({ ratio: 1 });
+  const record = page.getByRole("button", { name: "Record offer" });
+  await expect(record).toBeInViewport({ ratio: 1 });
+  const path = "e2e-artifacts/mobile-390/deals-first-offer.png";
+  await page.screenshot({ path });
+  await test.info().attach("Deals before the first offer (390×844)", { path, contentType: "image/png" });
+  await deals.click({ trial: true });
+  await record.click({ trial: true });
   await expect(page.getByTestId("ops-show-control-posture")).toHaveCount(0);
 });
