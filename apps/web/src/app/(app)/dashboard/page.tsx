@@ -120,6 +120,7 @@ export default async function DashboardPage() {
   const hub = access ? (
     <HomeHub key={access.artistId} artistId={access.artistId} artistName={access.artistName}
       operatorId={access.operatorId} canManage={access.canManage} isOwner={access.isOwner}
+      showShortcutsFirst={today?.items.length === 0}
       commentAlerts={access.isOwner ? home?.commentAlerts ?? null : null}
       scorecard={home?.scorecard ?? null} automation={home?.automation ?? null} />
   ) : <PageHeader title="Home" description="Your band could not be verified. Refresh to try again." />;
@@ -241,31 +242,22 @@ export default async function DashboardPage() {
         snapshot={denied && access ? { artistId: access.artistId, state: "unavailable", generatedAt: null, show: null } : gig}
         permissionDenied={denied}
       >
-      {setupCard}
-      {hub}
-      <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-      <ComingUpCard week={bandWeek} />
-
-      {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
-        <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex gap-3">
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
-              <div>
-                <h2 className="font-semibold text-red-100">Approval results to check</h2>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. BandDuder will not retry this work automatically.
-                </p>
-              </div>
-            </div>
-            <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary min-h-11 shrink-0 border-red-500/30">
-              Check in Approvals
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
+      <TodayCard today={today} loadError={todayLoadError} />
+      {approvalAttention && approvalAttention.needsReconciliation > 0 && !today?.items.some(item => item.kind === "reconcile_approvals") ? (
+        <SurfaceCard padding="sm">
+          <h2 className="font-semibold text-[var(--warning)]">Approval results to check</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Open Approvals to check what happened before preparing a new request. BandDuder will not retry this work automatically.
+          </p>
+          <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary mt-3">
+            Check in Approvals
+          </Link>
         </SurfaceCard>
       ) : null}
+      {setupCard}
+      {hub}
+      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
+      <ComingUpCard week={bandWeek} />
 
       <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
       <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} artistSlug={access?.artistSlug ?? null} />

@@ -35,7 +35,8 @@ test("the selected band owns the hub and its sections add no Home fetches", () =
     assert.doesNotMatch(read("../src/app/(app)/dashboard/" + file + ".tsx"), /\b(?:fetch|apiFetch|serverApiFetch)\b/);
   }
   const loaded = page.split('data-testid="dashboard-loaded"')[1];
-  assert.match(loaded, /\{setupCard\}[\s\S]*\{hub\}[\s\S]*<TodayCard[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard[\s\S]*Approval results to check[\s\S]*More numbers & tools/);
+  assert.match(loaded, /<BandmateHome[^>]*>\s*<TodayCard[\s\S]*Approval results to check[\s\S]*\{setupCard\}[\s\S]*\{hub\}[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard[\s\S]*More numbers & tools/);
+  assert.equal(loaded.match(/<TodayCard/g)?.length, 1);
   const unavailable = page.slice(
     page.indexOf('data-testid="dashboard-api-unavailable"'),
     page.indexOf('data-testid="dashboard-loaded"')
