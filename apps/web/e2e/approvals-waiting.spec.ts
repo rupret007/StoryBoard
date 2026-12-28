@@ -46,19 +46,19 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   const { artistId, db } = await createBand(request, "Juniper Creek");
   const venue = randomUUID();
   const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
-  const hold = randomUUID(), folder = randomUUID();
+  const pitchId = randomUUID(), hold = randomUUID(), folder = randomUUID(), contact = randomUUID();
   try {
     await db.query('INSERT INTO "Venue" (id,"artistId",name,city,"updatedAt") VALUES ($1,$2,$3,$4,NOW())',
       [venue, artistId, "The Pet Shop", "Oklahoma City"]);
     // Different kinds, different ages, nobody has decided.
     const rows = [
-      { id: randomUUID(), title: "Follow-up pitch to The Pet Shop", status: "pending", actionType: "outbound_email_batch", age: 6,
+      { id: pitchId, title: "Follow-up pitch to The Pet Shop", status: "pending", actionType: "outbound_email_batch", age: 6,
         payload: { drafts: [{ venueId: venue, message: { to: "buyer@example.test", subject: "Following up", body: "Checking on our dates." } }] } satisfies OutboundEmailBatchPayload },
       { id: hold, title: "Hold Sun Mar 14 at The Pet Shop", status: "pending", actionType: "calendar_hold_batch", age: 4,
         payload: { holds: [{ kind: "hold", title: "The Pet Shop", start: "2027-03-14T20:00:00.000Z", end: "2027-03-14T23:00:00.000Z", timeZone: "America/Chicago" }] } },
       { id: folder, title: "Create the show folder", status: "proposed", actionType: "drive_ensure_folder", age: 3,
         payload: { folderName: "The Pet Shop" } },
-      { id: randomUUID(), title: "Add The Pet Shop buyer as a contact", status: "pending", actionType: "venue_contact_add", age: 2,
+      { id: contact, title: "Add The Pet Shop buyer as a contact", status: "pending", actionType: "venue_contact_add", age: 2,
         payload: { bookingReplyId: randomUUID(), prospectId: null, venueId: venue, fullName: "Sam Buyer",
           email: "buyer@example.test", reason: "The venue said Sam handles booking." } satisfies VenueContactAddPayload }
     ];
@@ -119,7 +119,13 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await tap(holdCard.getByRole("button", { name: "Approve", exact: true }));
   await expect(pending.getByRole("article")).toHaveCount(3);
   await expectReceipt("Approval saved.");
-  await page.locator(`#ready-to-execute #approval-${hold}`).scrollIntoViewIfNeeded();
+  await tap(page.getByRole("link", { name: "Ready to carry out 1" }));
+  await expect(page).toHaveURL(/\/approvals#ready-to-execute$/);
+  const readyHeading = page.locator("#ready-to-execute-heading");
+  await expect(readyHeading).toBeInViewport({ ratio: 1 });
+  const approvalReceipt = await page.getByText("Approval saved.").boundingBox();
+  expect((await readyHeading.boundingBox())!.y).toBeGreaterThanOrEqual(approvalReceipt!.y + approvalReceipt!.height);
+  await expect(page.locator(`#ready-to-execute #approval-${hold}`)).toBeInViewport({ ratio: 1 });
   await expect(holdCard.getByTestId("approval-age")).toContainText("Check the details before you carry it out.");
   await capture("05-approved");
 
@@ -139,8 +145,16 @@ test("Home shows waiting approvals at 390x844 and the owner approves one and tur
   await expect(badge).toHaveText("3");
   await expect(today).toContainText("1 approved request is ready to carry out");
   await expect(today.locator(".sb-btn-primary")).toHaveCount(1);
+  await expect(today.getByText("1 approved request is ready to carry out")).toBeInViewport({ ratio: 1 });
   await capture("08-home");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // Read back the saved decisions independently of the queue and its receipts.
+  for (const [id, status] of [[pitchId, "pending"], [hold, "approved"], [folder, "rejected"], [contact, "pending"]]) {
+    const result = await page.request.get(`${api}/approvals/${id}`, { headers: { "x-artist-id": artistId } });
+    expect(result.ok()).toBe(true);
+    expect(await result.json()).toMatchObject({ id, status, executionAttemptedAt: null });
+  }
 });
 
 test("Home counts only requests the signed-in person can decide", async ({ page }) => {
@@ -171,21 +185,23 @@ test("Home counts only requests the signed-in person can decide", async ({ page 
       VALUES ($1,$2,$3,'no_external_effect_observed','Checked the post history.','{}',$4,NOW())`,
     [randomUUID(), artistId, reconciled, randomUUID()]);
 
-    const checkCounts = async (social: number) => {
+    const checkCounts = async (social: 0 | 1) => {
       const expected = {
         pendingDecision: social, readyToExecute: social, executionInProgress: social,
         needsReconciliation: social, reconciled: social, approvedNotExecutable: 1, attentionTotal: social * 3
       };
       const home = await (await page.request.get(`${api}/dashboard/home`)).json();
       const me = await (await page.request.get(`${api}/auth/me?shell=1`)).json();
+      const queue = await (await page.request.get(`${api}/approvals/work-queue`)).json();
+      expect(queue.counts).toEqual(expected);
       expect(home.stats.approvalAttention).toEqual(expected);
       expect(me.shell.approvalAttention).toEqual(expected);
       expect(home.oldestPendingTitle).toBe(social ? "Publish the Friday show announcement" : null);
+      return queue;
     };
     await checkCounts(1);
     await changeRole("member");
-    await checkCounts(0);
-    const queue = await (await page.request.get(`${api}/approvals/work-queue`)).json();
+    const queue = await checkCounts(0);
     expect(queue.capabilities.canDecide).toBe(false);
     expect(queue.counts.pendingDecision).toBe(0);
     await page.reload();

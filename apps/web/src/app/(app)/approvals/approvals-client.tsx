@@ -263,6 +263,11 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
+  // The page already reserves space for the phone header. Summary links
+  // also need to clear the sticky receipt after a decision.
+  const sectionClass = notice || actionError
+    ? "scroll-mt-[calc(4rem+env(safe-area-inset-top))] space-y-4"
+    : "scroll-mt-6 space-y-4";
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
@@ -300,7 +305,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.executionInProgress.length > 0 ? (
-        <section id="execution-in-progress" className="scroll-mt-6 space-y-4" aria-labelledby="execution-in-progress-heading">
+        <section id="execution-in-progress" className={sectionClass} aria-labelledby="execution-in-progress-heading">
           <div>
             <h2 id="execution-in-progress-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-blue-200">
               <CircleAlert className="h-4 w-4" aria-hidden />
@@ -323,7 +328,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.needsReconciliation.length > 0 ? (
-        <section id="needs-reconciliation" className="scroll-mt-6 space-y-4" aria-labelledby="needs-reconciliation-heading">
+        <section id="needs-reconciliation" className={sectionClass} aria-labelledby="needs-reconciliation-heading">
           <div>
             <h2 id="needs-reconciliation-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-red-200">
               <TriangleAlert className="h-4 w-4" aria-hidden />
@@ -350,7 +355,7 @@ export function ApprovalsClient({
       ) : null}
 
       {pending.length > 0 ? (
-        <section id="pending-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="pending-decisions-heading">
+        <section id="pending-decisions" className={sectionClass} aria-labelledby="pending-decisions-heading">
           <div>
             <h2 id="pending-decisions-heading" className="text-sm font-semibold uppercase tracking-wider text-violet-200">
               Needs a decision
@@ -463,7 +468,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.readyToExecute.length > 0 ? (
-        <section id="ready-to-execute" className="scroll-mt-6 space-y-4" aria-labelledby="ready-to-execute-heading">
+        <section id="ready-to-execute" className={sectionClass} aria-labelledby="ready-to-execute-heading">
           <div>
             <h2 id="ready-to-execute-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <Play className="h-4 w-4" aria-hidden />
@@ -525,7 +530,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.approvedNotExecutable.length > 0 ? (
-        <section id="approved-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="approved-decisions-heading">
+        <section id="approved-decisions" className={sectionClass} aria-labelledby="approved-decisions-heading">
           <div>
             <h2 id="approved-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <Info className="h-4 w-4" aria-hidden />
@@ -547,7 +552,7 @@ export function ApprovalsClient({
       ) : null}
 
       {queue.reconciled.length > 0 ? (
-        <section id="reconciled" className="scroll-mt-6 space-y-4" aria-labelledby="reconciled-heading">
+        <section id="reconciled" className={sectionClass} aria-labelledby="reconciled-heading">
           <div>
             <h2 id="reconciled-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <CircleCheck className="h-4 w-4" aria-hidden />
