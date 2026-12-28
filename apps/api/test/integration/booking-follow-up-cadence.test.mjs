@@ -1478,10 +1478,12 @@ test("an opt-out overlaps finalization and closes the replacement reminder", asy
   } } });
   const agent = new BookingAgentService({ client: optingOut }, audit);
   let optOut;
+  let replacementId;
   const finalizing = client.$extends({ query: { bookingCampaignRecipient: {
     async updateMany({ args, query }) {
       const result = await query(args);
       if (args.data.followUpCount === 1) {
+        replacementId = args.data.followUpTaskId;
         // Hold the replacement uncommitted until cancellation has seen the old reminder.
         optOut = agent.addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
         assert.deepEqual(await Promise.race([scanned.promise, optOut]), [recipientId]);
@@ -1493,10 +1495,17 @@ test("an opt-out overlaps finalization and closes the replacement reminder", asy
   await approveAndExecute(ctx, approval.id);
   await optOut;
 
+  assert.ok(replacementId);
+  assert.notEqual(replacementId, venue.task.id);
+  const replacement = await client.task.findUniqueOrThrow({ where: { artistId, id: replacementId } });
+  assert.equal(replacement.status, "done");
   const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
   assert.equal(saved.followUpCount, 1);
   assert.equal(saved.followUpDueAt, null);
   assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+  assert.ok(replacement.dueAt);
+  t.mock.timers.setTime(replacement.dueAt.getTime());
+  assert.equal((await ctx.run(replacement.dueAt)).prepared, 0);
   assert.deepEqual([ctx.gmail.drafted.length, ctx.gmail.sent.length], [1, 0]);
 });
 
