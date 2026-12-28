@@ -169,7 +169,8 @@ test("the dashboard checks Today against the open band and shows a load error in
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   assert.match(page, /list.artistId === activeBandId/);
   assert.match(page, /const todayLoadError = !today/);
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /const showDetails = readiness\s*\? <NextShowReadiness model=\{readiness\} showTitle=\{readiness.eventId !== bandWeek\?\.nextShow\?\.id\} \/>\s*: bandWeek && !bandWeek.nextShow \? <NextShowEmpty \/> : null/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>\s*<ComingUpCard week=\{bandWeek\}>\{showDetails\}<\/ComingUpCard>/);
   assert.match(page, /<NetworkingLeadsCard list=\{networkLeads\} loadError=\{networkLoadError\} \/>/);
 });
 

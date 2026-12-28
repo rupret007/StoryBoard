@@ -21,7 +21,6 @@ import {
   Sparkles
 } from "lucide-react";
 import Link from "next/link";
-import type { TodayNextShow } from "@/lib/band-manager-view";
 import { BandmateHome, BandmateQuickStart, type BandmateShowSnapshot } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
 import { NextShowEmpty, NextShowReadiness } from "./next-show-readiness";
@@ -92,9 +91,10 @@ export default async function DashboardPage() {
   const commandCenterUnavailable = statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError;
   const bandWeek = home?.bandWeek ?? null;
   const readiness = home?.readiness ?? null;
-  const next = bandWeek?.nextShow;
-  const nextShows: TodayNextShow[] = next && access
-    ? [{ ...next, artistId: access.artistId, artistName: access.artistName }] : [];
+  // A show already in progress may differ from the next date on the calendar.
+  const showDetails = readiness
+    ? <NextShowReadiness model={readiness} showTitle={readiness.eventId !== bandWeek?.nextShow?.id} />
+    : bandWeek && !bandWeek.nextShow ? <NextShowEmpty /> : null;
   const list = home?.today;
   const today = access && list && list.artistId === activeBandId ? {
     ...list,
@@ -180,9 +180,8 @@ export default async function DashboardPage() {
           >
             {setupCard}
             {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
+            <TodayCard today={today} loadError={todayLoadError} />
+            <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
             <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
               <div className="flex gap-3">
                 <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -198,9 +197,8 @@ export default async function DashboardPage() {
           <>
             {setupCard}
             {hub}
-            <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-            {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-            <ComingUpCard week={bandWeek} />
+            <TodayCard today={today} loadError={todayLoadError} />
+            <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
             <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
               <div className="flex gap-3">
                 <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -256,8 +254,7 @@ export default async function DashboardPage() {
       ) : null}
       {setupCard}
       {hub}
-      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
-      <ComingUpCard week={bandWeek} />
+      <ComingUpCard week={bandWeek}>{showDetails}</ComingUpCard>
 
       <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
       <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} artistSlug={access?.artistSlug ?? null} />

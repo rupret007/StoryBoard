@@ -35,13 +35,13 @@ test("the selected band owns the hub and its sections add no Home fetches", () =
     assert.doesNotMatch(read("../src/app/(app)/dashboard/" + file + ".tsx"), /\b(?:fetch|apiFetch|serverApiFetch)\b/);
   }
   const loaded = page.split('data-testid="dashboard-loaded"')[1];
-  assert.match(loaded, /<BandmateHome[^>]*>\s*<TodayCard[\s\S]*Approval results to check[\s\S]*\{setupCard\}[\s\S]*\{hub\}[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard[\s\S]*More numbers & tools/);
+  assert.match(loaded, /<BandmateHome[^>]*>\s*<TodayCard[\s\S]*Approval results to check[\s\S]*\{setupCard\}[\s\S]*\{hub\}[\s\S]*<ComingUpCard week=\{bandWeek\}>\{showDetails\}<\/ComingUpCard>[\s\S]*More numbers & tools/);
   assert.equal(loaded.match(/<TodayCard/g)?.length, 1);
   const unavailable = page.slice(
     page.indexOf('data-testid="dashboard-api-unavailable"'),
     page.indexOf('data-testid="dashboard-loaded"')
   );
-  assert.match(unavailable, /\{setupCard\}[\s\S]*\{hub\}[\s\S]*<TodayCard[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard/);
+  assert.match(unavailable, /\{setupCard\}[\s\S]*\{hub\}[\s\S]*<TodayCard[\s\S]*<ComingUpCard week=\{bandWeek\}>\{showDetails\}<\/ComingUpCard>/);
   assert.match(page, /<BandmateHome[\s\S]*\{setupCard\}[\s\S]*<TodayCard/);
   assert.match(page, /<BandmateHome[\s\S]*\{hub\}/);
 });
