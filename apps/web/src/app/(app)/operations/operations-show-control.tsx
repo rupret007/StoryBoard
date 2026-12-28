@@ -196,6 +196,7 @@ export function OperationsShowControl({
                 onOpenWorkspace("events");
                 window.requestAnimationFrame(() => {
                   document.getElementById("ops-add-event")?.scrollIntoView({ block: "start" });
+                  document.querySelector<HTMLElement>("#ops-add-event h2")?.focus({ preventScroll: true });
                 });
               }}
             >

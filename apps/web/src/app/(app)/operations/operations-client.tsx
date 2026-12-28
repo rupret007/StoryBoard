@@ -250,7 +250,10 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
     // The setlist picker is inside a disclosure that may still be closed on this render.
     const details = node?.closest("details");
-    if (details) details.open = true;
+    if (details) {
+      details.open = true;
+      node?.focus({ preventScroll: true });
+    }
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);
   useEffect(() => {
