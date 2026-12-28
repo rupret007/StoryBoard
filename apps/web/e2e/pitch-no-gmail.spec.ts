@@ -221,3 +221,33 @@ pitchTest("a selected pitch shows its refusal with the reject form open", async 
   const alert = card.getByText(refusalText);
   await expectOnPhone(alert);
 });
+
+pitchTest("Carry out on an approved email keeps the Gmail refusal below the header", async ({ page, pitches }) => {
+  const fixture = createRequire(__filename);
+  const { Client } = fixture("pg");
+  const { requireTestDatabaseUrl } = fixture("../../../scripts/test-database.mjs");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  const ids = pitches.map(({ id }) => id);
+  const setStatus = (status: string) => db.query('UPDATE "ApprovalRequest" SET status = $2 WHERE id = ANY($1)', [ids, status]);
+  await db.connect();
+  try {
+    // Approved before approval itself checked Gmail.
+    await setStatus("approved");
+    await page.goto("/approvals");
+    const buttons = page.getByRole("button", { name: "Carry out", exact: true });
+    await expect(buttons).toHaveCount(3);
+    await buttons.last().scrollIntoViewIfNeeded();
+    await buttons.last().click();
+    const refusal = page.getByText(refusalText);
+    await expectOnPhone(refusal);
+    // Card text must not show through the message.
+    expect(await refusal.evaluate(node => getComputedStyle(node.parentElement!).backgroundColor)).toMatch(/^rgb\(/);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/carry-out-no-gmail.png", scale: "css" });
+    const stored = await db.query('SELECT status, "executionState" FROM "ApprovalRequest" WHERE id = ANY($1)', [ids]);
+    expect(stored.rows).toEqual(ids.map(() => ({ status: "approved", executionState: "none" })));
+  } finally {
+    // The shared fixture ends by checking that its three pitches are waiting.
+    await setStatus("pending");
+    await db.end();
+  }
+});

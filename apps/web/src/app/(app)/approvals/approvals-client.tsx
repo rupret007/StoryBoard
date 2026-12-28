@@ -266,19 +266,24 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
+      {/* Below lg the sticky page header covers the first 4rem, plus the safe area. */}
+      <div className="sticky top-[calc(4.5rem+env(safe-area-inset-top))] z-10 space-y-2 lg:top-2" aria-live="polite" aria-atomic="true">
         {actionError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
-          >
-            {actionError}
-          </p>
+          <div className="rounded-lg bg-[var(--canvas)]">
+            <p
+              role="alert"
+              className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+            >
+              {actionError}
+            </p>
+          </div>
         ) : null}
         {notice ? (
-          <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            {notice}
-          </p>
+          <div className="rounded-lg bg-[var(--canvas)]">
+            <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
+              {notice}
+            </p>
+          </div>
         ) : null}
       </div>
 
