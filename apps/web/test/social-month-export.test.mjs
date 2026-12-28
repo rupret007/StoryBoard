@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 test("a member with no connected accounts can download the selected band's approval month", () => {
   const { SocialClient } = loadWebModule("../src/app/(app)/social/social-client.tsx", {
@@ -25,4 +25,48 @@ test("a member with no connected accounts can download the selected band's appro
   assert.match(form, /Approval month/);
   assert.match(form, /<input(?=[^>]*type="month")(?=[^>]*required)[^>]*name="month"/);
   assert.match(form, /<button[^>]*type="submit"[^>]*>Download CSV<\/button>/);
+});
+
+test("Approve & post replaces the button with the no-account receipt for that drop", async () => {
+  const target = { id: "facebook", platform: "facebook", enabled: true, status: "pending",
+    caption: "Doors at seven", tags: [], externalPostId: null };
+  const post = { id: "drop", note: "Friday show", reviewFingerprint: "review", status: "pending_approval",
+    approvalRequestId: "approval-1", approval: { status: "pending" }, targets: [target], sendLogs: [] };
+  const other = { ...post, id: "other", note: "Saturday show", approvalRequestId: "approval-2" };
+  const props = { artistId: "band-a", canManage: true, isOwner: true, showAccounts: false,
+    initial: { artist: { id: "band-a", name: "North Wind" }, adapterMode: "mock",
+      accounts: [], connections: [], events: [], posts: [post, other] } };
+  let component;
+  const calls = [];
+  const { SocialClient } = loadWebModule("../src/app/(app)/social/social-client.tsx", {
+    imports: {
+      react: { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect() {} },
+      "@storyboard/ui": { EmptyState: "div", SurfaceCard: "section" },
+      "@/lib/api": { publicApiBaseUrl: () => "https://api.example.test", scopedApiFetch: () => async (path, init) => {
+        calls.push([path, init.json.postId]);
+        return { ...post, status: "approved", approval: { status: "executed" },
+          targets: [{ ...target, status: "approved_no_account" }] };
+      } }
+    }
+  });
+  component = mountComponent(SocialClient);
+  const render = () => elements(component.render(props));
+  const select = note => render().find(node => node.type === "button" && node.props.children === note).props.onClick();
+  const approve = nodes => nodes.find(node => node.props["data-testid"] === "social-approve-and-post");
+  const receipt = nodes => nodes.find(node => node.props.role === "status")?.props.children;
+  select(post.note);
+  const button = approve(render());
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  await new Promise(setImmediate);
+  const approved = render();
+  assert.deepEqual(calls, [["/social/approve-and-post", post.id]]);
+  assert.match(receipt(approved), /Captions approved.*No social account is connected.*Nothing was posted.*Download CSV/);
+  assert.equal(approve(approved), undefined);
+  assert.ok(approved.some(node => node.type === "button" && node.props.children === "Download CSV"));
+  select(other.note);
+  assert.equal(receipt(render()), undefined);
+  assert.equal(approve(render()).props.disabled, false);
+  select(post.note);
+  assert.equal(receipt(render()), receipt(approved));
 });
