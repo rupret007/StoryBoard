@@ -11,6 +11,7 @@ import {
   settlementWorkspaceNextAction,
   type OpsNextAction
 } from "./ops-next-action";
+import { NO_AUTO_PITCH_COPY } from "./operator-copy";
 import { summarizeSetlist, type SetlistSummary } from "./setlist-summary";
 
 export const OPS_SHOW_CONTROL_POLICY_VERSION = "ops_show_control_v1" as const;
@@ -463,7 +464,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: "Booking records are unavailable. BandDuder will not send a pitch; a person still books.",
+      nextAction: `Couldn’t load bookings. ${NO_AUTO_PITCH_COPY}.`,
       href: "/booking",
       code: "booking_unavailable"
     };
@@ -479,7 +480,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: "No open booking work is recorded. BandDuder will not send a pitch; a person still books.",
+      nextAction: `${NO_AUTO_PITCH_COPY}.`,
       href: "/booking",
       code: "booking_empty"
     };

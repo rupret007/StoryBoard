@@ -76,7 +76,7 @@ function SavedShowRefresh({ retry }: { retry: () => void }) {
   </div>;
 }
 
-export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
+export function OperationsClient({ children, artistId, currentOperatorId, eventTimeZones, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, timeOffRules, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { children?: ReactNode; artistId: string | null; currentOperatorId: string | null; eventTimeZones: EventTimeZones; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; timeOffRules: MemberUnavailabilityRule[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
   const [refreshingOther, startWorkspaceRefresh] = useTransition();
@@ -133,14 +133,14 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       // Reopening Shows interrupts the pending refresh so the retry can start without losing drafts.
       openWorkspace(tab, focusEvent ?? undefined, focus ?? undefined);
     }} />}
-    {loadError ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">{loadError}</div> : null}
+    {loadError ? <div role="alert" className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">{loadError}</div> : null}
     {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
-    {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
+    {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
     {loadError || accessState === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
       <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => reloadWorkspace()}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
-    {error ? <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</div> : null}
+    {error ? <div role="alert" className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-4 text-sm text-[var(--danger)]">{error}</div> : null}
     <OperationsShowControl
       eventsAvailable={eventsAvailable}
       readinessAvailable={readinessAvailable}
@@ -155,6 +155,7 @@ export function OperationsClient({ artistId, currentOperatorId, eventTimeZones, 
       accessState={showAccess}
       onOpenWorkspace={openWorkspace}
     />
+    {children}
     <div className="flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
@@ -247,6 +248,12 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
       return;
     }
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
+    // The setlist picker is inside a disclosure that may still be closed on this render.
+    const details = node?.closest("details");
+    if (details) {
+      details.open = true;
+      node?.focus({ preventScroll: true });
+    }
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);
   useEffect(() => {
@@ -290,9 +297,10 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Add another only if you mean to keep a second copy.</p>
     <button type="button" disabled={busy} className="sb-btn-secondary mt-3 min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button>
   </div> : null;
-  return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+  const emptyCalendar = eventsAvailable && events.length === 0;
+  return <div className={emptyCalendar ? "max-w-2xl" : "grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]"}>
     <SurfaceCard id="ops-add-event" className="order-2 scroll-mt-20 lg:order-1">
-      <h2 className="font-semibold">Add an event</h2>
+      <h2 id={emptyCalendar ? "upcoming-shows" : undefined} tabIndex={-1} className="font-semibold">Add an event</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">Add a show, rehearsal or other date. When you confirm a show with a start time and venue, BandDuder prepares promotion drafts for you to approve.</p>
       <form className="mt-5 space-y-4" onSubmit={addEvent}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
@@ -314,7 +322,13 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
     </SurfaceCard>
-    <SurfaceCard className="order-1 lg:order-2"><h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} action={<a className="sb-btn-primary min-h-11" href="#ops-add-event">Add an event</a>} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
+    {!emptyCalendar && <SurfaceCard className="order-1 lg:order-2">
+      <h2 id="upcoming-shows" tabIndex={-1} className="font-semibold">Upcoming and active</h2>
+      <div className="mt-4 space-y-4">
+        {events.map((event) => <EventCard accessState={accessState} eventTimeZones={eventTimeZones} key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} everyoneInactive={members.length > 0 && !activeMembers.length} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace}>{repeat?.eventId === event.id ? repeatNotice : null}</EventCard>)}
+        {!eventsAvailable ? <p role="alert" className="text-sm text-[var(--warning)]">Events could not be loaded. Refresh to try again.</p> : null}
+      </div>
+    </SurfaceCard>}
   </div>;
 }
 
