@@ -178,8 +178,12 @@ export class BookingOpportunitiesController {
     const { localStart, timezone, acknowledgeConflicts } = parsed.data;
     const start = dateTimeLocalToIso(localStart, timezone);
     if (!start.ok) throw new BadRequestException(start.message);
-    return this.booking.confirmPitch(artistId, campaignId, recipientId,
+    const { eventId, confirmedOpportunityId } = await this.booking.confirmPitch(artistId, campaignId, recipientId,
       { date: start.value, timezone, acknowledgeConflicts }, { actorLabel: operator.email, actorOperatorId: operator.id });
+    if (confirmedOpportunityId) {
+      this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: confirmedOpportunityId, source: "booked" });
+    }
+    return { eventId };
   }
 
   @Post("booking/opportunities/:id/booked")
