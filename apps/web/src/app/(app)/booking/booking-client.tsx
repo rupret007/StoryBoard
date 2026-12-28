@@ -16,6 +16,7 @@ import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { BookedForm } from "./booked-form";
 import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
 import { BookingTargetEditor } from "./booking-target-editor";
+import { BookingRecordFocus } from "./booking-record-focus";
 import { BookingStageEditor } from "./booking-stage-editor";
 import { DealCardActions } from "./deal-card-actions";
 
@@ -218,6 +219,7 @@ export function BookingClient({
 
       {!loadError && opportunities.length > 0 && (
         <div>
+          {focusedOpportunityId && <BookingRecordFocus key={focusedOpportunityId} prefix="opportunity-" />}
           <div className="mb-4 flex items-center gap-2">
             <Kanban className="h-4 w-4 text-[var(--accent)]" />
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">

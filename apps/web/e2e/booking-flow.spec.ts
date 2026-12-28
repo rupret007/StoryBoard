@@ -2010,6 +2010,18 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
       await expect(review).toBeVisible();
       expect(writes).toBe(0);
     }
+
+    // From Shows, the browser can follow the fragment before the pipeline streams in.
+    await page.goto("/operations");
+    const summary = page.getByTestId("ops-show-control");
+    await expect(summary.getByRole("heading", { name: bookingTitle, exact: true })).toBeVisible();
+    await expect(summary).not.toContainText(/will not send a pitch|a person still books/i);
+    await summary.getByRole("link", { name: "Review and confirm show" }).click();
+    const held = page.locator(`#opportunity-${booking.id}`);
+    await expect(held).toBeInViewport();
+    await expect(held).toBeFocused();
+    await expect(held.getByRole("form", { name: "Review held show" })).toBeVisible();
+    expect(writes).toBe(0);
   } finally {
     await artistApi(page, originalArtistId, "/auth/session/artist", "POST", { artistId: originalArtistId });
     await db.end();
