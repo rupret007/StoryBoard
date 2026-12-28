@@ -19,7 +19,7 @@ import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guard
 import { scopedApiFetch } from "@/lib/api";
 import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, stickyApprovalActions, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -275,25 +275,23 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      {/* Leave room for the sticky phone header and its safe-area padding. */}
-      <div
-        className="sticky top-[calc(4rem+max(0.5rem,env(safe-area-inset-top)))] z-10 space-y-2 bg-[var(--canvas)] lg:top-2"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        {actionError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
-          >
-            {actionError}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            {notice}
-          </p>
-        ) : null}
+      <div className={`${stickyApprovalActions} flex flex-col items-start ${notice || actionError ? "gap-2" : ""}`}>
+        <div className="w-full space-y-2" aria-live="polite" aria-atomic="true">
+          {actionError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+            >
+              {actionError}
+            </p>
+          ) : null}
+          {notice ? (
+            <p className="rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+        <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
       </div>
 
       {!hasActiveWork ? (
@@ -364,7 +362,6 @@ export function ApprovalsClient({
               Review each request. For pitches, send one at a time or select several to send together.
             </p>
           </div>
-          <SendSelection sends={sends} approvals={sendChoices.filter(row => !blocked(row))} disabled={busy} />
           {pending.map((approval) => (
             <ApprovalCard
               key={approval.id}
