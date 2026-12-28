@@ -268,13 +268,15 @@ export function GmailRefusal({ batch }: { batch?: GmailBatch }) {
   );
 }
 
+export const stickyApprovalActions = "sticky top-[calc(4rem+max(0.5rem,env(safe-area-inset-top)))] z-10 bg-[var(--canvas)] lg:top-2";
+
 export function SendSelection({ sends, approvals, disabled }: {
   sends: PitchSends; approvals: ApprovalLifecycleItem[]; disabled: boolean;
 }) {
   const selected = approvals.filter(row => sends.selected.some(pick => sameReview(pick, row)));
   if (!selected.length) return null;
   return (
-    <button type="button" className="sb-btn-primary sticky top-2 z-10 min-h-11" disabled={disabled}
+    <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={disabled}
       onClick={() => void sends.send(selected)}>
       {`Approve and send ${selected.length} selected`}
     </button>

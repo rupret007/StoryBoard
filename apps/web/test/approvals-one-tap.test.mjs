@@ -559,6 +559,26 @@ function selectPitches(component, q) {
 
 const noGmail = () => { throw Object.assign(new Error(GMAIL_NOT_CONNECTED), { status: 400 }); };
 
+test("bulk send shares the sticky phone bar with the decision receipt", async () => {
+  const { component } = load();
+  const q = queue([approval(), approval({ id: "a2" })]);
+  selectPitches(component, q);
+  const tree = render(component, q);
+  const second = all(tree).find(node => node.props.id === "approval-a2");
+  all(second).find(node => node.props.type === "checkbox").props.onChange();
+  button(second, "Reject").props.onClick();
+  button(render(component, q), "Confirm reject").props.onClick();
+  await settle();
+
+  const after = render(component, q);
+  const bar = all(after).find(node => node.props.className?.split(" ").includes("sticky"));
+  assert.match(bar.props.className, /top-\[calc\(4rem\+/);
+  const receipt = all(bar).find(node => node.props["aria-live"] === "polite");
+  assert.match(words(receipt), /Set aside\./);
+  assert.ok(button(bar, "Approve and send 1 selected"));
+  assert.equal(button(receipt, "Approve and send 1 selected"), undefined);
+});
+
 test("two selected pitches refused for Gmail reveal one alert and never execute", async () => {
   const { component, calls } = load({ respond: noGmail });
   const q = queue([approval(), approval({ id: "a2", title: "Pitch to Willow Room" })]);
