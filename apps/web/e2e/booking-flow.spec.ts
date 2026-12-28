@@ -2383,6 +2383,22 @@ test("phone booking keeps one dated pitch and opens its existing show after conf
   await expect(card).toContainText("Stage: Cancelled");
 });
 
+test("a room parked under Maybe later leads Booking and its button opens the card on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Parked room");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  const { id } = await artistApi<{ id: string }>(page, artistId, "/booking-opportunities", "POST", {
+    title: "Maple Room", targetDate: "2099-09-11T12:00:00.000Z"
+  });
+  await artistApi(page, artistId, `/booking-opportunities/${id}/stage`, "PATCH", { stage: "nurture" });
+  await page.goto("/booking");
+  const lead = page.locator("#booking-summary");
+  await expect(lead).toContainText(/Maple Room.*Maybe later.*Sep 11, 2099/);
+  await expect(page.getByText("No open bookings")).toHaveCount(0);
+  await lead.getByRole("link", { name: "View booking" }).click();
+  await expect(page.locator(`#opportunity-${id}`)).toBeInViewport();
+});
+
 test("retrying a booking after a lost response checks the saved list before posting again", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const artistId = await createBrowserTestWorkspace(page, "Booking retry");

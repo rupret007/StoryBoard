@@ -87,6 +87,7 @@ function deal(patch = {}) {
     targetDate: "2026-12-12T00:00:00.000Z",
     venue: { name: "Example Hall", city: "Dallas" },
     approvals: [{ id: "approval-1" }],
+    campaignRecipients: [{ id: "contact-1" }],
     ...patch
   };
 }
@@ -118,6 +119,7 @@ test("deal copy is a 44px read and the workspace links are tap targets", async (
   assert.match(copy.props.className, /min-h-11/);
   const next = elements(tree).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1");
   const review = elements(tree).find(({ props }) => props?.["data-testid"] === "booking-review-result-deal-1");
+  assert.equal(next.props.href, "/booking?tab=replies");
   assert.match(next.props.className, /min-h-11/);
   assert.match(next.props.className, /inline-flex/);
   assert.equal(next.props.className.includes("text-xs"), false);
@@ -151,4 +153,12 @@ test("deal copy is a 44px read and the workspace links are tap targets", async (
   const held = hold.hooks.render(hold.DealCardActions, { opportunity: deal({ stage: "hold", approvals: [] }), artistId: "band-a", canManage: true });
   assert.equal(elements(held).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1"), undefined);
   assert.equal(elements(held).find(({ props }) => props?.["data-testid"] === "booking-review-result-deal-1"), undefined);
+});
+
+test("an offer typed in by hand does not point at Replies, which has nothing for it", () => {
+  for (const campaignRecipients of [[], undefined]) {
+    const { hooks, DealCardActions } = mount({ clipboard: { writeText: async () => {} } });
+    const tree = hooks.render(DealCardActions, { opportunity: deal({ campaignRecipients }), artistId: "band-a", canManage: true });
+    assert.equal(elements(tree).find(({ props }) => props?.["data-testid"] === "booking-open-next-deal-1"), undefined);
+  }
 });

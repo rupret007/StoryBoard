@@ -106,7 +106,10 @@ test("an open pitch keeps its action without hiding a booked date that still nee
   const events = [{ ...booking.event, title: booking.title, type: "gig", startsAt: null }];
   const open = { id: "other", title: "Open pitch", stage: "target" };
   const html = shows({ bookings: [open, booking], events });
-  assert.match(html, /Open pitch.*View booking.*Maple Room.*Booked.*Sep 11, 2099.*Start time not set/);
+  assert.match(html, /Open pitch.*View booking.*Maple Room.*Booked.*Sep 11, 2099.*Start time not set.*<button[^>]*sb-btn-secondary[^>]*>Add start time<\/button>/);
+  const viewer = shows({ bookings: [open, booking], events, accessState: "read_only" });
+  assert.match(viewer, /Maple Room.*Start time not set/);
+  assert.doesNotMatch(viewer, /Add start time/);
   assert.doesNotMatch(html, /No upcoming shows|Add an event/);
   assert.match(shows({ bookings: [booking], events, hideWhenEmpty: true }), /Maple Room.*Add start time/);
 });

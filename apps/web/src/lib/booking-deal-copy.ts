@@ -1,4 +1,4 @@
-import { bookingStageNextAction, describeBookingTarget, opsWorkspaceHref, scrubCopiedField } from "@storyboard/shared";
+import { bookingStageNextAction, describeBookingTarget, opsWorkspaceHref, scrubCopiedField, selectOpenBookingWork } from "@storyboard/shared";
 import type { BookingOpportunity } from "@/lib/types";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
@@ -29,17 +29,24 @@ export function latestBookedShow(bookings: BookingOpportunity[]) {
     describeBookingTarget({ stage: row.stage, targetDate: row.targetDate }).timing !== "past");
 }
 
+/** Open work first, then the booked show, then a room parked under Maybe later. */
+export function leadBooking(bookings: BookingOpportunity[]) {
+  return selectOpenBookingWork(bookings) ?? latestBookedShow(bookings) ?? bookings.find(({ stage }) => stage === "nurture");
+}
+
 export function bookingActionLink(booking: DealSummaryCopyInput & { id: string; stage: string }, canManage: boolean) {
   const { stage } = booking;
   if (stage === "confirmed" && booking.event) {
     const href = opsWorkspaceHref({ tab: "events", eventId: booking.event.id, focus: "details" });
-    return { href, detail: null, label: "Check show details in Shows" };
+    return { href, detail: null, label: bookingStatusLabel(booking) === bookingStageLabel(stage) ? "Check show details in Shows" : "View show in Shows" };
   }
   const { href } = bookingStageNextAction(stage);
   const recipient = booking.campaignRecipients?.[0];
   // A stage alone is no guarantee that Campaigns or Replies contains this pitch.
   const manualPitch = !recipient && (stage === "outreach" || stage === "conversation");
-  if (href === "/booking" || stage === "offer" || manualPitch) {
+  // The next contact date is kept on a saved venue. Without one, Venues has nothing for this room.
+  const unsavedRoom = stage === "nurture" && !booking.venue;
+  if (href === "/booking" || stage === "offer" || manualPitch || unsavedRoom) {
     const id = encodeURIComponent(booking.id);
     return {
       href: `/booking?opportunity=${id}#opportunity-${id}`,

@@ -238,8 +238,8 @@ test("a cancelled gig cannot be the booked show on Booking, even via its link", 
   const lead = async (params) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) })).split("Follow up today")[0];
   assert.doesNotMatch(await lead({}), /Booked|Check show details/);
   const focused = await lead({ opportunity: cancelled.id });
-  assert.match(focused, /Maple Room.*Cancelled/);
-  assert.doesNotMatch(focused, /Booked/);
+  assert.match(focused, /Maple Room.*Cancelled.*event=gig.*View show in Shows/);
+  assert.doesNotMatch(focused, /Booked|Check show details/);
 });
 
 test("a hand-entered pitch opens the exact booking, with or without a conversation", async () => {
@@ -251,4 +251,24 @@ test("a hand-entered pitch opens the exact booking, with or without a conversati
     assert.match(html, /Maple Room.*href="\/booking\?opportunity=manual#opportunity-manual".*View booking/);
     assert.doesNotMatch(html, /Campaigns|booking-inbox|tab=replies/);
   }
+});
+
+test("a Maybe later room leads Booking when nothing else is open", async () => {
+  const later = { id: "later", title: "Maple Room", stage: "nurture", targetDate: "2099-09-11T12:00:00.000Z" };
+  const lead = async (opportunities, role = "member") => {
+    const Page = bookingPage({ artistId: "band", role, opportunities });
+    return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) })).split("Follow up today")[0];
+  };
+  const closed = { id: "closed", title: "Old pitch", stage: "closed" };
+  for (const role of ["member", "viewer"]) {
+    const html = await lead([closed, later], role);
+    assert.match(html, /Maple Room.*Maybe later.*Sep 11, 2099.*Check when the venue wants to hear from you again.*href="\/booking\?opportunity=later#opportunity-later".*View booking/);
+    assert.doesNotMatch(html, /No open bookings|Title field|Old pitch|href="\/venues"/);
+  }
+  // A saved venue holds the next contact date, so that room opens Venues.
+  assert.match(await lead([{ ...later, venue: { name: "Maple Room" } }]), /Maybe later.*href="\/venues".*Check when the venue wants to hear from you again/);
+  const booked = { id: "booked", title: "Harbor Hall", stage: "confirmed", targetDate: "2099-10-01", event: { id: "gig" } };
+  assert.match(await lead([later, booked]), /Harbor Hall.*Booked/);
+  assert.match(await lead([later, { id: "open", title: "Open pitch", stage: "target" }]), /Open pitch.*Want to play/);
+  assert.match(await lead([closed]), /No open bookings/);
 });

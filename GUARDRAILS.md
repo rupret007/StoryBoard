@@ -1252,3 +1252,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 ## Said yes on a pitch
 - Said yes always created a venue, so a band that had already saved the room got it twice. It reuses a saved venue of the same band only when name, city, region and country all match and exactly one does. With a missing part or two matches it does not guess. `apps/api/test/pitch-booking.test.mjs` and `apps/api/test/integration/yes-to-show.test.mjs` cover it.
 - Said yes was a third way to confirm a booking and did not send `booking_confirmed`. When a new path reaches an outcome that is counted, send the same event from it, once, after the save commits. A repeated tap that finds the show already booked does not count.
+
+## The first line on Booking
+- With only a Maybe later room saved, Booking opened with "No open bookings" and asked for a new title, because the shared open-work list leaves that stage out. Before showing an empty state, check every stage the board itself shows: open work leads, then the booked show, then a Maybe later room. A button names a place that has the record. An offer typed in by hand has nothing in Replies, a room without a saved venue has nothing in Venues, and a cancelled gig is not a booked show to check. `apps/web/test/booking-loop.test.mjs`, `deal-card-actions.test.mjs` and `shows-booking-copy.test.mjs` cover it.

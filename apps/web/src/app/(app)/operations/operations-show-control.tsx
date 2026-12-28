@@ -211,6 +211,14 @@ export function OperationsShowControl({
     </>
   );
   const description = lineupStep ?? step.description;
+  const openStartTime = (eventId: string) => {
+    onOpenWorkspace("events", eventId);
+    window.requestAnimationFrame(() => {
+      const input = document.getElementById(`event-${eventId}`)?.querySelector<HTMLInputElement>('input[type="datetime-local"]');
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+    });
+  };
 
   return (
     <section data-testid="ops-show-control" aria-labelledby="ops-show-control-heading">
@@ -243,14 +251,9 @@ export function OperationsShowControl({
               data-testid="ops-show-control-primary"
               className="sb-btn-primary w-full shrink-0 sm:w-auto"
               aria-describedby="ops-show-control-next-description"
-              onClick={() => {
-                onOpenWorkspace(workspaceTarget.tab, missingStart ?? workspaceTarget.eventId, workspaceTarget.focus);
-                if (missingStart) window.requestAnimationFrame(() => {
-                  const input = document.getElementById(`event-${missingStart}`)?.querySelector<HTMLInputElement>('input[type="datetime-local"]');
-                  input?.focus({ preventScroll: true });
-                  input?.scrollIntoView({ block: "center" });
-                });
-              }}
+              onClick={() => missingStart
+                ? openStartTime(missingStart)
+                : onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
             >
               {step.label}
             </button>
@@ -297,6 +300,11 @@ export function OperationsShowControl({
               {bookingAction && <h3 className="font-semibold">{booked.title}</h3>}
               <BookingStatus booking={booked} />
               <p className="text-sm text-[var(--text-secondary)]">Start time not set.</p>
+              {canManage && booked.event && (
+                <button type="button" className="sb-btn-secondary min-h-11 w-full sm:w-auto" onClick={() => openStartTime(booked.event!.id)}>
+                  Add start time
+                </button>
+              )}
             </div>
           )}
           {bookingAction && show.availability === "empty" && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
