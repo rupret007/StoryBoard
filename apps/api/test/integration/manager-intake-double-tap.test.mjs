@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { ServiceUnavailableException } from "@nestjs/common";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
@@ -38,7 +39,7 @@ const members = [
 test("four setup completions at once for one new band never answer Internal server error", (t) => checkIntake(t, 1));
 test("four setup completions across two API instances save the lineup once", (t) => checkIntake(t, 2));
 
-async function checkIntake(t, instanceCount) {
+async function intakeFixture(t, instanceCount) {
   const client = createPrismaClient();
   const artistId = `test-intake-double-tap-${randomUUID()}`;
   const operatorIds = [];
@@ -91,8 +92,51 @@ async function checkIntake(t, instanceCount) {
     payload: { profile, members }
   });
 
-  // One member double-tapping and a second member pressing at the same moment.
   const [ownerCookie, memberCookie] = operatorIds.map(cookieFor);
+  return { client, artistId, apps, complete, ownerCookie, memberCookie };
+}
+
+test("a failed starter plan leaves setup retryable without duplicating the lineup", async (t) => {
+  const { client, artistId, apps, complete, ownerCookie } = await intakeFixture(t, 1);
+  t.mock.method(apps[0].get(ManagerService), "ensurePlan", async () => {
+    throw new ServiceUnavailableException("Plan temporarily unavailable");
+  }, { times: 1 });
+
+  assert.equal((await complete(ownerCookie)).statusCode, 503);
+  const retry = await complete(ownerCookie);
+  assert.equal(retry.statusCode, 201, retry.body);
+  await assertSavedOnce(client, artistId);
+});
+
+test("another instance only reports setup saved once the plan is visible", async (t) => {
+  const { client, artistId, apps, complete, ownerCookie, memberCookie } = await intakeFixture(t, 2);
+  const manager = apps[0].get(ManagerService);
+  const ensurePlan = manager.ensurePlan.bind(manager);
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  t.mock.method(manager, "ensurePlan", async (...args) => {
+    started.resolve();
+    await resume.promise;
+    return ensurePlan(...args);
+  });
+  const first = complete(ownerCookie).then((response) => response);
+  await Promise.race([started.promise, first.then((response) => assert.fail(response.body))]);
+  const second = complete(memberCookie, apps[1]).then(async (response) => ({
+    response, goals: await client.managerGoal.count({ where: { artistId } })
+  }));
+  // Give the second request a chance to reach the band lock while the plan is pending.
+  await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 150))]);
+  resume.resolve();
+  const [saved, other] = await Promise.all([first, second]);
+  assert.equal(saved.statusCode, 201);
+  assert.equal(other.response.statusCode, 409);
+  assert.match(other.response.json().message, /setup is already saved/i);
+  assert.equal(other.goals, managerPlanTemplate(profile.bandMode).goals.length);
+});
+
+async function checkIntake(t, instanceCount) {
+  const { client, artistId, apps, complete, ownerCookie, memberCookie } = await intakeFixture(t, instanceCount);
+  // One member double-tapping and a second member pressing at the same moment.
   const responses = await Promise.all([complete(ownerCookie), complete(ownerCookie), complete(memberCookie, apps.at(-1)), complete(ownerCookie, apps.at(-1))]);
 
   for (const response of responses) {
@@ -108,6 +152,10 @@ async function checkIntake(t, instanceCount) {
     }
   }
 
+  await assertSavedOnce(client, artistId);
+}
+
+async function assertSavedOnce(client, artistId) {
   const template = managerPlanTemplate(profile.bandMode);
   assert.equal(await client.managerGoal.count({ where: { artistId } }), template.goals.length, "one 90-day plan, saved once");
   assert.equal(await client.managerInitiative.count({ where: { artistId } }), template.goals.length);
