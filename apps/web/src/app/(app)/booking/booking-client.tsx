@@ -11,7 +11,7 @@ import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { opportunityProvenance } from "@/lib/provenance";
-import { dealNextStep } from "@/lib/booking-deal-copy";
+import { bookingStatusLabel, dealNextStep } from "@/lib/booking-deal-copy";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { BookedForm } from "./booked-form";
 import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
@@ -332,7 +332,7 @@ function OppCard({
         ) : null}
       </div>
       <p className="mt-1 text-xs text-[var(--text-muted)]">
-        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStageLabel(o.stage)}
+        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStatusLabel(o)}
       </p>
       <ProvenanceBadge provenance={opportunityProvenance(o, artistSlug)} />
       <p

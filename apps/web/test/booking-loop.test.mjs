@@ -230,3 +230,14 @@ test("Booking shows the latest booked date when no pitch remains open", async ()
   assert.match(await render([past]), /No open bookings/);
   assert.match(await render([booked, { id: "other", title: "Open pitch", stage: "target" }]), /Open pitch.*Want to play/);
 });
+
+test("a cancelled gig cannot be the booked show on Booking, even via its link", async () => {
+  const cancelled = { id: "pitch", title: "Maple Room", stage: "confirmed", targetDate: "2099-09-11",
+    event: { id: "gig", status: "cancelled" } };
+  const Page = bookingPage({ artistId: "band", role: "member", opportunities: [cancelled] });
+  const lead = async (params) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) })).split("Follow up today")[0];
+  assert.doesNotMatch(await lead({}), /Booked|Check show details/);
+  const focused = await lead({ opportunity: cancelled.id });
+  assert.match(focused, /Maple Room.*Cancelled/);
+  assert.doesNotMatch(focused, /Booked/);
+});

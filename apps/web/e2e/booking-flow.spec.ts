@@ -2372,4 +2372,13 @@ test("phone booking keeps one dated pitch and opens its existing show after conf
   const starts = page.getByLabel(`Starts for ${title}`, { exact: true });
   await expect(starts).toBeFocused();
   await expect(starts).toBeInViewport({ ratio: 1 });
+
+  await page.getByLabel(`Status for ${title}`, { exact: true }).selectOption("cancelled");
+  const cancelled = page.waitForResponse(response =>
+    response.request().method() === "PATCH" && response.url().includes("/events/"));
+  await page.getByRole("button", { name: "Save event details", exact: true }).click();
+  expect((await cancelled).ok()).toBe(true);
+  await page.goto("/booking");
+  await expect(lead).toContainText("No open bookings");
+  await expect(card).toContainText("Stage: Cancelled");
 });

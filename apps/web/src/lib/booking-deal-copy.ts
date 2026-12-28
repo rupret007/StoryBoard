@@ -6,6 +6,7 @@ import { bookingStageLabel } from "@/lib/booking-stage-labels";
 export type DealSummaryCopyInput = {
   title?: string | null;
   stage?: string | null;
+  event?: BookingOpportunity["event"];
   targetDate?: string | Date | null;
   proposedFeeMinor?: number | null;
   proposedCurrency?: string | null;
@@ -13,9 +14,17 @@ export type DealSummaryCopyInput = {
   venue?: { name?: string | null; city?: string | null } | null;
 };
 
+export function bookingStatusLabel({ stage, event }: Pick<DealSummaryCopyInput, "stage" | "event">) {
+  if (stage === "confirmed" && event?.status && event.status !== "confirmed") {
+    return event.status === "hold" ? "On hold" : event.status.charAt(0).toUpperCase() + event.status.slice(1);
+  }
+  return bookingStageLabel(stage);
+}
+
 /** The booking list is newest first. A date-only confirmation has no gig start time yet. */
 export function latestBookedShow(bookings: BookingOpportunity[]) {
   return bookings.find((row) => row.stage === "confirmed" && row.event?.id &&
+    (!row.event.status || row.event.status === "confirmed") &&
     describeBookingTarget({ stage: row.stage, targetDate: row.targetDate }).timing !== "past");
 }
 
@@ -87,7 +96,7 @@ export function formatDealSummaryCopyText(
     `Title: ${title}`,
     `Venue: ${venue}`,
     when,
-    `Stage: ${bookingStageLabel(stage)}`,
+    `Stage: ${bookingStatusLabel({ stage, event: deal?.event })}`,
     ...(terms ? [`Terms: ${terms}`] : []),
     ...(conditions ? [`Conditions: ${conditions}`] : []),
     `Next: ${next}`

@@ -11,6 +11,15 @@ const { BookingOpportunitiesService } = await load("booking-opportunities.servic
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
 const { rulesReplyAnalysis } = await load("booking-replies.service.js");
 
+test("Booking reads the linked show's current status from the same band", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.event
+  } } });
+  const event = await service.list("artist-a");
+  assert.deepEqual(event.where, { artistId: "artist-a" });
+  assert.equal(event.select.status, true);
+});
+
 function serviceFixture(approvals) {
   const row = { id: "opp-a", artistId: "artist-a", title: "Studio room booking", stage: "target", venueId: null, targetDate: null, updatedAt: new Date("2026-09-06T18:00:00Z") };
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
