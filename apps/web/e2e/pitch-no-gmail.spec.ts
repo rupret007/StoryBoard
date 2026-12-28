@@ -120,6 +120,12 @@ test("five selected pitches stay below the phone header and decision result", as
   for (const room of ["Willow", "Cedar", "Elm", "Aspen", "Pine", "Oak"]) await pitch(room + " Room");
 
   const button = page.getByRole("button", { name: "Approve and send 5 selected" });
+  async function capture(name: string) {
+    const path = `e2e-artifacts/mobile-390/${name}.png`;
+    await page.screenshot({ path, scale: "css" });
+    await test.info().attach(name, { path, contentType: "image/png" });
+  }
+
   async function selectFiveAndScroll(cards: Locator) {
     await expect(cards).toHaveCount(6);
     for (let i = 0; i < 5; i++) await cards.nth(i).getByRole("checkbox", { name: /^Select / }).check();
@@ -133,12 +139,12 @@ test("five selected pitches stay below the phone header and decision result", as
 
   await page.goto("/approvals/quick");
   await selectFiveAndScroll(page.getByTestId("quick-queue").locator("ol > li"));
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-quick.png", scale: "css" });
+  await capture("approvals-bulk-quick");
 
   await page.goto("/approvals");
   const cards = page.locator("#pending-decisions").getByRole("article");
   await selectFiveAndScroll(cards);
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-selected.png", scale: "css" });
+  await capture("approvals-bulk-selected");
 
   async function checkSummaryJump() {
     await page.getByRole("link", { name: /Needs a decision/ }).click();
@@ -157,9 +163,21 @@ test("five selected pitches stay below the phone header and decision result", as
   await expectOnPhone(button);
   const result = (await receipt.boundingBox())!;
   expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(result.y + result.height);
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk.png", scale: "css" });
+  await capture("approvals-bulk");
   await checkSummaryJump();
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/approvals-bulk-summary.png", scale: "css" });
+  await capture("approvals-bulk-summary");
+
+  // A failed decision wraps to several lines on a phone. Keep the five selections.
+  await page.route(api + "/approvals/*/reject", route => route.fulfill({ status: 503 }));
+  await cards.last().getByRole("button", { name: "Reject", exact: true }).click();
+  await cards.last().getByRole("button", { name: "Confirm reject" }).click();
+  const error = page.getByRole("alert").filter({ hasText: "Refresh Approvals" });
+  await expectOnPhone(error);
+  const alert = (await error.boundingBox())!;
+  expect(alert.height).toBeGreaterThan(result.height);
+  expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(alert.y + alert.height);
+  await checkSummaryJump();
+  await capture("approvals-bulk-error");
 });
 
 async function waitingPitches({ page }: { page: Page }, use: (pitches: Pitches) => Promise<void>) {
