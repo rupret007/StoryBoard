@@ -1,3 +1,4 @@
+import { SHOW_STALE_WRITE_MESSAGE } from "@storyboard/shared";
 import { expect, test, type Page } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -297,7 +298,7 @@ test("choosing a different date on the show card drops the hold conflict acknowl
   expect(conflictButtons).toBe(0);
 });
 
-test("a date conflict after leaving Shows tells the user on Deals that the show was not saved", async ({ page }) => {
+async function rejectAfterLeavingShows(page: Page, message: string, returnBeforeResponse = false) {
   await openShows(page, "Delayed Conflict");
   await page.locator("#ops-add-event").getByLabel("Title").fill("River Night");
   await saveShow(page, "Add event");
@@ -308,7 +309,7 @@ test("a date conflict after leaving Shows tells the user on Deals that the show 
   await page.route("**/events/*", async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
     await pending;
-    await route.fulfill({ status: 409, json: { message: "Conflicts on that date: Main Hall hold." } });
+    await route.fulfill({ status: 409, json: { message } });
   });
   const saving = page.waitForRequest((request) => request.method() === "PATCH" && /\/events\/[^/]+$/.test(request.url()));
   await page.getByRole("button", { name: "Save show details" }).click();
@@ -316,12 +317,52 @@ test("a date conflict after leaving Shows tells the user on Deals that the show 
   const deals = page.getByRole("tab", { name: "Deals" });
   await deals.click();
   await expect(deals).toHaveAttribute("aria-selected", "true");
+  if (returnBeforeResponse) {
+    await page.getByRole("tab", { name: "Shows" }).click();
+    await expect(page.getByLabel("Starts for River Night")).toHaveValue("");
+  }
   release();
   expect((await request.response())?.status()).toBe(409);
 
   const warning = page.getByRole("alert").filter({ hasText: /show (was )?not saved/i });
   await expect(warning).toBeVisible();
   await expect(warning).toBeInViewport();
-  await expect(deals).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: returnBeforeResponse ? "Shows" : "Deals" })).toHaveAttribute("aria-selected", "true");
+  return warning;
+}
+
+const holdConflict = "Conflicts on that date: Main Hall hold.";
+
+test("a date conflict after leaving Shows tells the user on Deals that the show was not saved", async ({ page }) => {
+  const warning = await rejectAfterLeavingShows(page, holdConflict);
+  await expect(warning).toContainText("River Night");
+  await expect(warning).toContainText("May 9, 2042");
+  await expect(warning).toContainText(/enter .*again/i);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/show-conflict-on-deals.png" });
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await page.getByRole("tab", { name: "Shows" }).click();
+  await expect(page.getByLabel("Starts for River Night")).toHaveValue("");
+});
+
+test("a conflict after leaving Shows still warns when the user has returned", async ({ page }) => {
+  await rejectAfterLeavingShows(page, holdConflict, true);
+});
+
+test("a stale edit after leaving Shows tells the user on Deals that the show was not saved", async ({ page }) => {
+  const warning = await rejectAfterLeavingShows(page, SHOW_STALE_WRITE_MESSAGE);
+  await expect(warning).toContainText("River Night");
+  await expect(warning).toContainText(/bandmate changed/i);
+});
+
+test("a conflict after leaving Shows disappears when switching bands", async ({ page }) => {
+  const warning = await rejectAfterLeavingShows(page, holdConflict);
+  const band = page.getByRole("combobox", { name: "Band", exact: true });
+  const current = await band.inputValue();
+  const other = await band.locator("option").evaluateAll((options, id) =>
+    options.map((option) => option.getAttribute("value")).find((value) => value && value !== id), current);
+  await band.selectOption(other!);
+  await expect(band).toHaveValue(other!);
+  await expect(warning).toHaveCount(0);
 });
