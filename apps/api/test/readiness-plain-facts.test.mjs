@@ -20,14 +20,17 @@ const cases = [
   ["availability_unresolved", {}, [alex], 0, "Not sure who can play", "1 person still needs to say yes or no."],
   ["availability_unresolved", { participants: answers(["a", "tentative"]) }, [alex, sam], 0, "Not sure who can play", "2 people still need to say yes or no."],
   ["start_missing", { startsAt: null }, [alex], 0, "No show date yet", "This show has no date or start time."],
-  ["location_missing", {}, [alex], 0, "No venue yet", "This show has no venue or address."],
+  ["location_missing", {}, [alex], 0, "No venue yet", "This show has no venue or place name."],
+  ["location_missing", { address: "73 Mockingbird Court" }, [alex], 0, "No venue yet", "This show has no venue or place name."],
   ["set_time_missing", {}, [alex], 0, "No set time yet", "The time you go on hasn’t been added."],
   ["arrival_schedule_missing", {}, [alex], 0, "No arrival times yet", "The venue’s load-in and soundcheck times haven’t been added."],
   ["day_of_contact_missing", {}, [alex], 0, "No show-day contact yet", "This show doesn’t say who to call if something comes up."],
   ["day_of_contact_missing", { deals: [{ id: "d", status: "draft", buyerName: "Pat" }] }, [alex], 0, "No show-day contact yet", "The deal names a buyer, but this show doesn’t say who to call."],
   ["deal_not_accepted", {}, [alex], 0, "No agreed deal yet", "This show has no deal marked accepted."],
-  ["fee_missing", {}, [alex], 0, "No fee yet", "What this show pays hasn’t been added."],
-  ["agreement_unsigned", {}, [alex], 0, "No signed agreement yet", "This show has no agreement marked signed."],
+  ["fee_missing", {}, [alex], 0, "No agreed fee yet", "This show has no fee that both sides agreed."],
+  ["fee_missing", { deals: [{ id: "d", status: "negotiating", offerAmountMinor: 50000 }] }, [alex], 0, "No agreed fee yet", "This show has no fee that both sides agreed."],
+  ["agreement_unsigned", {}, [alex], 0, "No signed agreement yet", "No accepted deal for this show has a signed agreement."],
+  ["agreement_unsigned", { deals: [{ id: "d", status: "negotiating", agreements: [{ id: "g", status: "signed" }] }] }, [alex], 0, "No signed agreement yet", "No accepted deal for this show has a signed agreement."],
   ["deposit_unpaid", { depositMinor: 10000, invoices: [{ id: "i", totalMinor: 10000, paidMinor: 2500, status: "sent" }] }, [alex], 0, "Deposit not fully paid", "USD 75.00 of the deposit isn’t marked paid."],
   ["advance_missing", {}, [alex], 0, "No advance checklist yet", "The list of jobs to do before this show hasn’t been made."],
   ["advance_overdue", { tasks: [job("t")] }, [alex], 0, "Advance jobs are late", "1 job on the advance checklist is overdue."],
@@ -61,7 +64,9 @@ test("the line above the steps is plain too", () => {
     deals: [{ id: "d", status: "accepted", offerAmountMinor: 100, agreements: [{ id: "g", status: "signed" }] }]
   };
   const headline = (event) => deterministicShowReadiness(event, [alex], now).headline;
-  assert.equal(headline(full), "Harbor Night is show-ready. Everything on this list is done.");
+  assert.equal(headline(full), "Harbor Night is show-ready. Nothing needs sorting out right now.");
+  const upcoming = { ...job("u"), dueAt: new Date("2027-02-01T18:00:00.000Z") };
+  assert.equal(headline({ ...full, tasks: [upcoming] }), "Harbor Night is show-ready. Nothing needs sorting out right now.", "a job that is not due yet is not called done");
   assert.equal(headline({ ...full, productionNotes: null }), "Harbor Night is coming together. 1 thing left to sort out.");
   assert.equal(headline({ ...full, productionNotes: null, contactId: null }), "Harbor Night is coming together. 2 things left to sort out.");
   assert.equal(headline({ ...full, participants: answers(["a", "unavailable"]) }), "Harbor Night isn’t ready: someone can’t play.");

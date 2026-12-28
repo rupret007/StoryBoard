@@ -100,7 +100,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   if (event.startsAt) scheduleScore += 5;
   else addGap({ code: "start_missing", category: "schedule", severity: "high", title: "No show date yet", detail: "This show has no date or start time.", nextAction: "Add the show date and start time.", evidenceIds: [event.id] });
   if (event.venueId || event.locationName) scheduleScore += 5;
-  else addGap({ code: "location_missing", category: "schedule", title: "No venue yet", detail: "This show has no venue or address.", nextAction: "Choose the venue, or add where the show is.", evidenceIds: [event.id] });
+  else addGap({ code: "location_missing", category: "schedule", title: "No venue yet", detail: "This show has no venue or place name.", nextAction: "Choose the venue, or name the place.", evidenceIds: [event.id] });
   if (event.setAt) scheduleScore += 4;
   else addGap({ code: "set_time_missing", category: "schedule", title: "No set time yet", detail: "The time you go on hasn’t been added.", nextAction: "Ask the venue for your set time, then add it here.", evidenceIds: [event.id] });
   if (event.loadInAt) scheduleScore += 2;
@@ -122,10 +122,10 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   if (acceptedDeal) dealScore += 8;
   else addGap({ code: "deal_not_accepted", category: "deal", title: "No agreed deal yet", detail: "This show has no deal marked accepted.", nextAction: "Save the fee and terms you agreed, then mark the deal accepted.", evidenceIds: unique([event.id, ...event.deals.map((deal) => deal.id)]) });
   if ((acceptedDeal?.offerAmountMinor ?? event.guaranteeMinor) != null) dealScore += 4;
-  else addGap({ code: "fee_missing", category: "deal", title: "No fee yet", detail: "What this show pays hasn’t been added.", nextAction: "Add what the show pays, or note that it is unpaid.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id] : [])]) });
+  else addGap({ code: "fee_missing", category: "deal", title: "No agreed fee yet", detail: "This show has no fee that both sides agreed.", nextAction: "Add what the show pays, or note that it is unpaid.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id] : [])]) });
   const signedAgreement = acceptedDeal?.agreements?.find((agreement) => agreement.status === "signed");
   if (signedAgreement) dealScore += 4;
-  else addGap({ code: "agreement_unsigned", category: "deal", title: "No signed agreement yet", detail: "This show has no agreement marked signed.", nextAction: "Check whether the agreement is signed, then record it.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id, ...(acceptedDeal.agreements ?? []).map((agreement) => agreement.id)] : [])]) });
+  else addGap({ code: "agreement_unsigned", category: "deal", title: "No signed agreement yet", detail: "No accepted deal for this show has a signed agreement.", nextAction: "Check whether the agreement is signed, then record it.", evidenceIds: unique([event.id, ...(acceptedDeal ? [acceptedDeal.id, ...(acceptedDeal.agreements ?? []).map((agreement) => agreement.id)] : [])]) });
   if (expectedDeposit <= 0 || paid >= expectedDeposit) dealScore += 4;
   else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit not fully paid", detail: `${event.currency ?? "USD"} ${((expectedDeposit - paid) / 100).toFixed(2)} of the deposit isn’t marked paid.`, nextAction: "Check whether the deposit came in. Record it, or draft a reminder.", evidenceIds: unique([event.id, ...allInvoices.map((invoice) => invoice.id)]) });
   categories.push({ category: "deal", score: dealScore, maxScore: 20, detail: `${dealScore}/20 deal, agreement, and deposit points are satisfied.` });
@@ -172,7 +172,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   const headline = status === "ready"
-    ? `${event.title} is show-ready. Everything on this list is done.`
+    ? `${event.title} is show-ready. Nothing needs sorting out right now.`
     : status === "blocked"
       ? `${event.title} isn’t ready: ${gaps[0]?.title.toLowerCase() ?? "something important is missing"}.`
       : status === "not_ready"
