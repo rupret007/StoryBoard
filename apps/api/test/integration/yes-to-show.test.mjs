@@ -195,3 +195,22 @@ test("a save that PostgreSQL picks to end a deadlock runs again instead of faili
   const attempts = await Promise.all([cross(a, b, "First"), cross(b, a, "Second")]);
   assert.ok(Math.max(...attempts) > 1, "one save lost the deadlock and ran again");
 });
+
+test("a deadlock at the show table lock replays the queued save", async (t) => {
+  const { client, artistId } = await setup(t);
+  const bothLocked = Promise.withResolvers();
+  let attempts = 0;
+  const writers = {
+    $transaction: (work, options) => client.$transaction(async (tx) => {
+      // Both writers can hold ROW EXCLUSIVE, but neither can upgrade while the
+      // other holds it. PostgreSQL must abort one at queueBehindShowWriters.
+      await tx.$executeRaw`LOCK TABLE "BandEvent" IN ROW EXCLUSIVE MODE`;
+      if (++attempts === 2) bothLocked.resolve();
+      await bothLocked.promise;
+      return work(tx);
+    }, options)
+  };
+  const save = () => replayMod.saveShowOnce(writers, artistId, async () => "saved", { queueFrom: 1 });
+  assert.deepEqual(await Promise.all([save(), save()]), ["saved", "saved"]);
+  assert.equal(attempts, 3);
+});
