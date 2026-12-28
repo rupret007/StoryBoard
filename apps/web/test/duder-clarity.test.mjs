@@ -34,6 +34,7 @@ async function checkPitchAnswer(props) {
   assert.equal(html.split('href="' + venue.href + '"').length - 1, 1);
 }
 
+const draftDisclaimer = /private draft|nothing (?:booked|sent|has|was|is)|did not (?:book|send)|haven[’']t (?:booked|sent)|this draft stays/i;
 const plan = {
   today: "2027-03-25", signOff: "",
   request: { city: "Tulsa", month: "March", year: "2027", days: [5], slot: "opening" }
@@ -50,8 +51,10 @@ test("Duder shows the hold and the band’s decision before any draft disclaimer
   const text = html.replace(/<[^>]*>/g, " ");
   const hold = text.indexOf("Fri, Mar 26, 2027");
   assert.ok(hold >= 0);
-  assert.doesNotMatch(text.slice(0, hold), /private draft|nothing (?:booked|sent|has|was)|did not send|haven’t sent/i);
-  assert.match(text, /decide which dates to offer/i);
+  assert.doesNotMatch(text.slice(0, hold), draftDisclaimer);
+  assert.match(text, /review the hold with the band, then decide which dates to offer/i);
+  const note = text.indexOf("This draft stays on this page");
+  assert.ok(note > hold && note > text.indexOf("decide which dates to offer"));
   assert.equal(html.split('href="/booking#hold"').length - 1, 1);
 });
 
@@ -61,7 +64,7 @@ test("Duder asks for the missing year before the fields or a disclaimer", async 
   });
   const question = html.indexOf("Which year");
   assert.ok(question >= 0 && question < html.indexOf("Destination city"));
-  assert.doesNotMatch(html.slice(0, question), /private draft|nothing booked or sent/i);
+  assert.doesNotMatch(html.slice(0, question), draftDisclaimer);
 });
 
 async function renderAnswer(props, question, result, globals = {}) {

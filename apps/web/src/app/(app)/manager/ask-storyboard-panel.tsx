@@ -120,7 +120,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
 
   // Keep the question within reach when enlarged text leaves less than 20rem for the panel.
   const composer = result?.bookingPlan ? (
-    <BookingRequestEditor key={artistId} artistId={artistId}
+    <BookingRequestEditor key={artistId} artistId={artistId} duderPage={!home}
       onDenied={clearAccess} plan={result.bookingPlan} bandName={result.bandName} original={asked}
       close={() => { setResult(null); requestAnimationFrame(() => input.current?.focus()); }} />
   ) : <form onSubmit={event => { event.preventDefault(); void ask(question.trim()); }} className={!home && !result ? "space-y-2 @max-xs:order-first" : "space-y-2"}>
@@ -146,9 +146,9 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
   return (<>
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "@container flex min-w-0 flex-col gap-4 wrap-anywhere"} aria-labelledby="ask-storyboard-heading">
       <div className="order-first flex items-center gap-3">
-        {!home && <DuderAvatar size="md" />}
+        {!home && !result?.bookingPlan && <DuderAvatar size="md" />}
         {home ? <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2> :
-          <h1 id="ask-storyboard-heading" className="text-xl font-semibold">Hey Duder</h1>}
+          <h1 id="ask-storyboard-heading" className={result?.bookingPlan ? "text-sm font-medium text-[var(--text-secondary)]" : "text-xl font-semibold"}>Hey Duder</h1>}
         {home && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--accent)]" href="/duder">More tools</Link>}
       </div>
       {!result && priorities}
