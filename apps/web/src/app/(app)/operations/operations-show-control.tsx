@@ -183,7 +183,7 @@ export function OperationsShowControl({
           <div className="min-w-0 max-w-3xl [overflow-wrap:anywhere]">
             {show.availability === "ok" ? (
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold">
+                <span className={show.phase === "live" ? "sb-kicker" : "text-sm font-semibold"}>
                   {show.phase === "live" ? "Live now" : show.phase === "overdue" ? "Still open" : "Next show"}
                 </span>
                 {show.status ? <Badge variant={eventStatusVariant(show.status)}>{show.status}</Badge> : null}

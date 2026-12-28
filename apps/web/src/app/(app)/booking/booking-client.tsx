@@ -4,7 +4,7 @@ import { bookingStages, describeBookingTarget, describeTaskDueDate } from "@stor
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Kanban, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
@@ -230,12 +230,7 @@ export function BookingClient({
       {!loadError && opportunities.length > 0 && (
         <div>
           {focusedOpportunityId && <BookingRecordFocus key={focusedOpportunityId} prefix="opportunity-" />}
-          <div className="mb-4 flex items-center gap-2">
-            <Kanban className="h-4 w-4 text-[var(--accent)]" />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Pipeline
-            </h2>
-          </div>
+          <h2 className="mb-4 text-sm font-semibold text-[var(--text-primary)]">Pipeline</h2>
           <div>
             <div className="mb-4 sm:hidden">
               <label className="sb-label" htmlFor="booking-stage-view">View booking stage</label>
