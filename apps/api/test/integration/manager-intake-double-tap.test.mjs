@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import process from "node:process";
 import { test } from "node:test";
 import { ServiceUnavailableException } from "@nestjs/common";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
@@ -119,19 +120,26 @@ test("another instance only reports setup saved once the plan is visible", async
     await resume.promise;
     return ensurePlan(...args);
   });
-  const first = complete(ownerCookie).then((response) => response);
+  const first = Promise.resolve(complete(ownerCookie));
   await Promise.race([started.promise, first.then((response) => assert.fail(response.body))]);
+  // Observe the committed profile from B while A is paused, then let A finish.
+  const otherManager = apps[1].get(ManagerService);
+  const putProfile = otherManager.putProfile.bind(otherManager);
+  let visibleDuringSave;
+  t.mock.method(otherManager, "putProfile", async (...args) => {
+    visibleDuringSave = await otherManager.profile(artistId);
+    resume.resolve();
+    return putProfile(...args);
+  });
   const second = complete(memberCookie, apps[1]).then(async (response) => ({
     response, goals: await client.managerGoal.count({ where: { artistId } })
   }));
-  // Give the second request a chance to reach the band lock while the plan is pending.
-  await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 150))]);
-  resume.resolve();
   const [saved, other] = await Promise.all([first, second]);
   assert.equal(saved.statusCode, 201);
   assert.equal(other.response.statusCode, 409);
   assert.match(other.response.json().message, /setup is already saved/i);
   assert.equal(other.goals, managerPlanTemplate(profile.bandMode).goals.length);
+  assert.equal(visibleDuringSave, null);
 });
 
 async function checkIntake(t, instanceCount) {
