@@ -1,5 +1,5 @@
 import { formatSetlistDuration, isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
-import { dealNames, dealsInOrder, isAcceptedDeal, openDeposits, showInvoices } from "./deal-money";
+import { dealNames, dealsInOrder, isAcceptedDeal, openDeposits, showInvoices, type SettleUpFields } from "./deal-money";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,7 +30,7 @@ export type ShowReadiness = {
   evidenceIds: string[];
 };
 
-export type ShowReadinessInput = {
+export type ShowReadinessInput = SettleUpFields & {
   id: string;
   title: string;
   startsAt: Date | null;

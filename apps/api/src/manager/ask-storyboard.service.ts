@@ -552,6 +552,7 @@ export class AskStoryBoardService {
         },
         deals: { where: { artistId }, include: { agreements: { where: { artistId } }, invoices: { where: { artistId } } } },
         invoices: { where: { artistId } },
+        settlement: { select: { artistId: true, status: true, currency: true, grossMinor: true, merchAppliedMinor: true, depositReceivedMinor: true } },
         advancePacket: { select: { artistId: true, id: true, status: true, content: true } }
       }
     });

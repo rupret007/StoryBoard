@@ -3,15 +3,14 @@ import {
   DEAL_FLOW_TASK_PREFIX,
   MONEY_OVERDUE_WINDOW_DAYS,
   dealTaskKey,
-  settlementHasFigures,
   showMoneySummary,
   type MoneyOverdueRow,
   type ShowMoneyInput
 } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { BandEventStatus, BandEventType, DealStatus, SettlementStatus, TaskStatus } from "../generated/prisma/enums";
+import { BandEventStatus, BandEventType, DealStatus, TaskStatus } from "../generated/prisma/enums";
 
-import { dealNames } from "./deal-money";
+import { dealNames, settleUpBasis } from "./deal-money";
 import { summarizeMerchSales } from "./merch.service";
 
 /**
@@ -59,11 +58,7 @@ export type ShowMoneyRow = Prisma.BandEventGetPayload<{ select: ReturnType<typeo
 
 /** The show's money terms: the show record first, the accepted deal where the show is blank. */
 export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
-  const settlement = row.settlement && row.settlement.artistId === row.artistId && row.settlement.status !== SettlementStatus.voided
-    ? row.settlement : null;
-  // A blank draft does not get to change the show's currency either.
-  const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
-  const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
+  const { settlement, currency } = settleUpBasis(row);
   const accepted = row.deals[0];
   const deal = accepted && accepted.currency.toUpperCase() === currency ? accepted : null;
   const sales = row.merchSales.filter((sale) => sale.item.currency.toUpperCase() === currency);

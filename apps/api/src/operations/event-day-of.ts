@@ -1,5 +1,5 @@
 import { formatRecordedShowTime, isTaskOverdueByUtcDay } from "@storyboard/shared";
-import { recordedCurrency, showDeposit, showFee, showInvoices } from "./deal-money";
+import { recordedCurrency, settleUpReceipt, showDeposit, showFee, showInvoices, type SettleUpFields } from "./deal-money";
 import type { ShowReadiness } from "./event-readiness";
 
 export type DayOfTimelineItem = {
@@ -39,7 +39,7 @@ export type EventDayOfView = {
   evidenceIds: string[];
 };
 
-export type EventDayOfInput = {
+export type EventDayOfInput = SettleUpFields & {
   id: string;
   status: string;
   startsAt: Date | null;
@@ -129,7 +129,8 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const currencyReviewCurrencies = unique(foreignInvoices.map((invoice) => recordedCurrency(invoice.currency)).filter((value): value is string => Boolean(value))).sort();
   const currencyReviewInvoiceCount = foreignInvoices.length;
   const currencyReviewMessage = describeCurrencyReview(currencyReviewInvoiceCount, currencyReviewCurrencies, eventCurrency);
-  const recordedPaidMinor = compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
+  // The same payment can sit on an invoice and under Settle up, so the two are not added.
+  const recordedPaidMinor = Math.max(compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0), settleUpReceipt(event, eventCurrency).totalMinor);
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const nextAction = mode === "closed"
     ? event.status === "cancelled" ? "Record the cancellation outcome and any buyer, payment, or rescheduling follow-up." : "Record the settlement, attendance, notes, and relationship follow-up."

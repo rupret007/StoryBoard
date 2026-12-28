@@ -1,10 +1,16 @@
+import { settlementHasFigures } from "@storyboard/shared";
+
 /**
  * What the accepted deals on one show ask for. Readiness and the day-of page both
  * read it, so the two boxes on that page cannot name different money.
  */
 type MoneyInvoice = { id: string; paidMinor: number; status: string; currency?: string | null };
 type MoneyDeal<I> = { id: string; title?: string | null; status: string; currency?: string | null; offerAmountMinor?: number | null; depositMinor?: number | null; invoices?: I[] };
-type MoneyEvent<I> = { currency?: string | null; guaranteeMinor?: number | null; depositMinor?: number | null; deals: MoneyDeal<I>[]; invoices: I[] };
+type MoneySettlement = { artistId?: string; status: string; currency: string; grossMinor: number; merchAppliedMinor: number; depositReceivedMinor: number | null };
+type SettleUpEvent<S extends MoneySettlement = MoneySettlement> = { artistId?: string; currency?: string | null; settlement?: S | null; depositReceivedMinor?: number | null; balanceReceivedMinor?: number | null };
+/** What Settle up stores on a show. Every place that reads readiness passes these. */
+export type SettleUpFields = Pick<SettleUpEvent, "artistId" | "settlement" | "depositReceivedMinor" | "balanceReceivedMinor">;
+type MoneyEvent<I> = SettleUpEvent & { guaranteeMinor?: number | null; depositMinor?: number | null; deals: MoneyDeal<I>[]; invoices: I[] };
 
 export function recordedCurrency(value: string | undefined | null): string | null {
   return value?.trim().toUpperCase() || null;
@@ -28,6 +34,22 @@ export function showInvoices<I extends { id: string }>(event: { deals: { id: str
   return [...new Map([...event.invoices, ...dealsInOrder(event.deals).flatMap((deal) => deal.invoices ?? [])].map((invoice) => [invoice.id, invoice])).values()];
 }
 
+/** The settlement Settle up works from and the currency it shows. A blank draft does not get to change the show's currency. */
+export function settleUpBasis<S extends MoneySettlement>(event: SettleUpEvent<S>): { settlement: S | null; currency: string } {
+  const saved = event.settlement;
+  const settlement = saved && saved.artistId === event.artistId && saved.status !== "voided" ? saved : null;
+  const setsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
+  return { settlement, currency: ((setsCurrency ? settlement.currency : event.currency ?? settlement?.currency) ?? "USD").toUpperCase() };
+}
+
+/** Money a person recorded under Settle up, in the one currency it was recorded in. It belongs to the show, not to one deal. */
+export function settleUpReceipt(event: SettleUpEvent, currency: string) {
+  const basis = settleUpBasis(event);
+  if (recordedCurrency(basis.currency) !== recordedCurrency(currency)) return { depositMinor: 0, totalMinor: 0 };
+  const depositMinor = event.depositReceivedMinor ?? basis.settlement?.depositReceivedMinor ?? 0;
+  return { depositMinor, totalMinor: depositMinor + (event.balanceReceivedMinor ?? 0) };
+}
+
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 /** Deposit money in one currency. A blank currency means the show's own. */
@@ -45,7 +67,12 @@ export function showDeposit<I extends MoneyInvoice>(event: MoneyEvent<I>, curren
   const looseMinor = paidOn(event.invoices.filter((invoice) => !onDeals.has(invoice.id)));
   const countedMinor = accepted.length ? looseMinor + sum(tied.map((deal) => deal.paidMinor)) : paidMinor;
   const shortMinor = sum(tied.map((deal) => Math.max(0, deal.depositMinor - deal.paidMinor))) - looseMinor;
-  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor: Math.max(0, shortMinor, expectedMinor - countedMinor) };
+  const openByInvoices = Math.max(0, shortMinor, expectedMinor - countedMinor);
+  // Settle up holds the deposit money of the whole show, and the same payment may sit on an invoice too.
+  // Nothing says which, so the two are never added: the record that got further counts.
+  const receivedMinor = settleUpReceipt(event, currency).depositMinor;
+  const remainingMinor = Math.min(openByInvoices, Math.max(0, expectedMinor - receivedMinor));
+  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor, inBothPlaces: receivedMinor > 0 && countedMinor > 0 };
 }
 
 /** The deposit still open in each currency an accepted deal or the show itself uses, the show's own first. */
@@ -78,6 +105,7 @@ export function showFee<I extends MoneyInvoice>(event: MoneyEvent<I>) {
     if (withoutFee.length) note.push(`${dealNames(withoutFee)} ${withoutFee.length === 1 ? "has" : "have"} no fee yet.`);
   }
   if (deposit.remainingMinor > deposit.expectedMinor - deposit.paidMinor && deposit.remainingMinor > 0) note.push("Money paid on one deal doesn’t count toward another deal’s deposit.");
+  if (deposit.inBothPlaces && deposit.remainingMinor > 0) note.push("Deposit money under Settle up and on an invoice counts once, using the larger amount.");
   if (foreign.length) note.push(`${dealNames(foreign)} ${foreign.length === 1 ? "is" : "are"} in ${[...new Set(foreign.map((deal) => recordedCurrency(deal.currency)))].sort().join(" and ")}, so ${foreign.length === 1 ? "it isn’t" : "they aren’t"} in these ${own} amounts.`);
   return { feeMinor, note: note.length ? note.join(" ") : null };
 }

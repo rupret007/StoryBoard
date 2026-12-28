@@ -12,6 +12,7 @@ import {
   type SettlementDealType
 } from "@storyboard/shared";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { MerchSales, type ShowMerch } from "../../merch-cards";
 import { PayoutsCard } from "../../payouts-card";
@@ -67,6 +68,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const router = useRouter();
   const { summary, plan, payouts } = view;
   const [showSheet, setShowSheet] = useState(loadOut || Boolean(initial.settlementId));
   const money = (minor: number | null, unknown?: string) => moneyText(minor, summary.currency, unknown);
@@ -82,6 +84,8 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
       setView(next);
       setDealType(next.plan.dealType ?? "");
       setMessage(done);
+      // Readiness and the Money checkpoint above read the same records.
+      router.refresh();
     } catch (failure) {
       if (failure instanceof ApiHttpError && failure.status === 409) {
         const next = await api<ShowMoneyResponse>(eventPath, { cache: "no-store" }).catch(() => null);
