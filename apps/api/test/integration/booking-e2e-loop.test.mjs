@@ -97,6 +97,7 @@ async function loopApp(client, artistId, mailbox, sessionSecret, calendarInserts
       return {
         ...mockAdapters,
         calendar,
+        calendarSource: "simulation",
         gmailReplyTracking: { kind: "band", mailboxId: createHash("sha256").update("band@example.test").digest("hex") },
         gmail: {
           id: "gmail",

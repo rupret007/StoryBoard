@@ -171,6 +171,8 @@ export type GmailReplyTracking = { kind: "band"; mailboxId: string } | { kind: "
 export interface StoryboardAdapterRegistry {
   /** Explicitly injected simulator. A missing Google grant never sets this. */
   gmailSimulation?: true;
+  /** Only a band grant or an explicitly injected test calendar can run an approval. */
+  calendarSource?: "band" | "simulation";
   /** Provenance of the actual outgoing Gmail adapter. Personal inboxes are never read by band sync. */
   gmailMailboxId?: string | null;
   gmailReplyTracking?: GmailReplyTracking;
