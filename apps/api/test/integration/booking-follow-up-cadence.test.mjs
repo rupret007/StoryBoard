@@ -1548,3 +1548,45 @@ test("campaign history keeps step 1 and the latest step 2 after a rejected draft
   }
   assert.deepEqual(ctx.gmail.sent, []);
 });
+
+test("a legacy multi-venue draft expires as a batch but only the declining venue stops", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, campaign, operator, campaigns, followUps, gmail, venue, patch, now } = ctx;
+  const other = await pitchedVenue(ctx, "Copper Room", { status: "drafted" });
+  const venues = [venue, other];
+  const batch = await client.approvalRequest.create({ data: {
+    artistId, title: "Draft follow-up 1 to 2 venues", actionType: "outbound_email_batch", status: "pending",
+    sourceKey: `booking_follow_up_v1:${campaign.id}:1:legacy`,
+    payload: {
+      drafts: venues.map(({ contact }) => ({ message: { to: contact.email, subject: "Booking", body: "Checking in." } })),
+      followUp: { campaignId: campaign.id, step: 1, deliveryMode: "draft_only",
+        recipients: venues.map(({ recipient }) => ({ recipientId: recipient.id })) }
+    },
+    campaignDeliveries: { create: venues.map(({ recipient }) => ({ artistId, recipientId: recipient.id })) }
+  } });
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const schedule = () => followUps.list(artistId, now, operator.id);
+  assert.equal((await prepare()).prepared, 0);
+  await patch({ status: "declined" });
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: batch.id } });
+  assert.equal(saved.status, "expired");
+  assert.deepEqual(saved.payload, batch.payload);
+  assert.deepEqual((await schedule()).map(row => [row.recipientId, row.due]), [[other.recipient.id, true]]);
+  for (const view of [await campaigns.get(artistId, campaign.id), ...await campaigns.list(artistId)]) {
+    for (const row of view.recipients) {
+      assert.equal(row.followUpHistory[0].status, "expired");
+      assert.deepEqual(row.followUpDueAt, row.id === other.recipient.id ? other.recipient.followUpDueAt : null);
+    }
+  }
+  const setDate = followUpDueAt => campaigns.patchRecipient(artistId, campaign.id, other.recipient.id,
+    { followUpDueAt }, operator.email, operator.id);
+  await setDate(null);
+  assert.equal((await schedule())[0].reason, "not_due");
+  assert.equal((await prepare()).prepared, 0);
+  await setDate(now.toISOString());
+  const replacement = await prepare();
+  assert.deepEqual(replacement.approvals.map(item => item.recipientIds), [[other.recipient.id]]);
+  assert.equal(replacement.approvals[0].approval.status, "pending");
+  assert.equal((await prepare()).prepared, 0);
+  assert.deepEqual([gmail.sent, gmail.drafted], [[], []]);
+});
