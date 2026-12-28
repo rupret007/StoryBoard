@@ -20,7 +20,9 @@ export function DealCardActions({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   artistRef.current = artistId;
-  const next = bookingActionLink(opportunity, canManage);
+  const next = opportunity.stage === "offer"
+    ? { href: "/booking?tab=replies", label: "Check for replies" }
+    : bookingActionLink(opportunity, canManage);
 
   function clearCopyTimer() {
     if (copyTimer.current != null) {

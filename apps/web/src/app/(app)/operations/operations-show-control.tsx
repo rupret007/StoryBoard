@@ -15,7 +15,7 @@ import {
   type OpsWorkspaceTab
 } from "@storyboard/shared";
 import type { BookingOpportunity } from "@/lib/types";
-import { bookingActionLink, dealNextStep } from "@/lib/booking-deal-copy";
+import { bookingActionLink, dealNextStep, latestBookedShow } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
@@ -143,8 +143,18 @@ export function OperationsShowControl({
     : null;
 
   const { show, set, booking } = control;
-  const opportunity = bookings.find((row) => row.id === booking.opportunityId);
-  const bookingAction = opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
+  // A date-only booking is real, but it cannot be treated as a timed or live gig.
+  const pendingTimes = new Set(events.filter((event) =>
+    event.type === "gig" && event.status === "confirmed" && !event.startsAt
+  ).map((event) => event.id));
+  const booked = show.availability === "empty" && bookingsAvailable
+    ? latestBookedShow(bookings.filter((row) => row.event && pendingTimes.has(row.event.id)))
+    : undefined;
+  const missingStart = next?.code === "record_gig" ? booked?.event?.id : undefined;
+  const opportunity = missingStart ? booked : bookings.find((row) => row.id === booking.opportunityId);
+  const bookingAction = missingStart
+    ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
+    : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
   const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
   const bookingLeads = bookingAction && show.availability === "empty";
   const bookingDetails = opportunity ? (
@@ -187,7 +197,7 @@ export function OperationsShowControl({
             {description && <p id="ops-show-control-next-description" className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next">{description}</p>}
           </div>
-          {next?.code === "record_gig" ? canManage && (
+          {next?.code === "record_gig" && !missingStart ? canManage && (
             <button
               type="button"
               data-testid="ops-show-control-primary"
@@ -203,13 +213,20 @@ export function OperationsShowControl({
             >
               Add an event
             </button>
-          ) : lineupStep ? null : workspaceTarget ? (
+          ) : lineupStep ? null : workspaceTarget && (!missingStart || canManage) ? (
             <button
               type="button"
               data-testid="ops-show-control-primary"
               className="sb-btn-primary w-full shrink-0 sm:w-auto"
               aria-describedby="ops-show-control-next-description"
-              onClick={() => onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
+              onClick={() => {
+                onOpenWorkspace(workspaceTarget.tab, missingStart ?? workspaceTarget.eventId, workspaceTarget.focus);
+                if (missingStart) window.requestAnimationFrame(() => {
+                  const input = document.getElementById(`event-${missingStart}`)?.querySelector<HTMLInputElement>('input[type="datetime-local"]');
+                  input?.focus({ preventScroll: true });
+                  input?.scrollIntoView({ block: "center" });
+                });
+              }}
             >
               {step.label}
             </button>
@@ -250,7 +267,7 @@ export function OperationsShowControl({
             </>
           ) : null}
           {!bookingAction && bookingDetails}
-          {bookingLeads && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
+          {bookingLeads && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
           {booking.availability === "unavailable" && (
             <p className="text-sm text-[var(--text-muted)] lg:col-span-full">Couldn’t load bookings. Refresh Shows to try again.</p>
           )}

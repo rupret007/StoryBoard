@@ -1,4 +1,5 @@
-import { bookingStageNextAction, describeBookingTarget, scrubCopiedField } from "@storyboard/shared";
+import { bookingStageNextAction, describeBookingTarget, opsWorkspaceHref, scrubCopiedField } from "@storyboard/shared";
+import type { BookingOpportunity } from "@/lib/types";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
 /** Fields already on a booking card. Ids, emails, and phone numbers stay off the clipboard. */
@@ -12,16 +13,26 @@ export type DealSummaryCopyInput = {
   venue?: { name?: string | null; city?: string | null } | null;
 };
 
-/** The summary links to the same review screens as the full booking. */
-export function bookingActionLink(booking: { id: string; stage: string }, canManage: boolean) {
+/** The booking list is newest first. A date-only confirmation has no gig start time yet. */
+export function latestBookedShow(bookings: BookingOpportunity[]) {
+  return bookings.find((row) => row.stage === "confirmed" && row.event?.id &&
+    describeBookingTarget({ stage: row.stage, targetDate: row.targetDate }).timing !== "past");
+}
+
+export function bookingActionLink(booking: Pick<BookingOpportunity, "id" | "stage" | "event">, canManage: boolean) {
   const { stage } = booking;
+  if (stage === "confirmed" && booking.event) {
+    const href = opsWorkspaceHref({ tab: "events", eventId: booking.event.id, focus: "details" });
+    return { href, detail: null, label: "Check show details in Shows" };
+  }
   const { href } = bookingStageNextAction(stage);
-  if (href === "/booking") {
+  // Manually entered offers need not have a reply in the inbox.
+  if (href === "/booking" || stage === "offer") {
     const id = encodeURIComponent(booking.id);
     return {
       href: `/booking?opportunity=${id}#opportunity-${id}`,
-      detail: dealNextStep(stage, canManage),
-      label: stage === "hold" && canManage ? "Review and confirm show" : "View booking"
+      detail: stage === "offer" ? null : dealNextStep(stage, canManage),
+      label: stage === "offer" ? "Review offer" : stage === "hold" && canManage ? "Review and confirm show" : "View booking"
     };
   }
   return { href, detail: null, label: dealNextStep(stage, canManage).replace(/\.$/, "") };
@@ -33,7 +44,7 @@ export function dealNextStep(stage: string | null | undefined, canManage: boolea
       return canManage
         ? "You can record the confirmed show once the venue agrees to the date and terms."
         : "An owner or member can record the show once the venue agrees to the date and terms.";
-    case "offer": return "Review terms in Replies.";
+    case "offer": return "Review terms with the venue before confirming.";
     case "conversation": return "Check for replies.";
     case "outreach": return "Check the pitch in Campaigns.";
     case "nurture": return "Check when the venue wants to hear from you again.";

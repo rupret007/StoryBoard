@@ -131,7 +131,7 @@ test("Shows leads an actionable gig with its name and local time, then the step 
   assert.match(html, /<h2[^>]*>Harbor Night<.*Apr 11, 2099.*Choose a setlist and check how long it runs.*<button[^>]*>Attach a setlist</);
   assert.equal(html.match(/Attach a setlist/g)?.length, 1);
   const booking = html.split(">Booking<")[1];
-  assert.match(booking, /The Lantern Room.*Offer.*Mar 12, 2027.*Review terms in Replies/);
+  assert.match(booking, /The Lantern Room.*Offer.*Mar 12, 2027.*Review terms with the venue/);
   assert.doesNotMatch(booking, /will not send a pitch|a person still books|<button|<a /i);
 });
 
@@ -157,7 +157,7 @@ for (const [stage, step] of [
   ["target", "Mark this as Pitched after you contact the venue"],
   ["outreach", "Check the pitch in Campaigns"],
   ["conversation", "Check for replies"],
-  ["offer", "Review terms in Replies"],
+  ["offer", "Review offer"],
   ["hold", "once the venue agrees to the date and terms"]
 ]) {
   test(`Shows names the booking before any no-send note for ${stage}`, () => {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { BookingTabs, type BookingParams } from "./booking-tabs";
 import { FollowUpToday } from "./follow-up-today";
-import { bookingActionLink } from "@/lib/booking-deal-copy";
+import { bookingActionLink, latestBookedShow } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "./booking-status";
 import { BookingClient } from "./booking-client";
 import { HoldsPanel, type HoldList } from "./holds-panel";
@@ -73,7 +73,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
     accessState = "unavailable";
   }
 
-  const active = opportunities.find(({ id }) => id === opportunity) ?? selectOpenBookingWork(opportunities);
+  const active = opportunities.find(({ id }) => id === opportunity) ?? selectOpenBookingWork(opportunities) ?? latestBookedShow(opportunities);
   const canManage = accessState === "manage";
   const action = active && bookingActionLink(active, canManage);
 

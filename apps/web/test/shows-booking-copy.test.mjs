@@ -25,7 +25,11 @@ test("Booking has no standalone pitch disclaimer before the record", () => {
     assert.ok(beforeTitle >= 0, "Expected the booking title");
     assert.equal(html.match(/Beer City Music Hall/g)?.length, 1, "The title already names the venue");
     assert.doesNotMatch(html.slice(0, beforeTitle), /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
-    assert.match(html.slice(beforeTitle), /Offer.*Mar 12, 2027.*Review terms in Replies/);
+    if (events.length) {
+      assert.match(html.slice(beforeTitle), /Offer.*Mar 12, 2027.*Review terms with the venue/);
+    } else {
+      assert.match(html.slice(beforeTitle), /Offer.*Mar 12, 2027.*href="\/booking\?opportunity=pitch#opportunity-pitch".*Review offer/);
+    }
   }
 });
 
@@ -76,4 +80,18 @@ test("Shows leads with the selected gig, venue and local date before the action"
   const html = shows({ events: [gig] });
   assert.match(html, /confirmed.*<h2[^>]*>Winter kickoff<\/h2>.*The Lantern Room.*Jan 16, 2099, 8:00 PM CST.*ops-show-control-primary/s);
   assert.match(html, /href="\/operations\/events\/gig"[^>]*>Open day-of view<\/a>/);
+});
+
+test("a booked date without a start time opens its linked show instead of adding another", () => {
+  const booking = { id: "pitch", title: "Maple Room", stage: "confirmed", targetDate: "2099-09-11", event: { id: "gig" } };
+  const event = { id: "gig", title: "Maple Room", type: "gig", status: "confirmed", startsAt: null };
+  const html = shows({ bookings: [booking], events: [event] });
+  assert.match(html, /<h2[^>]*>Maple Room<.*Booked.*Sep 11, 2099.*Add start time/);
+  assert.doesNotMatch(html, /No upcoming shows|Add an event|Nothing needs attention/);
+  const viewer = shows({ bookings: [booking], events: [event], accessState: "read_only" });
+  assert.match(viewer, /Maple Room.*Booked.*href="\/operations\/events\/gig".*View show/);
+  assert.doesNotMatch(viewer, /Add start time|Add an event/);
+  for (const row of [{ ...event, id: "unrelated" }, { ...event, status: "cancelled" }]) {
+    assert.doesNotMatch(shows({ bookings: [booking], events: [row] }), /Add start time/);
+  }
 });

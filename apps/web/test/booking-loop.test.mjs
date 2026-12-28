@@ -73,7 +73,7 @@ test("Booking leads with the active pitch, its UTC day and one next step before 
   assert.ok(lead.includes(title), "Expected the active booking before the queues");
   assert.match(lead, /<h1 aria-describedby="booking-summary".*<section id="booking-summary".*Beer City Music Hall/);
   assert.doesNotMatch(lead.slice(0, lead.indexOf(title)), /will not send a pitch|a person still books/i);
-  assert.match(lead, /Beer City Music Hall — Rad Dad.*Offer.*Mar 12, 2027.*Review terms in Replies/);
+  assert.match(lead, /Beer City Music Hall — Rad Dad.*Offer.*Mar 12, 2027.*href="\/booking\?opportunity=pitch#opportunity-pitch".*Review offer/);
   assert.equal(lead.match(/<a /g)?.length, 1);
   assert.ok(page.indexOf("Manage email accounts") > page.indexOf(title));
   const focused = (await render({ opportunity: "other" })).split("Follow up today")[0];
@@ -215,4 +215,18 @@ test("the follow-ups panel is given the band cadence, not hardcoded 7 and 14", a
   assert.deepEqual(panel.props.cadence, { firstDays: 3, secondDays: 5 });
   assert.equal(panel.props.isOwner, true);
   assert.equal(panel.props.canManage, true);
+});
+
+test("Booking shows the latest booked date when no pitch remains open", async () => {
+  const booked = { id: "booked", title: "Maple Room", stage: "confirmed", targetDate: "2099-09-11", event: { id: "gig" } };
+  const render = async (opportunities) => {
+    const Page = bookingPage({ artistId: "band", role: "member", opportunities });
+    return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) })).split("Follow up today")[0];
+  };
+  const past = { ...booked, id: "old", title: "Past date", targetDate: "2000-01-01" };
+  const lead = await render([past, booked]);
+  assert.match(lead, /Maple Room.*Booked.*Sep 11, 2099.*event=gig.*Check show details in Shows/);
+  assert.doesNotMatch(lead, /No open bookings|Title field|Past date/);
+  assert.match(await render([past]), /No open bookings/);
+  assert.match(await render([booked, { id: "other", title: "Open pitch", stage: "target" }]), /Open pitch.*Want to play/);
 });
