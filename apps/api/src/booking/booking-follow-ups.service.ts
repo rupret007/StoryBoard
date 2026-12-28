@@ -1,4 +1,4 @@
-import { cancelStoppedDrafts, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
+import { cancelStoppedDrafts, manualFollowUpPrefix, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import {
@@ -539,7 +539,7 @@ export class BookingFollowUpsService {
   }
 
   /**
-   * Prepare one approval per campaign and follow-up step for due recipients.
+   * Keep drafts independent per venue. Send batches still require review as a whole.
    * The approval holds the exact messages; a person approves and executes it.
    */
   async prepare(
@@ -588,8 +588,10 @@ export class BookingFollowUpsService {
 
       const approvals = [];
       for (const items of groups.values()) {
-        for (let start = 0; start < items.length; start += BOOKING_FOLLOW_UP_BATCH_LIMIT) {
-          const batch = items.slice(start, start + BOOKING_FOLLOW_UP_BATCH_LIMIT);
+        const sendOnExecution = items[0]!.row.campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
+        const batchSize = sendOnExecution ? BOOKING_FOLLOW_UP_BATCH_LIMIT : 1;
+        for (let start = 0; start < items.length; start += batchSize) {
+          const batch = items.slice(start, start + batchSize);
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
           const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
@@ -597,7 +599,6 @@ export class BookingFollowUpsService {
           const calendar = { start: windowStart, end, nights: nights.slice(0, 6) };
           const line = bookingReminderLine(calendar.nights);
           const listsDates = line && drafts.some(({ message }) => message.subject.includes(line) || message.body.includes(line));
-          const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";
           const payload = {
             drafts,
@@ -609,19 +610,22 @@ export class BookingFollowUpsService {
               recipients: batch.map(({ row }) => ({ recipientId: row.id }))
             }
           };
-          // Only a new manual request after rejection starts a fresh review.
+          // A manual retry after rejection or expiry needs a fresh review.
           // Scheduled requests retain their once-per-recipient, once-per-step key.
-          const rejected = new Set(batch.flatMap(({ row }) => row.deliveries
+          const retiredIds = new Set(batch.flatMap(({ row }) => row.deliveries
             .filter(d => d.artistId === artistId && d.approval.artistId === artistId &&
-              d.approval.status === ApprovalStatus.rejected && isFollowUpPayload(d.approval.payload))
+              (d.approval.status === ApprovalStatus.rejected || d.approval.status === ApprovalStatus.expired) &&
+              isFollowUpPayload(d.approval.payload))
             .map(d => d.approvalId)));
-          const identity = { actionType, payload, ...(rejected.size && { rejected: [...rejected].sort() }) };
+          // Preserve the existing fingerprint field for previously rejected approvals.
+          const identity = { actionType, payload, ...(retiredIds.size && { rejected: [...retiredIds].sort() }) };
           const fingerprint = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
           approvals.push(await this.recordApproval(tx, artistId, {
-            title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`,
+            title: sendOnExecution ? `Send follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`
+              : `Draft follow-up ${step} to ${batch[0]!.row.prospect.name}`,
             actionType,
             payload,
-            sourceKey: `booking_follow_up_v1:${encodeURIComponent(campaign.id)}:${step}:${fingerprint}`,
+            sourceKey: `${manualFollowUpPrefix(campaign.id, step)}${fingerprint}`,
             proposedBy: actorLabel,
             status: ApprovalStatus.pending,
             actorOperatorId
