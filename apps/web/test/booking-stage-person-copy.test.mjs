@@ -97,6 +97,24 @@ test("Shows leads with the show and its local date when nothing needs attention"
   assert.match(render([]), /<button[^>]*>Add an event<\/button>/);
 });
 
+test("Shows only gives the all-clear for a ready assessment belonging to this gig", () => {
+  const show = {
+    id: "gig", type: "gig", status: "confirmed", title: "Harbor Night",
+    startsAt: "2099-04-12T01:00:00Z", timezone: "America/Chicago"
+  };
+  const render = (readiness) => renderToStaticMarkup(OperationsShowControl({
+    accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,
+    bookingsAvailable: true, events: [show], readiness, setlists: [], invoices: [], settlements: [], bookings: []
+  }));
+  for (const rows of [[], [{ eventId: "another-gig", status: "ready", gaps: [], score: 100 }]]) {
+    const html = render(rows);
+    assert.doesNotMatch(html, /Nothing needs attention/);
+    assert.match(html, /Harbor Night.*Apr 11, 2099.*No readiness check for this show yet/);
+    assert.equal(html.match(/No readiness/gi)?.length, 1);
+  }
+  assert.doesNotMatch(render([{ eventId: show.id, status: "attention", gaps: [], score: 75 }]), /Nothing needs attention/);
+});
+
 test("Shows displays a Set card only when there is a show to plan", () => {
   const render = (events) => renderToStaticMarkup(OperationsShowControl({
     accessState: "manage", eventsAvailable: true, readinessAvailable: true, setlistsAvailable: true,

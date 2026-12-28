@@ -91,6 +91,14 @@ export function OperationsShowControl({
     settlements
   });
   const next = control.nextAction;
+  const readinessMissing = control.show.readinessAvailability === "empty";
+  const missingCheck = "No readiness check for this show yet.";
+  const needsRefresh = !bookingsAvailable || !readinessAvailable || accessState === "unavailable";
+  const summary = needsRefresh
+    ? "Refresh Shows to check what needs attention."
+    : readinessMissing
+      ? missingCheck
+      : control.show.readinessStatus === "ready" ? "Nothing needs attention." : "Check show details below.";
   const showTime = (
     <p className="mt-2 text-sm text-[var(--text-secondary)]">
       {formatRecordedShowTime(control.show.startsAt, control.show.timezone)}
@@ -132,9 +140,7 @@ export function OperationsShowControl({
             </h2>
             {showTime}
             <p data-testid="ops-show-control-next" className="mt-2 text-sm">
-              {bookingsAvailable && readinessAvailable && accessState !== "unavailable"
-                ? "Nothing needs attention."
-                : "Refresh Shows to check what needs attention."}
+              {summary}
             </p>
           </>
         )}
@@ -262,13 +268,11 @@ export function OperationsShowControl({
                     <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{control.show.readinessHeadline}</p>
                   ) : null}
                 </div>
-              ) : (
-                <p className="mt-3 text-xs text-[var(--text-muted)]">
-                  {control.show.readinessAvailability === "unavailable"
-                    ? "Readiness data unavailable."
-                    : "No readiness assessment is recorded in the current window."}
+              ) : needsRefresh || next ? (
+                <p className="mt-3 text-sm text-[var(--text-muted)]">
+                  {readinessMissing ? missingCheck : "Readiness data unavailable."}
                 </p>
-              )}
+              ) : null}
             </>
           )}
         </SurfaceCard>
