@@ -39,11 +39,13 @@ export function showDeposit<I extends MoneyInvoice>(event: MoneyEvent<I>, curren
   const paidMinor = paidOn(showInvoices(event));
   const fromDealsMinor = sum(accepted.map((deal) => deal.depositMinor ?? 0));
   const expectedMinor = Math.max(currency === own ? event.depositMinor ?? 0 : 0, fromDealsMinor);
-  // Money paid on one deal's invoice is that deal's. Only money not tied to an accepted deal may cover any of them.
+  // Money paid on a deal's invoice is that deal's, also when that deal was declined. Only money tied to no deal may cover any of them.
   const tied = accepted.map((deal) => ({ depositMinor: deal.depositMinor ?? 0, paidMinor: paidOn(deal.invoices ?? []) }));
-  const looseMinor = paidMinor - sum(tied.map((deal) => deal.paidMinor));
+  const onDeals = new Set(event.deals.flatMap((deal) => deal.invoices ?? []).map((invoice) => invoice.id));
+  const looseMinor = paidOn(event.invoices.filter((invoice) => !onDeals.has(invoice.id)));
+  const countedMinor = accepted.length ? looseMinor + sum(tied.map((deal) => deal.paidMinor)) : paidMinor;
   const shortMinor = sum(tied.map((deal) => Math.max(0, deal.depositMinor - deal.paidMinor))) - looseMinor;
-  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor: Math.max(0, shortMinor, expectedMinor - paidMinor) };
+  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor: Math.max(0, shortMinor, expectedMinor - countedMinor) };
 }
 
 /** The deposit still open in each currency an accepted deal or the show itself uses, the show's own first. */
@@ -74,8 +76,8 @@ export function showFee<I extends MoneyInvoice>(event: MoneyEvent<I>) {
     note.push(`This show has ${accepted.length} accepted deals.`);
     if (added.length) note.push(`The ${added.join(" and ")} shown ${added.length > 1 ? "add" : "adds"} them up.`);
     if (withoutFee.length) note.push(`${dealNames(withoutFee)} ${withoutFee.length === 1 ? "has" : "have"} no fee yet.`);
-    if (deposit.remainingMinor > deposit.expectedMinor - deposit.paidMinor && deposit.remainingMinor > 0) note.push("Money paid on one deal doesn’t count toward another deal’s deposit.");
   }
+  if (deposit.remainingMinor > deposit.expectedMinor - deposit.paidMinor && deposit.remainingMinor > 0) note.push("Money paid on one deal doesn’t count toward another deal’s deposit.");
   if (foreign.length) note.push(`${dealNames(foreign)} ${foreign.length === 1 ? "is" : "are"} in ${[...new Set(foreign.map((deal) => recordedCurrency(deal.currency)))].sort().join(" and ")}, so ${foreign.length === 1 ? "it isn’t" : "they aren’t"} in these ${own} amounts.`);
   return { feeMinor, note: note.length ? note.join(" ") : null };
 }

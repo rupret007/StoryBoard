@@ -47,6 +47,23 @@ test("money paid on one deal does not hide the other deal's open deposit", () =>
   assert.equal(money([{ ...main, invoices: [shared] }, late], { invoices: [shared] }).left, 5000);
 });
 
+test("money paid on a declined deal does not clear an accepted deal's deposit", () => {
+  const old = paid("i", 90000, "USD", "paid");
+  for (const changes of [{}, { invoices: [old] }]) {
+    const two = money([main, late, { ...declined, invoices: [old] }], changes);
+    assert.equal(two.left, 15000);
+    assert.equal(two.gap, "USD 150.00 of the deposit isn’t marked paid.");
+    assert.match(two.note, /Money paid on one deal doesn’t count toward another deal’s deposit\.$/);
+    const one = money([main, { ...declined, invoices: [old] }], changes);
+    assert.equal(one.left, 10000);
+    assert.equal(one.note, "Money paid on one deal doesn’t count toward another deal’s deposit.");
+  }
+  // A dollar invoice on a deal in euros is still that deal's money.
+  assert.equal(money([main, { ...late, currency: "EUR", invoices: [old] }]).left, 10000);
+  // With no accepted deal the show's own deposit is met by any payment, as before.
+  assert.equal(money([{ ...declined, invoices: [old] }], { depositMinor: 8000 }).left, 0);
+});
+
 test("a deal without a fee is named instead of passing a part for the whole", () => {
   const result = money([main, { ...late, offerAmountMinor: null }]);
   assert.equal(result.fee, 62500);
