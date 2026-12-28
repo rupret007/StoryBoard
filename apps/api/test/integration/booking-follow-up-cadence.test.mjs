@@ -56,7 +56,7 @@ function recordingGmail() {
   };
 }
 
-async function setup(deliveryMode = "send_on_execution") {
+async function setup(deliveryMode = "send_on_execution", queue = { enqueueApprovalNotify: async () => undefined }) {
   const suffix = randomUUID().slice(0, 8);
   const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-cadence-${suffix}` } });
   created.artists.push(artist.id);
@@ -65,7 +65,7 @@ async function setup(deliveryMode = "send_on_execution") {
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   const gmail = recordingGmail();
   const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
-  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, queue);
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
   const replies = new repliesMod.BookingRepliesService(prisma, { get: () => undefined, getOrThrow: () => { throw new Error("not used"); } }, registry, audit, approvals);
@@ -1638,3 +1638,31 @@ for (const stop of ["declined", "pause"]) {
     assert.equal((await followUps.prepare(artistId, {}, operator.email, operator.id)).prepared, 0);
   });
 }
+
+test("25 independent manual drafts give one in-app notice per approval and one owner email draft per burst", async () => {
+  const jobs = [];
+  const ctx = await setup("draft_only", { enqueueApprovalNotify: async data => jobs.push(data) });
+  const { artist: { id: artistId }, operator, followUps, registry, gmail } = ctx;
+  await client.operator.update({ where: { id: operator.id }, data: { workflowEmailEnabled: true } });
+  for (let i = 0; i < 25; i++) await pitchedVenue(ctx, `Example Hall ${i}`, { status: "drafted" });
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const { approvals } = await prepare();
+  assert.equal(approvals.length, 25);
+  assert.equal((await prepare()).prepared, 0);
+  assert.equal(jobs.length, 25);
+  const { WorkflowJobProcessorService } = await load("workflow-automation/workflow-job-processor.service.js");
+  const { WorkflowEmailService } = await load("workflow-automation/workflow-email.service.js");
+  const notices = [];
+  const processor = new WorkflowJobProcessorService(
+    prisma, audit, {}, registry, {},
+    { listOwnerAndMembers: async () => [{ operatorId: operator.id, email: operator.email }] },
+    { createForRecipients: async notice => notices.push(notice.metadata.approvalId) },
+    new WorkflowEmailService(prisma, registry, audit),
+    { prefsForOperators: async () => new Map(), channelAllows: () => true }
+  );
+  for (const data of jobs) await processor.process({ name: "approval.notify", data });
+  assert.deepEqual(notices.sort(), approvals.map(entry => entry.approval.id).sort());
+  assert.deepEqual(gmail.drafted.map(message => message.to), [operator.email]);
+  assert.match(gmail.drafted[0].subject, /25 approvals/);
+  assert.deepEqual(gmail.sent, []);
+});
