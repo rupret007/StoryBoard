@@ -301,3 +301,20 @@ test("Duder skips a sixth venue marked do not contact and an opted-out mailbox",
   await assert.rejects(review.executeApproved(artistId, approvalId, ctx.owner.email), /marked do not contact/);
   assert.equal((await ctx.approvals.get(artistId, approvalId)).executionAttemptedAt, null);
 });
+
+test("Duder checks the venue email again before approval and execution", async () => {
+  const ctx = await band("changed-email");
+  const { artist: { id: artistId }, owner, approvals } = ctx;
+  const { contact } = await venueWithProspect(ctx, "River Hall");
+  const review = afterReview(approvals, owner.id);
+  const first = await askDuder(ctx);
+  await client.contact.update({ where: { id: contact.id }, data: { email: "new@river.test" } });
+  const next = await askDuder(ctx);
+  assert.match(next.draftPreviews[0].preview, /To: new@river.test/);
+  assert.equal((await approvals.get(artistId, first.approvalId)).payload.drafts[0].message.to, contact.email);
+  await assert.rejects(review.approve(artistId, first.approvalId, owner.email), /venue email.*changed/i);
+  await review.approve(artistId, next.approvalId, owner.email);
+  await client.contact.update({ where: { id: contact.id }, data: { email: null } });
+  await assert.rejects(review.executeApproved(artistId, next.approvalId, owner.email), /venue email.*changed/i);
+  assert.equal((await approvals.get(artistId, next.approvalId)).executionAttemptedAt, null);
+});
