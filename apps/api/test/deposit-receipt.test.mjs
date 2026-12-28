@@ -8,7 +8,7 @@ const bare = { id: "show", artistId: "band", title: "Lantern Room Friday", statu
 const main = { id: "a-main", title: "Main stage", status: "accepted", currency: "USD", offerAmountMinor: 62500, depositMinor: 10000 };
 const late = { id: "b-late", title: "Late set", status: "accepted", currency: "USD", offerAmountMinor: 30000, depositMinor: 5000 };
 const invoice = (id, paidMinor, currency = "USD", status = "partially_paid") => ({ id, totalMinor: 62500, paidMinor, status, currency });
-const ONCE = /Deposit money under Settle up and on an invoice counts once, using the larger amount\./;
+const ONCE = /Deposit money under Settle up and on an invoice counts once, using the larger amount\. If they were separate payments, record the total under Settle up\./;
 
 function money(changes) {
   const show = { ...bare, ...changes };
@@ -36,6 +36,8 @@ test("the same deposit on an invoice and under Settle up counts once", () => {
   assert.equal(half.paid, 5000);
   assert.match(half.note, ONCE);
   assert.equal(half.gap, "USD 50.00 of the deposit isn’t marked paid.");
+  // Two separate halves: recording the total under Settle up, as the note says, clears it.
+  assert.deepEqual(money({ deals: [main], invoices: [invoice("i", 5000)], depositReceivedMinor: 10000 }), { left: 0, paid: 10000, note: null, gap: null });
   // The record that got further wins, in either place.
   assert.equal(money({ deals: [main], invoices: [invoice("i", 3000)], depositReceivedMinor: 7000 }).left, 3000);
   assert.equal(money({ deals: [main], invoices: [invoice("i", 7000)], depositReceivedMinor: 3000 }).left, 3000);
