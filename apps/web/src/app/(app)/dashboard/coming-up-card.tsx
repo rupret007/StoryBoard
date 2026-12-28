@@ -1,4 +1,5 @@
-import { formatRecordedShowTime } from "@storyboard/shared";
+import type { ReactNode } from "react";
+import { formatRecordedShowTime, showDayHref } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import type { DashboardBandWeek } from "@/lib/types";
@@ -24,7 +25,7 @@ function EventRow({ event, label, href }: {
   );
 }
 
-export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
+export function ComingUpCard({ week, children }: { week: DashboardBandWeek | null; children: ReactNode }) {
   return (
     <section aria-labelledby="coming-up-heading">
       <SurfaceCard>
@@ -34,13 +35,13 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
             {!week.nextShow && !week.nextRehearsal && week.away.length === 0 ? (
               <div className="pt-2">
                 <p className="text-[var(--text-muted)]">Nothing scheduled in the next two weeks.</p>
-                <div className="flex flex-wrap gap-x-4">
-                  <Link className={action} href="/operations">Add a show</Link>
-                  <Link className={action} href="/rehearsals">Plan a rehearsal</Link>
-                </div>
+                <Link className={action} href="/rehearsals">Plan a rehearsal</Link>
               </div>
             ) : null}
             {week.nextShow ? <EventRow event={week.nextShow} label="Next show" href={`/operations/events/${week.nextShow.id}`} /> : null}
+            {children ?? (week.nextShow ? (
+              <Link className={action} href={showDayHref(week.nextShow.id)}>Show Day</Link>
+            ) : null)}
             {week.nextRehearsal ? <EventRow event={week.nextRehearsal} label="Next rehearsal" href="/rehearsals" /> : null}
             {week.away.length > 0 ? (
               <div className="pt-2">
@@ -82,7 +83,12 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
               <Link href="/tasks" className={row}>{week.myOpenTasks} open {week.myOpenTasks === 1 ? "task" : "tasks"} for you</Link>
             ) : null}
           </div>
-        ) : <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">{"Couldn't load what's coming up. Open the calendar to check your schedule."}</p>}
+        ) : (
+          <>
+            {children}
+            <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">{"Couldn't load what's coming up. Open the calendar to check your schedule."}</p>
+          </>
+        )}
       </SurfaceCard>
     </section>
   );
