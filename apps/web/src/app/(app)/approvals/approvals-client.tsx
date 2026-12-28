@@ -263,11 +263,15 @@ export function ApprovalsClient({
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
   const hasActiveWork = queue.counts.attentionTotal > 0;
-  // The page already reserves space for the phone header. Summary links
-  // also need to clear the sticky receipt after a decision.
-  const sectionClass = notice || actionError
-    ? "scroll-mt-[calc(4rem+env(safe-area-inset-top))] space-y-4"
-    : "scroll-mt-6 space-y-4";
+  // Page scroll padding clears the header. Leave room for one sticky row
+  // or for both the receipt and the bulk action, including their gap.
+  const hasReceipt = Boolean(notice || actionError);
+  const hasSelection = sends.selected.length > 0;
+  const sectionClass = hasReceipt && hasSelection
+    ? "scroll-mt-[calc(7rem+env(safe-area-inset-top))] space-y-4"
+    : hasReceipt || hasSelection
+      ? "scroll-mt-[calc(4rem+env(safe-area-inset-top))] space-y-4"
+      : "scroll-mt-6 space-y-4";
 
   return (
     <GuardrailBand.Provider value={artistId}><GuardrailResult.Provider value={publish}>
@@ -275,7 +279,7 @@ export function ApprovalsClient({
       <ApprovalQueueSummary queue={queue} />
       {sendResults}
 
-      <div className={`${stickyApprovalActions} flex flex-col items-start ${notice || actionError ? "gap-2" : ""}`}>
+      <div className={`${stickyApprovalActions} flex flex-col items-start ${hasReceipt ? "gap-2" : ""}`}>
         <div className="w-full space-y-2" aria-live="polite" aria-atomic="true">
           {actionError ? (
             <p
@@ -582,7 +586,7 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Approval work summary">
         {cards.map((card) => (
           <a key={card.label} href={card.href} className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-2)]">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{card.label}</p>
+            <p className="text-xs font-semibold text-[var(--text-muted)]">{card.label}</p>
             <p className={`mt-2 text-3xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
           </a>
         ))}
