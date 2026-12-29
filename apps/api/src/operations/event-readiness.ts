@@ -1,4 +1,4 @@
-import { isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
+import { describeTaskDueDate, isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -70,6 +70,21 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
   if (base === "high" || (daysUntil !== null && daysUntil <= 7)) return "high";
   if (base === "med" || (daysUntil !== null && daysUntil <= 30)) return "med";
   return "low";
+}
+
+/** The open advance job to do first: one that is not stuck, then the earliest date, then undated jobs. */
+function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
+  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" ? 1 : 0, task.dueAt?.getTime() ?? Infinity] as const;
+  return tasks.filter((task) => task.status !== "done").sort((a, b) => {
+    const [stuckA, dueA] = rank(a);
+    const [stuckB, dueB] = rank(b);
+    return stuckA - stuckB || (dueA === dueB ? a.title.localeCompare(b.title) || a.id.localeCompare(b.id) : dueA - dueB);
+  })[0] ?? null;
+}
+
+function openJobStep(task: ShowReadinessInput["tasks"][number], now: Date) {
+  const due = describeTaskDueDate(task.dueAt, now);
+  return `${task.status === "blocked" ? `Sort out what is holding up “${task.title}”.` : `Finish “${task.title}”.`} ${due ? `It is due ${due.label}.` : "It has no due date yet."}`;
 }
 
 export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
@@ -182,5 +197,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
         : !gaps.length
           ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
           : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
-  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
+  // Nothing is missing: the next step is the next open advance job, by name and date.
+  const nextJob = gaps.length ? null : firstOpenJob(advanceTasks);
+  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? (nextJob ? openJobStep(nextJob, now) : null), categories, gaps, evidenceIds: unique([event.id, ...(nextJob ? [nextJob.id] : []), ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }

@@ -105,3 +105,22 @@ for (const { code, members, help } of [
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("a show with only advance jobs left names the next job on its card, and one with nothing open does not", () => {
+  const at = new Date("2099-04-11T23:00:00.000Z");
+  const full = {
+    ...input, venueId: "v", contactId: "c", loadInAt: at, setAt: at, productionNotes: "Two amps",
+    participants: [{ id: "p", bandMemberId: "a", response: "available" }],
+    setlist: { id: "s", items: [{ id: "x", itemType: "song", song: { id: "x", title: "X", durationSeconds: 240 } }] },
+    deals: [{ id: "d", status: "accepted", offerAmountMinor: 100, agreements: [{ id: "g", status: "signed" }] }]
+  };
+  const job = { id: "j", title: "Confirm van parking", ownerLabel: "Show advance", status: "todo", dueAt: new Date("2099-04-11T12:00:00.000Z") };
+  const members = [{ id: "a", name: "Alex", active: true }];
+  const card = (task) => shows("manage", members, deterministicShowReadiness({ ...full, tasks: [task] }, members, now));
+  const open = card(job);
+  assert.match(open, /data-testid="event-next-action-night">Next: Finish “Confirm van parking”\. It is due Sat, Apr 11\.</u);
+  assert.match(open, /href="\/tasks">Open tasks</);
+  const done = card({ ...job, status: "done" });
+  assert.doesNotMatch(done, /event-next-action-night/);
+  assert.doesNotMatch(done, /href="\/tasks">Open tasks</);
+});

@@ -1264,3 +1264,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 
 ## A count of nothing in the readiness headline
 - A show with every step recorded but advance jobs still open, and no doors, curfew or soundcheck, scored under "ready" and said "is moving, but 0 readiness gaps remain". The status comes from the score and the count from the list of gaps, so they can disagree. When a sentence counts a list, write what it says when the list is empty and name what is really open. `apps/api/test/readiness-open-jobs.test.mjs` tries many mixes of finished, open and late jobs.
+- That fix gave the count and still no next step: the box had no "Next" line and Duder fell back to a general sentence about reviewing everything. When a status is held back by a list, name the first thing on it, by title and date, and skip one that is stuck while another can be done. The same test file and `apps/web/test/viewer-lineup-step.test.mjs` cover it.

@@ -37,3 +37,37 @@ test("no mix of finished, open and late jobs makes the headline count 0", () => 
     if (late) assert.doesNotMatch(result.headline, /not late|none are late/);
   }
 });
+
+const noon = (day) => new Date(`2027-02-${day}T12:00:00.000Z`);
+
+test("with only advance jobs left, the earliest open one is the next step, by title and date", () => {
+  const tasks = [
+    job("rider", { title: "Send the stage rider", dueAt: noon("14") }),
+    job("parking", { title: "Confirm van parking", dueAt: noon("10") }),
+    job("done", { title: "Confirm load-in", dueAt: noon("05"), status: "done" }),
+    job("merch", { title: "Pack merch", dueAt: null })
+  ];
+  for (const order of [tasks, [...tasks].reverse()]) {
+    const result = read({ tasks: order });
+    assert.equal(result.gaps.length, 0);
+    assert.equal(result.nextAction, "Finish “Confirm van parking”. It is due Wed, Feb 10.");
+    assert.ok(result.evidenceIds.includes("parking"));
+    assert.ok(!result.evidenceIds.includes("rider"));
+  }
+  assert.equal(read({ tasks: [tasks[3]] }).nextAction, "Finish “Pack merch”. It has no due date yet.");
+});
+
+test("a job that is stuck is not offered while another one can be done", () => {
+  const stuck = job("parking", { title: "Confirm van parking", dueAt: noon("10"), status: "blocked" });
+  const free = job("rider", { title: "Send the stage rider", dueAt: noon("14") });
+  assert.equal(read({ tasks: [stuck, free] }).nextAction, "Finish “Send the stage rider”. It is due Sun, Feb 14.");
+  assert.equal(read({ tasks: [stuck] }).nextAction, "Sort out what is holding up “Confirm van parking”. It is due Wed, Feb 10.");
+});
+
+test("a missing step still comes before an open advance job, and a finished list names no job", () => {
+  const missing = read({ contactId: null, tasks: [job("parking")] });
+  assert.equal(missing.nextAction, missing.gaps[0].nextAction);
+  assert.ok(!missing.evidenceIds.includes("parking"));
+  const finished = read({ doorsAt: later, soundcheckAt: later, tasks: [job("parking", { status: "done" })] });
+  assert.equal(finished.nextAction, null);
+});
