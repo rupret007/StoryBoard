@@ -37,6 +37,10 @@ export function TasksClient({
   const router = useRouter();
   const me = members.find((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId);
   const [scope, setScope] = useState<"mine" | "all">(me && !showAll ? "mine" : "all");
+  // The list arrives after the browser has looked for the link's anchor, so go to it once it is here.
+  useEffect(() => {
+    if (window.location.hash === "#band-task-list") document.getElementById("band-task-list")?.scrollIntoView({ block: "start" });
+  }, []);
   const now = useMemo(() => new Date(), []);
   const grouped = useMemo(() => {
     const blocked: Task[] = [];
