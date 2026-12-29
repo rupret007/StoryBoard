@@ -20,3 +20,5 @@ When [a gig needs a setlist](shows-action-after-390x844.png) or [the band has a 
 ## A room parked under Maybe later
 
 [Booking with only a parked room](booking-later-after-390x844.png) leads with that room, its stage and date. It used to say "No open bookings" and ask for a new title. This picture and [Shows with two bookings](shows-mixed-after-390x844.png), which now offers **Add start time** beside the booked date, come from the full app with a made-up band at `e58c1438`.
+
+[Shows for the same kind of band](shows-later-after-390x844.png) names the parked room below the empty show prompt, with **View booking** opening its card. It used to stop after **Add an event** and leave the room out. The picture comes from the full app with a made-up band at `273e19dc`.
