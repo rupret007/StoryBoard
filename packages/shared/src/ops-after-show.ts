@@ -105,7 +105,8 @@ export function afterShowNextAction(input: {
   const settlement = input.settlement ?? input.event.settlement ?? null;
   const moneyHref = opsWorkspaceHref({ tab: "deals", eventId: input.event.id, focus: "money" });
 
-  if (settlement?.status === "draft") {
+  // The API and Settle up treat a ready settlement like a draft: it can still change and must be finalized.
+  if (settlement?.status === "draft" || settlement?.status === "ready") {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "finalize_settlement",
