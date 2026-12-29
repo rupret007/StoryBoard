@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { projectOpsLiveRun } from "@storyboard/shared";
 import { loadWebModule } from "./component-harness.mjs";
 
 const operations = "../src/app/(app)/operations";
@@ -42,12 +43,12 @@ function shows(accessState, members, readiness) {
   }));
 }
 
-function dayOfView(accessState, readiness, dayOf, availability = "unassigned", shown = event) {
+function dayOfView(accessState, readiness, dayOf, availability = "unassigned", shown = event, live = {}) {
   return renderToStaticMarkup(createElement(DayOfClient, {
     artistId: "band", accessState, showMerch: false,
     initialData: {
       event: shown, activeMembers: [], readiness, dayOf,
-      liveRun: { phase: "upcoming", set: { availability }, wrapUp: { available: false } }
+      liveRun: { phase: "upcoming", set: { availability }, wrapUp: { available: false }, ...live }
     }
   }));
 }
@@ -123,4 +124,32 @@ test("the day-of page offers one Attach a setlist button and says nothing BandDu
     }
   }
   assert.match(dayOfView("manage", readiness, dayOf), /This show has no setlist yet\./);
+});
+
+test("the day-of running order leads with the current and next song in every state of the night", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const items = [{ id: "one", itemType: "song", song: { title: "Opener" } }, { id: "two", itemType: "song", song: { title: "Closer" } }];
+  const setlist = { id: "set", name: "Friday set", items };
+  const during = new Date("2099-04-12T02:00:00.000Z");
+  const view = (shown, at = during) => {
+    const full = { ...event, setlistId: "set", ...shown };
+    return dayOfView("manage", readiness, deterministicEventDayOf(input, readiness, [], at), "ok", { ...full, setlist }, projectOpsLiveRun({ event: full, setlist, now: at }));
+  };
+  const panel = (html) => html.split('data-testid="ops-live-set"')[1].split("</section>")[0];
+  const notStarted = view({ liveSetlistItemId: null });
+  const first = view({ liveSetlistItemId: "one" });
+  const last = view({ liveSetlistItemId: "two" });
+  const saved = view({ liveSetlistItemId: "two", attendance: 90 });
+  const closed = view({ status: "completed", attendance: 90 });
+  const rehearsal = view({ type: "rehearsal" });
+
+  assert.match(panel(notStarted), /Start (?:<!-- -->)?Opener/);
+  assert.doesNotMatch(panel(notStarted), />Now: /);
+  assert.match(panel(first), /Now: (?:<!-- -->)?Opener<.*Next: (?:<!-- -->)?Closer<.*Advance to (?:<!-- -->)?Closer/);
+  assert.match(panel(last), /Now: (?:<!-- -->)?Closer<.*That’s the last song on the setlist\./);
+  assert.doesNotMatch(panel(last), />Next: /);
+  assert.match(saved, /data-testid="ops-live-wrap-recorded">Show notes saved\./);
+  for (const html of [notStarted, first, last, saved, closed, rehearsal, view({ timezone: null })]) {
+    assert.doesNotMatch(html, /BandDuder will not|recorded cursor|invent|assumed live/i);
+  }
 });

@@ -1800,7 +1800,8 @@ test("day-of live run advances the assigned set without inventing a song", async
   await expect(liveSet.locator("li[data-state='played']")).toContainText(openerTitle);
 
   const wrap = page.getByTestId("ops-live-wrap");
-  await expect(wrap).toContainText(/will not invent a result/i);
+  await expect(wrap).toContainText("Record attendance, money, and lessons from this show.");
+  await expect(page.locator("main").last()).not.toContainText(/BandDuder will not|recorded cursor/i);
   await wrap.getByLabel("Attendance").fill("142");
   await wrap.getByLabel(/Gross revenue/).fill("350");
   await wrap.getByLabel(/What happened/).fill("House was late; last song held.");

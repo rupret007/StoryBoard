@@ -157,8 +157,8 @@ function LiveRunHeader({ liveRun }: { liveRun: OpsLiveRun }) {
         {liveRun.startsAt ? formatShowTime(liveRun.startsAt, liveRun.timezone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "Start time not recorded"}
       </p>
       <p className="mt-1 text-sm text-[var(--text-muted)]">{liveRun.location ?? "Location not recorded"}{liveRun.timezone ? ` · ${liveRun.timezone}` : " · timezone not recorded"}</p>
-      {liveRun.phase === "overdue" ? <p className="mt-3 text-xs text-amber-200">This gig started without a recorded end, so it is still open rather than assumed live.</p> : null}
-      {liveRun.phase === "none" ? <p className="mt-3 text-xs text-[var(--text-muted)]">This record is not a live gig. BandDuder will not invent a show from a rehearsal or closed date.</p> : null}
+      {liveRun.phase === "overdue" ? <p className="mt-3 text-xs text-amber-200">This show has started and has no end time, so it is still open.</p> : null}
+      {liveRun.phase === "none" ? <p className="mt-3 text-xs text-[var(--text-muted)]">This isn’t an open gig, so there is nothing to run live.</p> : null}
     </SurfaceCard>
   </section>;
 }
@@ -176,11 +176,12 @@ function LiveSetPanel({ liveRun, eventId, busy, onMutate }: { liveRun: OpsLiveRu
         : set.availability === "empty" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">The setlist for this show has no songs in it.</p>
         : <>
           <p className="mt-2 text-sm text-[var(--text-muted)]">{set.name} · {catalogSourceLabel(set.sourceKey)}</p>
-          <p className="mt-2 text-xs text-[var(--text-muted)]">Current and next song come only from the recorded cursor. Time does not decide what is playing.</p>
+          {set.currentTitle ? <p className="mt-2 text-sm font-semibold">Now: {set.currentTitle}</p> : null}
+          {set.currentTitle && set.nextTitle ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Next: {set.nextTitle}</p> : null}
           <div className="mt-3 flex flex-wrap gap-2">
             {!set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-start")}>Start {set.nextTitle}</button> : null}
             {set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-advance")}>Advance to {set.nextTitle}</button> : null}
-            {set.currentItemId && !set.nextTitle ? <p className="text-sm text-[var(--text-secondary)]">Assigned set is complete. BandDuder will not invent an encore.</p> : null}
+            {set.currentItemId && !set.nextTitle ? <p className="text-sm text-[var(--text-secondary)]">That’s the last song on the setlist.</p> : null}
             {set.currentItemId ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => void position(null, "live-set-clear")}>Clear live position</button> : null}
           </div>
           <ol className="mt-4 space-y-2">{set.items.map((item, index) => <li key={item.id} data-state={item.state} className={`flex gap-3 rounded-lg border p-3 ${item.state === "current" ? "border-[var(--accent)] bg-[var(--accent)]/10" : "border-[var(--border)]"}`}><span className="w-6 shrink-0 text-xs text-[var(--text-muted)]">{index + 1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className={item.state === "played" ? "text-sm text-[var(--text-muted)] line-through" : "text-sm font-medium"}>{item.title}</p>{item.state === "current" ? <Badge variant="success">now</Badge> : item.state === "played" ? <Badge>played</Badge> : null}</div><p className="mt-1 text-xs text-[var(--text-muted)]">{[item.musicalKey ? `Key ${item.musicalKey}` : null, item.leadVocalist ? `Vocal ${item.leadVocalist}` : null, item.durationLabel ?? "Duration missing"].filter(Boolean).join(" · ")}</p>{item.transitionNotes ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.transitionNotes}</p> : null}</div></li>)}</ol>
@@ -237,7 +238,7 @@ function LiveWrapPanel({ data, merchGross, busy, onMutate, onError }: { data: Ev
     <SurfaceCard>
       <div className="flex items-center gap-2"><ClipboardCheck className="h-4 w-4 text-[var(--accent)]" /><h2 id="ops-live-wrap-heading" className="font-semibold">After the show</h2></div>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">{data.liveRun.wrapUp.reason}</p>
-      {data.liveRun.wrapUp.recorded ? <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="ops-live-wrap-recorded">Facts are recorded. BandDuder will not invent a result or close the gig.</p> : null}
+      {data.liveRun.wrapUp.recorded ? <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="ops-live-wrap-recorded">Show notes saved.</p> : null}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label><span className="sb-label">Attendance</span><input aria-label="Attendance" className="sb-input mt-1.5" type="number" min="0" step="1" value={attendance} onChange={(change) => setAttendance(change.target.value)} /></label>
         <label><span className="sb-label">Gross revenue ({event.currency})</span><input aria-label={`Gross revenue (${event.currency})`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={grossRevenue} onChange={(change) => setGrossRevenue(change.target.value)} /></label>
@@ -272,7 +273,7 @@ function ScheduleEditor({ eventId, timezone, schedule, busy, onMutate, onTimeErr
     await onMutate("schedule-new", `/events/${eventId}/schedule`, { title, startsAt: start.value, endsAt: end.value, location: location.trim() || null, notes: notes.trim() || null, sortOrder: schedule.length * 10 });
     setTitle(""); setStartsAt(""); setEndsAt(""); setLocation(""); setNotes(""); setCreating(false);
   }
-  return <div className="mt-5 border-t border-[var(--border)] pt-4" data-testid="run-of-show-editor"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-medium">Custom checkpoints</p><p className="mt-1 text-xs text-[var(--text-muted)]">Add travel calls, meals, support slots, changeovers, meet-and-greets, or anything else the band needs. Use the main event editor for load-in, soundcheck, doors, set, and curfew.</p>{!zone ? <p className="mt-2 text-xs text-amber-200">Pick a timezone for this show before adding checkpoints. BandDuder will not guess the phone clock.</p> : <p className="mt-2 text-xs text-[var(--text-muted)]">Times use {zone}.</p>}</div><button type="button" className="sb-btn-secondary" disabled={busy || !zone} onClick={() => setCreating((value) => !value)}>{creating ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />} {creating ? "Cancel" : "Add checkpoint"}</button></div>
+  return <div className="mt-5 border-t border-[var(--border)] pt-4" data-testid="run-of-show-editor"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-medium">Custom checkpoints</p><p className="mt-1 text-xs text-[var(--text-muted)]">Add travel calls, meals, support slots, changeovers, meet-and-greets, or anything else the band needs. Use the main event editor for load-in, soundcheck, doors, set, and curfew.</p>{!zone ? <p className="mt-2 text-xs text-amber-200">Pick a timezone for this show before adding checkpoints.</p> : <p className="mt-2 text-xs text-[var(--text-muted)]">Times use {zone}.</p>}</div><button type="button" className="sb-btn-secondary" disabled={busy || !zone} onClick={() => setCreating((value) => !value)}>{creating ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />} {creating ? "Cancel" : "Add checkpoint"}</button></div>
     {creating ? <div className="mt-4 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/5 p-3"><div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Checkpoint title</span><input className="sb-input mt-1" value={title} maxLength={160} onChange={(event) => setTitle(event.target.value)} /></label><label><span className="sb-label">Location (optional)</span><input className="sb-input mt-1" value={location} maxLength={240} onChange={(event) => setLocation(event.target.value)} /></label><label><span className="sb-label">Checkpoint starts</span><input required type="datetime-local" className="sb-input mt-1" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label><label><span className="sb-label">Checkpoint ends (optional)</span><input type="datetime-local" className="sb-input mt-1" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label><label className="sm:col-span-2"><span className="sb-label">Checkpoint notes (optional)</span><textarea className="sb-input mt-1 min-h-20" value={notes} maxLength={2000} onChange={(event) => setNotes(event.target.value)} /></label></div><button type="button" className="sb-btn-primary mt-3" disabled={busy || !title.trim() || !startsAt || !zone} onClick={() => void create()}><Save className="h-4 w-4" /> Save checkpoint</button></div> : null}
     <div className="mt-4 space-y-2">{schedule.map((item) => <ScheduleEditorRow key={item.id} eventId={eventId} timezone={zone} item={item} busy={busy} onMutate={onMutate} onTimeError={onTimeError} />)}{!schedule.length ? <p className="text-xs text-[var(--text-muted)]">No custom checkpoints yet.</p> : null}</div>
   </div>;
@@ -288,7 +289,7 @@ function ScheduleEditorRow({ eventId, timezone, item, busy, onMutate, onTimeErro
   const [sortOrder, setSortOrder] = useState(item.sortOrder);
   async function save() {
     if (!timezone) {
-      onTimeError("Pick a timezone for this show before editing checkpoints. BandDuder will not guess the phone clock.");
+      onTimeError("Pick a timezone for this show before editing checkpoints.");
       return;
     }
     const start = dateTimeLocalToIso(startsAt, timezone);

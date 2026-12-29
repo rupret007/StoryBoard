@@ -4171,7 +4171,7 @@ test("day-of does not invent a live window when the recorded end is missing", ()
   const readiness = { eventId: event.id, title: "Show", startsAt: event.startsAt.toISOString(), daysUntil: 0, score: 40, status: "attention", confidence: 0.5, confidenceLabel: "medium", observedAt: now.toISOString(), headline: "Open.", nextAction: null, categories: [], gaps: [], evidenceIds: [event.id] };
   const view = eventDayOf.deterministicEventDayOf(event, readiness, [], now);
   assert.equal(view.mode, "post_show");
-  assert.match(view.headline, /will not assume it is live without an end/i);
+  assert.match(view.headline, /has no end time, so it is still open/i);
 });
 
 test("manager prioritizes the concrete day-of sequence for a show within 24 hours", () => {
