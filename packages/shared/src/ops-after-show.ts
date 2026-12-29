@@ -61,13 +61,13 @@ export function afterShowWriteAllowed(
   if (event.type !== "gig") {
     return {
       allowed: false,
-      reason: "After-show facts apply to a recorded gig only. BandDuder will not invent a result for a rehearsal or other event."
+      reason: "After-show facts apply to a recorded gig only."
     };
   }
   if (event.status === "completed" || event.status === "cancelled") {
     return {
       allowed: true,
-      reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
+      reason: "Record attendance, money, and lessons from this show."
     };
   }
   const startMs = instantMs(event.startsAt);
@@ -86,7 +86,7 @@ export function afterShowWriteAllowed(
   }
   return {
     allowed: true,
-    reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
+    reason: "Record attendance, money, and lessons from this show."
   };
 }
 

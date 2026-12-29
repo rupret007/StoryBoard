@@ -65,7 +65,7 @@ export default async function EventDayOfPage({ params, searchParams }: {
     {money ? <a href="#money" className="sb-btn-secondary min-h-11">Settle up after the show</a> : null}
     <ShowDayLiveTools
       stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
-      attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}
+      attachHref={null}
       calendar={{
         id: data.event.id,
         title: data.event.title,

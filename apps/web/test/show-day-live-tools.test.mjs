@@ -41,6 +41,9 @@ test("show day offers stage mode and calendar subscribe without sending", () => 
   const attach = elements(missing).find((node) => text(node) === "Attach a setlist for Stage mode");
   assert.equal(attach.props.href, attachHref);
   assert.match(attach.props.className, /sb-btn-secondary/, "without a set list there is no primary Stage action");
+  const over = view.render({ stageHref: null, attachHref: null, sheet: "" });
+  assert.doesNotMatch(text(over), /setlist/i, "a show that is over does not ask for a setlist");
+  assert.deepEqual(elements(over).filter((node) => node.type === Link).map(text), ["Subscribe to calendar (.ics)"]);
   assert.equal(elements(missing).some((node) => /mailto:|sms:/.test(node.props?.href ?? "")), false);
 });
 
