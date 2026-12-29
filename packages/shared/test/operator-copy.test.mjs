@@ -82,21 +82,23 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
   assert.equal(shared.showControlActionLabel("record_gig"), "Add an event");
 
   const opsPage = source("apps/web/src/app/(app)/operations/page.tsx");
-  assert.match(opsPage, /NO_AUTO_PITCH_COPY/);
+  // Every tab shares the Shows booking card. Only the stage review can imply a send.
+  assert.doesNotMatch(opsPage, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
+  assert.ok(shared.bookingStageReviewCopy("outreach").includes(shared.NO_AUTO_PITCH_COPY));
   assert.doesNotMatch(opsPage, /Travis still books|Travis books/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  // The note comes from the booking's next step, after the record. The component must not lead with it.
+  // Browsing a booking cannot send a pitch. Keep the safety copy in the stage review.
   assert.doesNotMatch(showControl, /NO_AUTO_PITCH_COPY/);
   assert.doesNotMatch(showControl, /Travis books/);
   assert.match(showControl, /Add an event/);
 
   const bookingPage = source("apps/web/src/app/(app)/booking/page.tsx");
-  assert.match(bookingPage, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingPage, /NO_AUTO_PITCH_COPY|will not send a pitch/i);
   assert.doesNotMatch(bookingPage, /Travis books/);
 
   const bookingClient = source("apps/web/src/app/(app)/booking/booking-client.tsx");
-  assert.match(bookingClient, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingClient, /NO_AUTO_PITCH_COPY|will not send a pitch/i);
   assert.match(bookingClient, /Add booking/);
   assert.doesNotMatch(bookingClient, /Travis books/);
 
@@ -132,8 +134,9 @@ test("S08 booking next-action and stage review name no individual", () => {
   assert.doesNotMatch(inbox, /Travis/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
+  assert.match(showControl, /Nothing needs attention\./);
+  assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
   assert.match(showControl, /"Open day-of view"/);
   assert.match(showControl, /"Check the schedule and lineup for this show\."/);
-  assert.doesNotMatch(showControl, /No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
   assert.match(showControl, /Add an event/);
 });

@@ -42,12 +42,12 @@ function shows(accessState, members, readiness) {
   }));
 }
 
-function dayOfView(accessState, readiness, dayOf) {
+function dayOfView(accessState, readiness, dayOf, availability = "unassigned", shown = event) {
   return renderToStaticMarkup(createElement(DayOfClient, {
     artistId: "band", accessState, showMerch: false,
     initialData: {
-      event, activeMembers: [], readiness, dayOf,
-      liveRun: { phase: "upcoming", set: { availability: "unassigned" }, wrapUp: { available: false } }
+      event: shown, activeMembers: [], readiness, dayOf,
+      liveRun: { phase: "upcoming", set: { availability }, wrapUp: { available: false } }
     }
   }));
 }
@@ -105,3 +105,19 @@ for (const { code, members, help } of [
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("the day-of page offers one Attach a setlist button and says nothing BandDuder will not do", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const dayOf = deterministicEventDayOf(input, readiness, [], now);
+  assert.ok(readiness.gaps.some((gap) => gap.code === "setlist_missing"));
+  for (const accessState of ["manage", "read_only", "unavailable"]) {
+    for (const availability of ["unassigned", "missing_record", "empty"]) {
+      const setlist = availability === "empty" ? { id: "set", name: "Friday set", items: [] } : null;
+      const html = dayOfView(accessState, readiness, dayOf, availability, { ...event, setlist });
+      assert.equal(html.match(/>Attach a setlist</g)?.length, 1, `${accessState} ${availability}`);
+      assert.match(html, /focus=setlist"[^>]*>Attach a setlist</);
+      assert.doesNotMatch(html, /BandDuder will not|substitut|invent/i);
+    }
+  }
+  assert.match(dayOfView("manage", readiness, dayOf), /This show has no setlist yet\./);
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateSlate, dateSlatePair, failingRegionFixtures, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes, unconstrainedRegionCities } from "../dist/index.js";
+import { dateSlate, dateSlatePair, failingRegionFixtures, normalizeUsState, rankVenueTargets, regionMatch, sameCountry, sameRegion, tripRoutes, unconstrainedRegionCities } from "../dist/index.js";
 
 const METRO = ["Oklahoma City metro (OKC, Norman, Edmond)"];
 
@@ -34,6 +34,14 @@ test("fail-closed: unknown venue regions are unknown, and loose regions do not m
   assert.deepEqual(regionMatch([], { city: "Tulsa", region: "OK" }), { status: "no_rules" });
   assert.deepEqual(regionMatch(["  "], { city: "Tulsa", region: null }), { status: "no_rules" });
   assert.equal(regionMatch(["LA"], { city: "Los Angeles", region: "CA" }).status, "no_match", "LA is Louisiana, not Los Angeles");
+});
+
+test("sameCountry treats the ways to write the United States as one country", () => {
+  assert.equal(sameCountry("US", "United States"), true);
+  assert.equal(sameCountry("U.S.A.", "usa"), true);
+  assert.equal(sameCountry("US", "CA"), false);
+  assert.equal(sameCountry("Canada", " canada "), true);
+  assert.equal(sameCountry("日本", "中国"), false);
 });
 
 test("sameRegion treats a state's code and name as one region", () => {
