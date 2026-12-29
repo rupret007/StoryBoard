@@ -35,13 +35,13 @@ function places(changes) {
 const TICK_ONLY = "The deposit task is checked off, but no amount is recorded.";
 
 test("a finished deposit task settles the deposit in all three places", () => {
-  const settled = { settleUp: "settled", settleUpLeft: 0, dayOf: 0, note: TICK_ONLY, box: null };
-  const check = (changes) => { const { balance: _balance, ...seen } = places(changes); assert.deepEqual(seen, settled); };
+  const settled = { settleUp: "settled", settleUpLeft: 0, dayOf: 0, box: null };
+  const check = (changes, also = "") => { const { balance: _balance, ...seen } = places(changes); assert.deepEqual(seen, { ...settled, note: TICK_ONLY + also }); };
   check({ deals: [main], tasks: [ticked(main)] });
   // Also when the deposit is saved on the show, whatever the deal says.
   check({ depositMinor: 8000, deals: [{ ...main, depositMinor: null }], tasks: [ticked(main)] });
   check({ depositMinor: 20000, deals: [main], tasks: [ticked(main)] });
-  check({ depositMinor: 8000, deals: [{ ...late, currency: "EUR", depositMinor: null }], tasks: [ticked(late)] });
+  check({ depositMinor: 8000, deals: [{ ...late, currency: "EUR", depositMinor: null }], tasks: [ticked(late)] }, " “Late set” is in EUR, so it isn’t in these USD amounts.");
   // A part payment on an invoice does not bring the question back.
   check({ deals: [{ ...main, invoices: [paid("i", 4000)] }], tasks: [ticked(main)] });
 });

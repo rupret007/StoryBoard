@@ -344,3 +344,32 @@ test("a deposit recorded under Settle up clears readiness, day-of and Duder, onc
   await save({ depositReceivedMinor: null, depositReceivedAt: null });
   assert.deepEqual(await seen(), { left: 10_000, paid: 0, asked: [true, true, true] });
 });
+
+test("finishing the deal's deposit task clears readiness, day-of and Duder as it does Settle up, for that deal only", async () => {
+  const { artist, owner, event } = await band("task-both");
+  const deal = (title, offerAmountMinor, depositMinor) => client.dealOffer.create({ data: { artistId: artist.id, eventId: event.id, title, status: "accepted", currency: "USD", offerAmountMinor, depositMinor, acceptedAt: now } });
+  const main = await deal("Main stage", 62_500, 10_000);
+  const task = await client.task.create({ data: { artistId: artist.id, eventId: event.id, title: "Check the deposit arrived", sourceKey: `deal-flow:${main.id}:deposit` } });
+  const operations = new OperationsService(prisma, audit, {});
+  const ask = new AskStoryBoardService(prisma, audit, {}, {}, {});
+  const seen = async () => {
+    const { dayOf, readiness } = await operations.eventDayOf(artist.id, event.id, now);
+    const [listed] = await operations.eventReadinessList(artist.id, 90, now);
+    const answer = await ask.ask(artist.id, owner, "What's our next show?", now);
+    const { deposit } = (await money.summary(artist.id, event.id, now)).summary;
+    const asked = [readiness.gaps, listed.gaps].map((gaps) => gaps.some((gap) => gap.code === "deposit_unpaid"));
+    return { settleUp: deposit.status, open: [deposit.outstandingMinor, dayOf.depositRemainingMinor], asked: [...asked, /Deposit not fully paid/.test(answer.answer)] };
+  };
+  const set = (status) => client.task.update({ where: { id: task.id }, data: { status } });
+
+  assert.deepEqual(await seen(), { settleUp: "due", open: [10_000, 10_000], asked: [true, true, true] });
+  await set("done");
+  assert.deepEqual(await seen(), { settleUp: "settled", open: [0, 0], asked: [false, false, false] });
+  await set("todo");
+  assert.deepEqual(await seen(), { settleUp: "due", open: [10_000, 10_000], asked: [true, true, true] });
+
+  await set("done");
+  await deal("Late set", 30_000, 5_000);
+  await client.bandEvent.update({ where: { id: event.id }, data: { depositMinor: 15_000 } });
+  assert.deepEqual(await seen(), { settleUp: "partial", open: [5_000, 5_000], asked: [true, true, true] });
+});
