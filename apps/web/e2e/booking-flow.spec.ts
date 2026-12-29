@@ -1166,7 +1166,7 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(eventCard.getByText("20/20", { exact: true })).toBeVisible();
   await eventCard.getByRole("link", { name: "Open day-of view" }).click();
   await expect(page.getByRole("heading", { name: "Run of show" })).toBeVisible();
-  await expect(page.getByText(/Next checkpoint: Load-in/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Load-in (at|in|today|tomorrow|on) / })).toBeVisible();
   await page.getByRole("button", { name: "Add checkpoint" }).click();
   await page.getByLabel("Checkpoint title").fill(`Band meal ${suffix}`);
   await page.getByLabel("Location (optional)").fill("Green room");

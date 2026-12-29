@@ -105,3 +105,15 @@ for (const { code, members, help } of [
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("the run of show counts days, not hundreds of hours, for a show weeks away", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const inHours = (hours) => {
+    const startsAt = new Date(now.getTime() + hours * 3_600_000);
+    const far = { ...input, startsAt, schedule: [{ id: "van", title: "Van call", startsAt, endsAt: null, location: null, notes: null }] };
+    return dayOfView("manage", readiness, deterministicEventDayOf(far, readiness, [], now));
+  };
+  assert.match(inHours(45 * 24 + 2), />in 45 days</);
+  assert.match(inHours(3), />in 3h 0m</);
+  assert.match(inHours(-72), />3 days ago</);
+});

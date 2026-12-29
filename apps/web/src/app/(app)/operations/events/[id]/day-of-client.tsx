@@ -29,7 +29,12 @@ import { MerchSales, merchMoney, type ShowMerch } from "../../merch-cards";
 
 function money(value: number | null | undefined, currency: string) { return value == null ? "Not recorded" : `${currency} ${(value / 100).toFixed(2)}`; }
 function dollars(value?: number | null) { return value == null ? "" : (value / 100).toFixed(2); }
-function relative(minutes: number) { if (minutes === 0) return "now"; if (minutes > 0) return minutes < 60 ? `in ${minutes}m` : `in ${Math.floor(minutes / 60)}h ${minutes % 60}m`; const elapsed = Math.abs(minutes); return elapsed < 60 ? `${elapsed}m ago` : `${Math.floor(elapsed / 60)}h ${elapsed % 60}m ago`; }
+function relative(minutes: number) {
+  if (minutes === 0) return "now";
+  const away = Math.abs(minutes);
+  const text = away < 60 ? `${away}m` : away < 48 * 60 ? `${Math.floor(away / 60)}h ${away % 60}m` : `${Math.floor(away / (24 * 60))} days`;
+  return minutes > 0 ? `in ${text}` : `${text} ago`;
+}
 function zonedLocalDateTime(value?: string | null, timezone?: string | null) {
   if (!value) return "";
   const result = instantToDateTimeLocal(value, timezone);

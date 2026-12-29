@@ -38,6 +38,7 @@ export type EventDayOfView = {
 
 export type EventDayOfInput = {
   id: string;
+  type?: string | null;
   status: string;
   startsAt: Date | null;
   timezone?: string | null;
@@ -88,6 +89,38 @@ function fixedTimeline(event: EventDayOfInput) {
   ].filter((item): item is [string, string, Date] => item[2] instanceof Date).map(([key, label, at]) => ({ id: `${event.id}:${key}`, label, at, endsAt: null, location: null, notes: null }));
 }
 
+type LocalMoment = { dayKey: string; day: string; time: string };
+
+/** The day and clock time where the show is, or null when its timezone is missing or invalid. */
+function localMoment(at: Date, timezone: string | null | undefined, now: Date): LocalMoment | null {
+  if (!timezone) return null;
+  try {
+    const part = (value: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: timezone }).format(value);
+    const sameYear = part(at, { year: "numeric" }) === part(now, { year: "numeric" });
+    return {
+      dayKey: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: timezone }).format(at),
+      day: part(at, { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }),
+      time: part(at, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Says when something happens the way a person would: minutes when close, then today, tomorrow, or the date. */
+function describeWhen(at: Date, timezone: string | null | undefined, now: Date): { text: string; soon: boolean } {
+  const minutes = Math.round((at.getTime() - now.getTime()) / 60000);
+  if (minutes <= 0) return { text: "now", soon: true };
+  if (minutes < 60) return { text: `in ${minutes} minute${minutes === 1 ? "" : "s"}`, soon: true };
+  const local = localMoment(at, timezone, now);
+  if (!local) return { text: `on ${formatRecordedShowTime(at.toISOString(), timezone)}`, soon: minutes < 24 * 60 };
+  const today = localMoment(now, timezone, now)!.dayKey;
+  const daysAway = Math.round((Date.parse(local.dayKey) - Date.parse(today)) / 86_400_000);
+  if (daysAway === 0) return { text: `today at ${local.time}`, soon: true };
+  if (daysAway === 1) return { text: `tomorrow at ${local.time}`, soon: true };
+  return { text: `on ${local.day} at ${local.time}`, soon: false };
+}
+
 export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowReadiness, activeMembers: { id: string }[], now = new Date()): EventDayOfView {
   const rawTimeline = [
     ...fixedTimeline(event),
@@ -136,25 +169,45 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const recordedPaidMinor = compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
+  const noun = !event.type || event.type === "gig" ? "show" : event.type === "rehearsal" ? "rehearsal" : "event";
+  const nextAt = nextIndex === -1 ? null : rawTimeline[nextIndex]!.at;
+  const nextWhen = nextCheckpoint && nextAt ? describeWhen(nextAt, event.timezone, now) : null;
+  const afterShowAction = noun === "show"
+    ? "If you have not yet, save what the show paid, how many people came and how it went."
+    : "If you have not yet, save how it went.";
+  // The band's own schedule titles keep their capitals; only the built-in names are lowercased.
+  const nextName = nextCheckpoint?.id === `${event.id}:set`
+    ? "the set"
+    : nextCheckpoint?.id.startsWith(`${event.id}:`) ? nextCheckpoint.label.toLowerCase() : nextCheckpoint?.label;
+  const timesAction = nextWhen?.soon
+    ? `Make sure everyone is ready for ${nextName}.`
+    : readiness.nextAction ?? `Make sure everyone has the times for this ${noun}.`;
   const nextAction = mode === "closed"
-    ? event.status === "cancelled" ? "Record the cancellation outcome and any buyer, payment, or rescheduling follow-up." : "Record the settlement, attendance, notes, and relationship follow-up."
+    ? event.status === "cancelled" ? "Write down why it was cancelled, any money still owed, and whether you will rebook it." : afterShowAction
     : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
       ?? overdueTasks[0]?.title
-      ?? (nextCheckpoint ? `Confirm ${nextCheckpoint.label.toLowerCase()} readiness before the next checkpoint.` : mode === "post_show" ? "Record the settlement, attendance, notes, and relationship follow-up." : readiness.nextAction)
-      ?? "Keep the event record current as details change.";
+      ?? (nextCheckpoint ? timesAction : mode === "post_show" ? afterShowAction : readiness.nextAction)
+      ?? `Update this ${noun} if anything changes.`;
+  const nextHeadline = () => {
+    const showDay = event.startsAt && event.startsAt > now ? localMoment(event.startsAt, event.timezone, now) : null;
+    const nextDay = localMoment(nextAt!, event.timezone, now);
+    return !nextWhen!.soon && showDay && nextDay && showDay.dayKey === nextDay.dayKey
+      ? `This ${noun} is on ${showDay.day}. ${nextCheckpoint!.label} at ${nextDay.time}.`
+      : `Next: ${nextCheckpoint!.label} ${nextWhen!.text}.`;
+  };
   const headline = mode === "closed"
-    ? `This event is ${event.status}; no live checkpoint is active.`
+    ? event.status === "cancelled" ? `This ${noun} is cancelled.` : `This ${noun} is finished.`
     : mode === "date_missing"
-      ? "The show date is missing, so a reliable day-of sequence cannot be built."
+      ? `This ${noun} has no date yet.`
       : upcomingStart
-        ? `Show starts ${formatRecordedShowTime(upcomingStart.toISOString(), event.timezone)}.`
+        ? `This ${noun} starts ${describeWhen(upcomingStart, event.timezone, now).text}.`
         : nextCheckpoint
-          ? `Next checkpoint: ${nextCheckpoint.label} in ${nextCheckpoint.minutesUntil} minute${Math.abs(nextCheckpoint.minutesUntil) === 1 ? "" : "s"}.`
+          ? nextHeadline()
           : mode === "in_progress"
-            ? "The recorded checkpoints have passed; stay on the event until curfew."
-            : !recordedEnd && event.startsAt && now >= event.startsAt
-              ? "This gig is still open after its recorded start. Review or complete it; BandDuder will not assume it is live without an end."
-              : "The recorded show-day sequence is complete; finish the post-show work.";
+            ? `This ${noun} ends ${describeWhen(recordedEnd!, event.timezone, now).text}.`
+            : !recordedEnd
+              ? `This ${noun} has started and has no end time, so it is still open. Add the end time, or mark it completed.`
+              : `This ${noun} has ended.`;
   return {
     eventId: event.id,
     mode,

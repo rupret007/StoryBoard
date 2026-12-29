@@ -1887,7 +1887,7 @@ function deterministicManagerChatBase(
       const showDay = event.dayOf && event.startsAt && event.startsAt.getTime() <= now.getTime() + DAY_MS;
       if (event.readiness) {
         const firstGap = event.readiness.gaps[0];
-        return `• ${event.title} - ${showDate(event, facts)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.toLowerCase()}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
+        return `• ${event.title} - ${showDate(event, facts)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.charAt(0).toLowerCase()}${event.dayOf!.headline.slice(1)}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
       }
       const unavailable = event.participants.filter((participant) => participant.response === "unavailable").length;
       const responses = new Set(event.participants.map((participant) => participant.bandMemberId));
