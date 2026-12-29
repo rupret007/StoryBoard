@@ -117,6 +117,9 @@ test("the day-of page offers one Attach a setlist button and says nothing BandDu
       assert.equal(html.match(/>Attach a setlist</g)?.length, 1, `${accessState} ${availability}`);
       assert.match(html, /focus=setlist"[^>]*>Attach a setlist</);
       assert.doesNotMatch(html, /BandDuder will not|substitut|invent/i);
+      // The running order already says the setlist is missing; the Setlist card is only for a real one.
+      assert.equal(/<h2[^>]*>Setlist<\/h2>/.test(html), Boolean(setlist), `${accessState} ${availability}`);
+      assert.doesNotMatch(html, /No setlist yet/);
     }
   }
   assert.match(dayOfView("manage", readiness, dayOf), /This show has no setlist yet\./);
