@@ -229,6 +229,8 @@ test("after-show work keeps its action without putting a disclaimer above the op
   ]) {
     const html = shows({ events: [{ ...gig, ...wrapUp }], bookings });
     const [lead, offer] = html.split('aria-label="Booking"');
+    if (wrapUp.attendance) assert.match(lead, /Show notes saved/);
+    assert.doesNotMatch(lead, /facts are recorded/i);
     assert.match(lead, /Summer kickoff.*Jun 1, 2020/);
     assert.ok(lead.includes(action));
     assert.doesNotMatch(lead, /will not|recorded show window|when you are ready/i);

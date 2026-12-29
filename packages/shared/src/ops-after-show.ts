@@ -61,13 +61,13 @@ export function afterShowWriteAllowed(
   if (event.type !== "gig") {
     return {
       allowed: false,
-      reason: "After-show facts apply to a recorded gig only. BandDuder will not invent a result for a rehearsal or other event."
+      reason: "After-show facts apply to a recorded gig only."
     };
   }
   if (event.status === "completed" || event.status === "cancelled") {
     return {
       allowed: true,
-      reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
+      reason: "Record attendance, money, and lessons from this show."
     };
   }
   const startMs = instantMs(event.startsAt);
@@ -86,7 +86,7 @@ export function afterShowWriteAllowed(
   }
   return {
     allowed: true,
-    reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
+    reason: "Record attendance, money, and lessons from this show."
   };
 }
 
@@ -110,7 +110,7 @@ export function afterShowNextAction(input: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "finalize_settlement",
-      nextAction: `Finalize the draft settlement for ${input.event.title}. This freezes matching event expenses. BandDuder will not close the gig automatically.`,
+      nextAction: `Finalize the draft settlement for ${input.event.title}. This freezes matching event expenses.`,
       href: moneyHref,
       tab: "deals",
       focus: "money"
@@ -121,7 +121,7 @@ export function afterShowNextAction(input: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "after_show_settlement",
-      nextAction: `After-show facts are recorded for ${input.event.title}. Open a draft settlement when you are ready. BandDuder will not invent net or close the gig.`,
+      nextAction: `Show notes are saved for ${input.event.title}. Draft the settlement when you are ready.`,
       href: moneyHref,
       tab: "deals",
       focus: "money"
@@ -131,7 +131,9 @@ export function afterShowNextAction(input: {
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: "after_show_recorded",
-    nextAction: `Facts and settlement are recorded for ${input.event.title}. Mark the gig completed when you are ready. BandDuder will not close it automatically.`,
+    nextAction: settlement.status === "finalized"
+      ? `Show notes and settlement are saved for ${input.event.title}. Mark the show completed when you are ready.`
+      : `Show notes are saved for ${input.event.title}. Its settlement was voided, so check the money before you mark the show completed.`,
     href: `/operations/events/${input.event.id}`
   };
 }

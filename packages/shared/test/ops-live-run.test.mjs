@@ -144,5 +144,5 @@ test("recorded wrap-up names the settlement handoff without closing the gig", ()
   assert.equal(run.wrapUp.available, true);
   assert.equal(run.wrapUp.recorded, true);
   assert.equal(run.wrapUp.nextAction?.code, "after_show_settlement");
-  assert.match(run.wrapUp.nextAction?.nextAction ?? "", /will not invent net or close the gig/i);
+  assert.match(run.wrapUp.nextAction?.nextAction ?? "", /Draft the settlement when you are ready\./);
 });
