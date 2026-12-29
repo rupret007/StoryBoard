@@ -3844,6 +3844,24 @@ test("reviewed catalog imports appear only as recorded repertoire in Manager", a
   assert.equal(setlist.recommendation, null);
 });
 
+test("Duder names the next advance job for a show that is missing nothing else", () => {
+  const at = new Date("2026-07-18T01:00:00.000Z");
+  const job = (id, title, day) => ({ id, title, ownerLabel: "Show advance", status: "todo", dueAt: new Date(`2026-07-${day}T12:00:00.000Z`) });
+  const input = {
+    id: "event-a", title: "Saturday show", startsAt: at, venueId: "v", contactId: "c", loadInAt: at, setAt: at, productionNotes: "Two amps", invoices: [],
+    participants: ["member-a", "member-b"].map((id) => ({ id: `p-${id}`, bandMemberId: id, response: "available" })),
+    setlist: { id: "s", items: [{ id: "x", itemType: "song", song: { id: "x", title: "X", durationSeconds: 240 } }] },
+    deals: [{ id: "d", status: "accepted", offerAmountMinor: 100, agreements: [{ id: "g", status: "signed" }] }],
+    tasks: [job("job-rider", "Send the stage rider", 17), job("job-parking", "Confirm van parking", 16)]
+  };
+  const show = { ...input, type: "gig", status: "confirmed", readiness: eventReadiness.deterministicShowReadiness(input, [{ id: "member-a" }, { id: "member-b" }], now) };
+  const facts = managerFacts({ events: [show] });
+  const item = intelligence.deterministicManagerBrief(facts, now).today.find((row) => row.stableKey === "event-event-a");
+  assert.equal(item?.nextAction, "Finish “Confirm van parking”. It is due Thu, Jul 16.");
+  assert.ok(item.evidenceIds.includes("job-parking"));
+  assert.match(intelligence.deterministicManagerChat(facts, "Are we ready for Saturday?", now).answer, /Finish “Confirm van parking”\. It is due Thu, Jul 16\./);
+});
+
 test("manager bridges recorded show and project planning gaps to the existing internal generators", () => {
   const showInput = {
     id: "event-a", title: "Saturday show", startsAt: new Date("2026-07-18T01:00:00.000Z"), participants: [], tasks: [], deals: [], invoices: []

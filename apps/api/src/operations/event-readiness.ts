@@ -1,4 +1,4 @@
-import { isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
+import { describeTaskDueDate, isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,6 +24,8 @@ export type ShowReadiness = {
   observedAt: string;
   headline: string;
   nextAction: string | null;
+  /** The open job that nextAction names, when nothing is missing. */
+  nextTaskId: string | null;
   categories: { category: ShowReadinessGap["category"]; score: number; maxScore: number; detail: string }[];
   gaps: ShowReadinessGap[];
   evidenceIds: string[];
@@ -49,7 +51,7 @@ export type ShowReadinessInput = {
   depositMinor?: number | null;
   currency?: string;
   participants: { id: string; bandMemberId: string; response: string }[];
-  tasks: { id: string; title: string; status: string; dueAt: Date | null; ownerLabel?: string | null }[];
+  tasks: { id: string; title: string; status: string; dueAt: Date | null; ownerLabel?: string | null; prerequisites?: { prerequisiteTask: { title: string; status: string } }[] }[];
   setlist?: { id: string; items: { id: string; itemType?: string; label?: string | null; song?: { id?: string; title?: string; durationSeconds?: number | null } | null }[] } | null;
   deals: {
     id: string;
@@ -70,6 +72,28 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
   if (base === "high" || (daysUntil !== null && daysUntil <= 7)) return "high";
   if (base === "med" || (daysUntil !== null && daysUntil <= 30)) return "med";
   return "low";
+}
+
+/** The unfinished job this one waits on. Tasks refuses to finish a job before it. */
+function waitingFor(task: ShowReadinessInput["tasks"][number]) {
+  return task.prerequisites?.find((row) => row.prerequisiteTask.status !== "done")?.prerequisiteTask ?? null;
+}
+
+/** The open advance job to do first: one that can be finished now, then a stuck one, then one that only waits. Earliest date first, undated last. */
+function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
+  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" ? 1 : waitingFor(task) ? 2 : 0, task.dueAt?.getTime() ?? Infinity] as const;
+  return tasks.filter((task) => task.status !== "done").sort((a, b) => {
+    const [stuckA, dueA] = rank(a);
+    const [stuckB, dueB] = rank(b);
+    return stuckA - stuckB || (dueA === dueB ? a.title.localeCompare(b.title) || a.id.localeCompare(b.id) : dueA - dueB);
+  })[0] ?? null;
+}
+
+function openJobStep(task: ShowReadinessInput["tasks"][number], now: Date) {
+  const due = describeTaskDueDate(task.dueAt, now);
+  const first = task.status === "blocked" ? null : waitingFor(task);
+  if (first) return `${first.status === "blocked" ? "Sort out what is holding up" : "Finish"} “${first.title}” first. “${task.title}” is waiting on it${due ? ` and is due ${due.label}` : ""}.`;
+  return `${task.status === "blocked" ? `Sort out what is holding up “${task.title}”.` : `Finish “${task.title}”.`} ${due ? `It is due ${due.label}.` : "It has no due date yet."}`;
 }
 
 export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
@@ -173,14 +197,17 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   // No gaps but short of ready: only advance jobs that are not late can still be holding the score down.
   const openAdvance = advanceTasks.length - completedAdvance.length;
+  const openJobs = openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`;
   const headline = status === "ready"
-    ? `${event.title} is show-ready based on the records currently in BandDuder.`
+    ? `${event.title} is show-ready. ${openAdvance ? openJobs : "Nothing needs sorting out right now."}`
     : status === "blocked"
       ? `${event.title} is blocked by ${gaps[0]?.title.toLowerCase() ?? "a critical missing detail"}.`
       : status === "not_ready"
         ? `${event.title} is not show-ready yet; ${gaps.length} recorded gap${gaps.length === 1 ? " needs" : "s need"} attention.`
         : !gaps.length
-          ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
+          ? `${event.title} is coming together. ${openJobs}`
           : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
-  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
+  // Nothing is missing: the next step is the next open advance job, by name and date.
+  const nextJob = gaps.length ? null : firstOpenJob(advanceTasks);
+  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? (nextJob ? openJobStep(nextJob, now) : null), nextTaskId: nextJob?.id ?? null, categories, gaps, evidenceIds: unique([event.id, ...(nextJob ? [nextJob.id] : []), ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }

@@ -125,7 +125,8 @@ const eventDetailInclude = (artistId: string) => ({
   setlist: { include: { items: { include: { song: true }, orderBy: { sortOrder: "asc" as const } } } },
   participants: { include: { bandMember: true } },
   schedule: { orderBy: { sortOrder: "asc" as const } },
-  tasks: { include: { bandMember: true } },
+  // Readiness names the next job that can be finished, so it needs what each job waits on.
+  tasks: { include: { bandMember: true, prerequisites: { select: { prerequisiteTask: { select: { title: true, status: true } } }, orderBy: { createdAt: "asc" as const } } } },
   deals: { include: { agreements: { orderBy: { version: "desc" as const } }, invoices: { include: { payments: true } } } },
   invoices: { include: { payments: true } },
   expenses: true,

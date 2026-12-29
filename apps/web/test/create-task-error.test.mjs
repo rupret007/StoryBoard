@@ -49,7 +49,8 @@ function formHarness(overrides = {}) {
           if (!(index in state)) state[index] = initial;
           return [state[index], (value) => { state[index] = value; }];
         },
-        useMemo: (fn) => fn()
+        useMemo: (fn) => fn(),
+        useEffect() {}
       };
       if (name === "next/navigation") return { useRouter: () => ({ refresh() { refreshes++; } }) };
       if (name === "@/lib/api") return {
