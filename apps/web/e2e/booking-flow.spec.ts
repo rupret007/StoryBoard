@@ -1857,6 +1857,8 @@ test("an overdue show leads to after-show wrap-up before stale readiness work", 
   await control.getByRole("link", { name: "Open after-show wrap-up" }).click();
   await expect(page.getByTestId("ops-live-run-title")).toHaveText(eventTitle);
   await expect(page.getByTestId("ops-live-wrap")).toBeVisible();
+  await expect(page.getByRole("link", { name: /attach a setlist/i })).toHaveCount(1);
+  await expect(page.getByTestId("ops-live-set").getByRole("link", { name: "Attach a setlist" })).toBeVisible();
 });
 
 test("recorded after-show facts hand off to draft settlement and refuse a stale overwrite", async ({ page }) => {
