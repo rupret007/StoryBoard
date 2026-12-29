@@ -31,7 +31,7 @@ test("Manager shows a reloadable alert when the profile fetch fails, not guided 
 });
 
 test("a chat failure before intake is shown, not silently swallowed", () => {
-  const intakeGate = client.slice(client.indexOf("if (!profile?.intakeCompletedAt)"), client.indexOf("const firstPriorityFactors"));
+  const intakeGate = client.slice(client.indexOf("if (!profile?.intakeCompletedAt)"), client.indexOf("const hasEvidence"));
   assert.match(intakeGate, /\{error \? <div[^>]*role="alert">\{error\}<\/div> : null\}/);
   assert.ok(
     intakeGate.indexOf('role="alert">{error}') < intakeGate.indexOf("<Intake "),
@@ -40,7 +40,7 @@ test("a chat failure before intake is shown, not silently swallowed", () => {
 });
 
 test("the setup lineup link targets Manager before and after intake", () => {
-  const [intake, workspace] = client.split("const firstPriorityFactors");
+  const [intake, workspace] = client.split("const hasEvidence");
   assert.match(intake, /<section id="band-context"[^>]*>[\s\S]*?<Intake /);
   assert.match(workspace, /<section id="band-context"[^>]*>\s*\{contextHealth\s*\? <BandContextCard /);
   assert.equal((client.match(/id="band-context"/g) ?? []).length, 2);

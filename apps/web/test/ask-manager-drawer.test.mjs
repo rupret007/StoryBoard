@@ -60,11 +60,11 @@ test("Ask Manager starter chips stay 44px and wrap inside a phone width", () => 
 });
 
 test("Manager chat is available before intake, and setup stays visible under the chat", () => {
-  const intake = manager.slice(manager.indexOf("if (!profile?.intakeCompletedAt)"), manager.indexOf("const firstPriorityFactors"));
+  const intake = manager.slice(manager.indexOf("if (!profile?.intakeCompletedAt)"), manager.indexOf("const hasEvidence"));
   assert.match(intake, /Talk it through/);
   assert.match(intake, /<details open[\s\S]*<summary[^>]*>Band setup<\/summary>[\s\S]*<Intake /);
   assert.match(intake, /Read only/);
-  const workspace = manager.slice(manager.indexOf("const firstPriorityFactors"));
+  const workspace = manager.slice(manager.indexOf("const hasEvidence"));
   assert.ok(workspace.indexOf("Talk it through") < workspace.indexOf("90-day plan"));
 });
 

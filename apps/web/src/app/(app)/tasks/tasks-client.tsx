@@ -416,7 +416,7 @@ function TaskRow({
   }
 
   return (
-    <tr id={`task-${t.id}`} className="scroll-mt-20 border-t border-[var(--border)] max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:py-4">
+    <tr id={`task-${t.id}`} className="scroll-mt-20 border-t border-[var(--border)] max-md:grid max-md:grid-flow-dense max-md:grid-cols-2 max-md:gap-3 max-md:py-4">
       <th scope="row" className="py-3 pr-4 text-left font-normal text-[var(--text-primary)] max-md:col-span-2 max-md:p-0 max-md:font-medium max-md:[overflow-wrap:anywhere]">{t.title}</th>
       <td className="py-3 pr-4 max-md:min-w-0 max-md:p-0">
         <PhoneLabel>Status</PhoneLabel>
@@ -433,7 +433,7 @@ function TaskRow({
           ))}
         </select>
       </td>
-      <td className="py-3 pr-4 max-md:min-w-0 max-md:p-0">
+      <td className="py-3 pr-4 max-md:col-span-2 max-md:min-w-0 max-md:p-0">
         <PhoneLabel>Owner</PhoneLabel>
         <select className="sb-select py-1.5 text-xs" aria-label={`Owner for ${t.title}`} value={ownerValue} onChange={(e) => setOwnerValue(e.target.value)}>
           <option value="">Unassigned</option>
@@ -446,7 +446,7 @@ function TaskRow({
         <input className="sb-input md:min-w-36 py-1.5 text-xs" type="date" aria-label={`Due date for ${t.title}`} value={dueAt} disabled={status === "done"} onChange={(event) => setDueAt(event.target.value)} />
         {t.deferralCount ? <span className="mt-1 block text-[10px] text-amber-300">Deferred {t.deferralCount}×</span> : null}
       </td>
-      <td className="py-3 pr-4 max-md:min-w-0 max-md:p-0">
+      <td className="py-3 pr-4 max-md:col-span-2 max-md:min-w-0 max-md:p-0">
         <PhoneLabel>Waiting on</PhoneLabel>
         <input className="sb-input md:min-w-40 py-1.5 text-xs" aria-label={`Waiting on for ${t.title}`} value={waitingOn} disabled={status === "done"} maxLength={240} onChange={(event) => setWaitingOn(event.target.value)} placeholder="Person or organization" />
       </td>
