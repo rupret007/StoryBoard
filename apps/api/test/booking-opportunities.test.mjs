@@ -11,6 +11,15 @@ const { BookingOpportunitiesService } = await load("booking-opportunities.servic
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
 const { rulesReplyAnalysis } = await load("booking-replies.service.js");
 
+test("Booking reads the linked show's current status from the same band", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.event
+  } } });
+  const event = await service.list("artist-a");
+  assert.deepEqual(event.where, { artistId: "artist-a" });
+  assert.equal(event.select.status, true);
+});
+
 function serviceFixture(approvals) {
   const row = { id: "opp-a", artistId: "artist-a", title: "Studio room booking", stage: "target", venueId: null, targetDate: null, updatedAt: new Date("2026-09-06T18:00:00Z") };
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
@@ -497,4 +506,14 @@ test("an explicit later start clears a recorded end that would precede it", asyn
   assert.equal(event.startsAt.toISOString(), "2030-02-15T21:00:00.000Z");
   assert.equal(event.endsAt, null);
   assert.equal(event.timezone, "America/Chicago");
+});
+
+test("Booking links only to a recipient of this band's campaign", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.campaignRecipients
+  } } });
+  const recipients = await service.list("artist-a");
+  assert.deepEqual(recipients.where, { campaign: { artistId: "artist-a" } });
+  assert.deepEqual(recipients.select, { id: true });
+  assert.equal(recipients.take, 1);
 });

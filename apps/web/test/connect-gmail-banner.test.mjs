@@ -19,6 +19,18 @@ const props = { artistId: "band-a", artistName: "Example Band", canConnectBand: 
 const settle = () => new Promise(setImmediate);
 const links = (tree) => elements(tree).filter((node) => node.type === "a").map((node) => node.props.href);
 
+test("Booking places email setup after its record without a second banner or status read in the shell", () => {
+  let reads = 0;
+  const f = fixture(() => { reads++; });
+  assert.equal(f.render({ ...props, inShell: true }), null);
+  f.effect();
+  assert.equal(reads, 0);
+  const initialStatus = { googleConnection: { status: "absent", hasEncryptedSecrets: false } };
+  assert.equal(f.render({ ...props, inShell: true, initialStatus }), null);
+  assert.ok(f.render({ ...props, initialStatus }));
+  assert.ok(fixture(initialStatus, "/settings").render({ ...props, inShell: true, initialStatus }));
+});
+
 test("members can connect personal Gmail without managing the band grant", async () => {
   const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true }, googleOauthConfigured: true });
   assert.equal(f.render({ ...props, canConnectBand: false }), null);

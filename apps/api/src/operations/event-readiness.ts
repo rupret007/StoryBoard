@@ -192,12 +192,16 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const confidenceLabel: ShowReadiness["confidenceLabel"] = confidence >= 0.78 ? "high" : confidence >= 0.45 ? "medium" : "low";
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+  // No gaps but short of ready: only advance jobs that are not late can still be holding the score down.
+  const openAdvance = advanceTasks.length - completedAdvance.length;
   const headline = status === "ready"
     ? `${event.title} is show-ready. Nothing needs sorting out right now.`
     : status === "blocked"
       ? `${event.title} isn’t ready: ${gaps[0]?.title.toLowerCase() ?? "something important is missing"}.`
       : status === "not_ready"
         ? `${event.title} is not show-ready yet. ${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`
-        : `${event.title} is coming together. ${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`;
+        : !gaps.length
+          ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
+          : `${event.title} is coming together. ${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`;
   return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }

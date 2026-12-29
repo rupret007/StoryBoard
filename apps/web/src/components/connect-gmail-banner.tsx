@@ -20,13 +20,14 @@ export type GmailStatus = {
 const GMAIL_PAGES = ["/booking", "/booking-agent", "/booking-campaigns", "/booking-inbox", "/booking-loop", "/network", "/notifications", "/settings", "/duder"];
 
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
-export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true, emailWaiting = false }: {
-  artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean; emailWaiting?: boolean;
+export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true, emailWaiting = false, inShell = false }: {
+  artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean; emailWaiting?: boolean; inShell?: boolean;
 }) {
   const pathname = usePathname();
   const needsGmail = emailWaiting || GMAIL_PAGES.some((page) => pathname === page || pathname?.startsWith(`${page}/`));
   // Home stays quiet for a band that never set up Gmail, and warns when a sender it did set up needs attention.
-  const offPage = !needsGmail && pathname !== "/dashboard";
+  // Booking renders this banner below the current pitch.
+  const offPage = (inShell && pathname === "/booking") || (!needsGmail && pathname !== "/dashboard");
   const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
