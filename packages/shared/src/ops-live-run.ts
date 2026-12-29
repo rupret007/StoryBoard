@@ -166,11 +166,13 @@ export function projectOpsLiveRun(input: {
   const location = input.event.venue?.name?.trim() || input.event.locationName?.trim() || null;
   const assigned = resolveAssignedLiveSet(input);
   const items = assigned.setlist?.items ?? [];
-  const currentIndex = input.event.liveSetlistItemId
+  // Bands rarely clear the position after the last song. A finished show has no current or next song.
+  const finished = phase === "closed";
+  const currentIndex = !finished && input.event.liveSetlistItemId
     ? items.findIndex((item) => item.id === input.event.liveSetlistItemId)
     : -1;
   const currentItem = currentIndex >= 0 ? items[currentIndex] : null;
-  const nextItem = currentIndex >= 0 ? items[currentIndex + 1] ?? null : items[0] ?? null;
+  const nextItem = finished ? null : currentIndex >= 0 ? items[currentIndex + 1] ?? null : items[0] ?? null;
   const started = currentIndex >= 0;
   const projectedItems: OpsLiveRunItem[] = items.map((item, index) => {
     const durationSeconds = Number.isInteger(item.song?.durationSeconds) && (item.song?.durationSeconds ?? 0) > 0

@@ -146,3 +146,19 @@ test("recorded wrap-up names the settlement handoff without closing the gig", ()
   assert.equal(run.wrapUp.nextAction?.code, "after_show_settlement");
   assert.match(run.wrapUp.nextAction?.nextAction ?? "", /will not invent net or close the gig/i);
 });
+
+test("a finished show has no current or next song, even when the position was never cleared", () => {
+  for (const status of ["completed", "cancelled"]) {
+    for (const liveSetlistItemId of ["item-1", "item-3", null]) {
+      const run = shared.projectOpsLiveRun({ event: gig({ status, liveSetlistItemId }), setlist: setlist(), now });
+      assert.equal(run.phase, "closed");
+      assert.deepEqual(
+        [run.set.currentItemId, run.set.currentTitle, run.set.nextItemId, run.set.nextTitle],
+        [null, null, null, null],
+        `${status} ${liveSetlistItemId}`
+      );
+      assert.deepEqual(run.set.items.map((item) => item.title), ["Opener", "Tune", "Closer"]);
+      assert.ok(run.set.items.every((item) => item.state === "unstarted"));
+    }
+  }
+});
