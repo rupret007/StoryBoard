@@ -15,7 +15,7 @@ import {
   type OpsWorkspaceTab
 } from "@storyboard/shared";
 import type { BookingOpportunity } from "@/lib/types";
-import { bookingActionLink, dealNextStep, latestBookedShow } from "@/lib/booking-deal-copy";
+import { bookingActionLink, dealNextStep, latestBookedShow, parkedBooking } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
@@ -34,7 +34,7 @@ function readinessVariant(status: string | null): BadgeVariant {
   return "neutral";
 }
 
-function showStep(control: OpsShowControl, access: OperationsAccessState) {
+function showStep(control: OpsShowControl, access: OperationsAccessState, settlementStatus: string | undefined) {
   const { nextAction: next, booking, show } = control;
   if (!next) {
     // The readiness request can succeed without a row for this particular gig.
@@ -47,6 +47,15 @@ function showStep(control: OpsShowControl, access: OperationsAccessState) {
       label: "Open day-of view",
       description,
       href: `/operations/events/${show.eventId}`
+    };
+  }
+  // Anything but a draft lands on this code, so only call it final when it was finalized.
+  if (next.code === "after_show_recorded" && settlementStatus !== "finalized") {
+    return {
+      ...next,
+      description: settlementStatus === "voided"
+        ? "The settlement was voided. Check the show notes and what the show paid."
+        : "Check the show notes and the settlement."
     };
   }
   // Keep the open pitch in view alongside an unfinished show's wrap-up.
@@ -78,6 +87,38 @@ function showStep(control: OpsShowControl, access: OperationsAccessState) {
       return access === "manage"
         ? { ...next, label: "Attach a setlist", description: "Choose a setlist and check how long it runs." }
         : { ...next, label: "Review show details", description: "An owner or member can attach a setlist." };
+    case "review_overdue_gig":
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Add attendance, money, lessons and how it went with the venue."
+          : "An owner or member can add attendance, money, lessons and how it went with the venue."
+      };
+    case "after_show_settlement":
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Next, draft the settlement. You check the numbers before it is final."
+          : "An owner or member can draft the settlement next."
+      };
+    case "after_show_recorded":
+      return {
+        ...next,
+        description: access === "manage"
+          ? "The settlement is final. Mark the show completed when you are ready."
+          : "The settlement is final. An owner or member can mark the show completed."
+      };
+    case "finalize_settlement":
+      // A draft can belong to an older show than the one in the heading. Then keep its name.
+      if (control.show.phase !== "overdue" || !next.href.includes(`event=${control.show.eventId}`)) {
+        return { ...next, description: next.nextAction };
+      }
+      return {
+        ...next,
+        description: access === "manage"
+          ? "Check the draft settlement, then finalize it. That locks this show’s expenses."
+          : "An owner or member can check the draft settlement and finalize it."
+      };
     default:
       return { ...next, label: next.focus === "details" ? "Review show details" : next.label, description: next.nextAction };
   }
@@ -145,6 +186,9 @@ export function OperationsShowControl({
   });
   const { show, set, booking } = control;
 
+  const settlementStatus = (events.find((event) => event.id === show.eventId)?.settlement
+    ?? settlements.find((row) => row.event.id === show.eventId))?.status;
+
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -169,11 +213,14 @@ export function OperationsShowControl({
   if (hideWhenEmpty && !booked && show.availability === "empty" && set.availability === "empty" && booking.availability === "empty") return null;
 
   const missingStart = next?.code === "record_gig" ? booked?.event?.id : undefined;
+  // Nothing is scheduled or open, so the empty prompt also names a room kept under Maybe later.
+  const parked = bookingsAvailable && next?.code === "record_gig" && !missingStart ? parkedBooking(bookings) : undefined;
+  const parkedLink = parked && bookingActionLink(parked, canManage);
   const opportunity = missingStart ? booked : bookings.find((row) => row.id === booking.opportunityId);
   const bookingAction = missingStart
     ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
     : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
-  const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
+  const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState, settlementStatus);
   const bookingDetails = opportunity ? (
     <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere] max-lg:not-first:border-t max-lg:not-first:border-[var(--border)] max-lg:not-first:pt-3">
       {bookingAction ? (
@@ -295,6 +342,13 @@ export function OperationsShowControl({
             </>
           ) : null}
           {!bookingAction && bookingDetails}
+          {parked && parkedLink && (
+            <section aria-label="Booking" className="space-y-2 [overflow-wrap:anywhere] max-lg:border-t max-lg:border-[var(--border)] max-lg:pt-3">
+              <h3 className="text-lg font-semibold">{parked.title}</h3>
+              <BookingStatus booking={parked} />
+              <a className="sb-btn-secondary min-h-11 w-full sm:w-auto" href={parkedLink.href}>{parkedLink.label}</a>
+            </section>
+          )}
           {booked && !missingStart && (
             <div className="space-y-1 [overflow-wrap:anywhere]">
               {bookingAction && <h3 className="font-semibold">{booked.title}</h3>}

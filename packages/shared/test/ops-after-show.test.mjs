@@ -90,3 +90,11 @@ test("event PATCH refuses after-show fields and the dedicated schema requires a 
     relationshipOutcome: "Invited back"
   }).success, true);
 });
+
+test("a ready settlement still has to be finalized, and only a closed one counts as recorded", () => {
+  const code = (status) => shared.afterShowNextAction({ event: gig({ attendance: 142, settlement: { id: "set-a", status } }), now }).code;
+  assert.equal(code("draft"), "finalize_settlement");
+  assert.equal(code("ready"), "finalize_settlement");
+  assert.equal(code("finalized"), "after_show_recorded");
+  assert.equal(code("voided"), "after_show_recorded");
+});

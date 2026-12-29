@@ -29,9 +29,14 @@ export function latestBookedShow(bookings: BookingOpportunity[]) {
     describeBookingTarget({ stage: row.stage, targetDate: row.targetDate }).timing !== "past");
 }
 
+/** The room a venue asked the band to come back to. The shared open-work list leaves it out. */
+export function parkedBooking(bookings: BookingOpportunity[]) {
+  return bookings.find(({ stage }) => stage === "nurture");
+}
+
 /** Open work first, then the booked show, then a room parked under Maybe later. */
 export function leadBooking(bookings: BookingOpportunity[]) {
-  return selectOpenBookingWork(bookings) ?? latestBookedShow(bookings) ?? bookings.find(({ stage }) => stage === "nurture");
+  return selectOpenBookingWork(bookings) ?? latestBookedShow(bookings) ?? parkedBooking(bookings);
 }
 
 export function bookingActionLink(booking: DealSummaryCopyInput & { id: string; stage: string }, canManage: boolean) {
