@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { showMoneySummary } from "@storyboard/shared";
+import { depositToRecord, showMoneySummary } from "@storyboard/shared";
 import { deterministicShowReadiness } from "../dist/operations/event-readiness.js";
 import { deterministicEventDayOf } from "../dist/operations/event-day-of.js";
 import moneyData from "../dist/operations/show-money-data.js";
@@ -27,7 +27,7 @@ function places(changes) {
     ...show, deals: show.deals.filter((deal) => deal.status === "accepted"), tasks: show.tasks.filter((task) => task.status === "done")
   }), now);
   return {
-    settleUp: settleUp.deposit.status, settleUpLeft: settleUp.deposit.outstandingMinor, balance: settleUp.balance.dueMinor,
+    suggested: depositToRecord(settleUp.deposit), settleUp: settleUp.deposit.status, settleUpLeft: settleUp.deposit.outstandingMinor, balance: settleUp.balance.dueMinor,
     dayOf: dayOf.depositRemainingMinor, note: dayOf.dealMoneyNote,
     box: readiness.gaps.find((gap) => gap.code === "deposit_unpaid")?.detail ?? null
   };
@@ -36,7 +36,7 @@ const TICK_ONLY = "The deposit task is checked off, but no amount is recorded.";
 
 test("a finished deposit task settles the deposit in all three places", () => {
   const settled = { settleUp: "settled", settleUpLeft: 0, dayOf: 0, box: null };
-  const check = (changes, also = "") => { const { balance: _balance, ...seen } = places(changes); assert.deepEqual(seen, { ...settled, note: TICK_ONLY + also }); };
+  const check = (changes, also = "") => { const { balance: _balance, suggested: _suggested, ...seen } = places(changes); assert.deepEqual(seen, { ...settled, note: TICK_ONLY + also }); };
   check({ deals: [main], tasks: [ticked(main)] });
   // Also when the deposit is saved on the show, whatever the deal says.
   check({ depositMinor: 8000, deals: [{ ...main, depositMinor: null }], tasks: [ticked(main)] });
@@ -81,6 +81,18 @@ test("with two accepted deals a finished task settles that deal only", () => {
     assert.equal(places({ deals, tasks: [ticked(main)], invoices: [paid("i", 15000)] }).dayOf, 0);
   }
   assert.equal(places({ deals: [main, { ...late, invoices: [paid("i", 5000)] }], tasks: [ticked(main)] }).dayOf, 0);
+});
+
+test("saving the amount the deposit form suggests never brings the question back", () => {
+  for (const [changes, amount] of [
+    [{ deals: [main], tasks: [ticked(main)] }, 10000],
+    [{ deals: [main], tasks: [] }, 10000],
+    [{ depositMinor: 15000, deals: [main, late], tasks: [ticked(main)] }, 15000]
+  ]) {
+    assert.equal(places(changes).suggested, amount);
+    const saved = places({ ...changes, depositReceivedMinor: amount });
+    assert.deepEqual([saved.settleUp, saved.settleUpLeft, saved.dayOf, saved.box], ["paid", 0, 0, null]);
+  }
 });
 
 test("a finished task in one currency leaves the other currency open", () => {

@@ -258,6 +258,11 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
   };
 }
 
+/** What the deposit form suggests: the whole deposit so far, because a saved amount replaces the finished tasks. */
+export function depositToRecord(deposit: Pick<ShowMoneySummary["deposit"], "outstandingMinor" | "checkedOffMinor">): number | null {
+  return (deposit.outstandingMinor ?? 0) + deposit.checkedOffMinor || null;
+}
+
 export type ShowPayoutSource = "settlement" | "member_defaults" | "equal";
 
 export type ShowMemberPayout = { bandMemberId: string; name: string; basisPoints: number; amountMinor: number | null };

@@ -7,6 +7,7 @@ import {
   SHOW_EXPENSE_CATEGORIES,
   SHOW_EXPENSE_CATEGORY_LABELS,
   SHOW_MONEY_MISSING_COPY,
+  depositToRecord,
   parseCurrencyToMinor,
   showExpenseBucket,
   type SettlementDealType
@@ -264,7 +265,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                   ) : (
                     <form key={view.event.updatedAt} onSubmit={(submit) => recordReceipt(part, submit)} className="grid gap-3 sm:grid-cols-2" aria-label={`Record ${part}`}>
                       <Field label={`${label} received (${summary.currency})`} name="amount" inputMode="decimal"
-                        value={dollarsValue(part === "deposit" ? summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null : summary.balance.dueMinor || null)} />
+                        value={dollarsValue(part === "deposit" ? depositToRecord(summary.deposit) : summary.balance.dueMinor || null)} />
                       <Field label={`${label} date received`} name="day" type="date" value={today} />
                       <button type="submit" className="sb-btn-secondary min-h-11 sm:col-span-2" disabled={busy}>Record {part} received</button>
                     </form>
