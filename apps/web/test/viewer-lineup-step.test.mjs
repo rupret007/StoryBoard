@@ -43,11 +43,12 @@ function shows(accessState, members, readiness) {
   }));
 }
 
-function dayOfView(accessState, readiness, dayOf, shown = event, liveRun = { phase: "upcoming", set: { availability: "unassigned" }, wrapUp: { available: false } }) {
+function dayOfView(accessState, readiness, dayOf, availability = "unassigned", shown = event, live = {}) {
   return renderToStaticMarkup(createElement(DayOfClient, {
     artistId: "band", accessState, showMerch: false,
     initialData: {
-      event: shown, activeMembers: [], readiness, dayOf, liveRun
+      event: shown, activeMembers: [], readiness, dayOf,
+      liveRun: { phase: "upcoming", set: { availability }, wrapUp: { available: false }, ...live }
     }
   }));
 }
@@ -78,7 +79,7 @@ for (const { code, members, help } of [
     assert.equal(gap.code, code);
     const html = dayOfView("read_only", readiness, dayOf);
     assert.match(html, help);
-    assert.ok(html.includes(`Highest gap: ${gap.title} - ${gap.detail}`));
+    assert.ok(html.includes(`Sort out first: ${gap.title}. ${gap.detail}`));
     assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), managerInstructions);
   });
 
@@ -122,7 +123,7 @@ function dayOfFor(changes) {
   const setlist = "setlist" in changes ? changes.setlist : { id: "set", name: "Friday set", items: songs };
   const shown = { ...fullShow, ...changes, setlist, setlistId: setlist?.id ?? null };
   const readiness = deterministicShowReadiness(shown, [{ id: "m1" }], now);
-  const html = dayOfView("manage", readiness, deterministicEventDayOf(shown, readiness, [{ id: "m1" }], now), {
+  const html = dayOfView("manage", readiness, deterministicEventDayOf(shown, readiness, [{ id: "m1" }], now), "ok", {
     ...shown, participants: [], tasks: []
   }, { ...projectOpsLiveRun({ event: shown, setlist, now }), wrapUp: { available: false } });
   const start = html.indexOf('data-testid="ops-live-set"');
@@ -132,13 +133,14 @@ function dayOfFor(changes) {
 test("a finished show lists its songs without a current song or live buttons", () => {
   for (const status of ["completed", "cancelled"]) {
     for (const liveSetlistItemId of ["one", "two", null]) {
-      const { runningOrder } = dayOfFor({ status, liveSetlistItemId });
+      const { html, runningOrder } = dayOfFor({ status, liveSetlistItemId });
       assert.match(runningOrder, /Opener.*Closer/);
-      assert.doesNotMatch(runningOrder, /<button|>now<|>played<|Now: |line-through|Current and next song/, `${status} ${liveSetlistItemId}`);
+      assert.doesNotMatch(runningOrder, /<button|>now<|>played<|line-through|last song on the setlist/, `${status} ${liveSetlistItemId}`);
+      assert.doesNotMatch(html, /Now: |Next: |Advance to |Start (?:<!-- -->)?Opener/, `${status} ${liveSetlistItemId}`);
     }
   }
   const live = dayOfFor({ status: "confirmed", liveSetlistItemId: "one" }).runningOrder;
-  assert.match(live, />now</);
+  assert.match(live, /Now: (?:<!-- -->)?Opener/);
   assert.match(live, /<button[^>]*>Advance to (?:<!-- -->)?Closer/);
 });
 
@@ -146,10 +148,58 @@ test("the day-of page names a missing setlist under Running order only", () => {
   for (const setlist of [null, { id: "set", name: "Friday set", items: [] }]) {
     const { readiness, html, runningOrder } = dayOfFor({ setlist });
     assert.equal(readiness.gaps.map((gap) => gap.code).join(), "setlist_missing");
-    assert.match(runningOrder, /No setlist is assigned|has no recorded items/);
-    assert.ok(!html.includes(readiness.gaps[0].detail));
-    assert.doesNotMatch(html, /Highest gap: /);
+    assert.match(runningOrder, /This show has no setlist yet\.|The setlist for this show has no songs in it\./);
+    assert.doesNotMatch(html, /Sort out first: /);
+    assert.equal(html.match(/no setlist|setlist yet|has no songs|Setlist is empty|No setlist is attached/gi)?.length, 1);
+    assert.equal(html.match(/>Attach a setlist</g)?.length, 1);
   }
   const other = dayOfFor({ contactId: null });
-  assert.ok(other.html.includes(`Highest gap: ${other.readiness.gaps[0].title} - ${other.readiness.gaps[0].detail}`));
+  assert.ok(other.html.includes(`Sort out first: ${other.readiness.gaps[0].title}. ${other.readiness.gaps[0].detail}`));
+});
+
+test("the day-of page offers one Attach a setlist button and says nothing BandDuder will not do", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const dayOf = deterministicEventDayOf(input, readiness, [], now);
+  assert.ok(readiness.gaps.some((gap) => gap.code === "setlist_missing"));
+  for (const accessState of ["manage", "read_only", "unavailable"]) {
+    for (const availability of ["unassigned", "missing_record", "empty"]) {
+      const setlist = availability === "empty" ? { id: "set", name: "Friday set", items: [] } : null;
+      const html = dayOfView(accessState, readiness, dayOf, availability, { ...event, setlist });
+      assert.equal(html.match(/>Attach a setlist</g)?.length, 1, `${accessState} ${availability}`);
+      assert.match(html, /focus=setlist"[^>]*>Attach a setlist</);
+      assert.doesNotMatch(html, /BandDuder will not|substitut|invent/i);
+      // The running order already says the setlist is missing; the Setlist card is only for a real one.
+      assert.equal(/<h2[^>]*>Setlist<\/h2>/.test(html), Boolean(setlist), `${accessState} ${availability}`);
+      assert.doesNotMatch(html, /No setlist yet/);
+    }
+  }
+  assert.match(dayOfView("manage", readiness, dayOf), /This show has no setlist yet\./);
+});
+
+test("the day-of running order leads with the current and next song in every state of the night", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const items = [{ id: "one", itemType: "song", song: { title: "Opener" } }, { id: "two", itemType: "song", song: { title: "Closer" } }];
+  const setlist = { id: "set", name: "Friday set", items };
+  const during = new Date("2099-04-12T02:00:00.000Z");
+  const view = (shown, at = during) => {
+    const full = { ...event, setlistId: "set", ...shown };
+    return dayOfView("manage", readiness, deterministicEventDayOf(input, readiness, [], at), "ok", { ...full, setlist }, projectOpsLiveRun({ event: full, setlist, now: at }));
+  };
+  const panel = (html) => html.split('data-testid="ops-live-set"')[1].split("</section>")[0];
+  const notStarted = view({ liveSetlistItemId: null });
+  const first = view({ liveSetlistItemId: "one" });
+  const last = view({ liveSetlistItemId: "two" });
+  const saved = view({ liveSetlistItemId: "two", attendance: 90 });
+  const closed = view({ status: "completed", attendance: 90 });
+  const rehearsal = view({ type: "rehearsal" });
+
+  assert.match(panel(notStarted), /Start (?:<!-- -->)?Opener/);
+  assert.doesNotMatch(panel(notStarted), />Now: /);
+  assert.match(panel(first), /Now: (?:<!-- -->)?Opener<.*Next: (?:<!-- -->)?Closer<.*Advance to (?:<!-- -->)?Closer/);
+  assert.match(panel(last), /Now: (?:<!-- -->)?Closer<.*That’s the last song on the setlist\./);
+  assert.doesNotMatch(panel(last), />Next: /);
+  assert.match(saved, /data-testid="ops-live-wrap-recorded">Show notes saved\./);
+  for (const html of [notStarted, first, last, saved, closed, rehearsal, view({ timezone: null })]) {
+    assert.doesNotMatch(html, /BandDuder will not|recorded cursor|invent|assumed live/i);
+  }
 });

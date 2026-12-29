@@ -90,7 +90,7 @@ test("S09 day-of, readiness, project readiness, and team-load treat later-today 
   }, [{ id: "member-a" }], now);
   const advanceGap = show.gaps.find((gap) => gap.code === "advance_overdue");
   assert.ok(advanceGap);
-  assert.match(advanceGap.detail, /1 show-advance task is overdue/);
+  assert.match(advanceGap.detail, /1 job on the advance checklist is overdue/);
   assert.ok(advanceGap.evidenceIds.includes("past"));
   assert.equal(advanceGap.evidenceIds.includes("today"), false);
 

@@ -153,7 +153,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
           : mode === "in_progress"
             ? "The recorded checkpoints have passed; stay on the event until curfew."
             : !recordedEnd && event.startsAt && now >= event.startsAt
-              ? "This gig is still open after its recorded start. Review or complete it; BandDuder will not assume it is live without an end."
+              ? "This show has started and has no end time, so it is still open. Add the end time, or mark it completed."
               : "The recorded show-day sequence is complete; finish the post-show work.";
   return {
     eventId: event.id,

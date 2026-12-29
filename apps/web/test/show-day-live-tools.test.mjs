@@ -41,6 +41,11 @@ test("show day offers stage mode and calendar subscribe without sending", () => 
   const attach = elements(missing).find((node) => text(node) === "Attach a setlist for Stage mode");
   assert.equal(attach.props.href, attachHref);
   assert.match(attach.props.className, /sb-btn-secondary/, "without a set list there is no primary Stage action");
+  const elsewhere = view.render({ stageHref: null, attachHref: null, sheet: "" });
+  assert.deepEqual(elements(elsewhere).filter((node) => node.type === Link).map(text), ["Subscribe to calendar (.ics)"]);
+  const page = (path) => readFileSync(new URL(`../src/app/(app)/${path}`, import.meta.url), "utf8");
+  assert.match(page("operations/events/[id]/page.tsx"), /attachHref=\{null\}/, "the running order on that page has the button");
+  assert.match(page("show-day/page.tsx"), /attachHref: opsWorkspaceHref\(\{ eventId: picked\.id, focus: "setlist" \}\)/);
   assert.equal(elements(missing).some((node) => /mailto:|sms:/.test(node.props?.href ?? "")), false);
 });
 

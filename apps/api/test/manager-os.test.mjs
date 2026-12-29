@@ -4062,8 +4062,8 @@ test("show readiness never presents a known song subtotal as the complete set le
   const result = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
   const durationGap = result.gaps.find((gap) => gap.code === "setlist_duration_incomplete");
   assert.ok(durationGap);
-  assert.match(durationGap.detail, /4:00 known \+ 1 song duration missing/i);
-  assert.match(durationGap.detail, /Breaks are not included/i);
+  assert.match(durationGap.detail, /1 song has no length yet\. The rest add up to 4:00/);
+  assert.match(durationGap.detail, /not counting breaks/i);
   assert.equal(result.categories.find((category) => category.category === "performance")?.score, 8);
   assert.equal(result.status, "attention");
 });
@@ -4171,7 +4171,7 @@ test("day-of does not invent a live window when the recorded end is missing", ()
   const readiness = { eventId: event.id, title: "Show", startsAt: event.startsAt.toISOString(), daysUntil: 0, score: 40, status: "attention", confidence: 0.5, confidenceLabel: "medium", observedAt: now.toISOString(), headline: "Open.", nextAction: null, categories: [], gaps: [], evidenceIds: [event.id] };
   const view = eventDayOf.deterministicEventDayOf(event, readiness, [], now);
   assert.equal(view.mode, "post_show");
-  assert.match(view.headline, /will not assume it is live without an end/i);
+  assert.match(view.headline, /has no end time, so it is still open/i);
 });
 
 test("manager prioritizes the concrete day-of sequence for a show within 24 hours", () => {
