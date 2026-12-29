@@ -46,7 +46,16 @@ export class BookingOpportunitiesService {
   list(artistId: string) {
     return this.prisma.client.bookingOpportunity.findMany({
       where: { artistId },
-      include: { venue: true, ...bookedDetails(artistId) },
+      include: {
+        venue: true,
+        ...bookedDetails(artistId),
+        campaignRecipients: {
+          where: { campaign: { artistId } },
+          select: { id: true },
+          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+          take: 1
+        }
+      },
       orderBy: { updatedAt: "desc" }
     });
   }

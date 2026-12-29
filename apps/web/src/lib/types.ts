@@ -131,7 +131,8 @@ export type BookingOpportunity = {
   negotiationConditions?: string | null;
   marketNotes?: string | null;
   venue?: Venue | null;
-  event?: { id: string } | null;
+  event?: { id: string; status?: string } | null;
+  campaignRecipients?: { id: string }[];
   approvals?: { id: string }[];
   tasks?: { id: string; title: string; dueAt: string | null }[];
 };
@@ -201,6 +202,7 @@ export type BookingCampaignRecipient = {
   followUpDueAt?: string | null;
   followUpCount?: number;
   followUpOptedOut?: boolean;
+  followUpSchedulable?: boolean;
   followUpHistory?: { step: number; preparedAt: string; status: string }[];
   manualSendReportedAt?: string | null;
   sendEvidence?: "verified" | "simulation" | "unconfirmed";

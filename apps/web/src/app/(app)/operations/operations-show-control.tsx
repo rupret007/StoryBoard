@@ -3,7 +3,6 @@
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import {
   catalogSourceLabel,
-  describeBookingTarget,
   formatRecordedShowTime,
   projectOpsShowControl,
   type OpsShowControl,
@@ -16,7 +15,8 @@ import {
   type OpsWorkspaceTab
 } from "@storyboard/shared";
 import type { BookingOpportunity } from "@/lib/types";
-import { bookingStageLabel } from "@/lib/booking-stage-labels";
+import { bookingActionLink, dealNextStep, latestBookedShow } from "@/lib/booking-deal-copy";
+import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
 type BadgeVariant = "neutral" | "warning" | "success" | "danger";
@@ -34,21 +34,33 @@ function readinessVariant(status: string | null): BadgeVariant {
   return "neutral";
 }
 
-function showStep(control: OpsShowControl, access: OperationsAccessState): {
-  label: string; description: string; href: string; showBooking?: boolean;
-} {
-  const { nextAction: next, booking } = control;
+function showStep(control: OpsShowControl, access: OperationsAccessState) {
+  const { nextAction: next, booking, show } = control;
   if (!next) {
+    // The readiness request can succeed without a row for this particular gig.
+    const incomplete = booking.availability === "unavailable" || show.readinessAvailability === "unavailable" || access === "unavailable";
+    const description = incomplete ? "Refresh Shows to check what needs attention."
+      : show.readinessAvailability === "empty" ? "No readiness check for this show yet."
+      : show.readinessStatus === "ready" ? "Nothing needs attention."
+      : "Check the schedule and lineup for this show.";
     return {
       label: "Open day-of view",
-      description: "Check the schedule and lineup for this show.",
-      href: `/operations/events/${control.show.eventId}`
+      description,
+      href: `/operations/events/${show.eventId}`
     };
   }
-  if (booking.availability === "ok" && next.code === booking.code) {
-    const id = booking.opportunityId && encodeURIComponent(booking.opportunityId);
-    const href = next.href === "/booking" && id ? `/booking?opportunity=${id}#opportunity-${id}` : next.href;
-    return { ...next, href, description: booking.nextAction, showBooking: true };
+  // Keep the open pitch in view alongside an unfinished show's wrap-up.
+  if (show.phase === "overdue" && booking.availability === "ok") {
+    switch (next.code) {
+      case "review_overdue_gig":
+        return { ...next, description: "Add attendance, earnings and notes from the show." };
+      case "after_show_settlement":
+        return { ...next, description: "Check the show income and expenses." };
+      case "finalize_settlement":
+        return { ...next, description: "Check the expenses now. Finalizing the settlement locks them in." };
+      case "after_show_recorded":
+        return { ...next, description: "Check the show notes and the final settlement." };
+    }
   }
   switch (next.code) {
     case "record_gig":
@@ -123,6 +135,7 @@ function SetSummary({ set }: { set: OpsShowControl["set"] }) {
 }
 
 export function OperationsShowControl({
+  hideWhenEmpty = false,
   eventsAvailable,
   readinessAvailable,
   setlistsAvailable,
@@ -136,6 +149,7 @@ export function OperationsShowControl({
   accessState,
   onOpenWorkspace
 }: {
+  hideWhenEmpty?: boolean;
   eventsAvailable: boolean;
   readinessAvailable: boolean;
   setlistsAvailable: boolean;
@@ -161,6 +175,8 @@ export function OperationsShowControl({
     invoices,
     settlements
   });
+  const { show, set, booking } = control;
+
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -175,50 +191,77 @@ export function OperationsShowControl({
       })()
     : null;
 
-  const { show, set, booking } = control;
-  const opportunity = bookings.find((row) => row.id === booking.opportunityId);
-  const target = opportunity && describeBookingTarget({ targetDate: opportunity.targetDate, stage: opportunity.stage });
-  const step = showStep(control, accessState);
-  const bookingDetails = booking.availability === "ok" ? (
-    <div className="min-w-0 [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="sb-kicker">Booking</p>
-        <Badge variant={booking.stage === "hold" ? "warning" : "neutral"}>{bookingStageLabel(booking.stage)}</Badge>
-        {booking.openCount > 1 ? <span className="text-xs text-[var(--text-muted)]">{booking.openCount} open</span> : null}
-      </div>
-      <h3 className="mt-2 text-lg font-semibold">{control.booking.title}</h3>
-      {opportunity?.venue?.name && opportunity.venue.name !== booking.title ? <p>{opportunity.venue.name}</p> : null}
-      {target && target.timing !== "none" ? <p className="text-sm text-[var(--text-secondary)]">{target.label}</p> : null}
-    </div>
+  // A date-only booking is real, but it cannot be treated as a timed or live gig.
+  const pendingTimes = new Set(events.filter((event) =>
+    event.type === "gig" && event.status === "confirmed" && !event.startsAt
+  ).map((event) => event.id));
+  const booked = show.availability === "empty" && bookingsAvailable
+    ? latestBookedShow(bookings.filter((row) => row.event && pendingTimes.has(row.event.id)))
+    : undefined;
+  if (hideWhenEmpty && !booked && show.availability === "empty" && set.availability === "empty" && booking.availability === "empty") return null;
+
+  const missingStart = next?.code === "record_gig" ? booked?.event?.id : undefined;
+  const opportunity = missingStart ? booked : bookings.find((row) => row.id === booking.opportunityId);
+  const bookingAction = missingStart
+    ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
+    : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
+  const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
+  const bookingDetails = opportunity ? (
+    <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere] max-lg:not-first:border-t max-lg:not-first:border-[var(--border)] max-lg:not-first:pt-3">
+      {bookingAction ? (
+        <h2 id="ops-show-control-heading" className="text-xl font-semibold tracking-tight">{opportunity.title}</h2>
+      ) : (
+        <h3 className="text-lg font-semibold">{opportunity.title}</h3>
+      )}
+      <BookingStatus booking={opportunity} />
+      {!bookingAction && <p className="text-sm">{dealNextStep(opportunity.stage, canManage, opportunity.campaignRecipients?.[0])}</p>}
+    </section>
   ) : null;
+  const showDetails = (
+    <>
+      {show.availability === "ok" && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className={show.phase === "live" ? "sb-kicker" : "text-sm font-semibold"}>
+            {show.phase === "live" ? "Live now" : show.phase === "overdue" ? "Still open" : "Next show"}
+          </span>
+          {show.status && <Badge variant={eventStatusVariant(show.status)}>{show.status}</Badge>}
+        </div>
+      )}
+      {bookingAction ? (
+        <h3 className="text-lg font-semibold">{show.title}</h3>
+      ) : (
+        <h2 id="ops-show-control-heading" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+          {show.availability === "empty" ? booked?.title ?? "No upcoming shows" : show.title}
+        </h2>
+      )}
+      {show.availability === "ok" && (
+        <>
+          {show.location && show.location !== show.title ? <p className="mt-1">{show.location}</p> : null}
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(show.startsAt, show.timezone)}</p>
+        </>
+      )}
+    </>
+  );
+  const description = lineupStep ?? step.description;
+  const openStartTime = (eventId: string) => {
+    onOpenWorkspace("events", eventId);
+    window.requestAnimationFrame(() => {
+      const input = document.getElementById(`event-${eventId}`)?.querySelector<HTMLInputElement>('input[type="datetime-local"]');
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+    });
+  };
 
   return (
     <section data-testid="ops-show-control" aria-labelledby="ops-show-control-heading">
       <SurfaceCard>
         <div data-testid="ops-show-control-action" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 max-w-3xl [overflow-wrap:anywhere]">
-            {show.availability === "ok" ? (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold">
-                  {show.phase === "live" ? "Live now" : show.phase === "overdue" ? "Still open" : "Next show"}
-                </span>
-                {show.status ? <Badge variant={eventStatusVariant(show.status)}>{show.status}</Badge> : null}
-              </div>
-            ) : null}
-            <h2 id="ops-show-control-heading" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-              {show.availability === "empty" ? "No upcoming shows" : show.title}
-            </h2>
-            {show.availability === "ok" ? (
-              <>
-                {show.location && show.location !== show.title ? <p className="mt-1">{show.location}</p> : null}
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(show.startsAt, show.timezone)}</p>
-              </>
-            ) : null}
-            {step.showBooking ? <div className="mt-3">{bookingDetails}</div> : null}
-            <p id="ops-show-control-next-description" className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
-              data-testid="ops-show-control-next">{lineupStep ?? step.description}</p>
+            {bookingAction ? bookingDetails : showDetails}
+            {description && <p id="ops-show-control-next-description" className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
+              data-testid="ops-show-control-next">{description}</p>}
           </div>
-          {next?.code === "record_gig" ? canManage && (
+          {next?.code === "record_gig" && !missingStart ? canManage && (
             <button
               type="button"
               data-testid="ops-show-control-primary"
@@ -234,13 +277,15 @@ export function OperationsShowControl({
             >
               Add an event
             </button>
-          ) : lineupStep ? null : workspaceTarget ? (
+          ) : lineupStep ? null : workspaceTarget && (!missingStart || canManage) ? (
             <button
               type="button"
               data-testid="ops-show-control-primary"
               className="sb-btn-primary w-full shrink-0 sm:w-auto"
               aria-describedby="ops-show-control-next-description"
-              onClick={() => onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
+              onClick={() => missingStart
+                ? openStartTime(missingStart)
+                : onOpenWorkspace(workspaceTarget.tab, workspaceTarget.eventId, workspaceTarget.focus)}
             >
               {step.label}
             </button>
@@ -248,8 +293,8 @@ export function OperationsShowControl({
             <a
               data-testid="ops-show-control-primary"
               className="sb-btn-primary w-full shrink-0 sm:w-auto"
+              aria-describedby={description ? "ops-show-control-next-description" : undefined}
               href={step.href}
-              aria-describedby="ops-show-control-next-description"
             >
               {step.label}
             </a>
@@ -259,6 +304,7 @@ export function OperationsShowControl({
         <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
           {show.availability === "ok" ? (
             <>
+              {bookingAction && <div className="[overflow-wrap:anywhere]">{showDetails}</div>}
               {show.phase === "overdue" ? (
                 <p data-testid="ops-show-control-wrap-up" className="text-sm font-semibold">
                   {show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}
@@ -270,20 +316,33 @@ export function OperationsShowControl({
                     {show.readinessStatus === "attention" ? "Needs attention" : (show.readinessStatus ?? "unknown").replaceAll("_", " ")}
                   </Badge>
                 </div>
-              ) : (
+              ) : next ? (
                 <p className="text-sm text-[var(--text-muted)]">
                   {show.readinessAvailability === "unavailable" ? "Couldn’t load show readiness." : "No readiness check on file."}
                 </p>
-              )}
+              ) : null}
               {set.availability === "unassigned" && next?.code === "setlist_missing" ? null : (
                 <div className="text-sm text-[var(--text-secondary)]"><SetSummary set={set} /></div>
               )}
             </>
           ) : null}
-          {!step.showBooking && bookingDetails}
-          {booking.availability === "unavailable" || (booking.availability === "empty" && show.availability === "empty") ? (
-            <p className="text-xs text-[var(--text-muted)] lg:col-span-full">{booking.nextAction}</p>
-          ) : null}
+          {!bookingAction && bookingDetails}
+          {booked && !missingStart && (
+            <div className="space-y-1 [overflow-wrap:anywhere]">
+              {bookingAction && <h3 className="font-semibold">{booked.title}</h3>}
+              <BookingStatus booking={booked} />
+              <p className="text-sm text-[var(--text-secondary)]">Start time not set.</p>
+              {canManage && booked.event && (
+                <button type="button" className="sb-btn-secondary min-h-11 w-full sm:w-auto" onClick={() => openStartTime(booked.event!.id)}>
+                  Add start time
+                </button>
+              )}
+            </div>
+          )}
+          {bookingAction && show.availability === "empty" && !booked && <p className="text-sm text-[var(--text-muted)]">No upcoming shows</p>}
+          {booking.availability === "unavailable" && (
+            <p className="text-sm text-[var(--text-muted)] lg:col-span-full">Couldn’t load bookings. Refresh Shows to try again.</p>
+          )}
         </div>
       </SurfaceCard>
     </section>
