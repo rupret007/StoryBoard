@@ -88,7 +88,10 @@ test("a finished, cancelled, open-ended or undated show says so plainly", () => 
   assert.equal(at(later, { startsAt: null, loadInAt: null, endsAt: null }).headline, "This show has no date yet.");
   const rehearsal = at(later, { type: "rehearsal", status: "completed" });
   assert.equal(rehearsal.headline, "This rehearsal is finished.");
-  assert.doesNotMatch(rehearsal.nextAction, /paid|show/);
+  // The After the show form is for gigs only, so nothing may send a rehearsal there.
+  assert.equal(rehearsal.nextAction, "Nothing is left to do here.");
+  assert.equal(at(later, { type: "rehearsal", status: "cancelled" }).nextAction, "Nothing is left to do here.");
+  assert.equal(at(later, { type: "rehearsal" }).nextAction, "If it is over, mark it completed.");
 });
 
 test("before the start the most urgent gap leads; after it only tonight and the after-show work do", () => {
@@ -108,6 +111,9 @@ test("a chore on the schedule never moves where the show stands", () => {
   const before = at("2026-07-12T18:00:00Z", { ...gig, ...chore("2026-07-13T20:00:00Z") });
   assert.match(before.headline, /^This show starts today at 8:00\sPM CDT\.$/);
   assert.equal(before.mode, "pre_show");
+  const reminders = [...chore("2026-07-11T18:00:00Z").schedule, { ...chore("2026-07-13T20:00:00Z").schedule[0], id: "gear" }];
+  assert.equal(at("2026-07-12T18:00:00Z", { ...gig, schedule: reminders }).mode, "pre_show", "one reminder behind and one ahead do not start the show");
+  assert.equal(at("2026-07-12T21:30:00Z", { setAt: evening.startsAt }).mode, "in_progress", "load-in does");
   const running = at("2026-07-13T02:00:00Z", { ...gig, ...chore("2026-07-13T20:00:00Z") });
   assert.match(running.headline, /^This show ends today at 11:00\sPM CDT\.$/);
   assert.equal(running.mode, "in_progress");

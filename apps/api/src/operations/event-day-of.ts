@@ -125,8 +125,9 @@ function describeWhen(at: Date, timezone: string | null | undefined, now: Date):
 }
 
 export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowReadiness, activeMembers: { id: string }[], now = new Date()): EventDayOfView {
+  const ownTimes = fixedTimeline(event);
   const rawTimeline = [
-    ...fixedTimeline(event),
+    ...ownTimes,
     ...event.schedule.map((item) => ({ id: item.id, label: item.title, at: item.startsAt, endsAt: item.endsAt, location: item.location, notes: item.notes }))
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
   const nextIndex = rawTimeline.findIndex((item) => item.at >= now);
@@ -140,7 +141,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
       ? "date_missing"
       : started
         ? recordedEnd && !ended ? "in_progress" : "post_show"
-        : recordedEnd && rawTimeline[0] && now >= rawTimeline[0].at && nextIndex !== -1
+        : recordedEnd && ownTimes.some((item) => item.at <= now) && ownTimes.some((item) => item.at >= now)
           ? "in_progress"
           : "pre_show";
   const timeline: DayOfTimelineItem[] = rawTimeline.map((item, index) => ({
@@ -186,12 +187,16 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
     // The band's own schedule titles keep their capitals; only the built-in names are lowercased.
     : nextItem?.id.startsWith(`${event.id}:`) ? nextItem.label.toLowerCase() : nextItem?.label;
   const timesAction = `Make sure everyone ${nextWhen?.soon ? `is ready for ${nextName}` : `has the times for this ${noun}`}.`;
-  const save = noun === "show" ? "what the show paid, how many people came and how it went" : "how it went";
-  const afterShowAction = mode === "closed" || ended
-    ? `If you have not yet, save ${save}.`
-    : now > lastShowMoment! ? `If it is over, mark it completed and save ${save}.` : `When it is over, save ${save}.`;
+  const save = "save what the show paid, how many people came and how it went";
+  // Only a gig has an After the show form, so a rehearsal is never sent looking for one.
+  const afterShowAction = noun !== "show"
+    ? mode === "closed" ? "Nothing is left to do here."
+      : ended || now > lastShowMoment! ? "If it is over, mark it completed." : "When it is over, mark it completed."
+    : mode === "closed" || ended
+      ? `If you have not yet, ${save}.`
+      : now > lastShowMoment! ? `If it is over, mark it completed and ${save}.` : `When it is over, ${save}.`;
   const nextAction = mode === "closed"
-    ? event.status === "cancelled" ? "Write down why it was cancelled, any money still owed, and whether you will rebook it." : afterShowAction
+    ? event.status === "cancelled" && noun === "show" ? "Write down why it was cancelled, any money still owed, and whether you will rebook it." : afterShowAction
     : started
       // Getting ready is behind the band now: only what is left tonight, then the after-show work.
       ? nextItem ? timesAction : afterShowAction

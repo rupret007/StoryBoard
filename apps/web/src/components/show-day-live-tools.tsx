@@ -16,7 +16,7 @@ export function ShowDayLiveTools({
   calendar = null
 }: {
   stageHref: string | null;
-  /** Null once the show is over: a missing setlist is no longer worth asking for. */
+  /** Null when the page already offers a setlist elsewhere, or no longer needs one. */
   attachHref: string | null;
   sheet?: string;
   calendar?: ShowCalendarEvent | null;

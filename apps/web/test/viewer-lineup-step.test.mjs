@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const operations = "../src/app/(app)/operations";
 const imports = {
@@ -157,4 +157,51 @@ test("a show that has started or ended no longer asks for what was missing befor
   }
   assert.ok(open.indexOf("Running order") < open.indexOf("After the show"), "a show that may still be on keeps its set first");
   assert.doesNotMatch(open, /BandDuder will not/);
+});
+
+test("an upcoming show without songs asks for them once", () => {
+  const readiness = deterministicShowReadiness(input, [], now, 0);
+  const dayOf = deterministicEventDayOf(input, readiness, [], now);
+  const page = (availability, setlist) => renderToStaticMarkup(createElement(DayOfClient, {
+    artistId: "band", accessState: "manage", showMerch: false,
+    initialData: {
+      event: { ...event, setlist }, activeMembers: [], readiness, dayOf,
+      liveRun: { phase: "upcoming", set: { availability }, wrapUp: { available: false } }
+    }
+  }));
+  const none = page("unassigned", null);
+  assert.equal(none.match(/Attach a setlist/g)?.length, 1);
+  assert.doesNotMatch(none, />Setlist</);
+  const empty = page("empty", { id: "set", name: "Friday set", items: [] });
+  assert.equal(empty.match(/has no songs/g)?.length, 1);
+  assert.match(empty, />Add songs</);
+  assert.doesNotMatch(empty, />Setlist<|Attach a setlist/);
+});
+
+test("when the end time passes, unsaved after-show notes stay and a set still being played stays on top", () => {
+  let mounted;
+  const { DayOfClient: Page } = loadWebModule(`${operations}/events/[id]/day-of-client.tsx`, {
+    imports: { ...imports, "../../merch-cards": {}, react: { useState: (value) => mounted.useState(value), useEffect: () => {} } }
+  });
+  const startsAt = new Date(now.getTime() - 3 * 3_600_000), endsAt = new Date(now.getTime());
+  const render = (minutesPastEnd, set) => {
+    const at = new Date(now.getTime() + minutesPastEnd * 60_000);
+    const shown = { ...input, startsAt, endsAt };
+    const readiness = deterministicShowReadiness(shown, [], at, 0);
+    mounted = mountComponent(Page);
+    const tree = mounted.render({ artistId: "band", accessState: "manage", showMerch: false, merch: null, initialData: {
+      event: { ...event, startsAt: startsAt.toISOString() }, activeMembers: [], readiness, dayOf: deterministicEventDayOf(shown, readiness, [], at),
+      liveRun: { phase: "live", endsAt: endsAt.toISOString(), set: { availability: "ok", items: [], ...set }, wrapUp: { available: true } }
+    } });
+    const siblings = elements(tree).find((node) => node.type === "fieldset").props.children;
+    const names = siblings.map((node) => node?.type?.name);
+    return { wrap: siblings[names.indexOf("LiveWrapPanel")], notesFirst: names.indexOf("LiveWrapPanel") < names.indexOf("LiveSetPanel") };
+  };
+  const before = render(-5), after = render(5);
+  assert.equal(before.notesFirst, false);
+  assert.equal(after.notesFirst, true);
+  // React keeps a moved element, and what was typed in it, only when it has the same key.
+  assert.ok(before.wrap.key);
+  assert.equal(before.wrap.key, after.wrap.key);
+  assert.equal(render(5, { currentItemId: "song" }).notesFirst, false);
 });
