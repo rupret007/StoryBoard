@@ -171,12 +171,16 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const confidenceLabel: ShowReadiness["confidenceLabel"] = confidence >= 0.78 ? "high" : confidence >= 0.45 ? "medium" : "low";
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+  // No gaps but short of ready: only advance jobs that are not late can still be holding the score down.
+  const openAdvance = advanceTasks.length - completedAdvance.length;
   const headline = status === "ready"
     ? `${event.title} is show-ready based on the records currently in BandDuder.`
     : status === "blocked"
       ? `${event.title} is blocked by ${gaps[0]?.title.toLowerCase() ?? "a critical missing detail"}.`
       : status === "not_ready"
         ? `${event.title} is not show-ready yet; ${gaps.length} recorded gap${gaps.length === 1 ? " needs" : "s need"} attention.`
-        : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
+        : !gaps.length
+          ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
+          : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
   return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }
