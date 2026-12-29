@@ -91,3 +91,19 @@ test("a show with anything missing is never called ready, however few points it 
     assert.doesNotMatch(result.headline, /show-ready\.|Nothing needs sorting out/, JSON.stringify(change));
   }
 });
+
+test("a job that waits on another unfinished job is not offered first, because Tasks will not finish it", () => {
+  const on = (title, status) => ({ prerequisites: [{ prerequisiteTask: { title, status } }] });
+  const agreement = (status) => job("agreement", { title: "Confirm agreement", dueAt: noon("10"), ...on("Confirm venue", status) });
+  const venue = job("venue", { title: "Confirm venue", dueAt: noon("10") });
+  for (const tasks of [[agreement("todo"), venue], [venue, agreement("todo")]]) {
+    const result = read({ tasks });
+    assert.equal(result.nextAction, "Finish “Confirm venue”. It is due Wed, Feb 10.");
+    assert.equal(result.nextTaskId, "venue");
+  }
+  assert.equal(read({ tasks: [agreement("done"), job("later", { dueAt: noon("12") })] }).nextTaskId, "agreement");
+  // The job it waits on may be outside this checklist: name that one, and open the job that lists it.
+  const only = read({ tasks: [agreement("todo")] });
+  assert.equal(only.nextAction, "Finish “Confirm venue” first. “Confirm agreement” is waiting on it and is due Wed, Feb 10.");
+  assert.equal(only.nextTaskId, "agreement");
+});

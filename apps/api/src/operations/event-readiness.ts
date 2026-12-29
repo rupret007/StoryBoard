@@ -51,7 +51,7 @@ export type ShowReadinessInput = {
   depositMinor?: number | null;
   currency?: string;
   participants: { id: string; bandMemberId: string; response: string }[];
-  tasks: { id: string; title: string; status: string; dueAt: Date | null; ownerLabel?: string | null }[];
+  tasks: { id: string; title: string; status: string; dueAt: Date | null; ownerLabel?: string | null; prerequisites?: { prerequisiteTask: { title: string; status: string } }[] }[];
   setlist?: { id: string; items: { id: string; itemType?: string; label?: string | null; song?: { id?: string; title?: string; durationSeconds?: number | null } | null }[] } | null;
   deals: {
     id: string;
@@ -74,9 +74,14 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
   return "low";
 }
 
-/** The open advance job to do first: one that is not stuck, then the earliest date, then undated jobs. */
+/** The unfinished job this one waits on. Tasks refuses to finish a job before it. */
+function waitingFor(task: ShowReadinessInput["tasks"][number]) {
+  return task.prerequisites?.find((row) => row.prerequisiteTask.status !== "done")?.prerequisiteTask ?? null;
+}
+
+/** The open advance job to do first: one that can be finished now, then the earliest date, then undated jobs. */
 function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
-  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" ? 1 : 0, task.dueAt?.getTime() ?? Infinity] as const;
+  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" || waitingFor(task) ? 1 : 0, task.dueAt?.getTime() ?? Infinity] as const;
   return tasks.filter((task) => task.status !== "done").sort((a, b) => {
     const [stuckA, dueA] = rank(a);
     const [stuckB, dueB] = rank(b);
@@ -86,6 +91,8 @@ function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
 
 function openJobStep(task: ShowReadinessInput["tasks"][number], now: Date) {
   const due = describeTaskDueDate(task.dueAt, now);
+  const first = task.status === "blocked" ? null : waitingFor(task);
+  if (first) return `Finish “${first.title}” first. “${task.title}” is waiting on it${due ? ` and is due ${due.label}` : ""}.`;
   return `${task.status === "blocked" ? `Sort out what is holding up “${task.title}”.` : `Finish “${task.title}”.`} ${due ? `It is due ${due.label}.` : "It has no due date yet."}`;
 }
 
