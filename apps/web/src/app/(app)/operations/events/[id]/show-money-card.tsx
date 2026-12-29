@@ -252,7 +252,8 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                 <p className="text-sm text-[var(--text-secondary)]">
                   {part === "deposit" ? "Agreed" : "Still due"} {money(state.dueMinor, "not recorded")}
                   {state.dueOn ? ` · due ${state.dueOn}` : ""} · received {money(state.receivedMinor)}
-                  {part === "deposit" && summary.deposit.status === "settled" ? " · deposit task checked off" : ""}
+                  {part === "deposit" && summary.deposit.status === "settled" ? " · deposit task checked off"
+                    : part === "deposit" && summary.deposit.checkedOffMinor > 0 ? ` · ${money(summary.deposit.checkedOffMinor)} checked off` : ""}
                 </p>
                 {canManage ? (
                   state.receivedOn ? (

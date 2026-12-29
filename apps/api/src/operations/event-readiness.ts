@@ -50,7 +50,7 @@ export type ShowReadinessInput = SettleUpFields & {
   depositMinor?: number | null;
   currency?: string;
   participants: { id: string; bandMemberId: string; response: string }[];
-  tasks: { id: string; title: string; status: string; dueAt: Date | null; ownerLabel?: string | null }[];
+  tasks: { id: string; title: string; status: string; sourceKey?: string | null; dueAt: Date | null; ownerLabel?: string | null }[];
   setlist?: { id: string; items: { id: string; itemType?: string; label?: string | null; song?: { id?: string; title?: string; durationSeconds?: number | null } | null }[] } | null;
   deals: {
     id: string;

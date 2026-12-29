@@ -1,4 +1,4 @@
-import { settlementHasFigures } from "@storyboard/shared";
+import { DEAL_DEPOSIT_TASK, dealTaskKey, settlementHasFigures } from "@storyboard/shared";
 
 /**
  * What the accepted deals on one show ask for. Readiness and the day-of page both
@@ -10,7 +10,8 @@ type MoneySettlement = { artistId?: string; status: string; currency: string; gr
 type SettleUpEvent<S extends MoneySettlement = MoneySettlement> = { artistId?: string; currency?: string | null; settlement?: S | null; depositReceivedMinor?: number | null; balanceReceivedMinor?: number | null };
 /** What Settle up stores on a show. Every place that reads readiness passes these. */
 export type SettleUpFields = Pick<SettleUpEvent, "artistId" | "settlement" | "depositReceivedMinor" | "balanceReceivedMinor">;
-type MoneyEvent<I> = SettleUpEvent & { guaranteeMinor?: number | null; depositMinor?: number | null; deals: MoneyDeal<I>[]; invoices: I[] };
+type DepositTask = { status: string; sourceKey?: string | null };
+type MoneyEvent<I> = SettleUpEvent & { tasks?: DepositTask[]; guaranteeMinor?: number | null; depositMinor?: number | null; deals: MoneyDeal<I>[]; invoices: I[] };
 
 export function recordedCurrency(value: string | undefined | null): string | null {
   return value?.trim().toUpperCase() || null;
@@ -42,15 +43,36 @@ export function settleUpBasis<S extends MoneySettlement>(event: SettleUpEvent<S>
   return { settlement, currency: ((setsCurrency ? settlement.currency : event.currency ?? settlement?.currency) ?? "USD").toUpperCase() };
 }
 
+function recordedReceipt(event: SettleUpEvent) {
+  return event.depositReceivedMinor ?? settleUpBasis(event).settlement?.depositReceivedMinor ?? 0;
+}
+
 /** Money a person recorded under Settle up, in the one currency it was recorded in. It belongs to the show, not to one deal. */
 export function settleUpReceipt(event: SettleUpEvent, currency: string) {
   const basis = settleUpBasis(event);
   if (recordedCurrency(basis.currency) !== recordedCurrency(currency)) return { depositMinor: 0, totalMinor: 0 };
-  const depositMinor = event.depositReceivedMinor ?? basis.settlement?.depositReceivedMinor ?? 0;
+  const depositMinor = recordedReceipt(event);
   return { depositMinor, totalMinor: depositMinor + (event.balanceReceivedMinor ?? 0) };
 }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+/** A person finished the deal's "check the deposit arrived" task. */
+export function depositCheckedOff(deal: { id: string }, tasks: DepositTask[] = []) {
+  const sourceKey = dealTaskKey(deal.id, DEAL_DEPOSIT_TASK[0]);
+  return tasks.some((task) => task.status === "done" && task.sourceKey === sourceKey);
+}
+
+/**
+ * What the accepted deals still ask for once the finished deposit tasks are counted, or null when none is finished.
+ * A task answers for its own deal, and with every task finished also for a larger deposit saved on the show.
+ */
+export function openAfterCheckOff<D extends { id: string; currency?: string | null; depositMinor?: number | null }>(
+  accepted: D[], tasks: DepositTask[] | undefined, matches: (currency: string | undefined | null) => boolean, paidOn: (deal: D) => number = () => 0
+): number | null {
+  if (!accepted.some((deal) => depositCheckedOff(deal, tasks))) return null;
+  return sum(accepted.filter((deal) => !depositCheckedOff(deal, tasks) && matches(deal.currency)).map((deal) => Math.max(0, (deal.depositMinor ?? 0) - paidOn(deal))));
+}
 
 /** Deposit money in one currency. A blank currency means the show's own. */
 export function showDeposit<I extends MoneyInvoice>(event: MoneyEvent<I>, currency: string) {
@@ -71,8 +93,11 @@ export function showDeposit<I extends MoneyInvoice>(event: MoneyEvent<I>, curren
   // Settle up holds the deposit money of the whole show, and the same payment may sit on an invoice too.
   // Nothing says which, so the two are never added: the record that got further counts.
   const receivedMinor = settleUpReceipt(event, currency).depositMinor;
-  const remainingMinor = Math.min(openByInvoices, Math.max(0, expectedMinor - receivedMinor));
-  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor, inBothPlaces: receivedMinor > 0 && countedMinor > 0 };
+  const openByRecords = Math.min(openByInvoices, Math.max(0, expectedMinor - receivedMinor));
+  // An amount saved under Settle up says more than a finished task, so a short one still shows as short there and here.
+  const openByTasks = recordedReceipt(event) ? null : openAfterCheckOff(event.deals.filter(isAcceptedDeal), event.tasks, matches, (deal) => paidOn(deal.invoices ?? []));
+  const remainingMinor = Math.min(openByRecords, openByTasks ?? openByRecords);
+  return { fromDealsMinor, expectedMinor, paidMinor, remainingMinor, byTaskOnly: remainingMinor < openByRecords, inBothPlaces: receivedMinor > 0 && countedMinor > 0 };
 }
 
 /** The deposit still open in each currency an accepted deal or the show itself uses, the show's own first. */
@@ -105,6 +130,10 @@ export function showFee<I extends MoneyInvoice>(event: MoneyEvent<I>) {
     if (withoutFee.length) note.push(`${dealNames(withoutFee)} ${withoutFee.length === 1 ? "has" : "have"} no fee yet.`);
   }
   if (deposit.remainingMinor > deposit.expectedMinor - deposit.paidMinor && deposit.remainingMinor > 0) note.push("Money paid on one deal doesn’t count toward another deal’s deposit.");
+  if (deposit.byTaskOnly) {
+    const done = accepted.filter((deal) => depositCheckedOff(deal, event.tasks));
+    note.push(`The deposit ${done.length === 1 ? "task" : "tasks"}${accepted.length > 1 ? ` for ${dealNames(done)}` : ""} ${done.length === 1 ? "is" : "are"} checked off, but no amount is recorded.`);
+  }
   if (deposit.inBothPlaces && deposit.remainingMinor > 0) note.push("Deposit money under Settle up and on an invoice counts once, using the larger amount. If they were separate payments, record the total under Settle up.");
   if (foreign.length) note.push(`${dealNames(foreign)} ${foreign.length === 1 ? "is" : "are"} in ${[...new Set(foreign.map((deal) => recordedCurrency(deal.currency)))].sort().join(" and ")}, so ${foreign.length === 1 ? "it isn’t" : "they aren’t"} in these ${own} amounts.`);
   return { feeMinor, note: note.length ? note.join(" ") : null };

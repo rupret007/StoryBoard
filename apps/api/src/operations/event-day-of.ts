@@ -54,7 +54,7 @@ export type EventDayOfInput = SettleUpFields & {
   depositMinor?: number | null;
   currency: string;
   participants: { id: string; bandMemberId: string; response: string }[];
-  tasks: { id: string; title: string; status: string; dueAt: Date | null }[];
+  tasks: { id: string; title: string; status: string; sourceKey?: string | null; dueAt: Date | null }[];
   schedule: { id: string; title: string; startsAt: Date; endsAt: Date | null; location: string | null; notes: string | null }[];
   deals: { id: string; title?: string; status: string; currency?: string; offerAmountMinor?: number | null; depositMinor?: number | null; invoices?: DayOfInvoice[] }[];
   invoices: DayOfInvoice[];

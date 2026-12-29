@@ -2,7 +2,6 @@ import {
   DEAL_DEPOSIT_TASK,
   DEAL_FLOW_TASK_PREFIX,
   MONEY_OVERDUE_WINDOW_DAYS,
-  dealTaskKey,
   showMoneySummary,
   type MoneyOverdueRow,
   type ShowMoneyInput
@@ -10,7 +9,7 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { BandEventStatus, BandEventType, DealStatus, TaskStatus } from "../generated/prisma/enums";
 
-import { dealNames, settleUpBasis } from "./deal-money";
+import { dealNames, depositCheckedOff, openAfterCheckOff, recordedCurrency, settleUpBasis } from "./deal-money";
 import { summarizeMerchSales } from "./merch.service";
 
 /**
@@ -61,6 +60,12 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const { settlement, currency } = settleUpBasis(row);
   const accepted = row.deals[0];
   const deal = accepted && accepted.currency.toUpperCase() === currency ? accepted : null;
+  // The query returns finished deposit tasks only.
+  const tasks = row.tasks.map((task) => ({ ...task, status: TaskStatus.done }));
+  const depositDue = row.depositMinor ?? deal?.depositMinor ?? null;
+  // A deposit saved on the show stands for every accepted deal, so one deal's task does not settle the others' part.
+  const open = row.depositMinor == null ? null : openAfterCheckOff(row.deals, tasks, (value) => (recordedCurrency(value) ?? currency) === currency);
+  const checkedOff = row.depositMinor == null ? accepted != null && depositCheckedOff(accepted, tasks) : open === 0;
   const sales = row.merchSales.filter((sale) => sale.item.currency.toUpperCase() === currency);
   return {
     currency,
@@ -77,11 +82,12 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
     agentCommissionBasisPoints: row.agentCommissionBasisPoints,
     merchHouseCutBasisPoints: row.merchHouseCutBasisPoints,
     deposit: {
-      dueMinor: row.depositMinor ?? deal?.depositMinor ?? null,
+      dueMinor: depositDue,
       dueAt: row.depositDueAt ?? deal?.depositDueAt ?? null,
       receivedMinor: row.depositReceivedMinor,
       receivedAt: row.depositReceivedAt,
-      checkedOff: accepted != null && row.tasks.some((task) => task.sourceKey === dealTaskKey(accepted.id, DEAL_DEPOSIT_TASK[0]))
+      checkedOff,
+      checkedOffMinor: open == null || depositDue == null ? 0 : Math.max(0, depositDue - open)
     },
     balance: {
       dueAt: row.balanceDueAt ?? deal?.balanceDueAt ?? null,

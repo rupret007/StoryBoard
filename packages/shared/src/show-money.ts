@@ -85,6 +85,8 @@ export type ShowMoneyInput = {
     receivedAt: Date | null;
     /** A person finished the deal's "check the deposit arrived" task, with or without a receipt here. */
     checkedOff?: boolean;
+    /** With several deals, the part of the deposit whose tasks are finished while another deal's is not. */
+    checkedOffMinor?: number;
   };
   balance: { dueAt: Date | null; receivedMinor: number | null; receivedAt: Date | null };
   showDate: Date | null;
@@ -118,7 +120,7 @@ export type ShowMoneySummary = {
     receivedMinor: number;
     receivedOn: string | null;
     outstandingMinor: number | null;
-    /** The agreed deposit counted as collected because its task is done and no receipt is recorded. */
+    /** The agreed deposit (or the part of it) counted as collected because its task is done and no receipt is recorded. */
     checkedOffMinor: number;
     status: ShowDepositStatus;
   };
@@ -204,9 +206,10 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
     depositOutstanding = 0;
     depositCheckedOff = depositDueMinor ?? 0;
   } else {
-    depositOutstanding = depositDueMinor == null ? null : depositDueMinor - depositReceived;
+    if (depositReceived === 0) depositCheckedOff = Math.min(depositDueMinor ?? 0, input.deposit.checkedOffMinor ?? 0);
+    depositOutstanding = depositDueMinor == null ? null : depositDueMinor - depositReceived - depositCheckedOff;
     // A checked-off task is never overdue, though a short receipt still shows as short.
-    depositStatus = !checkedOff && depositDueOn && depositDueOn < today ? "overdue" : depositReceived > 0 ? "partial" : "due";
+    depositStatus = !checkedOff && depositDueOn && depositDueOn < today ? "overdue" : depositReceived + depositCheckedOff > 0 ? "partial" : "due";
   }
 
   const balanceReceived = input.balance.receivedMinor ?? 0;
