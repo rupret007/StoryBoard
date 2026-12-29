@@ -65,7 +65,7 @@ test("the band's own schedule titles keep their capitals, and another day names 
   const schedule = [{ id: "van", title: "Van call with DJ Lark", startsAt: new Date("2026-07-11T14:00:00Z"), endsAt: null, location: null, notes: null }];
   assert.match(at("2026-07-01T14:00:00Z", { schedule }).headline, /^Next: Van call with DJ Lark on Sat, Jul 11 at 9:00\sAM CDT\.$/);
   assert.equal(at("2026-07-11T12:00:00Z", { schedule }).nextAction, "Make sure everyone is ready for Van call with DJ Lark.");
-  assert.equal(at("2026-07-12T23:30:00Z", { setAt: new Date("2026-07-13T01:30:00Z") }).nextAction, "Make sure everyone is ready for the set.");
+  assert.equal(at("2026-07-13T01:10:00Z", { setAt: new Date("2026-07-13T01:30:00Z") }).nextAction, "Make sure everyone is ready for the set.");
 });
 
 test("a show without a usable timezone never guesses today or tomorrow", () => {
@@ -100,4 +100,25 @@ test("before the start the most urgent gap leads; after it only tonight and the 
   assert.equal(at("2026-07-13T02:00:00Z", { tasks, curfewAt }, urgent).nextAction, "Make sure everyone is ready for curfew.");
   assert.match(at("2026-07-13T02:00:00Z", { tasks }, urgent).nextAction, /^When it is over, save what the show paid/);
   assert.match(at("2026-07-13T12:00:00Z", { tasks }, urgent).nextAction, /^If you have not yet, save what the show paid/);
+});
+
+const chore = (at) => ({ schedule: [{ id: "keys", title: "Return van keys", startsAt: new Date(at), endsAt: null, location: null, notes: null }] });
+test("a chore on the schedule never moves where the show stands", () => {
+  const gig = { loadInAt: null };
+  const before = at("2026-07-12T18:00:00Z", { ...gig, ...chore("2026-07-13T20:00:00Z") });
+  assert.match(before.headline, /^This show starts today at 8:00\sPM CDT\.$/);
+  assert.equal(before.mode, "pre_show");
+  const running = at("2026-07-13T02:00:00Z", { ...gig, ...chore("2026-07-13T20:00:00Z") });
+  assert.match(running.headline, /^This show ends today at 11:00\sPM CDT\.$/);
+  assert.equal(running.mode, "in_progress");
+  for (const end of [{}, { curfewAt: new Date("2026-07-13T03:30:00Z"), endsAt: null }]) {
+    const after = at("2026-07-13T15:00:00Z", { ...gig, ...chore("2026-07-13T20:00:00Z"), ...end });
+    assert.equal(after.headline, "This show has ended.");
+    assert.equal(after.mode, "post_show");
+    assert.match(after.nextAction, /^If you have not yet, save what the show paid/);
+    assert.equal(after.nextCheckpoint.label, "Return van keys", "the chore stays on the schedule");
+  }
+  const open = at("2026-07-14T15:00:00Z", { ...gig, ...chore("2026-07-14T20:00:00Z"), endsAt: null });
+  assert.match(open.headline, /no end time, so it is still open/);
+  assert.match(open.nextAction, /^If it is over, mark it completed and save/);
 });

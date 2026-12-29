@@ -7,6 +7,7 @@ import { opsWorkspaceHref, type MusicEventJsonLd } from "@storyboard/shared";
 import { ShowDayLiveTools } from "@/components/show-day-live-tools";
 import { assetDownloadUrl, assetKindLabels, type BandFile } from "../../../assets/asset-links";
 import type { FanCounts } from "../../../fans/fans-client";
+import { showEnd } from "@/lib/show-over";
 import type { EventDayOfResponse } from "@/lib/types";
 import type { MerchItem, MerchSale, MerchSummary } from "../../merch-cards";
 import { DayOfClient } from "./day-of-client";
@@ -65,7 +66,7 @@ export default async function EventDayOfPage({ params, searchParams }: {
     {money ? <a href="#money" className="sb-btn-secondary min-h-11">Settle up after the show</a> : null}
     <ShowDayLiveTools
       stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
-      attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}
+      attachHref={showEnd(data).showOver ? null : opsWorkspaceHref({ eventId: id, focus: "details" })}
       calendar={{
         id: data.event.id,
         title: data.event.title,

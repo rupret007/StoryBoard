@@ -131,7 +131,10 @@ test("a show that has started or ended no longer asks for what was missing befor
       artistId: "band", accessState: "manage", showMerch: false,
       initialData: {
         event: { ...event, startsAt: startsAt.toISOString() }, activeMembers: [], readiness, dayOf: deterministicEventDayOf(shown, readiness, [], now),
-        liveRun: { phase, endsAt: shown.endsAt?.toISOString() ?? null, set: { availability: "unassigned" }, wrapUp: { available: false } }
+        liveRun: {
+          phase, endsAt: shown.endsAt?.toISOString() ?? null, set: { availability: "unassigned" },
+          wrapUp: { available: true, recorded: true, reason: "Record attendance, money, and lessons from this show.", nextAction: null }
+        }
       }
     }));
   };
@@ -145,5 +148,12 @@ test("a show that has started or ended no longer asks for what was missing befor
   assert.doesNotMatch(closed, /Sort out first|Show readiness/);
   const open = page({}, "overdue");
   assert.match(open, /has no end time, so it is still open/);
-  assert.match(open, /When it is over, save what the show paid/);
+  assert.match(open, /If it is over, mark it completed and save what the show paid/);
+  assert.doesNotMatch(ended + closed + open, /Also missing/);
+  for (const html of [ended, closed]) {
+    assert.match(html, /After the show/);
+    assert.doesNotMatch(html, /Attach a setlist|Running order|no setlist|BandDuder will not/i);
+  }
+  assert.ok(open.indexOf("Running order") < open.indexOf("After the show"), "a show that may still be on keeps its set first");
+  assert.doesNotMatch(open, /BandDuder will not/);
 });

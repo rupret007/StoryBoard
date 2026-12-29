@@ -89,6 +89,9 @@ function fixedTimeline(event: EventDayOfInput) {
   ].filter((item): item is [string, string, Date] => item[2] instanceof Date).map(([key, label, at]) => ({ id: `${event.id}:${key}`, label, at, endsAt: null, location: null, notes: null }));
 }
 
+/** Without a saved end, schedule items this long after the start still count as the show night. */
+const SHOW_NIGHT_MS = 12 * 60 * 60 * 1000;
+
 type LocalMoment = { dayKey: string; day: string; time: string };
 
 /** The day and clock time where the show is, or null when its timezone is missing or invalid. */
@@ -127,17 +130,19 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
     ...event.schedule.map((item) => ({ id: item.id, label: item.title, at: item.startsAt, endsAt: item.endsAt, location: item.location, notes: item.notes }))
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
   const nextIndex = rawTimeline.findIndex((item) => item.at >= now);
-  const upcomingStart = nextIndex === -1 && event.startsAt && now < event.startsAt ? event.startsAt : null;
-  const recordedEnd = event.curfewAt ?? event.endsAt ?? null;
+  const recordedEnd = event.endsAt ?? event.curfewAt ?? null;
+  // Where the show stands comes from its own times. A reminder on the schedule never moves it.
+  const started = event.startsAt !== null && now >= event.startsAt;
+  const ended = started && recordedEnd !== null && now > recordedEnd;
   const mode: EventDayOfView["mode"] = ["completed", "cancelled"].includes(event.status)
     ? "closed"
     : !event.startsAt
       ? "date_missing"
-      : upcomingStart || (rawTimeline[0] && now < rawTimeline[0].at)
-        ? "pre_show"
-        : recordedEnd && now <= recordedEnd
+      : started
+        ? recordedEnd && !ended ? "in_progress" : "post_show"
+        : recordedEnd && rawTimeline[0] && now >= rawTimeline[0].at && nextIndex !== -1
           ? "in_progress"
-          : "post_show";
+          : "pre_show";
   const timeline: DayOfTimelineItem[] = rawTimeline.map((item, index) => ({
     id: item.id,
     label: item.label,
@@ -170,47 +175,50 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
   const noun = !event.type || event.type === "gig" ? "show" : event.type === "rehearsal" ? "rehearsal" : "event";
-  const nextAt = nextIndex === -1 ? null : rawTimeline[nextIndex]!.at;
-  const nextWhen = nextCheckpoint && nextAt ? describeWhen(nextAt, event.timezone, now) : null;
-  const started = event.startsAt !== null && now >= event.startsAt;
-  const over = mode === "closed" || (started && recordedEnd !== null && now > recordedEnd);
-  const afterShowAction = `${over ? "If you have not yet" : "When it is over"}, save ${noun === "show" ? "what the show paid, how many people came and how it went" : "how it went"}.`;
-  // The band's own schedule titles keep their capitals; only the built-in names are lowercased.
-  const nextName = nextCheckpoint?.id === `${event.id}:set`
+  // Before the start, whichever comes first leads: the next schedule item or the show itself.
+  // After it, an item leads only while it belongs to the show, not when it is a chore for later.
+  const upcoming = nextIndex === -1 ? null : rawTimeline[nextIndex]!;
+  const lastShowMoment = recordedEnd ?? (event.startsAt ? new Date(event.startsAt.getTime() + SHOW_NIGHT_MS) : null);
+  const nextItem = upcoming && (event.startsAt === null || upcoming.at <= (started ? lastShowMoment! : event.startsAt)) ? upcoming : null;
+  const nextWhen = nextItem ? describeWhen(nextItem.at, event.timezone, now) : null;
+  const nextName = nextItem?.id === `${event.id}:set`
     ? "the set"
-    : nextCheckpoint?.id.startsWith(`${event.id}:`) ? nextCheckpoint.label.toLowerCase() : nextCheckpoint?.label;
-  const timesAction = nextWhen?.soon
-    ? `Make sure everyone is ready for ${nextName}.`
-    : (started ? null : readiness.nextAction) ?? `Make sure everyone has the times for this ${noun}.`;
+    // The band's own schedule titles keep their capitals; only the built-in names are lowercased.
+    : nextItem?.id.startsWith(`${event.id}:`) ? nextItem.label.toLowerCase() : nextItem?.label;
+  const timesAction = `Make sure everyone ${nextWhen?.soon ? `is ready for ${nextName}` : `has the times for this ${noun}`}.`;
+  const save = noun === "show" ? "what the show paid, how many people came and how it went" : "how it went";
+  const afterShowAction = mode === "closed" || ended
+    ? `If you have not yet, save ${save}.`
+    : now > lastShowMoment! ? `If it is over, mark it completed and save ${save}.` : `When it is over, save ${save}.`;
   const nextAction = mode === "closed"
     ? event.status === "cancelled" ? "Write down why it was cancelled, any money still owed, and whether you will rebook it." : afterShowAction
     : started
       // Getting ready is behind the band now: only what is left tonight, then the after-show work.
-      ? nextCheckpoint ? timesAction : afterShowAction
+      ? nextItem ? timesAction : afterShowAction
       : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
         ?? overdueTasks[0]?.title
-        ?? (nextCheckpoint ? timesAction : readiness.nextAction)
-        ?? `Update this ${noun} if anything changes.`;
-  const nextHeadline = () => {
-    const showDay = event.startsAt && event.startsAt > now ? localMoment(event.startsAt, event.timezone, now) : null;
-    const nextDay = localMoment(nextAt!, event.timezone, now);
-    return !nextWhen!.soon && showDay && nextDay && showDay.dayKey === nextDay.dayKey
-      ? `This ${noun} is on ${showDay.day}. ${nextCheckpoint!.label} at ${nextDay.time}.`
-      : `Next: ${nextCheckpoint!.label} ${nextWhen!.text}.`;
+        ?? (nextWhen?.soon ? timesAction : readiness.nextAction)
+        ?? timesAction;
+  const nextHeadline = (item: { label: string; at: Date }) => {
+    const showDay = !started && event.startsAt ? localMoment(event.startsAt, event.timezone, now) : null;
+    const itemDay = localMoment(item.at, event.timezone, now);
+    return !nextWhen!.soon && showDay && itemDay && showDay.dayKey === itemDay.dayKey
+      ? `This ${noun} is on ${showDay.day}. ${item.label} at ${itemDay.time}.`
+      : `Next: ${item.label} ${nextWhen!.text}.`;
   };
   const headline = mode === "closed"
     ? event.status === "cancelled" ? `This ${noun} is cancelled.` : `This ${noun} is finished.`
     : mode === "date_missing"
       ? `This ${noun} has no date yet.`
-      : upcomingStart
-        ? `This ${noun} starts ${describeWhen(upcomingStart, event.timezone, now).text}.`
-        : nextCheckpoint
-          ? nextHeadline()
-          : mode === "in_progress"
-            ? `This ${noun} ends ${describeWhen(recordedEnd!, event.timezone, now).text}.`
-            : !recordedEnd
-              ? `This ${noun} has started and has no end time, so it is still open. Add the end time, or mark it completed.`
-              : `This ${noun} has ended.`;
+      : nextItem
+        ? nextHeadline(nextItem)
+        : !started
+          ? `This ${noun} starts ${describeWhen(event.startsAt!, event.timezone, now).text}.`
+          : ended
+            ? `This ${noun} has ended.`
+            : recordedEnd
+              ? `This ${noun} ends ${describeWhen(recordedEnd, event.timezone, now).text}.`
+              : `This ${noun} has started and has no end time, so it is still open. Add the end time, or mark it completed.`;
   return {
     eventId: event.id,
     mode,

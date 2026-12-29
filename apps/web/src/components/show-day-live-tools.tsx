@@ -16,11 +16,13 @@ export function ShowDayLiveTools({
   calendar = null
 }: {
   stageHref: string | null;
-  attachHref: string;
+  /** Null once the show is over: a missing setlist is no longer worth asking for. */
+  attachHref: string | null;
   sheet?: string;
   calendar?: ShowCalendarEvent | null;
 }) {
   const stageLabel = stageHref ? "Open Stage mode" : "Attach a setlist for Stage mode";
+  const setHref = stageHref ?? attachHref;
   const stageClass = stageHref ? "sb-btn-primary min-h-11 w-full" : "sb-btn-secondary min-h-11 w-full";
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const [calendarError, setCalendarError] = useState(false);
@@ -81,13 +83,13 @@ export function ShowDayLiveTools({
   return (
     <div data-testid="show-day-live-tools" className="min-w-0 space-y-2">
       <div className="grid gap-2 sm:grid-cols-2">
-        <Link className={stageClass} href={stageHref ?? attachHref} onNavigate={(event) => {
+        {setHref ? <Link className={stageClass} href={setHref} onNavigate={(event) => {
           // The offline reader handles document navigations, never RSC fetches.
           if (stageHref && !navigator.onLine) {
             event.preventDefault();
             window.location.assign(stageHref);
           }
-        }}>{stageLabel}</Link>
+        }}>{stageLabel}</Link> : null}
         <Link className="sb-btn-secondary min-h-11 w-full" href="/calendar#subscribe-calendar">Subscribe to calendar (.ics)</Link>
       </div>
       <div className={`grid min-w-0 gap-2 ${downloadable ? "grid-cols-2" : "grid-cols-1"}`}>
