@@ -105,3 +105,20 @@ for (const { code, members, help } of [
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("Shows still names the unfinished deal when lineup and schedule steps fill the readiness box", () => {
+  const finished = { id: "main", title: "Main stage", status: "accepted", offerAmountMinor: 62500, agreements: [{ id: "signed", status: "signed" }] };
+  const unfinished = { id: "late", title: "Late set", status: "accepted", agreements: [] };
+  for (const deals of [[finished, unfinished], [unfinished, finished]]) {
+    const readiness = deterministicShowReadiness({ ...input, deals }, [], now);
+    const html = shows("manage", [], readiness);
+    const card = html.match(/<article id="event-night".*?<\/article>/s)?.[0];
+    assert.ok(card);
+    const steps = card.match(/<ul[^>]*>.*?<\/ul>/s)?.[0];
+    assert.ok(steps);
+    assert.ok(steps.includes(readiness.gaps[0].nextAction), "keep the highest priority step");
+    assert.match(steps, /Add the fee for “Late set”/);
+    assert.match(steps, /Check whether the agreement for “Late set” is signed/);
+    assert.doesNotMatch(steps, /Main stage/);
+  }
+});

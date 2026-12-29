@@ -65,7 +65,7 @@ export type ShowReadinessInput = {
   invoices: { id: string; totalMinor: number; paidMinor: number; status: string }[];
 };
 
-function unique(items: string[]) { return [...new Set(items)]; }
+function unique(items: string[]) { return Array.from(new Set(items)); }
 
 /** Names two deals at most, so a long list still fits the one line a step gets on a phone. */
 function dealNames(deals: ShowReadinessInput["deals"]) {
