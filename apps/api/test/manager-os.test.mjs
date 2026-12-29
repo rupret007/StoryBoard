@@ -3659,7 +3659,7 @@ test("follow-through questions and pronoun follow-ups use the code-owned relatio
   const continuity = conversationContinuity.resolveManagerConversationContinuity("What is blocking that?", [{ role: "assistant", managerRun: { recommendations: [prior] } }]);
   const facts = managerFacts({ followThrough: projection, recommendationHistory: [{ id: source.id, stableKey: prior.stableKey, outcome: "accepted", outcomeReason: "accepted", outcomeAt: now, updatedAt: now, task: { status: "blocked" }, hasTrackedWork: true, followThroughState: "blocked" }] });
   const answer = intelligence.deterministicManagerChat(facts, "What is blocking that?", now, continuity);
-  assert.match(answer.answer, /Buyer responds/i);
+  assert.match(answer.answer, /waiting on Buyer/i);
   assert.ok(answer.citations.includes("task-blocked"));
   assert.equal(intelligence.managerQuestionAsksAboutFollowThrough("What accepted work is in motion?"), true);
 

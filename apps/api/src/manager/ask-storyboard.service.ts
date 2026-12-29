@@ -3,7 +3,7 @@ import { FestivalDiscoveryService } from "../booking/festival-discovery.service"
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { opportunityDatesConflicts } from "../booking/opportunity-conflicts";
 import { bookingRequestPitch, type BookingRequest, type BookingCalendar, type BookingCalendarSource } from "@storyboard/shared";
-import { stripDuderGreeting, parseBookingRequest, bandDay, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
+import { stripDuderGreeting, parseBookingRequest, bandDay, bandShortDayLabel, bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -122,6 +122,9 @@ function scrubTaskText(value: string | null | undefined): string {
 }
 
 /** UTC calendar day, matching My Tasks and list_overdue_tasks. A due date later today is not overdue. */
+/** "What needs my attention?" is the example question on Home. */
+const ASKS_WHAT_NEEDS_ATTENTION = /\b(?:needs? (?:my |our )?attention|needs? (?:me|us)|waiting (?:on|for) (?:me|us)|(?:do|start with) first|should (?:i|we) do (?:today|now|next))\b/i;
+
 function openTaskDueLabel(dueAt: Date | null | undefined, now: Date): string | null {
   const due = describeTaskDueDate(dueAt, now);
   if (!due) return null;
@@ -920,9 +923,10 @@ export class AskStoryBoardService {
     };
   }
 
-  private replyEvidence(row: { id: string; intent: string | null; receivedAt: Date; subject: string | null }) {
+  private replyEvidence(row: { id: string; intent: string | null; receivedAt: Date; subject: string | null }, venue?: string | null) {
     const day = recordDate(row.receivedAt);
-    return evidence(row.id, row.subject ?? "Booking reply", `/booking-inbox#reply-${idPath(row.id)}`,
+    const subject = row.subject ?? "Booking reply";
+    return evidence(row.id, venue ? `${venue}: ${subject}` : subject, `/booking-inbox#reply-${idPath(row.id)}`,
       `${row.subject ?? "Booking reply"} · ${day}${row.intent ? ` · ${row.intent.replaceAll("_", " ")}` : ""}`, { type: "reply", date: day, intent: row.intent });
   }
 
@@ -1055,33 +1059,49 @@ export class AskStoryBoardService {
     const deals = /\b(?:deals?|offers?|money|fees?|terms?)\b/i.test(question);
     const replies = /\b(?:repl(?:y|ies)|inbox|responses?)\b/i.test(question);
     const any = bookings || approvals || tasks || deals || replies;
+    const attention = !any && ASKS_WHAT_NEEDS_ATTENTION.test(question);
+    const share = any ? LIST_LIMIT + 1 : attention ? 3 : 2;
     const search = /["“]([^"”]+)["”]/.exec(question)?.[1];
     const labelFilter = search ? { title: match(search) } : {};
     const [bookingRows, zone, approvalRows, taskRows, dealRows, replyRows] = await Promise.all([
-      bookings || !any ? this.opportunities(artistId, search, undefined, holdsOnly) : [],
+      bookings || (!any && !attention) ? this.opportunities(artistId, search, undefined, holdsOnly) : [],
       bookings || !any ? venueTimeZone(db, artistId) : "UTC",
       approvals || !any ? db.approvalRequest.findMany({ where: { artistId, status: { in: [...PENDING_APPROVALS] }, ...labelFilter },
-        select: { id: true, title: true, status: true }, orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
+        select: { id: true, title: true, status: true }, orderBy: [...RECENT], take: share }) : [],
       tasks || !any ? db.task.findMany({ where: { artistId, status: { not: "done" }, ...labelFilter },
-        select: { id: true, title: true, status: true, dueAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: any ? LIST_LIMIT + 1 : 2 }) : [],
-      deals || !any ? db.dealOffer.findMany({ where: { artistId, status: { in: ["proposed", "negotiating", "accepted"] }, ...labelFilter },
+        select: { id: true, title: true, status: true, dueAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: share }) : [],
+      deals || (!any && !attention) ? db.dealOffer.findMany({ where: { artistId, status: { in: ["proposed", "negotiating", "accepted"] }, ...labelFilter },
         select: { id: true, title: true, status: true, offerAmountMinor: true, currency: true },
-        orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
-      replies || !any ? db.bookingReply.findMany({ where: { artistId, processingStatus: { not: "archived" }, ...(search ? { subject: match(search) } : {}) },
-        select: { id: true, subject: true, intent: true, receivedAt: true }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: any ? LIST_LIMIT + 1 : 2 }) : []
+        orderBy: [...RECENT], take: share }) : [],
+      replies || !any ? db.bookingReply.findMany({ where: { artistId, processingStatus: attention ? "unread" : { not: "archived" }, ...(search ? { subject: match(search) } : {}) },
+        select: { id: true, subject: true, intent: true, receivedAt: true, recipient: { select: { prospect: { select: { artistId: true, name: true } } } } },
+        orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: share }) : []
     ]);
+    // Two venues can answer the same subject on the same day. Without the venue they read as one reply twice.
+    const replyVenue = (row: (typeof replyRows)[number]) => row.recipient?.prospect?.artistId === artistId ? row.recipient.prospect.name : null;
     const rows = [
       ...this.bookingEvidence(artistId, any ? bookingRows : bookingRows.slice(0, 2), bandToday(now, zone)),
       ...approvalRows.map((row) => this.approvalEvidence(row)),
       ...taskRows.map((row) => this.taskEvidence(row)),
       ...dealRows.map((row) => this.dealEvidence(row)),
-      ...replyRows.map((row) => this.replyEvidence(row))
+      ...replyRows.map((row) => this.replyEvidence(row, replyVenue(row)))
     ];
     if (any && rows.length) return { ...listed("Matching records in this band", rows), useProvider: true };
     if (any) return { answer: "No matching records are in this band’s current booking and operations view.", evidence: [] };
-    return {
-      ...listed("Try a city, an unanswered pitch window, average show pay, the next show, or a venue contact. Here is some current band work.", rows),
-      useProvider: true
-    };
+    const plain = [
+      ...bookingRows.slice(0, 2).map((row) => `${row.title}: booking, ${row.stage.replaceAll("_", " ")}`),
+      ...approvalRows.map((row) => `${row.title}: waiting for approval`),
+      ...taskRows.map((row) => {
+        const due = openTaskDueLabel(row.dueAt, now);
+        const status = row.status === "blocked" ? "stuck" : row.status === "in_progress" ? "in progress" : "not started";
+        return `${row.title}: ${status}${due ? `, ${due}` : ""}`;
+      }),
+      ...dealRows.map((row) => `${row.title}: deal ${row.status}`),
+      ...replyRows.map((row) => `${replyVenue(row) ?? row.subject ?? "Booking reply"}: ${attention ? "new reply" : "reply"} from ${bandShortDayLabel(bandDay(row.receivedAt, zone))}`)
+    ].map((line) => `• ${line}`);
+    const heading = attention
+      ? rows.length ? "Start with these:" : "Nothing is waiting on you here. No open approvals, tasks or new booking replies are recorded."
+      : `I can’t answer that one yet. Ask me about a city, the next show, show pay, a venue contact or who hasn’t replied.${rows.length ? "\nHere’s what’s open now:" : ""}`;
+    return { answer: [heading, ...plain].join("\n"), evidence: rows, useProvider: true };
   }
 }

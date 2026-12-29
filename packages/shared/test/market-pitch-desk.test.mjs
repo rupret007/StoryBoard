@@ -114,7 +114,7 @@ test("an old Gmail draft plus a recent manual report is not provider delivery", 
   assert.ok(action.states.includes("gmail_draft"));
   assert.ok(action.states.includes("manual_report"));
   assert.equal(action.states.includes("provider_send"), false);
-  assert.match(action.reason, /not provider delivery/);
+  assert.match(action.reason, /no delivery record/);
   assert.match(action.reason, /draft did not send|not a send/i);
   assert.equal(action.href, "/booking-campaigns#campaign-recipient-manual-1");
 });
@@ -148,7 +148,7 @@ test("a room with no contact needs research and is not cleared to pitch", () => 
   const action = only([room({ mailbox: null, recordId: "unknown-1", href: "/prospects#prospect-unknown-1" })]);
   assert.equal(action.bucket, "needs_research");
   assert.match(action.reason, /No booking email/);
-  assert.match(action.reason, /not a green light/);
+  assert.match(action.action, /add their email/);
   assert.equal(action.href, "/prospects#prospect-unknown-1");
 });
 
@@ -158,7 +158,7 @@ test("a disconnected sender blocks a qualified room", () => {
   assert.equal(action.sender, "Disconnected");
   assert.equal(action.action, "Review the saved booking contact.");
   assert.match(action.reason, /disconnected/i);
-  assert.match(action.reason, /not a green light/i);
+  assert.match(action.reason, /can't go out/i);
 });
 
 test("another workspace's rows are omitted without its name or history", () => {
@@ -202,8 +202,8 @@ test("follow-up due uses the band-local day, not the UTC date of the same instan
   assert.equal(onDay.bucket, "follow_up_due");
   assert.equal(onDay.evidenceKind, "provider_send");
   assert.equal(onDay.href, "/booking-campaigns#campaign-recipient-due-1");
-  assert.match(onDay.reason, /human review/);
-  assert.match(onDay.reason, /did not prepare or send/);
+  assert.match(onDay.action, /for the band to review/);
+  assert.match(onDay.reason, /went out on Jun 1, 2026/);
 });
 
 test("due work is first and pitch evidence kinds stay distinct", () => {
@@ -223,12 +223,12 @@ test("due work is first and pitch evidence kinds stay distinct", () => {
   assert.equal(byId.prepared.states.includes("gmail_draft"), false);
   assert.equal(byId.approval.evidenceKind, "pending_approval");
   assert.equal(byId.approval.bucket, "ready_for_review");
-  assert.match(byId.approval.reason, /not a send/);
+  assert.match(byId.approval.reason, /has not gone out/);
   assert.equal(byId.draft.evidenceKind, "gmail_draft");
   assert.match(byId.draft.reason, /did not send/);
   assert.equal(byId.waiting.evidenceKind, "provider_send");
   assert.equal(byId.waiting.bucket, "awaiting_reply");
-  assert.match(byId.waiting.reason, /Silence is not a reply/);
+  assert.match(byId.waiting.reason, /No reply is recorded/);
   assert.equal(byId.hold.evidenceKind, "hold");
   assert.match(byId.hold.reason, /not a confirmed booking/);
   assert.equal(byId.booked.evidenceKind, "confirmed_booking");
@@ -341,7 +341,7 @@ test("an old follow-up deadline cannot make a newer attempt due or select its si
     assert.equal(action.href, last.recipientHref);
     assert.equal(action.venueName, last.name);
     assert.equal(action.evidenceDate, last.providerSentOn);
-    assert.match(action.reason, /2026-06-21/);
+    assert.match(action.reason, /Jun 21, 2026/);
   }
   const manual = { ...last, manualReportOn: "2026-06-15", providerSentOn: null, followUpDueOn: null };
   assert.equal(only([prior, manual]).evidenceKind, "manual_report");
@@ -410,4 +410,25 @@ test("the follow-up limit alone cannot turn two drafts into a send in the desk o
   assert.ok(action.states.includes("gmail_draft"));
   assert.ok(!action.states.includes("provider_send"));
   assert.doesNotMatch(desk([row]).brief, /provider_send/);
+});
+
+test("every venue explains itself in plain words, with no caution ahead of the facts", () => {
+  const sent = { providerSentOn: "2026-06-01", evidenceOn: "2026-06-01" };
+  const reported = { manualReportOn: "2026-06-01", evidenceOn: "2026-06-01" };
+  const cases = [
+    { replyOn: "2026-06-02" }, { confirmedBooking: true }, { onHold: true, holdExpiresOn: "2026-06-20" }, { optedOut: true },
+    { doNotContact: true }, { contactChanged: true }, { deliveryUnconfirmed: true }, { sendFailed: true }, { crossBandOverlap: true },
+    { campaignClosed: true }, { followUpsComplete: true, ...sent }, { mailbox: null }, { targetOn: "2027-12-01" },
+    { pendingApprovalId: "a", pendingApprovalStatus: "pending" }, { pendingApprovalId: "a", pendingApprovalStatus: "approved" },
+    { ...sent, followUpDueOn: "2026-06-10" }, { ...sent, followUpDueOn: "2026-07-10" }, { ...sent },
+    { ...reported, followUpDueOn: "2026-06-10" }, { ...reported, followUpDueOn: "2026-07-10" }, { gmailDraftOn: "2026-06-01" },
+    { gmailDraftOn: "2026-05-01", ...reported }, { preparedPitchOn: "2026-06-01" }, {}
+  ];
+  for (const state of ["connected", "manual", "disconnected"]) {
+    for (const patch of cases) {
+      const row = only([room(patch)], { ...scope, sender: { state, label: "band@example.test" } });
+      assert.doesNotMatch(`${row.action} ${row.reason}`,
+        /green light|Silence|inferred|provider|human|Execution|Evidence|This list|is recorded on|\d{4}-\d{2}-\d{2}/, JSON.stringify([state, patch]));
+    }
+  }
 });

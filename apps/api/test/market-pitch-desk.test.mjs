@@ -213,7 +213,7 @@ test("two campaigns on a single prospect keep follow-up timing paired to the lat
     assert.equal(result.bucket, "awaiting_reply");
     assert.equal(result.href, "/booking?tab=campaigns#campaign-recipient-new");
     assert.equal(result.evidenceDate, "2026-06-14");
-    assert.match(result.reason, /2026-06-21/);
+    assert.match(result.reason, /Jun 21, 2026/);
     assert.deepEqual(writes, []);
   }
 });
