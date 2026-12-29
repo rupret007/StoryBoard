@@ -111,7 +111,7 @@ test("distinguishes unavailable show records from an empty calendar", () => {
   assert.equal(unavailable.show.eventId, null);
   assert.equal(unavailable.nextAction?.code, "refresh_ops");
   assert.equal(unavailable.nextAction?.kind, "navigate");
-  assert.match(unavailable.nextAction?.nextAction ?? "", /^Refresh to check which show is next\.$/);
+  assert.match(unavailable.nextAction?.nextAction ?? "", /^Couldn’t load your shows\. Refresh/);
 
   const empty = project();
   assert.equal(empty.show.availability, "empty");

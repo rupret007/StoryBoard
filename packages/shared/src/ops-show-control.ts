@@ -509,7 +509,7 @@ function projectNextAction(
   if (!input.eventsAvailable) {
     return navigateAction(
       "refresh_ops",
-      "Refresh to check which show is next.",
+      "Couldn’t load your shows. Refresh to check which one is next.",
       "/operations"
     );
   }
