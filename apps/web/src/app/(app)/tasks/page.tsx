@@ -3,7 +3,8 @@ import { TasksClient } from "./tasks-client";
 import { serverApiFetch } from "@/lib/api-server";
 import type { BandMember, BookingOpportunity, Task } from "@/lib/types";
 
-export default async function TasksPage() {
+export default async function TasksPage({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
+  const showAll = (await searchParams).view === "all";
   let tasks: Task[] = [];
   let opportunities: BookingOpportunity[] = [];
   let members: BandMember[] = [];
@@ -47,7 +48,7 @@ export default async function TasksPage() {
         title="Tasks"
         description="Own, schedule, unblock, and close the band's commitments without silently losing the reason work slipped."
       />
-      <TasksClient key={artistId ?? "unverified"} artistId={artistId} currentOperatorId={currentOperatorId} canManage={canManage && !loadError} initialTasks={tasks} opportunities={opportunities} members={members} loadError={loadError} contextError={contextError} />
+      <TasksClient key={artistId ?? "unverified"} showAll={showAll} artistId={artistId} currentOperatorId={currentOperatorId} canManage={canManage && !loadError} initialTasks={tasks} opportunities={opportunities} members={members} loadError={loadError} contextError={contextError} />
     </div>
   );
 }

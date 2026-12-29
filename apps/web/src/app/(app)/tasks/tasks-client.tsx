@@ -20,7 +20,8 @@ export function TasksClient({
   contextError,
   artistId,
   currentOperatorId,
-  canManage
+  canManage,
+  showAll = false
 }: {
   initialTasks: Task[];
   opportunities: BookingOpportunity[];
@@ -30,10 +31,12 @@ export function TasksClient({
   artistId: string | null;
   currentOperatorId: string | null;
   canManage: boolean;
+  /** A link from a show opens the whole band's list: its jobs often have no owner yet. */
+  showAll?: boolean;
 }) {
   const router = useRouter();
   const me = members.find((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId);
-  const [scope, setScope] = useState<"mine" | "all">(me ? "mine" : "all");
+  const [scope, setScope] = useState<"mine" | "all">(me && !showAll ? "mine" : "all");
   const now = useMemo(() => new Date(), []);
   const grouped = useMemo(() => {
     const blocked: Task[] = [];
@@ -192,7 +195,7 @@ export function TasksClient({
           icon={<ListTodo className="h-6 w-6" />}
         />
       ) : (
-        <div className="space-y-6">
+        <div id="band-task-list" className="scroll-mt-20 space-y-6">
           <TaskSection
             title="Blocked"
             subtitle="Cannot move until a recorded blocker is resolved"
