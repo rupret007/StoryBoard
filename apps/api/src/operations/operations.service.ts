@@ -598,55 +598,51 @@ export class OperationsService {
       postShowNotes: input.postShowNotes?.trim() || null,
       relationshipOutcome: input.relationshipOutcome?.trim() || null
     };
-    try {
-      await this.prisma.client.$transaction(async (tx) => {
-        const current = await tx.bandEvent.findFirst({
-          where: { id: eventId, artistId },
-          select: {
-            id: true,
-            type: true,
-            status: true,
-            startsAt: true,
-            updatedAt: true,
-            attendance: true,
-            grossRevenueMinor: true,
-            postShowNotes: true,
-            relationshipOutcome: true
-          }
-        });
-        if (!current) throw new NotFoundException("Event not found");
-        const write = afterShowWriteAllowed(current, now);
-        if (!write.allowed) throw new BadRequestException(write.reason);
-        if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
-          throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+    // Another band's save can abort this one. Replay it, so only a version that really moved says so.
+    await saveShowOnce(this.prisma.client, artistId, async (tx) => {
+      const current = await tx.bandEvent.findFirst({
+        where: { id: eventId, artistId },
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          startsAt: true,
+          updatedAt: true,
+          attendance: true,
+          grossRevenueMinor: true,
+          postShowNotes: true,
+          relationshipOutcome: true
         }
-        if (afterShowFactsEqual(current, facts)) return;
-        const updated = await tx.bandEvent.updateMany({
-          where: { id: eventId, artistId, updatedAt: current.updatedAt },
-          data: {
-            ...facts,
-            updatedAt: new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1))
-          }
-        });
-        if (updated.count !== 1) throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
-        await this.audit.log({
-          artistId,
-          aggregateType: "BandEvent",
-          aggregateId: eventId,
-          action: "event.after_show_recorded",
-          actorLabel,
-          actorOperatorId,
-          metadata: {
-            policyVersion: OPS_AFTER_SHOW_POLICY_VERSION,
-            recorded: afterShowFactsRecorded(facts),
-            status: current.status
-          }
-        }, tx);
-      }, { isolationLevel: "Serializable" });
-    } catch (error) {
-      if (prismaErrorCode(error) === "P2034") throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
-      throw error;
-    }
+      });
+      if (!current) throw new NotFoundException("Event not found");
+      const write = afterShowWriteAllowed(current, now);
+      if (!write.allowed) throw new BadRequestException(write.reason);
+      if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
+        throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+      }
+      if (afterShowFactsEqual(current, facts)) return;
+      const updated = await tx.bandEvent.updateMany({
+        where: { id: eventId, artistId, updatedAt: current.updatedAt },
+        data: {
+          ...facts,
+          updatedAt: new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1))
+        }
+      });
+      if (updated.count !== 1) throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+      await this.audit.log({
+        artistId,
+        aggregateType: "BandEvent",
+        aggregateId: eventId,
+        action: "event.after_show_recorded",
+        actorLabel,
+        actorOperatorId,
+        metadata: {
+          policyVersion: OPS_AFTER_SHOW_POLICY_VERSION,
+          recorded: afterShowFactsRecorded(facts),
+          status: current.status
+        }
+      }, tx);
+    });
     return this.eventDayOf(artistId, eventId, now);
   }
   async createEventScheduleItem(artistId: string, eventId: string, input: EventScheduleItemCreate, actorLabel: string, actorOperatorId: string) {

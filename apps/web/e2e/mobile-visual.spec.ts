@@ -87,7 +87,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     {
       slug: "03-shows",
       path: "/operations?tab=events",
-      ready: page.getByTestId("ops-show-control-action").getByRole("heading", { name: "Example Visual Show", exact: true })
+      ready: page.getByTestId("ops-show-control-action").getByRole("heading", { name: "Example Visual Show", exact: true, level: 2 })
     },
     {
       slug: "04-show-day",
@@ -141,6 +141,9 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       await page.goto(view.path);
       await expect(view.ready).toBeVisible();
       if (view.slug === "03-shows") {
+        const control = page.getByTestId("ops-show-control");
+        await expect(control.getByTestId("ops-show-control-next")).toHaveText("No readiness check for this show yet.");
+        await expect(control).not.toContainText(/Nothing needs attention|One clear next move|Do this next/);
         await expect(page.getByText("Example Visual Show", { exact: true }).first()).toBeVisible();
         const summary = page.getByTestId("ops-show-control-action");
         await expect(summary).toContainText("Example Visual Hall");
