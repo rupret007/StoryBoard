@@ -107,3 +107,16 @@ test("a job that waits on another unfinished job is not offered first, because T
   assert.equal(only.nextAction, "Finish “Confirm venue” first. “Confirm agreement” is waiting on it and is due Wed, Feb 10.");
   assert.equal(only.nextTaskId, "agreement");
 });
+
+test("when every open job is stuck, the one that is really held up is named, not one that waits on it", () => {
+  const waits = (status) => ({ prerequisites: [{ prerequisiteTask: { title: "Confirm venue", status } }] });
+  const agreement = job("agreement", { title: "Confirm agreement", dueAt: noon("09"), ...waits("blocked") });
+  const venue = job("venue", { title: "Confirm venue", status: "blocked", dueAt: noon("10") });
+  for (const tasks of [[agreement, venue], [venue, agreement]]) {
+    const result = read({ tasks });
+    assert.equal(result.nextAction, "Sort out what is holding up “Confirm venue”. It is due Wed, Feb 10.");
+    assert.equal(result.nextTaskId, "venue");
+  }
+  // The stuck job may be outside this checklist, so its own status decides the words.
+  assert.equal(read({ tasks: [agreement] }).nextAction, "Sort out what is holding up “Confirm venue” first. “Confirm agreement” is waiting on it and is due Tue, Feb 9.");
+});

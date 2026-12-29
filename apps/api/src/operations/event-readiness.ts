@@ -79,9 +79,9 @@ function waitingFor(task: ShowReadinessInput["tasks"][number]) {
   return task.prerequisites?.find((row) => row.prerequisiteTask.status !== "done")?.prerequisiteTask ?? null;
 }
 
-/** The open advance job to do first: one that can be finished now, then the earliest date, then undated jobs. */
+/** The open advance job to do first: one that can be finished now, then a stuck one, then one that only waits. Earliest date first, undated last. */
 function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
-  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" || waitingFor(task) ? 1 : 0, task.dueAt?.getTime() ?? Infinity] as const;
+  const rank = (task: ShowReadinessInput["tasks"][number]) => [task.status === "blocked" ? 1 : waitingFor(task) ? 2 : 0, task.dueAt?.getTime() ?? Infinity] as const;
   return tasks.filter((task) => task.status !== "done").sort((a, b) => {
     const [stuckA, dueA] = rank(a);
     const [stuckB, dueB] = rank(b);
@@ -92,7 +92,7 @@ function firstOpenJob(tasks: ShowReadinessInput["tasks"]) {
 function openJobStep(task: ShowReadinessInput["tasks"][number], now: Date) {
   const due = describeTaskDueDate(task.dueAt, now);
   const first = task.status === "blocked" ? null : waitingFor(task);
-  if (first) return `Finish “${first.title}” first. “${task.title}” is waiting on it${due ? ` and is due ${due.label}` : ""}.`;
+  if (first) return `${first.status === "blocked" ? "Sort out what is holding up" : "Finish"} “${first.title}” first. “${task.title}” is waiting on it${due ? ` and is due ${due.label}` : ""}.`;
   return `${task.status === "blocked" ? `Sort out what is holding up “${task.title}”.` : `Finish “${task.title}”.`} ${due ? `It is due ${due.label}.` : "It has no due date yet."}`;
 }
 
