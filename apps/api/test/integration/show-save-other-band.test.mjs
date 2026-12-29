@@ -142,3 +142,52 @@ test("bands sharing a musician cannot confirm the same night without acknowledgm
     ...gig, title: "Other band's show"
   }, actor.email, actor.id), "Busy (other band)");
 });
+
+const facts = { attendance: 84, grossRevenueMinor: 42000, postShowNotes: "Good room", relationshipOutcome: null };
+
+// Two bands each have a gig that is over. The competing write commits after this save has read
+// the show and before it writes, so PostgreSQL has to abort this save every time.
+async function raceAfterShowSave(t, compete) {
+  const { client, actor, artistIds, audit } = await setup(t, 2);
+  const shows = [];
+  for (const [band, artistId] of artistIds.entries()) {
+    shows.push(await client.bandEvent.create({ data: {
+      ...gig, artistId, title: `Past show ${band}`, startsAt: new Date("2026-01-10T01:00:00.000Z")
+    } }));
+  }
+  let attempts = 0;
+  const racing = client.$extends({ query: { bandEvent: {
+    async updateMany({ args, query }) {
+      if (++attempts === 1) await compete({ client, own: shows[0], other: shows[1] });
+      return query(args);
+    }
+  } } });
+  const service = new operationsMod.OperationsService({ client: racing }, audit);
+  const save = () => service.recordAfterShow(artistIds[0], shows[0].id, {
+    ...facts, expectedUpdatedAt: shows[0].updatedAt.toISOString()
+  }, actor.email, actor.id);
+  const stored = () => client.bandEvent.findUniqueOrThrow({ where: { id: shows[0].id } });
+  const history = () => client.auditEvent.count({ where: { artistId: artistIds[0], action: "event.after_show_recorded" } });
+  return { save, stored, history, attempts: () => attempts };
+}
+
+test("after-show facts are saved once when another band saves its show at the same moment", async (t) => {
+  const race = await raceAfterShowSave(t, ({ client, other }) => client.$transaction(async (tx) => {
+    await tx.bandEvent.findMany({ select: { id: true, attendance: true } });
+    await tx.bandEvent.update({ where: { id: other.id }, data: { status: "completed" } });
+  }, { isolationLevel: "Serializable" }));
+  await race.save();
+  assert.equal(race.attempts(), 2, "the first attempt was aborted, so this test proves the replay");
+  assert.equal((await race.stored()).attendance, facts.attendance);
+  assert.equal(await race.history(), 1);
+});
+
+test("after-show facts still refuse to overwrite a bandmate's change made at the same moment", async (t) => {
+  const race = await raceAfterShowSave(t, ({ client, own }) => client.bandEvent.update({
+    where: { id: own.id }, data: { attendance: 12 }
+  }));
+  await assert.rejects(race.save(), (error) =>
+    error.getStatus?.() === 409 && /changed since you opened them/.test(error.message));
+  assert.equal((await race.stored()).attendance, 12);
+  assert.equal(await race.history(), 0);
+});

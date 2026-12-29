@@ -253,9 +253,17 @@ export class ManagerService {
   ) {}
 
   profile(artistId: string) { return this.prisma.client.artistOperatingProfile.findUnique({ where: { artistId } }); }
-  async putProfile(artistId: string, input: ManagerProfileInput, actorLabel: string, actorOperatorId: string, complete = false) {
+  async putProfile(artistId: string, input: ManagerProfileInput, actorLabel: string, actorOperatorId: string, intakeTx?: Prisma.TransactionClient) {
+    const complete = Boolean(intakeTx);
     const data = clean({ ...input, ...(complete ? { intakeCompletedAt: new Date() } : {}) });
-    const row = await this.prisma.client.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
+      if (complete) {
+        // The profile may not exist yet. Lock the band so other API instances
+        // see the committed lineup and plan before deciding whether to start setup.
+        await tx.$queryRaw`SELECT id FROM "Artist" WHERE id = ${artistId} FOR NO KEY UPDATE`;
+        const existing = await tx.artistOperatingProfile.findUnique({ where: { artistId }, select: { intakeCompletedAt: true } });
+        if (existing?.intakeCompletedAt) throw new ConflictException("Band setup is already saved. Refresh to see your plan.");
+      }
       const profile = await tx.artistOperatingProfile.upsert({ where: { artistId }, create: { artistId, ...data } as Prisma.ArtistOperatingProfileUncheckedCreateInput, update: data });
       const confirmedAt = new Date();
       for (const [key, value] of Object.entries(managerProfileMemoryValues(profile))) {
@@ -266,21 +274,22 @@ export class ManagerService {
           update: { value: memoryValue, sourceType: "operating_profile", sourceId: profile.id, confidence: 1, confirmedAt, archivedAt: null }
         });
       }
+      await this.audit.log({ artistId, aggregateType: "ArtistOperatingProfile", aggregateId: profile.id, action: complete ? "manager.intake_completed" : "manager.profile_updated", actorLabel, actorOperatorId, metadata: { bandMode: profile.bandMode, complete } }, tx);
       return profile;
-    });
-    await this.audit.log({ artistId, aggregateType: "ArtistOperatingProfile", aggregateId: row.id, action: complete ? "manager.intake_completed" : "manager.profile_updated", actorLabel, actorOperatorId, metadata: { bandMode: row.bandMode, complete } });
-    return row;
+    };
+    return intakeTx ? save(intakeTx) : this.prisma.client.$transaction(save);
   }
 
   members(artistId: string) { return this.prisma.client.bandMember.findMany({ where: { artistId }, orderBy: [{ active: "desc" }, { name: "asc" }] }); }
-  async createMember(artistId: string, input: BandMemberCreateInput, actorLabel: string, actorOperatorId: string) {
+  async createMember(artistId: string, input: BandMemberCreateInput, actorLabel: string, actorOperatorId: string, intakeTx?: Prisma.TransactionClient) {
+    const save = async (tx: Prisma.TransactionClient) => {
+      await validateMemberAccountLink(tx, artistId, actorOperatorId, input.linkedOperatorId);
+      const row = await tx.bandMember.create({ data: { artistId, ...clean(input) } as Prisma.BandMemberUncheckedCreateInput });
+      await this.audit.log({ artistId, aggregateType: "BandMember", aggregateId: row.id, action: "manager.member_created", actorLabel, actorOperatorId, metadata: { name: row.name, ...(input.linkedOperatorId !== undefined ? { linkedOperatorId: input.linkedOperatorId } : {}) } }, tx);
+      return row;
+    };
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
-        await validateMemberAccountLink(tx, artistId, actorOperatorId, input.linkedOperatorId);
-        const row = await tx.bandMember.create({ data: { artistId, ...clean(input) } as Prisma.BandMemberUncheckedCreateInput });
-        await this.audit.log({ artistId, aggregateType: "BandMember", aggregateId: row.id, action: "manager.member_created", actorLabel, actorOperatorId, metadata: { name: row.name, ...(input.linkedOperatorId !== undefined ? { linkedOperatorId: input.linkedOperatorId } : {}) } }, tx);
-        return row;
-      });
+      return await (intakeTx ? save(intakeTx) : this.prisma.client.$transaction(save));
     } catch (error) { rethrowMemberAccountConflict(error); }
   }
   async patchMember(artistId: string, id: string, input: OptionalFields<BandMemberCreateInput>, actorLabel: string, actorOperatorId: string) {
@@ -976,8 +985,8 @@ export class ManagerService {
     return { ...plan, focusTasks: managerWeeklyFocusTasks(sequence), memoryToReview: managerMemoryReviewQueue(facts) };
   }
 
-  async plan(artistId: string) {
-    const goals = await this.prisma.client.managerGoal.findMany({
+  async plan(artistId: string, client: Prisma.TransactionClient = this.prisma.client) {
+    const goals = await client.managerGoal.findMany({
       where: { artistId, sourceKey: { startsWith: `${MANAGER_PLAN_TEMPLATE_VERSION}:` } },
       include: { initiatives: { include: { tasks: { orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }] } }, orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }] }, progressEvents: { orderBy: { createdAt: "desc" }, take: 10 } },
       orderBy: [{ deadline: "asc" }, { createdAt: "asc" }]
@@ -985,62 +994,63 @@ export class ManagerService {
     return { version: MANAGER_PLAN_TEMPLATE_VERSION, goals };
   }
 
-  async ensurePlan(artistId: string, actorLabel: string, actorOperatorId: string) {
-    const profile = await this.prisma.client.artistOperatingProfile.findUnique({ where: { artistId } });
+  async ensurePlan(artistId: string, actorLabel: string, actorOperatorId: string, intakeTx?: Prisma.TransactionClient) {
+    const profile = await (intakeTx ?? this.prisma.client).artistOperatingProfile.findUnique({ where: { artistId } });
     if (!profile?.intakeCompletedAt) throw new BadRequestException("Complete Manager setup before building the operating plan");
     const template = managerPlanTemplate(profile.bandMode);
-    let created = { goals: 0, initiatives: 0, tasks: 0 };
-    for (let attempt = 0; attempt < MANAGER_PLAN_MAX_ATTEMPTS; attempt += 1) {
-      // A serialization conflict rolls the whole transaction back, so every attempt starts its counts over.
-      created = { goals: 0, initiatives: 0, tasks: 0 };
-      try {
-        await this.prisma.client.$transaction(async (tx) => {
-          for (const goalTemplate of template.goals) {
-            let goal = await tx.managerGoal.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: goalTemplate.sourceKey } } });
-            if (!goal) {
-              const legacy = await tx.managerGoal.findFirst({ where: { artistId, title: goalTemplate.title, sourceKey: null } });
-              if (legacy) goal = await tx.managerGoal.update({ where: { id: legacy.id }, data: { sourceKey: goalTemplate.sourceKey, measurementKind: goalTemplate.measurementKind } });
-              else {
-                goal = await tx.managerGoal.create({ data: { artistId, sourceKey: goalTemplate.sourceKey, workstream: goalTemplate.workstream, title: goalTemplate.title, description: goalTemplate.description, targetValue: goalTemplate.targetValue, targetUnit: goalTemplate.targetUnit, currentValue: goalTemplate.currentValue, targetDirection: goalTemplate.targetDirection, measurementKind: goalTemplate.measurementKind, deadline: goalTemplate.deadline, status: ManagerGoalStatus.active } });
-                created.goals += 1;
-              }
-            }
-            const initiativeTemplate = goalTemplate.initiative;
-            let initiative = await tx.managerInitiative.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: initiativeTemplate.sourceKey } } });
-            if (!initiative) {
-              const legacy = await tx.managerInitiative.findFirst({ where: { artistId, goalId: goal.id, title: initiativeTemplate.title, sourceKey: null } });
-              if (legacy) initiative = await tx.managerInitiative.update({ where: { id: legacy.id }, data: { sourceKey: initiativeTemplate.sourceKey } });
-              else {
-                initiative = await tx.managerInitiative.create({ data: { artistId, goalId: goal.id, sourceKey: initiativeTemplate.sourceKey, workstream: goalTemplate.workstream, title: initiativeTemplate.title, description: initiativeTemplate.description, successMetric: initiativeTemplate.successMetric, startsAt: template.startsAt, dueAt: initiativeTemplate.dueAt, status: ManagerInitiativeStatus.active } });
-                created.initiatives += 1;
-              }
-            }
-            for (const taskTemplate of initiativeTemplate.tasks) {
-              let task = await tx.task.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: taskTemplate.sourceKey } } });
-              if (!task) {
-                const legacy = await tx.task.findFirst({ where: { artistId, initiativeId: initiative.id, title: taskTemplate.title, sourceKey: null } });
-                if (legacy) task = await tx.task.update({ where: { id: legacy.id }, data: { sourceKey: taskTemplate.sourceKey } });
-                else {
-                  task = await tx.task.create({ data: { artistId, initiativeId: initiative.id, sourceKey: taskTemplate.sourceKey, title: taskTemplate.title, ownerLabel: taskTemplate.ownerLabel, dueAt: taskTemplate.dueAt } });
-                  created.tasks += 1;
-                }
-              }
+    const save = async (tx: Prisma.TransactionClient) => {
+      const created = { goals: 0, initiatives: 0, tasks: 0 };
+      for (const goalTemplate of template.goals) {
+        let goal = await tx.managerGoal.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: goalTemplate.sourceKey } } });
+        if (!goal) {
+          const legacy = await tx.managerGoal.findFirst({ where: { artistId, title: goalTemplate.title, sourceKey: null } });
+          if (legacy) goal = await tx.managerGoal.update({ where: { id: legacy.id }, data: { sourceKey: goalTemplate.sourceKey, measurementKind: goalTemplate.measurementKind } });
+          else {
+            goal = await tx.managerGoal.create({ data: { artistId, sourceKey: goalTemplate.sourceKey, workstream: goalTemplate.workstream, title: goalTemplate.title, description: goalTemplate.description, targetValue: goalTemplate.targetValue, targetUnit: goalTemplate.targetUnit, currentValue: goalTemplate.currentValue, targetDirection: goalTemplate.targetDirection, measurementKind: goalTemplate.measurementKind, deadline: goalTemplate.deadline, status: ManagerGoalStatus.active } });
+            created.goals += 1;
+          }
+        }
+        const initiativeTemplate = goalTemplate.initiative;
+        let initiative = await tx.managerInitiative.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: initiativeTemplate.sourceKey } } });
+        if (!initiative) {
+          const legacy = await tx.managerInitiative.findFirst({ where: { artistId, goalId: goal.id, title: initiativeTemplate.title, sourceKey: null } });
+          if (legacy) initiative = await tx.managerInitiative.update({ where: { id: legacy.id }, data: { sourceKey: initiativeTemplate.sourceKey } });
+          else {
+            initiative = await tx.managerInitiative.create({ data: { artistId, goalId: goal.id, sourceKey: initiativeTemplate.sourceKey, workstream: goalTemplate.workstream, title: initiativeTemplate.title, description: initiativeTemplate.description, successMetric: initiativeTemplate.successMetric, startsAt: template.startsAt, dueAt: initiativeTemplate.dueAt, status: ManagerInitiativeStatus.active } });
+            created.initiatives += 1;
+          }
+        }
+        for (const taskTemplate of initiativeTemplate.tasks) {
+          let task = await tx.task.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: taskTemplate.sourceKey } } });
+          if (!task) {
+            const legacy = await tx.task.findFirst({ where: { artistId, initiativeId: initiative.id, title: taskTemplate.title, sourceKey: null } });
+            if (legacy) task = await tx.task.update({ where: { id: legacy.id }, data: { sourceKey: taskTemplate.sourceKey } });
+            else {
+              task = await tx.task.create({ data: { artistId, initiativeId: initiative.id, sourceKey: taskTemplate.sourceKey, title: taskTemplate.title, ownerLabel: taskTemplate.ownerLabel, dueAt: taskTemplate.dueAt } });
+              created.tasks += 1;
             }
           }
-        }, { isolationLevel: "Serializable" });
-        break;
-      } catch (error) {
-        // Two members finishing setup at once: one transaction inserts the plan rows,
-        // the other loses the unique index on (artistId, sourceKey). Like a serialization
-        // abort, that rolls the whole transaction back, so the replay finds the committed
-        // rows and saves nothing twice.
-        if (!isAbortedSerialization(error) && !isUniqueConstraintViolation(error)) throw error;
-        if (attempt === MANAGER_PLAN_MAX_ATTEMPTS - 1) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
-        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+        }
       }
-    }
-    const plan = await this.plan(artistId);
-    await this.audit.log({ artistId, aggregateType: "ManagerPlan", aggregateId: artistId, action: "manager.plan_ensured", actorLabel, actorOperatorId, metadata: { version: template.version, bandMode: template.bandMode, created, goalIds: plan.goals.map((goal) => goal.id) } });
+      return created;
+    };
+
+    // Intake already holds the band lock. A failed write must roll back the
+    // entire setup. Only the standalone plan endpoint owns its retry loop.
+    const saveStandalone = async () => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await this.prisma.client.$transaction(save, { isolationLevel: "Serializable" });
+        } catch (error) {
+          if (!isAbortedSerialization(error) && !isUniqueConstraintViolation(error)) throw error;
+          if (attempt === MANAGER_PLAN_MAX_ATTEMPTS) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
+          await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
+        }
+      }
+    };
+    const created = await (intakeTx ? save(intakeTx) : saveStandalone());
+    const plan = await this.plan(artistId, intakeTx);
+    await this.audit.log({ artistId, aggregateType: "ManagerPlan", aggregateId: artistId, action: "manager.plan_ensured", actorLabel, actorOperatorId, metadata: { version: template.version, bandMode: template.bandMode, created, goalIds: plan.goals.map((goal) => goal.id) } }, intakeTx);
     return { ...plan, created };
   }
 
@@ -1192,10 +1202,11 @@ export class ManagerService {
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
-    for (const member of input.members) await validateMemberAccountLink(this.prisma.client, artistId, actorOperatorId, member.linkedOperatorId);
-    await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, true);
-    for (const member of input.members) await this.createMember(artistId, member, actorLabel, actorOperatorId);
-    await this.ensurePlan(artistId, actorLabel, actorOperatorId);
+    await this.prisma.client.$transaction(async (tx) => {
+      await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, tx);
+      for (const member of input.members) await this.createMember(artistId, member, actorLabel, actorOperatorId, tx);
+      await this.ensurePlan(artistId, actorLabel, actorOperatorId, tx);
+    });
     const cadence = input.profile.communicationCadence === "weekly" ? "weekly" : "daily";
     return this.generateBrief(artistId, cadence, actorLabel, actorOperatorId);
   }

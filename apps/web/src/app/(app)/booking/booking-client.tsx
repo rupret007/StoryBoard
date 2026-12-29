@@ -1,21 +1,22 @@
 "use client";
 
-import { bookingStages, describeBookingTarget, describeTaskDueDate, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
+import { bookingStages, describeBookingTarget, describeTaskDueDate } from "@storyboard/shared";
+import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Kanban, Plus } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { Plus } from "lucide-react";
+import { ApiHttpError, apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { opportunityProvenance } from "@/lib/provenance";
-import { dealNextStep } from "@/lib/booking-deal-copy";
+import { bookingStatusLabel, dealNextStep } from "@/lib/booking-deal-copy";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { BookedForm } from "./booked-form";
 import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
 import { BookingTargetEditor } from "./booking-target-editor";
+import { BookingRecordFocus } from "./booking-record-focus";
 import { BookingStageEditor } from "./booking-stage-editor";
 import { DealCardActions } from "./deal-card-actions";
 
@@ -63,9 +64,26 @@ export function BookingClient({
   const [venueId, setVenueId] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkBeforeRetry, setCheckBeforeRetry] = useState(false);
   const [error, setError] = useState("");
   const [chosenStage, setChosenStage] = useState<(typeof STAGES)[number] | null>(null);
   const [dateConflicts, setDateConflicts] = useState<Record<string, BookingDateConflicts>>({});
+
+  // A second tap on the same deep link leaves the URL unchanged. Reveal its
+  // stage before Next scrolls to the card, keeping unsaved reviews mounted.
+  useEffect(() => {
+    const link = document.getElementById("current-booking-action");
+    if (!(link instanceof HTMLAnchorElement) || !link.hash) return;
+    function revealBooking(event: MouseEvent) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      setChosenStage(null);
+      if (focusedOpportunityId) {
+        requestAnimationFrame(() => document.getElementById(`opportunity-${focusedOpportunityId}`)?.scrollIntoView({ block: "start" }));
+      }
+    }
+    link.addEventListener("click", revealBooking);
+    return () => link.removeEventListener("click", revealBooking);
+  }, [initialOpportunities, focusedOpportunityId]);
 
   useEffect(() => {
     if (!artistId || loadError) return;
@@ -110,11 +128,29 @@ export function BookingClient({
 
   async function createOpp(e: React.FormEvent) {
     e.preventDefault();
-    if (!canManage || !artistId || !title.trim()) return;
+    if (!canManage || !artistId || busy || !title.trim()) return;
     setBusy(true);
     setError("");
     try {
-      await apiFetch("/booking-opportunities", {
+      // The previous POST may have committed even if the phone lost its response.
+      const current = checkBeforeRetry ? await apiFetch<BookingOpportunity[]>("/booking-opportunities", {
+        artistId, cache: "no-store", signal: AbortSignal.timeout(15_000)
+      }) : opportunities;
+      if (checkBeforeRetry) {
+        setOpportunities(current);
+        setCheckBeforeRetry(false);
+      }
+      const duplicate = current.find((row) =>
+        row.stage !== "closed" && (row.targetDate?.slice(0, 10) ?? "") === targetDate &&
+        (row.venueId ?? "") === venueId && row.title.trim().toLowerCase() === title.trim().toLowerCase()
+      );
+      if (duplicate) {
+        if (checkBeforeRetry) router.refresh();
+        setChosenStage(duplicate.stage as (typeof STAGES)[number]);
+        setError(`${duplicate.title} is already on the booking board${targetDate ? " for this date" : ""}. Check the existing booking below.`);
+        return;
+      }
+      const created = await apiFetch<BookingOpportunity>("/booking-opportunities", {
         method: "POST",
         artistId,
         signal: AbortSignal.timeout(15_000),
@@ -124,13 +160,19 @@ export function BookingClient({
           targetDate: targetDate ? `${targetDate}T12:00:00.000Z` : undefined
         }
       });
+      setOpportunities((rows) => [created, ...rows]);
       setTitle("");
       setVenueId("");
       setTargetDate("");
       setChosenStage("target");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save this booking");
+      if (err instanceof ApiHttpError && err.status < 500 && err.status !== 408) {
+        setError(err.message);
+      } else {
+        setCheckBeforeRetry(true);
+        setError("We couldn’t confirm the save. Tap Add booking again to check for a saved copy before retrying.");
+      }
     } finally {
       setBusy(false);
     }
@@ -148,16 +190,7 @@ export function BookingClient({
         </div>
       ) : null}
       {canManage ? <SurfaceCard>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              New booking
-            </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              {NO_AUTO_PITCH_COPY}.
-            </p>
-          </div>
-        </div>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">New booking</h2>
         <form
           className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={(ev) => void createOpp(ev)}
@@ -209,20 +242,10 @@ export function BookingClient({
         <BookingDatePreview artistId={artistId} date={targetDate} />
       </SurfaceCard> : null}
 
-      <div>
-        <div className="mb-4 flex items-center gap-2">
-          <Kanban className="h-4 w-4 text-[var(--accent)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            Pipeline
-          </h2>
-        </div>
-        {loadError ? null : opportunities.length === 0 ? (
-          <EmptyState
-            title="No bookings yet"
-            description={canManage ? "Add your first booking above. Cards group by where each room stands." : `An owner or member can record the first booking. ${NO_AUTO_PITCH_COPY}.`}
-            icon={<Kanban className="h-6 w-6" />}
-          />
-        ) : (
+      {!loadError && opportunities.length > 0 && (
+        <div>
+          {focusedOpportunityId && <BookingRecordFocus key={focusedOpportunityId} prefix="opportunity-" />}
+          <h2 className="mb-4 text-sm font-semibold text-[var(--text-primary)]">Pipeline</h2>
           <div>
             <div className="mb-4 sm:hidden">
               <label className="sb-label" htmlFor="booking-stage-view">View booking stage</label>
@@ -283,8 +306,8 @@ export function BookingClient({
             ))}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -309,7 +332,7 @@ function OppCard({
   onSaved: (saved: BookingOpportunity, notice?: string) => void;
 }) {
   const target = describeBookingTarget({ targetDate: o.targetDate, stage: o.stage });
-  const nextStep = dealNextStep(o.stage, canManage);
+  const nextStep = dealNextStep(o.stage, canManage, o.campaignRecipients?.[0]);
 
   return (
     <SurfaceCard id={`opportunity-${o.id}`} padding="sm" className="border-[var(--border-strong)]">
@@ -324,7 +347,7 @@ function OppCard({
         ) : null}
       </div>
       <p className="mt-1 text-xs text-[var(--text-muted)]">
-        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStageLabel(o.stage)}
+        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStatusLabel(o)}
       </p>
       <ProvenanceBadge provenance={opportunityProvenance(o, artistSlug)} />
       <p
