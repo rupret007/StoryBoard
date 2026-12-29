@@ -161,8 +161,14 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   await client.bookingOpportunity.create({ data: { artistId: a.artistId, title: "Example open offer", stage: "offer" } });
   const show = await client.bandEvent.create({
     data: {
-      artistId: a.artistId, title: "Example Soon Show", type: "gig", status: "confirmed",
+      artistId: a.artistId, title: "Example Soon Show", type: "gig", status: "confirmed", address: "1 Example St",
       startsAt: new Date(NOW.getTime() + 10 * DAY), timezone: ZONE
+    }
+  });
+  const party = await client.bandEvent.create({
+    data: {
+      artistId: a.artistId, title: "Example Barn Party", type: "gig", status: "confirmed", locationName: "Example Barn",
+      startsAt: new Date(NOW.getTime() + 11 * DAY), soundcheckAt: new Date(NOW.getTime() + 11 * DAY - 7_200_000), timezone: ZONE
     }
   });
   await client.approvalRequest.create({
@@ -202,7 +208,9 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   assert.equal(digest.weekly.counts.dealsAccepted, 1);
   assert.equal(digest.weekly.counts.settlementsFinalized, 1);
   assert.equal(digest.weekly.counts.unpaidMemberShares, 1);
-  assert.ok(digest.weekly.lists.upcomingAdvance.some((row) => row.id === show.id));
+  const gapsOf = (id) => digest.weekly.lists.upcomingAdvance.find((row) => row.id === id)?.detail;
+  assert.equal(gapsOf(show.id), "No advance checklist yet; No venue yet; No set time yet", "an address alone does not name the venue");
+  assert.equal(gapsOf(party.id), "No advance checklist yet; No set time yet; No show-day contact yet", "a named place and a soundcheck time count");
   assert.deepEqual(digest.weekly.stopDoing.map((row) => row.venueName), ["Example Silent Room"]);
   assert.match(digest.weekly.stopDoing[0].detail, /re-pitch on/);
   assert.equal(JSON.stringify(digest).includes("BravoSecret"), false, "band A never sees band B");

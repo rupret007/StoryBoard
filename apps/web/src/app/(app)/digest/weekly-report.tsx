@@ -29,7 +29,7 @@ function Links({ title, empty, rows }: { title: string; empty: string; rows: Wee
         <ul className="space-y-1 text-sm">
           {rows.map((row) => (
             <li key={row.id} className="break-words">
-              <Link href={row.href} className="underline">{row.title}</Link>
+              <Link href={row.href} className="inline-block min-h-6 min-w-6 max-w-full align-top underline">{row.title}</Link>
               {row.detail ? <span className="text-[var(--text-secondary)]"> - {row.detail}</span> : null}
             </li>
           ))}
@@ -125,7 +125,7 @@ export function WeeklyReport({
         </section>
       </SurfaceCard>
 
-      <SurfaceCard elevated>
+      <SurfaceCard>
         <div className="grid gap-4 sm:grid-cols-2">
           <Links title="Pitches sent" empty="No pitches sent this week." rows={report.lists.pitchesSent} />
           <Links title="Replies" empty="No replies this week." rows={report.lists.replies} />

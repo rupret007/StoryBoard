@@ -1,6 +1,7 @@
 export * from "./branding";
 export * from "./contracts/integrations";
 export * from "./weekly-manager-report";
+export * from "./show-advance-gaps";
 export * from "./mvp";
 export * from "./schemas/command";
 export * from "./schemas/command-execute";

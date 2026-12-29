@@ -1,4 +1,4 @@
-import { isTaskOverdueByUtcDay, summarizeSetlist } from "@storyboard/shared";
+import { isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -96,22 +96,24 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   if (unknown.length || tentative.length) addGap({ code: "availability_unresolved", category: "people", title: "Availability unresolved", detail: `${unknown.length + tentative.length} active member response${unknown.length + tentative.length === 1 ? " is" : "s are"} unknown or tentative.`, nextAction: "Ask anyone who hasn’t answered or isn’t sure if they can play, then save their availability.", evidenceIds: unique([event.id, ...unknown.map((member) => member.id), ...tentative.map((member) => member.id)]) });
   categories.push({ category: "people", score: peopleScore, maxScore: 25, detail: `${activeMembers.length - unknown.length - tentative.length - unavailable.length}/${activeMembers.length} active members are recorded available.` });
 
+  const advanceTasks = event.tasks.filter(isShowAdvanceTask);
+  const titles = showAdvanceGapTitles(event, advanceTasks.length);
   let scheduleScore = 0;
   if (event.startsAt) scheduleScore += 5;
   else addGap({ code: "start_missing", category: "schedule", severity: "high", title: "Show date missing", detail: "The event has no start date or time.", nextAction: "Record the confirmed show date and time.", evidenceIds: [event.id] });
-  if (event.venueId || event.locationName) scheduleScore += 5;
-  else addGap({ code: "location_missing", category: "schedule", title: "Location missing", detail: "No venue or client location is recorded.", nextAction: "Attach the venue or record the event location.", evidenceIds: [event.id] });
-  if (event.setAt) scheduleScore += 4;
-  else addGap({ code: "set_time_missing", category: "schedule", title: "Set time missing", detail: "The performance time is not recorded.", nextAction: "Ask the venue for your set time, then add it here.", evidenceIds: [event.id] });
+  if (!titles.location) scheduleScore += 5;
+  else addGap({ code: "location_missing", category: "schedule", title: titles.location, detail: "No venue or client location is recorded.", nextAction: "Attach the venue or record the event location.", evidenceIds: [event.id] });
+  if (!titles.setTime) scheduleScore += 4;
+  else addGap({ code: "set_time_missing", category: "schedule", title: titles.setTime, detail: "The performance time is not recorded.", nextAction: "Ask the venue for your set time, then add it here.", evidenceIds: [event.id] });
   if (event.loadInAt) scheduleScore += 2;
   if (event.soundcheckAt) scheduleScore += 2;
   if (event.doorsAt || event.curfewAt) scheduleScore += 2;
-  if (!event.loadInAt && !event.soundcheckAt) addGap({ code: "arrival_schedule_missing", category: "schedule", title: "Arrival schedule missing", detail: "Neither load-in nor soundcheck is recorded.", nextAction: "Ask the venue when to load in and soundcheck, then add the times.", evidenceIds: [event.id] });
+  if (titles.arrival) addGap({ code: "arrival_schedule_missing", category: "schedule", title: titles.arrival, detail: "Neither load-in nor soundcheck is recorded.", nextAction: "Ask the venue when to load in and soundcheck, then add the times.", evidenceIds: [event.id] });
   categories.push({ category: "schedule", score: scheduleScore, maxScore: 20, detail: `${scheduleScore}/20 timing and location points are recorded.` });
 
   const buyerEvidence = event.deals.find((deal) => deal.buyerName || deal.buyerEmail);
   const contactScore = event.contactId ? 10 : buyerEvidence ? 5 : 0;
-  if (!event.contactId) addGap({ code: "day_of_contact_missing", category: "contacts", title: "Day-of contact missing", detail: buyerEvidence ? "Buyer information exists, but no event contact is attached." : "No buyer, venue, or day-of contact is attached to the event.", nextAction: "Add the person to call on show day.", evidenceIds: unique([event.id, ...(buyerEvidence ? [buyerEvidence.id] : [])]) });
+  if (titles.contact) addGap({ code: "day_of_contact_missing", category: "contacts", title: titles.contact, detail: buyerEvidence ? "Buyer information exists, but no event contact is attached." : "No buyer, venue, or day-of contact is attached to the event.", nextAction: "Add the person to call on show day.", evidenceIds: unique([event.id, ...(buyerEvidence ? [buyerEvidence.id] : [])]) });
   categories.push({ category: "contacts", score: contactScore, maxScore: 10, detail: event.contactId ? "An event contact is attached." : buyerEvidence ? "Buyer details are partial contact coverage." : "No contact is attached." });
 
   const acceptedDeal = event.deals.find((deal) => ["accepted", "completed"].includes(deal.status));
@@ -130,11 +132,10 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit outstanding", detail: `${event.currency ?? "USD"} ${((expectedDeposit - paid) / 100).toFixed(2)} of the recorded deposit remains unpaid.`, nextAction: "Check whether the deposit came in. Record it, or draft a reminder.", evidenceIds: unique([event.id, ...allInvoices.map((invoice) => invoice.id)]) });
   categories.push({ category: "deal", score: dealScore, maxScore: 20, detail: `${dealScore}/20 deal, agreement, and deposit points are satisfied.` });
 
-  const advanceTasks = event.tasks.filter((task) => task.ownerLabel === "Show advance" || /confirm|readiness/i.test(task.title));
   const completedAdvance = advanceTasks.filter((task) => task.status === "done");
   const overdueAdvance = advanceTasks.filter((task) => task.status !== "done" && isTaskOverdueByUtcDay(task.dueAt, now));
   const advanceScore = advanceTasks.length ? Math.round((completedAdvance.length / advanceTasks.length) * 15) : 0;
-  if (!advanceTasks.length) addGap({ code: "advance_missing", category: "advance", title: "Advance not generated", detail: "No show-advance checklist is linked to this event.", nextAction: "Make the advance checklist, then give each job a person and a date.", evidenceIds: [event.id] });
+  if (titles.checklist) addGap({ code: "advance_missing", category: "advance", title: titles.checklist, detail: "No show-advance checklist is linked to this event.", nextAction: "Make the advance checklist, then give each job a person and a date.", evidenceIds: [event.id] });
   if (overdueAdvance.length) addGap({ code: "advance_overdue", category: "advance", severity: "high", title: "Advance work overdue", detail: `${overdueAdvance.length} show-advance task${overdueAdvance.length === 1 ? " is" : "s are"} overdue.`, nextAction: "Finish each overdue job, move its date, or say what is holding it up.", evidenceIds: unique([event.id, ...overdueAdvance.map((task) => task.id)]) });
   categories.push({ category: "advance", score: advanceScore, maxScore: 15, detail: `${completedAdvance.length}/${advanceTasks.length} advance tasks are complete.` });
 
@@ -156,7 +157,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const coverageSignals = [
     activeMembers.length > 0,
     Boolean(event.startsAt),
-    Boolean(event.venueId || event.locationName),
+    !titles.location,
     activeMembers.length > 0 && activeMembers.every((member) => {
       const response = responseByMember.get(member.id)?.response;
       return response && response !== "unknown";
@@ -180,7 +181,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
       : status === "not_ready"
         ? `${event.title} is not show-ready yet; ${gaps.length} recorded gap${gaps.length === 1 ? " needs" : "s need"} attention.`
         : !gaps.length
-          ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
+          ? `${event.title} is coming together. ${openAdvanceJobsLabel(openAdvance)}, and ${openAdvance === 1 ? "it is not late" : "none are late"}.`
           : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
   return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }

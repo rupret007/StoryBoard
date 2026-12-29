@@ -85,8 +85,38 @@ test("advance gaps stay factual and empty when the checklist is in place", () =>
     id: "e1", title: "Example Hall", address: "1 Example St", loadInAt: now, setAt: now,
     contactId: "c1", venueName: "Example Hall", advancePacketStatus: "draft", advanceTaskCount: 4, openAdvanceTaskCount: 0
   }), []);
-  assert.ok(weeklyAdvanceGaps({ id: "e2", title: "Example Room" }).includes("Advance checklist not generated"));
-  assert.ok(weeklyAdvanceGaps({ id: "e2", title: "Example Room", openAdvanceTaskCount: 2 }).includes("2 open advance tasks"));
+});
+
+test("the weekly report names each show gap in the words of the readiness box", () => {
+  const ready = {
+    id: "e1", title: "Example Hall", address: "1 Example St", loadInAt: now, soundcheckAt: now, setAt: now,
+    contactId: "c1", venueName: "Example Hall", locationName: null, advancePacketStatus: "draft", advanceTaskCount: 4, openAdvanceTaskCount: 0
+  };
+  assert.deepEqual(weeklyAdvanceGaps(ready), []);
+  const cases = [
+    [{ advancePacketStatus: null, advanceTaskCount: 0 }, "No advance checklist yet"],
+    [{ openAdvanceTaskCount: 1 }, "1 advance job is still open"],
+    [{ openAdvanceTaskCount: 2 }, "2 advance jobs are still open"],
+    [{ venueName: " ", address: null }, "No venue yet"],
+    [{ setAt: null }, "No set time yet"],
+    [{ loadInAt: null, soundcheckAt: null }, "No arrival times yet"],
+    [{ venueName: null, address: "1 Example St" }, "No venue yet"],
+    [{ contactId: null }, "No show-day contact yet"]
+  ];
+  for (const [missing, words] of cases) assert.deepEqual(weeklyAdvanceGaps({ ...ready, ...missing }), [words]);
+  const everything = weeklyAdvanceGaps({ id: "e2", title: "Example Room", openAdvanceTaskCount: 2 });
+  assert.deepEqual(everything, [
+    "No advance checklist yet", "2 advance jobs are still open", "No venue yet",
+    "No set time yet", "No arrival times yet", "No show-day contact yet"
+  ]);
+  assert.doesNotMatch(everything.join("; "), /missing|not generated|day-of|open advance/i);
+});
+
+test("a venue or named place counts, an address alone does not, and either arrival time counts", () => {
+  const show = { id: "e1", title: "Example Party", setAt: now, contactId: "c1", advanceTaskCount: 1 };
+  assert.deepEqual(weeklyAdvanceGaps({ ...show, locationName: "Example Barn", loadInAt: now }), []);
+  assert.deepEqual(weeklyAdvanceGaps({ ...show, address: "1 Example St", loadInAt: now }), ["No venue yet"]);
+  assert.deepEqual(weeklyAdvanceGaps({ ...show, locationName: "Example Barn", soundcheckAt: now }), []);
 });
 
 test("a venue that used both follow-ups with no reply is parked until next season", () => {
@@ -151,7 +181,7 @@ test("the email draft is a review text, never a send, and names the week", () =>
     lists: {
       pitchesSent: [], replies: [], holdsPlaced: [], holdsExpiring: [], holdsLapsed: [],
       offers: [], confirmedShows: [], followUpsPrepared: [], approvalsWaiting: [],
-      upcomingAdvance: [{ id: "e1", title: "Example Hall", href: "/operations/events/e1", detail: "Set time missing" }],
+      upcomingAdvance: [{ id: "e1", title: "Example Hall", href: "/operations/events/e1", detail: "No set time yet" }],
       dealsAccepted: [], settlementsFinalized: [], unpaidMemberShares: []
     },
     needsYou: [{ key: "venue_replies", kind: "venue_replies", title: "Read 1 venue reply", detail: "Open Booking replies.", href: "/booking-inbox" }],
