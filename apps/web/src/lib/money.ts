@@ -21,6 +21,7 @@ export type ShowMoneyResponse = {
     depositDueAt: string | null;
     balanceDueAt: string | null;
   };
+  severalDealsNote?: string | null;
   summary: ShowMoneySummary;
   settlementId: string | null;
   payouts: ShowMemberPayouts;

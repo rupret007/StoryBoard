@@ -20,13 +20,13 @@ const [
   { PrismaService }, { MembershipService }, { RolePolicyService }, { OperationsService }, { ExpensesController },
   { ShowMoneyController }, { ShowMoneyService }, { SettlementSheetService }, { moneyOverdueRows },
   { ApprovalsService }, { BookingCampaignsService }, { BookingProfilesService }, { BookingFollowUpsService },
-  { OperationalIntelligenceService }, { BookingNextActionsService }, { OfferCoachService }, { ManagerTodayService }, { ReplyTriageService }, mockMod
+  { OperationalIntelligenceService }, { BookingNextActionsService }, { OfferCoachService }, { ManagerTodayService }, { ReplyTriageService }, mockMod, { AskStoryBoardService }
 ] = await Promise.all([
   load("lib/prisma.js"), load("audit/audit.service.js"), load("auth/auth.service.js"), load("auth/session-cookie.js"), load("auth/signup-policy.service.js"),
   load("prisma/prisma.service.js"), load("auth/membership.service.js"), load("auth/role-policy.service.js"), load("operations/operations.service.js"), load("operations/operations.controller.js"),
   load("operations/show-money.controller.js"), load("operations/show-money.service.js"), load("operations/settlement-sheet.service.js"), load("operations/show-money-data.js"),
   load("approvals/approvals.service.js"), load("booking/booking-campaigns.service.js"), load("booking/booking-profiles.service.js"), load("booking/booking-follow-ups.service.js"),
-  load("operational-intelligence/operational-intelligence.service.js"), load("booking/booking-next-actions.service.js"), load("booking/offer-coach.service.js"), load("manager-today/manager-today.service.js"), load("booking/reply-triage.service.js"), load("integrations/adapters/mock/mock-adapters.js")
+  load("operational-intelligence/operational-intelligence.service.js"), load("booking/booking-next-actions.service.js"), load("booking/offer-coach.service.js"), load("manager-today/manager-today.service.js"), load("booking/reply-triage.service.js"), load("integrations/adapters/mock/mock-adapters.js"), load("manager/ask-storyboard.service.js")
 ]);
 
 const client = createPrismaClient();
@@ -318,4 +318,58 @@ test("an unpaid balance surfaces after the show date and not once the settlement
   assert.ok((await today.today(artistId, now)).items.some((item) => item.key === key), "past the settle window the balance item carries it");
   await client.settlement.create({ data: { artistId, eventId: ctx.event.id, status: "finalized", grossMinor: 40000, expenseMinor: 0, netMinor: 40000 } });
   assert.ok(!(await today.today(artistId, now)).items.some((item) => item.key === key));
+});
+
+test("a deposit recorded under Settle up clears readiness, day-of and Duder, once, and taking it back asks again", async () => {
+  const { artist, owner, event } = await band("receipt-both");
+  const actor = { actorLabel: "Avery", actorOperatorId: owner.id };
+  const deal = await client.dealOffer.create({ data: { artistId: artist.id, eventId: event.id, title: "Main stage", status: "accepted", currency: "USD", offerAmountMinor: 62_500, depositMinor: 10_000 } });
+  const operations = new OperationsService(prisma, audit, {});
+  const ask = new AskStoryBoardService(prisma, audit, {}, {}, {});
+  const seen = async () => {
+    const { dayOf, readiness } = await operations.eventDayOf(artist.id, event.id, now);
+    const [listed] = await operations.eventReadinessList(artist.id, 90, now);
+    const answer = await ask.ask(artist.id, owner, "What's our next show?", now);
+    const asked = [readiness.gaps, listed.gaps].map((gaps) => gaps.some((gap) => gap.code === "deposit_unpaid"));
+    return { left: dayOf.depositRemainingMinor, paid: dayOf.recordedPaidMinor, asked: [...asked, /Deposit not fully paid/.test(answer.answer)] };
+  };
+  const save = async (fields) => money.patch(artist.id, event.id, { expectedUpdatedAt: (await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).updatedAt.toISOString(), ...fields }, actor, now);
+
+  assert.deepEqual(await seen(), { left: 10_000, paid: 0, asked: [true, true, true] });
+  await save({ depositReceivedMinor: 10_000, depositReceivedAt: now.toISOString() });
+  assert.deepEqual(await seen(), { left: 0, paid: 10_000, asked: [false, false, false] });
+  await client.invoice.create({ data: { artistId: artist.id, eventId: event.id, dealOfferId: deal.id, number: "EX-1", recipientName: "Pat Example", subtotalMinor: 62_500, totalMinor: 62_500, paidMinor: 10_000, currency: "USD", status: "partially_paid" } });
+  assert.deepEqual(await seen(), { left: 0, paid: 10_000, asked: [false, false, false] });
+  await client.invoice.deleteMany({ where: { artistId: artist.id } });
+  await save({ depositReceivedMinor: null, depositReceivedAt: null });
+  assert.deepEqual(await seen(), { left: 10_000, paid: 0, asked: [true, true, true] });
+});
+
+test("finishing the deal's deposit task clears readiness, day-of and Duder as it does Settle up, for that deal only", async () => {
+  const { artist, owner, event } = await band("task-both");
+  const deal = (title, offerAmountMinor, depositMinor) => client.dealOffer.create({ data: { artistId: artist.id, eventId: event.id, title, status: "accepted", currency: "USD", offerAmountMinor, depositMinor, acceptedAt: now } });
+  const main = await deal("Main stage", 62_500, 10_000);
+  const task = await client.task.create({ data: { artistId: artist.id, eventId: event.id, title: "Check the deposit arrived", sourceKey: `deal-flow:${main.id}:deposit` } });
+  const operations = new OperationsService(prisma, audit, {});
+  const ask = new AskStoryBoardService(prisma, audit, {}, {}, {});
+  const seen = async () => {
+    const { dayOf, readiness } = await operations.eventDayOf(artist.id, event.id, now);
+    const [listed] = await operations.eventReadinessList(artist.id, 90, now);
+    const answer = await ask.ask(artist.id, owner, "What's our next show?", now);
+    const { deposit } = (await money.summary(artist.id, event.id, now)).summary;
+    const asked = [readiness.gaps, listed.gaps].map((gaps) => gaps.some((gap) => gap.code === "deposit_unpaid"));
+    return { settleUp: deposit.status, open: [deposit.outstandingMinor, dayOf.depositRemainingMinor], asked: [...asked, /Deposit not fully paid/.test(answer.answer)] };
+  };
+  const set = (status) => client.task.update({ where: { id: task.id }, data: { status } });
+
+  assert.deepEqual(await seen(), { settleUp: "due", open: [10_000, 10_000], asked: [true, true, true] });
+  await set("done");
+  assert.deepEqual(await seen(), { settleUp: "settled", open: [0, 0], asked: [false, false, false] });
+  await set("todo");
+  assert.deepEqual(await seen(), { settleUp: "due", open: [10_000, 10_000], asked: [true, true, true] });
+
+  await set("done");
+  await deal("Late set", 30_000, 5_000);
+  await client.bandEvent.update({ where: { id: event.id }, data: { depositMinor: 15_000 } });
+  assert.deepEqual(await seen(), { settleUp: "partial", open: [5_000, 5_000], asked: [true, true, true] });
 });
