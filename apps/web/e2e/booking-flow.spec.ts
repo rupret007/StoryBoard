@@ -1901,7 +1901,7 @@ test("recorded after-show facts hand off to draft settlement and refuse a stale 
   const control = page.getByTestId("ops-show-control");
   await expect(control).toContainText(eventTitle);
   await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("After-show facts are recorded");
-  await expect(control.getByTestId("ops-show-control-next")).toContainText(/will not invent net or close the gig/i);
+  await expect(control.getByTestId("ops-show-control-next")).toContainText("Next, draft the settlement. You check the numbers before it is final.");
   await control.getByRole("button", { name: "Open draft settlement" }).click();
   await expect(page.getByRole("heading", { name: "Settle a recorded gig" })).toBeVisible();
   await expect(page.getByLabel("Settlement event")).toHaveValue(event.id);
