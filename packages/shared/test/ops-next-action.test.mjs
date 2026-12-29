@@ -7,30 +7,31 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 
-function assertPersonShapedNoAutoPitch(text) {
+function assertPersonShapedStep(text) {
   assert.match(text, /when you are ready/i);
-  assert.ok(text.includes(shared.NO_AUTO_PITCH_COPY), `missing no-auto-pitch copy in ${JSON.stringify(text)}`);
+  // The no-auto-pitch line belongs to the stage review, not to every next step.
+  assert.ok(!text.includes(shared.NO_AUTO_PITCH_COPY), `unexpected no-auto-pitch copy in ${JSON.stringify(text)}`);
   assert.doesNotMatch(text, /Travis/i);
 }
 
 test("ops next action uses person-shaped verbs and never names Travis", () => {
   const target = shared.bookingStageNextAction("target");
   assert.equal(target.policyVersion, "ops_next_action_v1");
-  assertPersonShapedNoAutoPitch(target.nextAction);
+  assertPersonShapedStep(target.nextAction);
   assert.match(target.nextAction, /Record outreach/);
   assert.equal(target.href, "/booking");
 
   const outreach = shared.bookingStageNextAction("outreach");
-  assertPersonShapedNoAutoPitch(outreach.nextAction);
+  assertPersonShapedStep(outreach.nextAction);
   assert.match(outreach.nextAction, /pitch campaign/);
   assert.equal(outreach.href, "/booking-campaigns");
 
   const offer = shared.bookingStageNextAction("offer");
-  assertPersonShapedNoAutoPitch(offer.nextAction);
+  assertPersonShapedStep(offer.nextAction);
   assert.match(offer.nextAction, /apply them/);
 
   const hold = shared.bookingStageNextAction("hold");
-  assertPersonShapedNoAutoPitch(hold.nextAction);
+  assertPersonShapedStep(hold.nextAction);
   assert.match(hold.nextAction, /Confirming creates a gig/);
 });
 
@@ -116,7 +117,7 @@ test("settlement next action distinguishes draft finalize from a missing complet
     settlements: []
   });
   assert.equal(create?.code, "create_settlement");
-  assert.match(create?.nextAction ?? "", /does not finalize/);
+  assert.match(create?.nextAction ?? "", /You check the numbers before it is final/);
 
   const rehearsal = shared.settlementWorkspaceNextAction({
     events: [{ id: "reh", type: "rehearsal", status: "completed", title: "Practice" }],
@@ -145,6 +146,6 @@ test("booking reply next action keeps apply-then-confirm order without pitching"
   });
   assert.equal(confirm.code, "confirm_booking");
   assert.equal(confirm.href, "/approvals");
-  assertPersonShapedNoAutoPitch(confirm.nextAction);
-  assert.match(confirm.nextAction, /reviewable approval/);
+  assertPersonShapedStep(confirm.nextAction);
+  assert.match(confirm.nextAction, /review it in Approvals/);
 });

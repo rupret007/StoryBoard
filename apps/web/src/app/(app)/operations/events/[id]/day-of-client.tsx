@@ -242,6 +242,7 @@ function LiveWrapPanel({ data, merchGross, busy, onMutate, onError }: { data: Ev
       </div>
       <label className="mt-3 block"><span className="sb-label">What happened and what should change?</span><textarea aria-label="What happened and what should change?" className="sb-input mt-1.5 min-h-24" maxLength={5000} value={postShowNotes} onChange={(change) => setPostShowNotes(change.target.value)} placeholder="Draw, audience response, production issues, merch, promotion, and lessons for next time" /></label>
       <label className="mt-3 block"><span className="sb-label">Buyer / venue relationship outcome</span><textarea aria-label="Buyer / venue relationship outcome" className="sb-input mt-1.5 min-h-20" maxLength={1000} value={relationshipOutcome} onChange={(change) => setRelationshipOutcome(change.target.value)} placeholder="Invited back, requested follow-up, neutral, or relationship issue" /></label>
+      {!recorded ? <p className="mt-3 text-sm text-[var(--text-secondary)]">{data.liveRun.wrapUp.reason}</p> : null}
       {!event.updatedAt ? <p role="alert" className="mt-3 text-sm text-amber-200">Refresh before saving. BandDuder could not verify which after-show version you opened.</p> : null}
       <button type="button" className="sb-btn-primary mt-4" disabled={busy || !event.updatedAt || !write.allowed} onClick={() => void save()}><Save className="h-4 w-4" /> Save after-show facts</button>
       {merchGross !== null ? <p className="mt-3 text-sm">Merch gross tonight: {merchGross}</p> : null}
