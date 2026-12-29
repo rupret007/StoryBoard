@@ -4,6 +4,7 @@
  * venues to park until next season. Pure helpers. Nothing here sends.
  */
 import { z } from "zod";
+import { openAdvanceJobsLabel, showAdvanceGapTitles, type ShowAdvanceFacts } from "./show-advance-gaps";
 import { bandToday, holdState, type HoldState } from "./booking-holds";
 import { BOOKING_MAX_FOLLOW_UPS, followUpStopReason, type FollowUpCandidate } from "./booking-cadence";
 import { programmingMonthNames, programmingWindow } from "./venue-season";
@@ -200,37 +201,27 @@ export function normalizeWeeklyReplyIntent(intent: string | null | undefined): W
   return "unknown";
 }
 
-export type WeeklyAdvanceEvent = {
+export type WeeklyAdvanceEvent = ShowAdvanceFacts & {
   id: string;
   title: string;
   address?: string | null;
-  loadInAt?: Date | string | null;
-  soundcheckAt?: Date | string | null;
-  setAt?: Date | string | null;
-  contactId?: string | null;
-  venueName?: string | null;
-  locationName?: string | null;
   advancePacketStatus?: string | null;
   advanceTaskCount?: number;
   openAdvanceTaskCount?: number;
 };
 
-/**
- * Facts still missing for an upcoming show's advance. Empty when the checklist and packet are in place.
- * Uses the titles of the readiness box (`event-readiness.ts`), so the report and the show say the same thing.
- */
+/** The weekly preview shows the first three gaps, starting with checklist work. */
 export function weeklyAdvanceGaps(event: WeeklyAdvanceEvent): string[] {
-  const gaps: string[] = [];
-  const hasPacket = Boolean(event.advancePacketStatus);
-  const hasChecklist = (event.advanceTaskCount ?? 0) > 0;
+  const titles = showAdvanceGapTitles(event, event.advanceTaskCount ?? 0);
   const openJobs = event.openAdvanceTaskCount ?? 0;
-  if (!hasPacket && !hasChecklist) gaps.push("No advance checklist yet");
-  if (openJobs > 0) gaps.push(`${openJobs} advance ${openJobs === 1 ? "job" : "jobs"} still to do`);
-  if (!event.venueName?.trim() && !event.locationName?.trim() && !event.address?.trim()) gaps.push("No venue yet");
-  if (!event.setAt) gaps.push("No set time yet");
-  if (!event.loadInAt) gaps.push(event.soundcheckAt ? "No load-in time yet" : "No arrival times yet");
-  if (!event.contactId) gaps.push("No show-day contact yet");
-  return gaps;
+  return [
+    titles.checklist,
+    openJobs > 0 ? openAdvanceJobsLabel(openJobs) : null,
+    titles.location,
+    titles.setTime,
+    titles.arrival,
+    titles.contact
+  ].filter((title) => title !== null);
 }
 
 export function weeklyAdvanceHref(eventId: string) {

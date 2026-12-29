@@ -25,6 +25,7 @@ import {
   formatWeeklyReportEmail,
   formatWeeklyReportParagraph,
   holdState,
+  isShowAdvanceTask,
   isValidIanaTimeZone,
   normalizeWeeklyReplyIntent,
   opsWorkspaceHref,
@@ -275,14 +276,12 @@ export class ManagerDigestService {
         select: {
           id: true,
           title: true,
-          address: true,
           locationName: true,
           loadInAt: true,
           soundcheckAt: true,
           setAt: true,
           contact: { where: { artistId }, select: { id: true } },
-          venue: { where: { artistId }, select: { name: true } },
-          advancePacket: { where: { artistId }, select: { status: true } },
+          venue: { where: { artistId }, select: { id: true } },
           tasks: { where: { artistId }, select: { status: true, ownerLabel: true, title: true } }
         }
       }),
@@ -425,18 +424,16 @@ export class ManagerDigestService {
 
     const upcomingAdvance: WeeklyReportLink[] = [];
     for (const show of upcomingShows) {
-      const advanceTasks = show.tasks.filter((task) => task.ownerLabel === "Show advance" || /confirm|readiness/i.test(task.title));
+      const advanceTasks = show.tasks.filter(isShowAdvanceTask);
       const gaps = weeklyAdvanceGaps({
         id: show.id,
         title: show.title,
-        address: show.address,
         locationName: show.locationName,
         loadInAt: show.loadInAt,
         soundcheckAt: show.soundcheckAt,
         setAt: show.setAt,
         contactId: show.contact?.id ?? null,
-        venueName: show.venue?.name ?? null,
-        advancePacketStatus: show.advancePacket?.status ?? null,
+        venueId: show.venue?.id ?? null,
         advanceTaskCount: advanceTasks.length,
         openAdvanceTaskCount: advanceTasks.filter((task) => task.status !== TaskStatus.done).length
       });
