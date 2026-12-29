@@ -152,6 +152,7 @@ test("a show that has started or ended no longer asks for what was missing befor
   assert.doesNotMatch(ended + closed + open, /Also missing/);
   for (const html of [ended, closed]) {
     assert.match(html, /After the show/);
+    assert.doesNotMatch(html, /Promote this show/);
     assert.doesNotMatch(html, /Attach a setlist|Running order|no setlist|BandDuder will not/i);
   }
   assert.ok(open.indexOf("Running order") < open.indexOf("After the show"), "a show that may still be on keeps its set first");
