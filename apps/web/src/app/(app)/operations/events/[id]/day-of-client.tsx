@@ -18,7 +18,7 @@ import {
   type OpsLiveRun
 } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
-import { ArrowLeft, Check, Clock3, ListMusic, Mail, MapPin, Pencil, Phone, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, Clock3, Mail, MapPin, Pencil, Phone, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { lineupStepForAccess, type OperationsAccessState } from "../../lineup-step";
@@ -87,6 +87,11 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
   const router = useRouter();
   const canManage = accessState === "manage";
   const nextGap = readiness.gaps.find((gap) => gap.nextAction === dayOf.nextAction);
+  const hasRunningOrder = liveRun.set.availability === "ok";
+  // Running order already explains a missing or empty set, even when it is the first readiness gap.
+  const firstGap = readiness.gaps[0];
+  const needsDurations = readiness.gaps.some((gap) => gap.code === "setlist_duration_incomplete");
+  const needsInvoices = dayOf.depositRemainingMinor > 0 || dayOf.openInvoiceBalanceMinor > 0 || dayOf.currencyReviewInvoiceCount > 0;
   const merchGross = merch ? merchMoney(merch.summary.grossMinor, merch.summary.currency) : null;
   async function mutate(key: string, path: string, json?: unknown, method = "POST") {
     if (!canManage) {
@@ -119,7 +124,20 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
     <LiveSetPanel liveRun={liveRun} eventId={event.id} busy={busy !== null} onMutate={mutate} />
     {liveRun.wrapUp.available ? <LiveWrapPanel data={data} merchGross={merchGross} busy={busy !== null} onMutate={mutate} onError={setError} /> : null}
 
-    <SurfaceCard className="border-[var(--accent)]/30"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-lg font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence · updated {formatShowTime(dayOf.observedAt, event.timezone)}</span></div><h2 className="mt-4 text-xl font-semibold">{dayOf.headline}</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">{lineupStepForAccess(nextGap?.code, accessState) ?? dayOf.nextAction}</p>{readiness.gaps[0] ? <p className="mt-3 text-xs text-[var(--text-muted)]">Sort out first: {readiness.gaps[0].title}. {readiness.gaps[0].detail}</p> : null}<div className="mt-4 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "setlist_missing" || gap.code === "setlist_duration_incomplete") ? <a className="sb-btn-secondary" href={readiness.gaps.some((gap) => gap.code === "setlist_duration_incomplete") ? "/operations?tab=music" : `/operations?tab=events&event=${event.id}&focus=setlist`}>{readiness.gaps.some((gap) => gap.code === "setlist_duration_incomplete") ? "Fix song durations" : "Attach a setlist"}</a> : null}{dayOf.depositRemainingMinor > 0 || dayOf.openInvoiceBalanceMinor > 0 || dayOf.currencyReviewInvoiceCount > 0 ? <a className="sb-btn-secondary" href={`/operations?tab=deals&event=${event.id}&focus=money`}>Open invoices</a> : null}</div></SurfaceCard>
+    <SurfaceCard className="border-[var(--accent)]/30">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge>
+        <span className="text-lg font-semibold">{readiness.score}/100</span>
+        <span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence · updated {formatShowTime(dayOf.observedAt, event.timezone)}</span>
+      </div>
+      <h2 className="mt-4 text-xl font-semibold">{dayOf.headline}</h2>
+      {nextGap?.code !== "setlist_missing" || hasRunningOrder ? <p className="mt-2 text-sm text-[var(--text-secondary)]">{lineupStepForAccess(nextGap?.code, accessState) ?? dayOf.nextAction}</p> : null}
+      {firstGap && (firstGap.code !== "setlist_missing" || hasRunningOrder) ? <p className="mt-3 text-xs text-[var(--text-muted)]">Sort out first: {firstGap.title}. {firstGap.detail}</p> : null}
+      {needsDurations || needsInvoices ? <div className="mt-4 flex flex-wrap gap-2">
+        {needsDurations ? <a className="sb-btn-secondary" href="/operations?tab=music">Fix song durations</a> : null}
+        {needsInvoices ? <a className="sb-btn-secondary" href={`/operations?tab=deals&event=${event.id}&focus=money`}>Open invoices</a> : null}
+      </div> : null}
+    </SurfaceCard>
 
     <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
       <SurfaceCard><div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-[var(--accent)]" /><h2 className="font-semibold">Run of show</h2></div><div className="mt-4 space-y-2">{dayOf.timeline.map((item) => <div key={item.id} className={`flex gap-3 rounded-lg border p-3 ${item.state === "next" ? "border-[var(--accent)] bg-[var(--accent)]/10" : "border-[var(--border)]"}`}><div className="w-24 shrink-0"><p className="font-semibold">{formatShowTime(item.at, event.timezone)}</p><p className="text-[11px] text-[var(--text-muted)]">{relative(item.minutesUntil)}</p></div><div><div className="flex items-center gap-2"><p className={item.state === "passed" ? "text-[var(--text-muted)] line-through" : "font-medium"}>{item.label}</p>{item.state === "next" ? <Badge variant="accent">next</Badge> : null}</div>{item.location ? <p className="mt-1 text-xs text-[var(--text-muted)]">{item.location}</p> : null}{item.notes ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.notes}</p> : null}</div></div>)}{!dayOf.timeline.length ? <p className="rounded-lg border border-dashed border-[var(--border)] p-4 text-sm text-[var(--text-muted)]">No load-in, soundcheck, doors, set, curfew, or custom schedule items are recorded.</p> : null}</div><ScheduleEditor eventId={event.id} timezone={event.timezone ?? null} schedule={event.schedule ?? []} busy={busy !== null} onMutate={mutate} onTimeError={setError} /></SurfaceCard>
@@ -133,7 +151,11 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
     <div className="grid gap-5 lg:grid-cols-2"><SurfaceCard><h2 className="font-semibold">Lineup and assignments</h2><div className="mt-4 space-y-2">{activeMembers.map((member) => { const participant = event.participants.find((item) => item.bandMember.id === member.id); const response = participant?.response ?? "unknown"; const assignment = participant?.assignment ?? (member.instruments?.join(", ") || "No assignment recorded"); return <div key={member.id} className="rounded-lg border border-[var(--border)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">{member.name}</p><p className="text-xs text-[var(--text-muted)]">{assignment}</p></div><select aria-label={`Day-of availability for ${member.name}`} className="sb-select w-auto" value={response} disabled={busy !== null} onChange={(change) => void mutate(`member-${member.id}`, `/events/${event.id}/participants`, { bandMemberId: member.id, response: change.target.value, assignment: participant?.assignment ?? null, notes: participant?.notes ?? null })}>{["unknown", "available", "tentative", "unavailable"].map((value) => <option key={value}>{value}</option>)}</select></div></div>; })}</div></SurfaceCard>
       <SurfaceCard><h2 className="font-semibold">Advance work</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{dayOf.openTaskCount} open · {dayOf.overdueTaskCount} overdue</p><div className="mt-4 space-y-2">{event.tasks?.map((task) => <div key={task.id} className="flex items-center gap-3 rounded-lg border border-[var(--border)] p-3"><div className="min-w-0 flex-1"><p className={task.status === "done" ? "text-sm text-[var(--text-muted)] line-through" : "text-sm font-medium"}>{task.title}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{task.bandMember?.name ?? task.ownerLabel ?? "Unassigned"}{taskDueLabel(task.dueAt, task.status === "done")}</p></div>{task.status === "done" ? <Badge variant="success">done</Badge> : <button type="button" className="sb-btn-secondary shrink-0" disabled={busy !== null} onClick={() => void mutate(`task-${task.id}`, `/tasks/${task.id}`, { status: "done" }, "PATCH")}><Check className="h-4 w-4" /> Done</button>}</div>)}{!event.tasks?.length ? <p className="text-sm text-[var(--text-muted)]">No event tasks are recorded.</p> : null}</div></SurfaceCard></div>
 
-    <div className="grid gap-5 lg:grid-cols-2"><SurfaceCard><h2 className="font-semibold">Setlist</h2>{event.setlist ? <><div className="mt-2 flex items-center justify-between"><p className="text-sm text-[var(--text-muted)]">{event.setlist.name} · {catalogSourceLabel(event.setlist.sourceKey)}</p><p className="text-xs text-[var(--text-muted)]">{setlistSummary.durationLabel}</p></div>{setlistSummary.timingStatus === "incomplete" ? <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">Next: record every song duration in Music & setlists before relying on this set length.</p> : null}<ol className="mt-4 space-y-2">{event.setlist.items.map((item, index) => <li key={item.id} className="flex gap-3 rounded-lg border border-[var(--border)] p-3"><span className="text-xs text-[var(--text-muted)]">{index + 1}</span><div><p className="text-sm font-medium">{item.song?.title ?? item.label ?? item.itemType}</p>{item.transitionNotes ? <p className="mt-1 text-xs text-[var(--text-muted)]">{item.transitionNotes}</p> : null}</div></li>)}</ol><a className="sb-btn-secondary mt-3 w-fit" href={setlistSummary.timingStatus === "incomplete" ? "/operations?tab=music" : `/operations?tab=events&event=${event.id}&focus=setlist`}>{setlistSummary.timingStatus === "incomplete" ? "Fix song durations" : "Edit set assignment"}</a></> : <><p className="mt-3 text-sm text-[var(--text-muted)]">No setlist is attached.</p><a className="sb-btn-secondary mt-3 w-fit" href={`/operations?tab=events&event=${event.id}&focus=setlist`}>Attach a setlist</a></>}</SurfaceCard>
+    <div className={hasRunningOrder ? "grid gap-5 lg:grid-cols-2" : undefined}>
+      {hasRunningOrder && event.setlist ? <SurfaceCard>
+        <h2 className="font-semibold">Setlist</h2>
+        <div className="mt-2 flex items-center justify-between"><p className="text-sm text-[var(--text-muted)]">{event.setlist.name} · {catalogSourceLabel(event.setlist.sourceKey)}</p><p className="text-xs text-[var(--text-muted)]">{setlistSummary.durationLabel}</p></div>{setlistSummary.timingStatus === "incomplete" ? <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">Next: record every song duration in Music & setlists before relying on this set length.</p> : null}<ol className="mt-4 space-y-2">{event.setlist.items.map((item, index) => <li key={item.id} className="flex gap-3 rounded-lg border border-[var(--border)] p-3"><span className="text-xs text-[var(--text-muted)]">{index + 1}</span><div><p className="text-sm font-medium">{item.song?.title ?? item.label ?? item.itemType}</p>{item.transitionNotes ? <p className="mt-1 text-xs text-[var(--text-muted)]">{item.transitionNotes}</p> : null}</div></li>)}</ol><a className="sb-btn-secondary mt-3 w-fit" href={setlistSummary.timingStatus === "incomplete" ? "/operations?tab=music" : `/operations?tab=events&event=${event.id}&focus=setlist`}>{setlistSummary.timingStatus === "incomplete" ? "Fix song durations" : "Edit set assignment"}</a>
+      </SurfaceCard> : null}
       <SurfaceCard><h2 className="font-semibold">Production and logistics</h2><div className="mt-4 space-y-3 text-sm">{event.productionNotes ? <p>{event.productionNotes}</p> : <p className="text-[var(--text-muted)]">No production notes are recorded.</p>}{event.parkingNotes ? <p><span className="font-medium">Parking:</span> {event.parkingNotes}</p> : null}{event.hospitalityNotes ? <p><span className="font-medium">Hospitality:</span> {event.hospitalityNotes}</p> : null}{event.travelNotes ? <p><span className="font-medium">Travel:</span> {event.travelNotes}</p> : null}<div className="flex flex-wrap gap-2">{productionLinks.flatMap(({ label, key }) => { const href = sanitizeOperatorHref(event[key]); return href ? [<a key={label} className="sb-btn-secondary" target="_blank" rel="noreferrer" href={href}>{label}</a>] : []; })}</div></div></SurfaceCard></div>
     </fieldset>
   </div>;
@@ -164,22 +186,27 @@ function LiveSetPanel({ liveRun, eventId, busy, onMutate }: { liveRun: OpsLiveRu
   }
   return <section data-testid="ops-live-set" aria-labelledby="ops-live-set-heading">
     <SurfaceCard>
-      <div className="flex items-center gap-2"><ListMusic className="h-4 w-4 text-[var(--accent)]" /><h2 id="ops-live-set-heading" className="font-semibold">Running order</h2></div>
-      {set.availability === "unassigned" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">No setlist is assigned to this show. Attach the set in {APP_NAV_LABELS["/operations"]}. BandDuder will not substitute another set or invent a song.</p>
-        : set.availability === "missing_record" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">This show points to a setlist that was not returned. Review the assignment instead of substituting another set.</p>
-        : set.availability === "empty" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">The assigned set has no recorded items. BandDuder will not invent a running order.</p>
-        : <>
-          <p className="mt-2 text-sm text-[var(--text-muted)]">{set.name} · {catalogSourceLabel(set.sourceKey)}</p>
-          <p className="mt-2 text-xs text-[var(--text-muted)]">Current and next song come only from the recorded cursor. Time does not decide what is playing.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {!set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-start")}>Start {set.nextTitle}</button> : null}
-            {set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-advance")}>Advance to {set.nextTitle}</button> : null}
-            {set.currentItemId && !set.nextTitle ? <p className="text-sm text-[var(--text-secondary)]">Assigned set is complete. BandDuder will not invent an encore.</p> : null}
-            {set.currentItemId ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => void position(null, "live-set-clear")}>Clear live position</button> : null}
-          </div>
-          <ol className="mt-4 space-y-2">{set.items.map((item, index) => <li key={item.id} data-state={item.state} className={`flex gap-3 rounded-lg border p-3 ${item.state === "current" ? "border-[var(--accent)] bg-[var(--accent)]/10" : "border-[var(--border)]"}`}><span className="w-6 shrink-0 text-xs text-[var(--text-muted)]">{index + 1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className={item.state === "played" ? "text-sm text-[var(--text-muted)] line-through" : "text-sm font-medium"}>{item.title}</p>{item.state === "current" ? <Badge variant="success">now</Badge> : item.state === "played" ? <Badge>played</Badge> : null}</div><p className="mt-1 text-xs text-[var(--text-muted)]">{[item.musicalKey ? `Key ${item.musicalKey}` : null, item.leadVocalist ? `Vocal ${item.leadVocalist}` : null, item.durationLabel ?? "Duration missing"].filter(Boolean).join(" · ")}</p>{item.transitionNotes ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.transitionNotes}</p> : null}</div></li>)}</ol>
-        </>}
-      {(set.availability === "unassigned" || set.availability === "missing_record") ? <a className="sb-btn-secondary mt-3 w-fit" href={`/operations?tab=events&event=${eventId}&focus=setlist`}>Attach a setlist</a> : null}
+      <h2 id="ops-live-set-heading" className="font-semibold">Running order</h2>
+      {set.availability !== "ok" ? <>
+        <p className="mt-3 text-sm text-[var(--text-secondary)]">
+          {set.availability === "unassigned" ? "This show has no setlist."
+            : set.availability === "missing_record" ? "The assigned setlist couldn’t be loaded."
+            : `“${set.name}” has no songs yet.`}
+        </p>
+        <a className="sb-btn-secondary mt-3 w-fit" href={`/operations?tab=events&event=${eventId}&focus=setlist`}>
+          {set.availability === "unassigned" ? "Attach a setlist" : "Edit set assignment"}
+        </a>
+      </> : <>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">{set.name} · {catalogSourceLabel(set.sourceKey)}</p>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">Current and next song come only from the recorded cursor. Time does not decide what is playing.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {!set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-start")}>Start {set.nextTitle}</button> : null}
+          {set.currentItemId && set.nextTitle ? <button type="button" className="sb-btn-primary" disabled={busy} onClick={() => void position(set.nextItemId, "live-set-advance")}>Advance to {set.nextTitle}</button> : null}
+          {set.currentItemId && !set.nextTitle ? <p className="text-sm text-[var(--text-secondary)]">Assigned set is complete. BandDuder will not invent an encore.</p> : null}
+          {set.currentItemId ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => void position(null, "live-set-clear")}>Clear live position</button> : null}
+        </div>
+        <ol className="mt-4 space-y-2">{set.items.map((item, index) => <li key={item.id} data-state={item.state} className={`flex gap-3 rounded-lg border p-3 ${item.state === "current" ? "border-[var(--accent)] bg-[var(--accent)]/10" : "border-[var(--border)]"}`}><span className="w-6 shrink-0 text-xs text-[var(--text-muted)]">{index + 1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className={item.state === "played" ? "text-sm text-[var(--text-muted)] line-through" : "text-sm font-medium"}>{item.title}</p>{item.state === "current" ? <Badge variant="success">now</Badge> : item.state === "played" ? <Badge>played</Badge> : null}</div><p className="mt-1 text-xs text-[var(--text-muted)]">{[item.musicalKey ? `Key ${item.musicalKey}` : null, item.leadVocalist ? `Vocal ${item.leadVocalist}` : null, item.durationLabel ?? "Duration missing"].filter(Boolean).join(" · ")}</p>{item.transitionNotes ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.transitionNotes}</p> : null}</div></li>)}</ol>
+      </>}
     </SurfaceCard>
   </section>;
 }
