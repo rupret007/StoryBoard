@@ -15,7 +15,7 @@ const checklist = [
 ] as const;
 
 export const bookedDetails = (artistId: string) => ({
-  event: { where: { artistId }, select: { id: true } },
+  event: { where: { artistId }, select: { id: true, status: true } },
   approvals: {
     where: { artistId, actionType: GROKBOT_RESULT_REVIEW_ACTION, status: "pending" },
     select: { id: true },
