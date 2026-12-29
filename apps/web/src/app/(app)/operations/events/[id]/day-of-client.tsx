@@ -18,7 +18,7 @@ import {
   type OpsLiveRun
 } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
-import { ArrowLeft, Check, ClipboardCheck, Clock3, ListMusic, Mail, MapPin, Pencil, Phone, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, Clock3, ListMusic, Mail, MapPin, Pencil, Phone, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { lineupStepForAccess, type OperationsAccessState } from "../../lineup-step";
@@ -226,12 +226,16 @@ function LiveWrapPanel({ data, merchGross, busy, onMutate, onError }: { data: Ev
       relationshipOutcome: relationshipOutcome.trim() || null
     });
   }
-  const next = data.liveRun.wrapUp.nextAction;
+  const { recorded, nextAction: next } = data.liveRun.wrapUp;
+  const savedFigures = [
+    event.attendance != null ? `${event.attendance} attended` : null,
+    event.grossRevenueMinor != null ? `${money(event.grossRevenueMinor, event.currency)} gross` : null
+  ].filter(Boolean).join(" · ");
   return <section data-testid="ops-live-wrap" aria-labelledby="ops-live-wrap-heading">
     <SurfaceCard>
-      <div className="flex items-center gap-2"><ClipboardCheck className="h-4 w-4 text-[var(--accent)]" /><h2 id="ops-live-wrap-heading" className="font-semibold">After the show</h2></div>
-      <p className="mt-2 text-sm text-[var(--text-secondary)]">{data.liveRun.wrapUp.reason}</p>
-      {data.liveRun.wrapUp.recorded ? <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="ops-live-wrap-recorded">Facts are recorded. BandDuder will not invent a result or close the gig.</p> : null}
+      <h2 id="ops-live-wrap-heading" className="font-semibold">After the show</h2>
+      {recorded ? <p className="mt-2 text-sm" data-testid="ops-live-wrap-recorded">{savedFigures || "Show notes saved."}</p> : null}
+      {next ? <a className="sb-btn-secondary mt-3 w-fit" data-testid="ops-live-wrap-next" href={next.href}>{next.code === "after_show_recorded" ? "Review recorded wrap-up" : "Open draft settlement"}</a> : null}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label><span className="sb-label">Attendance</span><input aria-label="Attendance" className="sb-input mt-1.5" type="number" min="0" step="1" value={attendance} onChange={(change) => setAttendance(change.target.value)} /></label>
         <label><span className="sb-label">Gross revenue ({event.currency})</span><input aria-label={`Gross revenue (${event.currency})`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={grossRevenue} onChange={(change) => setGrossRevenue(change.target.value)} /></label>
@@ -241,7 +245,6 @@ function LiveWrapPanel({ data, merchGross, busy, onMutate, onError }: { data: Ev
       {!event.updatedAt ? <p role="alert" className="mt-3 text-sm text-amber-200">Refresh before saving. BandDuder could not verify which after-show version you opened.</p> : null}
       <button type="button" className="sb-btn-primary mt-4" disabled={busy || !event.updatedAt || !write.allowed} onClick={() => void save()}><Save className="h-4 w-4" /> Save after-show facts</button>
       {merchGross !== null ? <p className="mt-3 text-sm">Merch gross tonight: {merchGross}</p> : null}
-      {next ? <a className="sb-btn-secondary mt-3 w-fit" data-testid="ops-live-wrap-next" href={next.href}>{next.code === "finalize_settlement" ? "Open draft settlement" : next.code === "after_show_recorded" ? "Review recorded wrap-up" : "Open draft settlement"}</a> : null}
     </SurfaceCard>
   </section>;
 }

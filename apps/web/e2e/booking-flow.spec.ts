@@ -1800,7 +1800,10 @@ test("day-of live run advances the assigned set without inventing a song", async
   await expect(liveSet.locator("li[data-state='played']")).toContainText(openerTitle);
 
   const wrap = page.getByTestId("ops-live-wrap");
-  await expect(wrap).toContainText(/will not invent a result/i);
+  await expect(wrap).not.toContainText(/will not invent|close the gig/i);
+  await expect(wrap.getByLabel("Attendance")).toHaveValue("");
+  await expect(wrap.getByLabel(/Gross revenue/)).toHaveValue("");
+  await expect(wrap.getByTestId("ops-live-wrap-recorded")).toHaveCount(0);
   await wrap.getByLabel("Attendance").fill("142");
   await wrap.getByLabel(/Gross revenue/).fill("350");
   await wrap.getByLabel(/What happened/).fill("House was late; last song held.");
@@ -1808,6 +1811,8 @@ test("day-of live run advances the assigned set without inventing a song", async
   await wrap.getByRole("button", { name: "Save after-show facts" }).click();
   await expect(wrap.getByLabel("Attendance")).toHaveValue("142");
   await expect(wrap.getByTestId("ops-live-wrap-recorded")).toBeVisible();
+  await expect(wrap.getByTestId("ops-live-wrap-recorded")).toHaveText("142 attended · USD 350.00 gross");
+  await expect(wrap).not.toContainText(/will not invent|close the gig/i);
   await expect(wrap.getByTestId("ops-live-wrap-next")).toContainText("Open draft settlement");
   await page.reload();
   await expect(page.getByTestId("ops-live-run").getByTestId("ops-live-run-title")).toHaveText(eventTitle);
