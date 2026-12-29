@@ -104,14 +104,21 @@ test("a venue yes confirms one local show and one draft kit even when tapped twi
 
 const location = { region: "IL", country: "US" };
 
-for (const [description, variation] of [
+for (const [description, variation, savedPlace = location] of [
   ["by name and city", {}],
-  ["despite case and surrounding spaces", { name: "june hall ", city: " CHICAGO" }]
+  ["despite case and surrounding spaces", { name: "june hall ", city: " CHICAGO" }],
+  // The Venues page asks only for a name and city, so this is the usual saved room.
+  ["when Venues saved only its name and city", {}, {}],
+  ["when the saved state is blank text", {}, { region: " ", country: "" }],
+  ["when the saved room has no state", {}, { country: "US" }],
+  ["when the pitch has no country", { country: null }],
+  ["when neither has more than a city", { region: null, country: null }, {}],
+  ["when the state and country are written out", {}, { region: "Illinois", country: "USA" }]
 ]) {
   test(`confirming an unlinked pitch reuses the band's saved venue ${description}`, async (t) => {
     const { client, artistId, prospect, yes, details } = await setup(t);
     const other = await setup(t);
-    const room = { name: prospect.name, city: prospect.city, ...location };
+    const room = { name: prospect.name, city: prospect.city, ...savedPlace };
     await client.bookingProspect.update({ where: { id: prospect.id }, data: { ...location, ...variation } });
     await client.venue.create({ data: { artistId: other.artistId, ...room } });
     const venue = await client.venue.create({ data: { artistId, ...room } });
@@ -158,10 +165,9 @@ test("two pitches confirmed together for different nights share one venue and ke
 for (const [description, pitched, saved] of [
   ["in another state", location, [{ ...location, region: "MO" }]],
   ["in another country", location, [{ ...location, country: "CA" }]],
-  ["without a saved region", location, [{ country: "US" }]],
-  ["without a pitch country", { region: "IL" }, [location]],
-  ["with no location beyond city", {}, [{}]],
-  ["with multiple exact matches", location, [location, location]]
+  ["in another state with no country", { region: "IL" }, [{ region: "MO" }]],
+  ["with multiple exact matches", location, [location, location]],
+  ["with multiple possible matches", location, [{}, { country: "US" }]]
 ]) {
   test(`a same-name venue ${description} is not reused`, async (t) => {
     const { client, artistId, prospect, yes, details } = await setup(t);
@@ -181,6 +187,40 @@ for (const [description, pitched, saved] of [
     assert.equal(linked.opportunity.venueId, show.venueId);
   });
 }
+
+test("a saved room with no state is not reused for a pitch in a second state", async (t) => {
+  const { client, artistId, campaign, prospect, yes, yesTo, details } = await setup(t);
+  await client.bookingProspect.update({ where: { id: prospect.id }, data: location });
+  const venue = await client.venue.create({ data: { artistId, name: prospect.name, city: prospect.city } });
+  const second = await client.bookingProspect.create({ data: {
+    artistId, kind: "venue", status: "qualified", name: prospect.name, city: prospect.city, region: "MO", country: "US"
+  } });
+  const pitch = await client.bookingCampaignRecipient.create({ data: {
+    campaignId: campaign.id, prospectId: second.id, status: "replied"
+  } });
+
+  await yes(details);
+  await yesTo(pitch.id, { ...details, localStart: "2041-06-22T21:30" });
+
+  const [first, other] = await Promise.all([prospect.id, second.id].map(id =>
+    client.bookingProspect.findUniqueOrThrow({ where: { id }, include: { venue: true } })));
+  assert.equal(first.venueId, venue.id);
+  assert.notEqual(other.venueId, venue.id);
+  assert.equal(other.venue.region, "MO");
+});
+
+test("a room saved with its full address is chosen over one that only shares the name and city", async (t) => {
+  const { client, artistId, prospect, yes, details } = await setup(t);
+  await client.bookingProspect.update({ where: { id: prospect.id }, data: location });
+  const room = { artistId, name: prospect.name, city: prospect.city };
+  await client.venue.create({ data: room });
+  const full = await client.venue.create({ data: { ...room, ...location } });
+
+  const { eventId } = await yes(details);
+
+  assert.equal(await client.venue.count({ where: { artistId } }), 2);
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: eventId } })).venueId, full.id);
+});
 
 test("confirming a linked pitch keeps the venue and hold without guessing a guarantee", async (t) => {
   const { client, artistId, pitch, yes, details } = await setup(t);
