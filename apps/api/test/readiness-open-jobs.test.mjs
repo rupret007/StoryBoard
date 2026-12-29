@@ -71,3 +71,11 @@ test("a missing step still comes before an open advance job, and a finished list
   const finished = read({ doorsAt: later, soundcheckAt: later, tasks: [job("parking", { status: "done" })] });
   assert.equal(finished.nextAction, null);
 });
+
+test("a show that is ready says what is still open, not what the answer is based on", () => {
+  const ready = (tasks) => read({ doorsAt: later, soundcheckAt: later, tasks });
+  assert.equal(ready([job("a", { status: "done" })]).headline, "Harbor Night is show-ready. Nothing needs sorting out right now.");
+  const open = ready([job("a", { status: "done" }), job("b", { status: "done" }), job("c"), job("d")]);
+  assert.equal(open.status, "ready");
+  assert.equal(open.headline, "Harbor Night is show-ready. 2 advance jobs are still open, and none are late.");
+});

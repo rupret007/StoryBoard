@@ -729,7 +729,8 @@ test("novice manager intake produces grounded work and Band admin records", asyn
   await expect(page.getByText("Daily manager brief refreshed.", { exact: true })).toBeVisible();
   await briefPriorities.getByRole("button", { name: "weekly" }).click();
   await expect(briefPriorities.getByText("Weekly operating brief", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("manager-priority-explanation")).toContainText("Ranked first because");
+  // The brief leads with the work itself, not with why it was ranked first.
+  await expect(briefPriorities.getByText(/Ranked first because/)).toHaveCount(0);
   const cadenceCard = page.getByTestId("manager-cadence");
   await expect(cadenceCard.getByText("On request only", { exact: true })).toBeVisible();
   const providerPolicy = cadenceCard.getByTestId("manager-provider-context-policy");

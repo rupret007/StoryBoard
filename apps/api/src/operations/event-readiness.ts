@@ -188,14 +188,15 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   // No gaps but short of ready: only advance jobs that are not late can still be holding the score down.
   const openAdvance = advanceTasks.length - completedAdvance.length;
+  const openJobs = openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`;
   const headline = status === "ready"
-    ? `${event.title} is show-ready based on the records currently in BandDuder.`
+    ? `${event.title} is show-ready. ${openAdvance ? openJobs : "Nothing needs sorting out right now."}`
     : status === "blocked"
       ? `${event.title} is blocked by ${gaps[0]?.title.toLowerCase() ?? "a critical missing detail"}.`
       : status === "not_ready"
         ? `${event.title} is not show-ready yet; ${gaps.length} recorded gap${gaps.length === 1 ? " needs" : "s need"} attention.`
         : !gaps.length
-          ? `${event.title} is coming together. ${openAdvance === 1 ? "1 advance job is still open, and it is not late." : `${openAdvance} advance jobs are still open, and none are late.`}`
+          ? `${event.title} is coming together. ${openJobs}`
           : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
   // Nothing is missing: the next step is the next open advance job, by name and date.
   const nextJob = gaps.length ? null : firstOpenJob(advanceTasks);

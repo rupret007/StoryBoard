@@ -32,3 +32,12 @@ test("opening Tasks on its own still starts with my tasks", () => {
   assert.match(html, /No open tasks are assigned to you/);
   assert.match(html, /<div hidden/);
 });
+
+test("on a phone a task is a card with named fields, not a table wider than the screen", () => {
+  const html = render({ showAll: true });
+  assert.match(html, /<table class="[^"]*max-md:block md:min-w-\[1420px\]"/);
+  assert.doesNotMatch(html, /class="(?:[^"]* )?min-w-(?:\[1420px\]|36|40|56|64)[ "]/, "no fixed width may apply on a phone");
+  for (const label of ["Status", "Owner", "Due", "Waiting on", "Finish first"]) {
+    assert.match(html, new RegExp(`<span aria-hidden="true" class="sb-label mb-1 md:hidden">${label}</span>`));
+  }
+});
