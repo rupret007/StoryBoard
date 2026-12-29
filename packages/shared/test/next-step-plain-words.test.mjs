@@ -97,6 +97,9 @@ test("the list above covers every step the three files can write", () => {
     const words = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
     assert.doesNotMatch(words, /BandDuder will not|NO_AUTO_PITCH_COPY/, file);
   }
+  // The day-of page prints this reason right above the after-show form.
+  const run = shared.projectOpsLiveRun({ event: gig(), setlist: null, now });
+  assert.equal(run.wrapUp.reason, "Record attendance, money, and lessons from this show.");
 });
 
 test("after-show and empty steps keep the show and the action", () => {
@@ -104,6 +107,13 @@ test("after-show and empty steps keep the show and the action", () => {
     shared.afterShowNextAction({ event: gig({ attendance: 142 }), now }).nextAction,
     "Show notes are saved for Friday at Maple Room. Draft the settlement when you are ready."
   );
+  const settled = (status) => shared.afterShowNextAction({ event: gig({ attendance: 142, settlement: { id: "s", status } }), now }).nextAction;
+  assert.match(settled("finalized"), /^Show notes and settlement are saved/);
+  assert.match(settled("voided"), /settlement was voided/);
+  assert.doesNotMatch(settled("voided"), /settlement are saved/);
+  // A room kept under Maybe later is not open work, so the card must not say there are no bookings.
+  const later = control({ bookings: [{ id: "n", title: "Maple Room", stage: "nurture" }] }).booking;
+  assert.equal(later.nextAction, "Add a booking when you have a room in mind.");
   // A show with no end time may still be playing, so the step does not say it is over.
   const open = control({ events: [gig({ endsAt: null })] }).nextAction.nextAction;
   assert.match(open, /^Friday at Maple Room is still open\. Add attendance, money, lessons and how it went with the venue\.$/);

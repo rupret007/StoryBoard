@@ -131,7 +131,9 @@ export function afterShowNextAction(input: {
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: "after_show_recorded",
-    nextAction: `Show notes and settlement are saved for ${input.event.title}. Mark the show completed when you are ready.`,
+    nextAction: settlement.status === "finalized"
+      ? `Show notes and settlement are saved for ${input.event.title}. Mark the show completed when you are ready.`
+      : `Show notes are saved for ${input.event.title}. Its settlement was voided, so check the money before you mark the show completed.`,
     href: `/operations/events/${input.event.id}`
   };
 }

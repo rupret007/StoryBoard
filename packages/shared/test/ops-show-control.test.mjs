@@ -175,7 +175,7 @@ test("booking posture never auto-pitches and ignores confirmed or closed rows as
   });
   assert.equal(emptyOpen.booking.availability, "empty");
   assert.equal(emptyOpen.booking.openCount, 0);
-  assert.match(emptyOpen.booking.nextAction, /^No open bookings\./);
+  assert.match(emptyOpen.booking.nextAction, /^Add a booking when/);
 
   const holdWins = project({
     events: [gig()],

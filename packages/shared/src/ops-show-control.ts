@@ -479,7 +479,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: "No open bookings. Add one when you have a room in mind.",
+      nextAction: "Add a booking when you have a room in mind.",
       href: "/booking",
       code: "booking_empty"
     };
