@@ -87,8 +87,8 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
   const router = useRouter();
   const canManage = accessState === "manage";
   const nextGap = readiness.gaps.find((gap) => gap.nextAction === dayOf.nextAction);
-  // Running order, higher on the page, already says when the setlist is missing or empty.
-  const firstGap = readiness.gaps[0]?.code === "setlist_missing" ? null : readiness.gaps[0];
+  // Running order, higher on the page, already says when there is no setlist or nothing in it. A set of only breaks still needs the line.
+  const firstGap = readiness.gaps[0]?.code === "setlist_missing" && liveRun.set.availability !== "ok" ? null : readiness.gaps[0];
   const merchGross = merch ? merchMoney(merch.summary.grossMinor, merch.summary.currency) : null;
   async function mutate(key: string, path: string, json?: unknown, method = "POST") {
     if (!canManage) {
@@ -159,7 +159,7 @@ function LiveRunHeader({ liveRun }: { liveRun: OpsLiveRun }) {
         {liveRun.startsAt ? formatShowTime(liveRun.startsAt, liveRun.timezone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "Start time not recorded"}
       </p>
       <p className="mt-1 text-sm text-[var(--text-muted)]">{liveRun.location ?? "Location not recorded"}{liveRun.timezone ? ` · ${liveRun.timezone}` : " · timezone not recorded"}</p>
-      {liveRun.phase === "overdue" ? <p className="mt-3 text-xs text-amber-200">This show has started and has no end time, so it is still open.</p> : null}
+      {liveRun.phase === "overdue" ? <p className="mt-3 text-xs text-amber-200">{liveRun.endsAt ? "This show’s end time has passed, but it isn’t marked completed yet." : "This show has started and has no end time, so it is still open."}</p> : null}
       {liveRun.phase === "none" ? <p className="mt-3 text-xs text-[var(--text-muted)]">This isn’t an open gig, so there is nothing to run live.</p> : null}
     </SurfaceCard>
   </section>;

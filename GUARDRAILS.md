@@ -1263,6 +1263,7 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 ## The day-of page after the show
 
 - A finished or cancelled show still marked its last song "now" and offered "Advance to …", because bands rarely clear the position. `projectOpsLiveRun` gives a closed show no current or next song, and Running order then has no live buttons. Covered by `ops-live-run.test.mjs` and `viewer-lineup-step.test.mjs`.
+- A show whose saved end had passed was told it "has no end time". An `overdue` show has two causes; read `endsAt` before naming one. Covered by `viewer-lineup-step.test.mjs`.
 - The day-of page said the setlist was missing under Running order and again as "Sort out first". Test a one-message rule with a show that misses only that one thing; a fixture with several gaps hides the repeat.
 
 ## The first line on Booking

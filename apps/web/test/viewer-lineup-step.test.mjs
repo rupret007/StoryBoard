@@ -119,13 +119,13 @@ const fullShow = {
 };
 
 /** The real day-of page for one show, from the same rules the API uses. */
-function dayOfFor(changes) {
+function dayOfFor(changes, at = now) {
   const setlist = "setlist" in changes ? changes.setlist : { id: "set", name: "Friday set", items: songs };
   const shown = { ...fullShow, ...changes, setlist, setlistId: setlist?.id ?? null };
-  const readiness = deterministicShowReadiness(shown, [{ id: "m1" }], now);
-  const html = dayOfView("manage", readiness, deterministicEventDayOf(shown, readiness, [{ id: "m1" }], now), "ok", {
+  const readiness = deterministicShowReadiness(shown, [{ id: "m1" }], at);
+  const html = dayOfView("manage", readiness, deterministicEventDayOf(shown, readiness, [{ id: "m1" }], at), "ok", {
     ...shown, participants: [], tasks: []
-  }, { ...projectOpsLiveRun({ event: shown, setlist, now }), wrapUp: { available: false } });
+  }, { ...projectOpsLiveRun({ event: shown, setlist, now: at }), wrapUp: { available: false } });
   const start = html.indexOf('data-testid="ops-live-set"');
   return { readiness, html, runningOrder: html.slice(start, html.indexOf("</section></section>", start)) };
 }
@@ -144,6 +144,14 @@ test("a finished show lists its songs without a current song or live buttons", (
   assert.match(live, /<button[^>]*>Advance to (?:<!-- -->)?Closer/);
 });
 
+test("a show left open says whether its end time passed or was never saved", () => {
+  const morningAfter = new Date("2099-04-12T18:00:00.000Z");
+  const passed = dayOfFor({ endsAt: new Date("2099-04-12T04:00:00.000Z") }, morningAfter).html;
+  assert.match(passed, /end time has passed, but it isn’t marked completed yet/);
+  assert.doesNotMatch(passed, /no end time/);
+  assert.match(dayOfFor({ endsAt: null }, morningAfter).html, /has no end time, so it is still open/);
+});
+
 test("the day-of page names a missing setlist under Running order only", () => {
   for (const setlist of [null, { id: "set", name: "Friday set", items: [] }]) {
     const { readiness, html, runningOrder } = dayOfFor({ setlist });
@@ -153,6 +161,10 @@ test("the day-of page names a missing setlist under Running order only", () => {
     assert.equal(html.match(/no setlist|setlist yet|has no songs|Setlist is empty|No setlist is attached/gi)?.length, 1);
     assert.equal(html.match(/>Attach a setlist</g)?.length, 1);
   }
+  // Running order lists the break, so only the readiness box can say there are no songs.
+  const breakOnly = dayOfFor({ setlist: { id: "set", name: "Friday set", items: [{ id: "b", itemType: "break", label: "Set break" }] } });
+  assert.match(breakOnly.runningOrder, /Set break/);
+  assert.match(breakOnly.html, /Sort out first: Setlist is empty\. The setlist for this show has no songs in it\./);
   const other = dayOfFor({ contactId: null });
   assert.ok(other.html.includes(`Sort out first: ${other.readiness.gaps[0].title}. ${other.readiness.gaps[0].detail}`));
 });
