@@ -102,7 +102,7 @@ export default async function ShowDayPage({ searchParams }: {
         settlement: settlementPanel(sheetResult.status === "fulfilled" ? sheetResult.value : null, picked.id, sheetResult.status === "rejected"),
         fullRecordHref: `/operations/events/${encodeURIComponent(picked.id)}`,
         stageHref: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null,
-        attachHref: opsWorkspaceHref({ eventId: picked.id, focus: "details" }),
+        attachHref: opsWorkspaceHref({ eventId: picked.id, focus: "setlist" }),
         showSheet: formatShowSheet({
           title: "title" in event ? event.title : picked.id,
           startsAt,
