@@ -15,7 +15,7 @@ import {
   type OpsWorkspaceTab
 } from "@storyboard/shared";
 import type { BookingOpportunity } from "@/lib/types";
-import { bookingActionLink, dealNextStep, latestBookedShow } from "@/lib/booking-deal-copy";
+import { bookingActionLink, dealNextStep, latestBookedShow, parkedBooking } from "@/lib/booking-deal-copy";
 import { BookingStatus } from "../booking/booking-status";
 import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 
@@ -169,6 +169,9 @@ export function OperationsShowControl({
   if (hideWhenEmpty && !booked && show.availability === "empty" && set.availability === "empty" && booking.availability === "empty") return null;
 
   const missingStart = next?.code === "record_gig" ? booked?.event?.id : undefined;
+  // Nothing is scheduled or open, so the empty prompt also names a room kept under Maybe later.
+  const parked = bookingsAvailable && next?.code === "record_gig" && !missingStart ? parkedBooking(bookings) : undefined;
+  const parkedLink = parked && bookingActionLink(parked, canManage);
   const opportunity = missingStart ? booked : bookings.find((row) => row.id === booking.opportunityId);
   const bookingAction = missingStart
     ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
@@ -295,6 +298,13 @@ export function OperationsShowControl({
             </>
           ) : null}
           {!bookingAction && bookingDetails}
+          {parked && parkedLink && (
+            <section aria-label="Booking" className="space-y-2 [overflow-wrap:anywhere] max-lg:border-t max-lg:border-[var(--border)] max-lg:pt-3">
+              <h3 className="text-lg font-semibold">{parked.title}</h3>
+              <BookingStatus booking={parked} />
+              <a className="sb-btn-secondary min-h-11 w-full sm:w-auto" href={parkedLink.href}>{parkedLink.label}</a>
+            </section>
+          )}
           {booked && !missingStart && (
             <div className="space-y-1 [overflow-wrap:anywhere]">
               {bookingAction && <h3 className="font-semibold">{booked.title}</h3>}

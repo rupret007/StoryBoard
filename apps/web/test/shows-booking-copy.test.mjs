@@ -114,6 +114,19 @@ test("an open pitch keeps its action without hiding a booked date that still nee
   assert.match(shows({ bookings: [booking], events, hideWhenEmpty: true }), /Maple Room.*Add start time/);
 });
 
+test("a room parked under Maybe later is named below the empty show prompt", () => {
+  const parked = { id: "later", title: "Maple Room", stage: "nurture", targetDate: "2099-09-11" };
+  const html = shows({ bookings: [parked] });
+  const [prompt, below] = html.split('data-testid="ops-show-control-posture"');
+  assert.match(prompt, /<h2[^>]*>No upcoming shows<\/h2>.*Add an event/);
+  assert.match(below, /Maple Room.*Maybe later.*Sep 11, 2099.*href="\/booking\?opportunity=later#opportunity-later"[^>]*>View booking</);
+  assert.match(shows({ bookings: [{ ...parked, venue: { name: "Maple Room" } }] }),
+    /href="\/venues"[^>]*>Check when the venue wants to hear from you again</);
+  const open = { id: "open", title: "Open pitch", stage: "target" };
+  assert.doesNotMatch(shows({ bookings: [parked, open] }), /Maple Room/, "Open work leads");
+  assert.doesNotMatch(shows({ bookings: [{ ...parked, stage: "closed" }] }), /Maple Room/);
+});
+
 test("Shows links manual pitches to their card and campaign pitches to their recipient", () => {
   for (const stage of ["outreach", "conversation"]) {
     const pitch = { id: "manual", stage, title: "Maple Room", campaignRecipients: [] };
