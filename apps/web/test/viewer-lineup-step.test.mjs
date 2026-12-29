@@ -78,7 +78,7 @@ for (const { code, members, help } of [
     assert.equal(gap.code, code);
     const html = dayOfView("read_only", readiness, dayOf);
     assert.match(html, help);
-    assert.ok(html.includes(`Highest gap: ${gap.title} - ${gap.detail}`));
+    assert.ok(html.includes(`Sort out first: ${gap.title}. ${gap.detail}`));
     assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), managerInstructions);
   });
 
@@ -106,14 +106,44 @@ for (const { code, members, help } of [
   });
 }
 
-test("the run of show counts days, not hundreds of hours, for a show weeks away", () => {
+test("the run of show gives the date, not hundreds of hours, for a show days away", () => {
   const readiness = deterministicShowReadiness(input, [], now, 0);
   const inHours = (hours) => {
     const startsAt = new Date(now.getTime() + hours * 3_600_000);
     const far = { ...input, startsAt, schedule: [{ id: "van", title: "Van call", startsAt, endsAt: null, location: null, notes: null }] };
     return dayOfView("manage", readiness, deterministicEventDayOf(far, readiness, [], now));
   };
-  assert.match(inHours(45 * 24 + 2), />in 45 days</);
+  assert.match(inHours(45 * 24 + 2), />Tue, May 26</);
+  assert.match(inHours(71), />Tue, Apr 14</);
   assert.match(inHours(3), />in 3h 0m</);
-  assert.match(inHours(-72), />3 days ago</);
+  const soon = inHours(3);
+  assert.ok(soon.indexOf("Next: Van call today") < soon.indexOf("Show readiness"), "the status comes before the score");
+  assert.match(inHours(-72), />Wed, Apr 8</);
+});
+
+test("a show that has started or ended no longer asks for what was missing beforehand", () => {
+  const startsAt = new Date(now.getTime() - 24 * 3_600_000);
+  const page = (changes, phase) => {
+    const shown = { ...input, startsAt, endsAt: null, ...changes };
+    const readiness = deterministicShowReadiness(shown, [], now, 0);
+    assert.ok(readiness.gaps.some((gap) => gap.severity === "high"));
+    return renderToStaticMarkup(createElement(DayOfClient, {
+      artistId: "band", accessState: "manage", showMerch: false,
+      initialData: {
+        event: { ...event, startsAt: startsAt.toISOString() }, activeMembers: [], readiness, dayOf: deterministicEventDayOf(shown, readiness, [], now),
+        liveRun: { phase, endsAt: shown.endsAt?.toISOString() ?? null, set: { availability: "unassigned" }, wrapUp: { available: false } }
+      }
+    }));
+  };
+  const ended = page({ endsAt: new Date(startsAt.getTime() + 3 * 3_600_000) }, "overdue");
+  assert.match(ended, /This show has ended\./);
+  assert.match(ended, /If you have not yet, save what the show paid/);
+  assert.match(ended, /end time has passed, but it isn’t marked completed yet/);
+  assert.doesNotMatch(ended, /no end time|without a recorded end|Sort out first|Show readiness/);
+  const closed = page({ status: "completed" }, "completed");
+  assert.match(closed, /This show is finished\./);
+  assert.doesNotMatch(closed, /Sort out first|Show readiness/);
+  const open = page({}, "overdue");
+  assert.match(open, /has no end time, so it is still open/);
+  assert.match(open, /When it is over, save what the show paid/);
 });

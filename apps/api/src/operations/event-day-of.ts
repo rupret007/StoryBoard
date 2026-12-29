@@ -172,22 +172,25 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const noun = !event.type || event.type === "gig" ? "show" : event.type === "rehearsal" ? "rehearsal" : "event";
   const nextAt = nextIndex === -1 ? null : rawTimeline[nextIndex]!.at;
   const nextWhen = nextCheckpoint && nextAt ? describeWhen(nextAt, event.timezone, now) : null;
-  const afterShowAction = noun === "show"
-    ? "If you have not yet, save what the show paid, how many people came and how it went."
-    : "If you have not yet, save how it went.";
+  const started = event.startsAt !== null && now >= event.startsAt;
+  const over = mode === "closed" || (started && recordedEnd !== null && now > recordedEnd);
+  const afterShowAction = `${over ? "If you have not yet" : "When it is over"}, save ${noun === "show" ? "what the show paid, how many people came and how it went" : "how it went"}.`;
   // The band's own schedule titles keep their capitals; only the built-in names are lowercased.
   const nextName = nextCheckpoint?.id === `${event.id}:set`
     ? "the set"
     : nextCheckpoint?.id.startsWith(`${event.id}:`) ? nextCheckpoint.label.toLowerCase() : nextCheckpoint?.label;
   const timesAction = nextWhen?.soon
     ? `Make sure everyone is ready for ${nextName}.`
-    : readiness.nextAction ?? `Make sure everyone has the times for this ${noun}.`;
+    : (started ? null : readiness.nextAction) ?? `Make sure everyone has the times for this ${noun}.`;
   const nextAction = mode === "closed"
     ? event.status === "cancelled" ? "Write down why it was cancelled, any money still owed, and whether you will rebook it." : afterShowAction
-    : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
-      ?? overdueTasks[0]?.title
-      ?? (nextCheckpoint ? timesAction : mode === "post_show" ? afterShowAction : readiness.nextAction)
-      ?? `Update this ${noun} if anything changes.`;
+    : started
+      // Getting ready is behind the band now: only what is left tonight, then the after-show work.
+      ? nextCheckpoint ? timesAction : afterShowAction
+      : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
+        ?? overdueTasks[0]?.title
+        ?? (nextCheckpoint ? timesAction : readiness.nextAction)
+        ?? `Update this ${noun} if anything changes.`;
   const nextHeadline = () => {
     const showDay = event.startsAt && event.startsAt > now ? localMoment(event.startsAt, event.timezone, now) : null;
     const nextDay = localMoment(nextAt!, event.timezone, now);

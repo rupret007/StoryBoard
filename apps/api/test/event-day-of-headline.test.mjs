@@ -90,3 +90,14 @@ test("a finished, cancelled, open-ended or undated show says so plainly", () => 
   assert.equal(rehearsal.headline, "This rehearsal is finished.");
   assert.doesNotMatch(rehearsal.nextAction, /paid|show/);
 });
+
+test("before the start the most urgent gap leads; after it only tonight and the after-show work do", () => {
+  const urgent = { ...calm, nextAction: "Ask who can play.", gaps: [{ severity: "high", nextAction: "Ask who can play." }] };
+  const tasks = [{ id: "rider", title: "Send the rider", status: "todo", dueAt: new Date("2026-07-01T12:00:00Z") }];
+  assert.equal(at("2026-07-12T18:00:00Z", { tasks }, urgent).nextAction, "Ask who can play.");
+  assert.equal(at("2026-07-12T18:00:00Z", { tasks }).nextAction, "Send the rider");
+  const curfewAt = new Date("2026-07-13T03:30:00Z");
+  assert.equal(at("2026-07-13T02:00:00Z", { tasks, curfewAt }, urgent).nextAction, "Make sure everyone is ready for curfew.");
+  assert.match(at("2026-07-13T02:00:00Z", { tasks }, urgent).nextAction, /^When it is over, save what the show paid/);
+  assert.match(at("2026-07-13T12:00:00Z", { tasks }, urgent).nextAction, /^If you have not yet, save what the show paid/);
+});
