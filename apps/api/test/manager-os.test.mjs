@@ -4419,6 +4419,7 @@ test("after-show writes are version-bound, refuse upcoming gigs, and do not clos
     $transaction: async (work, options) => {
       isolationLevels.push(options?.isolationLevel);
       return work({
+        $executeRaw: async () => 1,
         bandEvent: {
           findFirst: async ({ where }) => where.id === "event-a" && where.artistId === "artist-a" ? event : null,
           updateMany: async ({ where, data }) => {
