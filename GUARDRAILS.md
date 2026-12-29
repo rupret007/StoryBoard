@@ -1256,3 +1256,6 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 
 ## The first line on Booking
 - With only a Maybe later room saved, Booking opened with "No open bookings" and asked for a new title, because the shared open-work list leaves that stage out. Before showing an empty state, check every stage the board itself shows: open work leads, then the booked show, then a Maybe later room. A button names a place that has the record. An offer typed in by hand has nothing in Replies, a room without a saved venue has nothing in Venues, and a cancelled gig is not a booked show to check. `apps/web/test/booking-loop.test.mjs`, `deal-card-actions.test.mjs` and `shows-booking-copy.test.mjs` cover it.
+
+## Show gaps in the weekly report
+- The weekly report kept its own words for what a show still needs, such as "Advance checklist not generated", and its own rules: a show at a named place without a saved venue was told its venue was missing. When one fact is shown on two screens, use the same words and count the same saved fields on both. `packages/shared/test/weekly-manager-report.test.mjs` checks every gap, and `apps/api/test/integration/weekly-manager-report.test.mjs` checks a named place and a soundcheck time on Postgres.

@@ -205,27 +205,31 @@ export type WeeklyAdvanceEvent = {
   title: string;
   address?: string | null;
   loadInAt?: Date | string | null;
+  soundcheckAt?: Date | string | null;
   setAt?: Date | string | null;
   contactId?: string | null;
   venueName?: string | null;
+  locationName?: string | null;
   advancePacketStatus?: string | null;
   advanceTaskCount?: number;
   openAdvanceTaskCount?: number;
 };
 
-/** Facts still missing for an upcoming show's advance. Empty when the checklist and packet are in place. */
+/**
+ * Facts still missing for an upcoming show's advance. Empty when the checklist and packet are in place.
+ * Uses the titles of the readiness box (`event-readiness.ts`), so the report and the show say the same thing.
+ */
 export function weeklyAdvanceGaps(event: WeeklyAdvanceEvent): string[] {
   const gaps: string[] = [];
   const hasPacket = Boolean(event.advancePacketStatus);
   const hasChecklist = (event.advanceTaskCount ?? 0) > 0;
-  if (!hasPacket && !hasChecklist) gaps.push("Advance checklist not generated");
-  if ((event.openAdvanceTaskCount ?? 0) > 0) {
-    gaps.push(`${event.openAdvanceTaskCount} open advance ${event.openAdvanceTaskCount === 1 ? "task" : "tasks"}`);
-  }
-  if (!event.venueName?.trim() && !event.address?.trim()) gaps.push("Venue or address missing");
-  if (!event.setAt) gaps.push("Set time missing");
-  if (!event.loadInAt) gaps.push("Load-in missing");
-  if (!event.contactId) gaps.push("Day-of contact missing");
+  const openJobs = event.openAdvanceTaskCount ?? 0;
+  if (!hasPacket && !hasChecklist) gaps.push("No advance checklist yet");
+  if (openJobs > 0) gaps.push(`${openJobs} advance ${openJobs === 1 ? "job" : "jobs"} still to do`);
+  if (!event.venueName?.trim() && !event.locationName?.trim() && !event.address?.trim()) gaps.push("No venue yet");
+  if (!event.setAt) gaps.push("No set time yet");
+  if (!event.loadInAt) gaps.push(event.soundcheckAt ? "No load-in time yet" : "No arrival times yet");
+  if (!event.contactId) gaps.push("No show-day contact yet");
   return gaps;
 }
 
