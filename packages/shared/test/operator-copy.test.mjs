@@ -108,7 +108,8 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
 
 test("S08 booking next-action and stage review name no individual", () => {
   const nextAction = source("packages/shared/src/ops-next-action.ts");
-  assert.match(nextAction, /NO_AUTO_PITCH_COPY/);
+  // The safety line stays in the stage review below, where a stage is saved.
+  assert.doesNotMatch(nextAction, /NO_AUTO_PITCH_COPY/);
   assert.match(nextAction, /When you are ready/);
   assert.doesNotMatch(nextAction, /When Travis is ready|Travis books|Travis still books|when he is ready/);
 

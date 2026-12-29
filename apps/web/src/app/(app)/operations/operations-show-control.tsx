@@ -322,7 +322,7 @@ export function OperationsShowControl({
               {bookingAction && <div className="[overflow-wrap:anywhere]">{showDetails}</div>}
               {show.phase === "overdue" ? (
                 <p data-testid="ops-show-control-wrap-up" className="text-sm font-semibold">
-                  {show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}
+                  {show.wrapUpRecorded ? "Show notes saved" : "After-show wrap-up is ready"}
                 </p>
               ) : show.readinessAvailability === "ok" ? (
                 <div className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,3 @@
-import { NO_AUTO_PITCH_COPY } from "./operator-copy";
-
 export const BAND_MEMBERS_HREF = "/band#band-members";
 export const OPS_NEXT_ACTION_POLICY_VERSION = "ops_next_action_v1" as const;
 
@@ -164,7 +162,7 @@ export function settlementWorkspaceNextAction(input: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "create_settlement",
-      nextAction: `Create a draft settlement for ${unsettled.title}. This writes a draft; it does not finalize.`,
+      nextAction: `Draft the settlement for ${unsettled.title}. You check the numbers before it is final.`,
       href: opsWorkspaceHref({ tab: "deals" }),
       tab: "deals"
     };
@@ -178,7 +176,7 @@ export function bookingStageNextAction(stage: string): OpsNextAction {
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
         code: "outreach",
-        nextAction: `When you are ready, add this room to a pitch campaign. ${NO_AUTO_PITCH_COPY}.`,
+        nextAction: "When you are ready, add this room to a pitch campaign.",
         href: "/booking-campaigns"
       };
     case "conversation":
@@ -192,21 +190,21 @@ export function bookingStageNextAction(stage: string): OpsNextAction {
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
         code: "nurture",
-        nextAction: `They asked to hear from you later. Re-pitch on the venue's next-contact date. ${NO_AUTO_PITCH_COPY}.`,
+        nextAction: "They asked to hear from you later. Pitch again on the venue's next-contact date.",
         href: "/venues"
       };
     case "offer":
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
         code: "offer",
-        nextAction: `Review terms in Booking inbox, then apply them when you are ready. ${NO_AUTO_PITCH_COPY}.`,
+        nextAction: "Review terms in Booking inbox, then apply them when you are ready.",
         href: "/booking-inbox"
       };
     case "hold":
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
         code: "hold",
-        nextAction: `Confirm the date when you are ready. Confirming creates a gig. ${NO_AUTO_PITCH_COPY}.`,
+        nextAction: "Confirm the date when you are ready. Confirming creates a gig.",
         href: "/booking"
       };
     case "confirmed":
@@ -227,7 +225,7 @@ export function bookingStageNextAction(stage: string): OpsNextAction {
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
         code: "target",
-        nextAction: `Record outreach when you are ready. ${NO_AUTO_PITCH_COPY}.`,
+        nextAction: "Record outreach when you are ready.",
         href: "/booking"
       };
   }
@@ -250,7 +248,7 @@ export function bookingReplyNextAction(reply: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "apply_terms",
-      nextAction: reply.recommendedNextAction?.trim() || "Apply the reviewed terms to the linked opportunity. Null analysis fields will not erase recorded fees.",
+      nextAction: reply.recommendedNextAction?.trim() || "Check the terms, then apply them to the booking. A fee you already saved stays if the reply names none.",
       href: "/booking-inbox"
     };
   }
@@ -258,7 +256,7 @@ export function bookingReplyNextAction(reply: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "confirm_booking",
-      nextAction: `Terms are saved. Confirm this booking to create a reviewable approval when you are ready. ${NO_AUTO_PITCH_COPY}.`,
+      nextAction: "Terms are saved. Confirm this booking when you are ready, then review it in Approvals.",
       href: "/approvals"
     };
   }
@@ -273,7 +271,7 @@ export function bookingReplyNextAction(reply: {
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: "review_reply",
-    nextAction: "Review the tracked reply. BandDuder will not send or pitch from here.",
+    nextAction: "Read the reply, then choose what to do next.",
     href: "/booking-inbox"
   };
 }

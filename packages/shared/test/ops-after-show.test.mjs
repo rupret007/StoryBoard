@@ -55,14 +55,14 @@ test("recorded wrap-up hands off to draft settlement without closing the gig", (
   assert.equal(recorded?.tab, "deals");
   assert.equal(recorded?.focus, "money");
   assert.equal(recorded?.href, "/operations?tab=deals&event=gig-a&focus=money");
-  assert.match(recorded?.nextAction ?? "", /will not invent net or close the gig/i);
+  assert.match(recorded?.nextAction ?? "", /Draft the settlement when you are ready\./);
 
   const draft = shared.afterShowNextAction({
     event: gig({ attendance: 142, settlement: { id: "set-a", status: "draft" } }),
     now
   });
   assert.equal(draft?.code, "finalize_settlement");
-  assert.match(draft?.nextAction ?? "", /will not close the gig automatically/i);
+  assert.match(draft?.nextAction ?? "", /^Finalize the draft settlement for /);
 
   const settled = shared.afterShowNextAction({
     event: gig({ attendance: 142, settlement: { id: "set-a", status: "finalized" } }),
@@ -70,7 +70,7 @@ test("recorded wrap-up hands off to draft settlement without closing the gig", (
   });
   assert.equal(settled?.code, "after_show_recorded");
   assert.equal(settled?.href, "/operations/events/gig-a");
-  assert.match(settled?.nextAction ?? "", /will not close it automatically/i);
+  assert.match(settled?.nextAction ?? "", /Mark the show completed when you are ready\./);
 });
 
 test("event PATCH refuses after-show fields and the dedicated schema requires a version receipt", () => {

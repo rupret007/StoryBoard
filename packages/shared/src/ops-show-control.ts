@@ -11,7 +11,6 @@ import {
   settlementWorkspaceNextAction,
   type OpsNextAction
 } from "./ops-next-action";
-import { NO_AUTO_PITCH_COPY } from "./operator-copy";
 import { summarizeSetlist, type SetlistSummary } from "./setlist-summary";
 
 export const OPS_SHOW_CONTROL_POLICY_VERSION = "ops_show_control_v1" as const;
@@ -464,7 +463,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: `Couldn’t load bookings. ${NO_AUTO_PITCH_COPY}.`,
+      nextAction: "Couldn’t load bookings. Refresh to try again.",
       href: "/booking",
       code: "booking_unavailable"
     };
@@ -480,7 +479,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: `${NO_AUTO_PITCH_COPY}.`,
+      nextAction: "Add a booking when you have a room in mind.",
       href: "/booking",
       code: "booking_empty"
     };
@@ -510,7 +509,7 @@ function projectNextAction(
   if (!input.eventsAvailable) {
     return navigateAction(
       "refresh_ops",
-      "Refresh Band operations. BandDuder will not guess the live show from incomplete records.",
+      "Couldn’t load your shows. Refresh to check which one is next.",
       "/operations"
     );
   }
@@ -527,7 +526,7 @@ function projectNextAction(
     if (!afterShowFactsRecorded(selected.event)) {
       return navigateAction(
         "review_overdue_gig",
-        `${selected.event.title} is still open after its recorded show window. Open after-show wrap-up to record attendance, money, lessons, and the relationship outcome; BandDuder will not invent a result and will not close the gig automatically.`,
+        `${selected.event.title} is still open. Add attendance, money, lessons and how it went with the venue.`,
         `/operations/events/${selected.event.id}`
       );
     }
@@ -563,7 +562,7 @@ function projectNextAction(
   if (!selected && booking.availability === "empty") {
     return navigateAction(
       "record_gig",
-      "Record a dated draft, hold, or confirmed gig when it is known. BandDuder will not invent a live schedule.",
+      "Add a show when you have a date, even if it is still on hold.",
       opsWorkspaceHref({ tab: "events" }),
       { tab: "events" }
     );
@@ -572,7 +571,7 @@ function projectNextAction(
   if (!selected && booking.availability === "unavailable") {
     return navigateAction(
       "record_gig",
-      "Record a dated gig when it is known. The booking list could not be loaded; BandDuder will not invent outreach.",
+      "Couldn’t load bookings. Add a show when you have a date.",
       opsWorkspaceHref({ tab: "events" }),
       { tab: "events" }
     );

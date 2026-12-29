@@ -1800,7 +1800,7 @@ test("day-of live run advances the assigned set without inventing a song", async
   await expect(liveSet.locator("li[data-state='played']")).toContainText(openerTitle);
 
   const wrap = page.getByTestId("ops-live-wrap");
-  await expect(wrap).toContainText(/will not invent a result/i);
+  await expect(wrap).toContainText("Record attendance, money, and lessons from this show.");
   await wrap.getByLabel("Attendance").fill("142");
   await wrap.getByLabel(/Gross revenue/).fill("350");
   await wrap.getByLabel(/What happened/).fill("House was late; last song held.");
@@ -1900,7 +1900,7 @@ test("recorded after-show facts hand off to draft settlement and refuse a stale 
   await page.goto("/operations");
   const control = page.getByTestId("ops-show-control");
   await expect(control).toContainText(eventTitle);
-  await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("After-show facts are recorded");
+  await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("Show notes saved");
   await expect(control.getByTestId("ops-show-control-next")).toContainText("Next, draft the settlement. You check the numbers before it is final.");
   await control.getByRole("button", { name: "Open draft settlement" }).click();
   await expect(page.getByRole("heading", { name: "Settle a recorded gig" })).toBeVisible();
