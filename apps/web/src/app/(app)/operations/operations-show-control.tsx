@@ -34,7 +34,7 @@ function readinessVariant(status: string | null): BadgeVariant {
   return "neutral";
 }
 
-function showStep(control: OpsShowControl, access: OperationsAccessState) {
+function showStep(control: OpsShowControl, access: OperationsAccessState, settlementStatus: string | undefined) {
   const { nextAction: next, booking, show } = control;
   if (!next) {
     // The readiness request can succeed without a row for this particular gig.
@@ -47,6 +47,15 @@ function showStep(control: OpsShowControl, access: OperationsAccessState) {
       label: "Open day-of view",
       description,
       href: `/operations/events/${show.eventId}`
+    };
+  }
+  // Anything but a draft lands on this code, so only call it final when it was finalized.
+  if (next.code === "after_show_recorded" && settlementStatus !== "finalized") {
+    return {
+      ...next,
+      description: settlementStatus === "voided"
+        ? "The settlement was voided. Check the show notes and what the show paid."
+        : "Check the show notes and the settlement."
     };
   }
   // Keep the open pitch in view alongside an unfinished show's wrap-up.
@@ -177,6 +186,9 @@ export function OperationsShowControl({
   });
   const { show, set, booking } = control;
 
+  const settlementStatus = (events.find((event) => event.id === show.eventId)?.settlement
+    ?? settlements.find((row) => row.event.id === show.eventId))?.status;
+
   const next = control.nextAction;
   const canManage = accessState === "manage";
   const lineupStep = lineupStepForAccess(next?.code, accessState);
@@ -205,7 +217,7 @@ export function OperationsShowControl({
   const bookingAction = missingStart
     ? { href: `/operations/events/${encodeURIComponent(missingStart)}`, label: canManage ? "Add start time" : "View show", detail: "Start time not set." }
     : opportunity && next?.code === booking.code ? bookingActionLink(opportunity, canManage) : null;
-  const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState);
+  const step = bookingAction ? { ...bookingAction, description: bookingAction.detail } : showStep(control, accessState, settlementStatus);
   const bookingDetails = opportunity ? (
     <section aria-label="Booking" className="min-w-0 space-y-2 [overflow-wrap:anywhere] max-lg:not-first:border-t max-lg:not-first:border-[var(--border)] max-lg:not-first:pt-3">
       {bookingAction ? (

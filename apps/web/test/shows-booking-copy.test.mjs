@@ -111,6 +111,38 @@ test("Shows gives the after-show step in plain words, without a disclaimer", () 
   }
 });
 
+test("only a finalized settlement is called final after a show", () => {
+  const past = {
+    id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", attendance: 90,
+    startsAt: "2020-01-17T02:00:00Z", endsAt: "2020-01-17T05:00:00Z", timezone: "America/Chicago"
+  };
+  const pitch = { id: "pitch", stage: "offer", title: "The Lantern Room", targetDate: "2099-03-12" };
+  const lead = (status, extra = {}, separate = false) => {
+    const settlement = { id: "s", status };
+    const html = shows(separate
+      ? { events: [past], settlements: [{ ...settlement, event: { id: "gig", title: past.title } }], ...extra }
+      : { events: [{ ...past, settlement }], ...extra });
+    return { html, step: html.match(/data-testid="ops-show-control-next">([^<]*)/)?.[1] ?? "" };
+  };
+  for (const separate of [false, true]) {
+    for (const accessState of ["manage", "read_only"]) {
+      for (const bookings of [[], [pitch]]) {
+        const ready = lead("ready", { accessState, bookings }, separate);
+        assert.match(ready.step, /finaliz/i);
+        assert.doesNotMatch(ready.step, /settlement is final|final settlement|show completed/i);
+        assert.match(ready.html, /Open draft settlement/);
+
+        const voided = lead("voided", { accessState, bookings }, separate);
+        assert.match(voided.step, /^The settlement was voided\./);
+        assert.doesNotMatch(voided.step, /settlement is final|final settlement/i);
+        assert.match(voided.html, /Review recorded wrap-up/);
+
+        assert.match(lead("finalized", { accessState, bookings }, separate).step, /settlement is final|final settlement/i);
+      }
+    }
+  }
+});
+
 test("a draft settlement for another show keeps that show's name", () => {
   const next = { id: "gig", type: "gig", status: "confirmed", title: "Winter kickoff", startsAt: "2099-01-17T02:00:00Z" };
   const html = shows({ events: [next], settlements: [{ id: "s", status: "draft", event: { id: "old", title: "Autumn closer" } }] });
