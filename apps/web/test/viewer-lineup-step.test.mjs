@@ -119,8 +119,8 @@ test("a show with only advance jobs left names the next job on its card, and one
   const card = (task) => shows("manage", members, deterministicShowReadiness({ ...full, tasks: [task] }, members, now));
   const open = card(job);
   assert.match(open, /data-testid="event-next-action-night">Next: Finish “Confirm van parking”\. It is due Sat, Apr 11\.</u);
-  assert.match(open, /href="\/tasks\?view=all#band-task-list">Open tasks</);
+  assert.match(open, /href="\/tasks\?view=all#task-j">Open this job</);
   const done = card({ ...job, status: "done" });
   assert.doesNotMatch(done, /event-next-action-night/);
-  assert.doesNotMatch(done, />Open tasks</);
+  assert.doesNotMatch(done, />Open this job</);
 });

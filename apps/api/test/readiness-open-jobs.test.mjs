@@ -51,6 +51,7 @@ test("with only advance jobs left, the earliest open one is the next step, by ti
     const result = read({ tasks: order });
     assert.equal(result.gaps.length, 0);
     assert.equal(result.nextAction, "Finish “Confirm van parking”. It is due Wed, Feb 10.");
+    assert.equal(result.nextTaskId, "parking");
     assert.ok(result.evidenceIds.includes("parking"));
     assert.ok(!result.evidenceIds.includes("rider"));
   }
@@ -67,6 +68,7 @@ test("a job that is stuck is not offered while another one can be done", () => {
 test("a missing step still comes before an open advance job, and a finished list names no job", () => {
   const missing = read({ contactId: null, tasks: [job("parking")] });
   assert.equal(missing.nextAction, missing.gaps[0].nextAction);
+  assert.equal(missing.nextTaskId, null);
   assert.ok(!missing.evidenceIds.includes("parking"));
   const finished = read({ doorsAt: later, soundcheckAt: later, tasks: [job("parking", { status: "done" })] });
   assert.equal(finished.nextAction, null);
@@ -78,4 +80,14 @@ test("a show that is ready says what is still open, not what the answer is based
   const open = ready([job("a", { status: "done" }), job("b", { status: "done" }), job("c"), job("d")]);
   assert.equal(open.status, "ready");
   assert.equal(open.headline, "Harbor Night is show-ready. 2 advance jobs are still open, and none are late.");
+});
+
+test("a show with anything missing is never called ready, however few points it costs", () => {
+  const missing = [{ contactId: null }, { productionNotes: null }, { venueId: null }, { setAt: null }, { setlist: null }, { deals: [] }];
+  for (const startsAt of [show.startsAt, new Date("2027-05-20T02:00:00.000Z")]) for (const change of missing) for (const tasks of [[job("a", { status: "done" })], [job("a", { status: "done" }), job("b")]]) {
+    const result = read({ doorsAt: later, soundcheckAt: later, startsAt, ...change, tasks });
+    assert.ok(result.gaps.length, JSON.stringify(change));
+    assert.notEqual(result.status, "ready", JSON.stringify(change));
+    assert.doesNotMatch(result.headline, /show-ready\.|Nothing needs sorting out/, JSON.stringify(change));
+  }
 });

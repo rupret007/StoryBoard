@@ -37,9 +37,9 @@ export function TasksClient({
   const router = useRouter();
   const me = members.find((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId);
   const [scope, setScope] = useState<"mine" | "all">(me && !showAll ? "mine" : "all");
-  // The list arrives after the browser has looked for the link's anchor, so go to it once it is here.
+  // The list arrives after the browser has looked for the link's anchor, so go to the job once it is here.
   useEffect(() => {
-    if (window.location.hash === "#band-task-list") document.getElementById("band-task-list")?.scrollIntoView({ block: "start" });
+    if (window.location.hash.startsWith("#task-")) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
   }, []);
   const now = useMemo(() => new Date(), []);
   const grouped = useMemo(() => {
@@ -199,7 +199,7 @@ export function TasksClient({
           icon={<ListTodo className="h-6 w-6" />}
         />
       ) : (
-        <div id="band-task-list" className="scroll-mt-20 space-y-6">
+        <div className="space-y-6">
           <TaskSection
             title="Blocked"
             subtitle="Cannot move until a recorded blocker is resolved"

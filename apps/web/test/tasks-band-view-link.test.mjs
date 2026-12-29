@@ -23,7 +23,7 @@ const render = (props) => renderToStaticMarkup(createElement(TasksClient, {
 test("the link from a show opens the whole band's tasks, where a job with no owner is listed", () => {
   const html = render({ showAll: true });
   assert.doesNotMatch(html, /No open tasks are assigned to you/);
-  assert.match(html, /<div>(?:(?!<div hidden).)*<div id="band-task-list".*Confirm van parking/s);
+  assert.match(html, /<div>(?:(?!<div hidden).)*<tr id="task-j".*Confirm van parking/s);
   assert.doesNotMatch(html, /<div hidden/);
 });
 

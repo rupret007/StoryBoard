@@ -24,6 +24,8 @@ export type ShowReadiness = {
   observedAt: string;
   headline: string;
   nextAction: string | null;
+  /** The open job that nextAction names, when nothing is missing. */
+  nextTaskId: string | null;
   categories: { category: ShowReadinessGap["category"]; score: number; maxScore: number; detail: string }[];
   gaps: ShowReadinessGap[];
   evidenceIds: string[];
@@ -200,5 +202,5 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
           : `${event.title} is moving, but ${gaps.length} readiness gap${gaps.length === 1 ? " remains" : "s remain"}.`;
   // Nothing is missing: the next step is the next open advance job, by name and date.
   const nextJob = gaps.length ? null : firstOpenJob(advanceTasks);
-  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? (nextJob ? openJobStep(nextJob, now) : null), categories, gaps, evidenceIds: unique([event.id, ...(nextJob ? [nextJob.id] : []), ...gaps.flatMap((gap) => gap.evidenceIds)]) };
+  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? (nextJob ? openJobStep(nextJob, now) : null), nextTaskId: nextJob?.id ?? null, categories, gaps, evidenceIds: unique([event.id, ...(nextJob ? [nextJob.id] : []), ...gaps.flatMap((gap) => gap.evidenceIds)]) };
 }
