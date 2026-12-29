@@ -2397,6 +2397,11 @@ test("a room parked under Maybe later leads Booking and its button opens the car
   await expect(page.getByText("No open bookings")).toHaveCount(0);
   await lead.getByRole("link", { name: "View booking" }).click();
   await expect(page.locator(`#opportunity-${id}`)).toBeInViewport();
+  await page.goto("/operations");
+  const shows = page.getByTestId("ops-show-control");
+  await expect(shows).toContainText(/No upcoming shows.*Maple Room.*Maybe later.*Sep 11, 2099/);
+  await shows.getByRole("link", { name: "View booking" }).click();
+  await expect(page.locator(`#opportunity-${id}`)).toBeInViewport();
 });
 
 test("retrying a booking after a lost response checks the saved list before posting again", async ({ page }) => {
