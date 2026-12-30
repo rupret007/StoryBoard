@@ -164,17 +164,20 @@ test("Release Drop preview fits the full song title and listening link on a phon
   const release = composer.getByRole("checkbox", { name: "Release Drop" });
   await expect(release).toBeVisible();
   await release.check();
-  const title = "Halfway Home (Live at Lake Echo)";
+  const title = "Halfway Home (Live at Lake Echo Amphitheater, Summer Sessions)";
   const link = "https://listen.example.test/tracks/ny7QpL2Bw9QjR8tCz4MhNx6Vb3DwEk5SuA7Fk0JvGm1?source=release&mix=live#song";
   await composer.getByLabel("Song title").fill(title);
-  await composer.getByLabel("Listening link").fill(link);
+  const listeningLink = composer.getByLabel("Listening link");
+  await listeningLink.fill(link);
+  await listeningLink.blur();
 
   const preview = composer.getByRole("status", { name: "Release Drop preview" });
   await expect(preview).toBeVisible();
   await expect(preview).toContainText(title);
   await expect(preview).toContainText(link);
-  await preview.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await listeningLink.evaluate(element => element.scrollIntoView({ block: "center" }));
   await expect(preview).toBeInViewport({ ratio: 1 });
   expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
 });
