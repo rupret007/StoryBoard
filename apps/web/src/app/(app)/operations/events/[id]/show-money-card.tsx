@@ -239,11 +239,13 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
             const badge = part === "deposit" ? depositBadge : DEPOSIT_BADGES[summary.balance.status];
             const label = part === "deposit" ? "Deposit" : "Balance";
             const separateDates = part === "deposit" && summary.deposit.separateDates;
-            const unknownOverdue = separateDates && summary.deposit.status === "overdue" && summary.deposit.overdueMinor == null;
+            const separateOverdue = separateDates && summary.deposit.status === "overdue";
+            const unknownOverdue = separateOverdue && summary.deposit.overdueMinor == null;
             const receiptAmount = part === "balance" ? summary.balance.dueMinor || null
-              : unknownOverdue ? null : summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null;
+              : separateOverdue ? summary.deposit.overdueMinor
+              : summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null;
             return (
-              <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] p-4">
+              <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2 border-t border-[var(--border)] pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold">{label}</h3>
                   <Badge variant={badge.variant}>{part === "balance" && summary.balance.status === "none" ? "Not known yet" : badge.label}</Badge>
