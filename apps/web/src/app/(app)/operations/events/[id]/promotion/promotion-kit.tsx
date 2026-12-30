@@ -85,14 +85,19 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     }
   }
 
-  function renderStep(step: ShowPromotionWorkspace["kit"]["steps"][number]) {
+  const timeline = kit.steps.map(step => {
     const task = tasks.find(({ key }) => key === step.key);
     const current = timing.remaining.includes(step.key);
+    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
+    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
+    return { step, task, current, due };
+  }).sort((a, b) => a.due.localeCompare(b.due));
+  const selectedIndex = timeline.findIndex(({ step }) => step.key === selected);
+
+  function renderStep({ step, task, current, due }: (typeof timeline)[number]) {
     const conditional = step.key === "thank" && !afterShow;
     const blocked = task?.status === "blocked";
     const done = task?.status === "done";
-    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
-    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
     const date = dateLabel.format(new Date(`${due}T00:00:00Z`));
     const focused = step.key === selected;
     const draft = step.drafts[channel];
@@ -109,7 +114,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
         </p>
-        <div className="mt-3 space-y-2 rounded-lg bg-[var(--surface-0)] p-3">
+        <div className="mt-3 space-y-2">
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
           {canCopy && current && !conditional && !blocked ?
@@ -157,7 +162,11 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
             </label>
           </div>
         ) : null}
-        {kit.steps.filter(step => step.key === selected).map(renderStep)}
+        {timeline.slice(0, selectedIndex + 1).map(renderStep)}
+        {selectedIndex + 1 < timeline.length && <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
+          <h2 id="promotion-timeline" className={selected ? "sr-only" : "text-lg font-semibold"}>{selected ? "Other steps" : "Promotion timeline"}</h2>
+          {timeline.slice(selectedIndex + 1).map(renderStep)}
+        </section>}
         {approval && !awaitingShow && approval.status !== "rejected" ? (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Badge variant={canCopy ? "success" : "warning"}>{hasEdited ? "Unsaved changes" : approval.status === "approved" ? "Approved for export" : "Waiting for approval"}</Badge>
@@ -204,11 +213,6 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         ) : null}
         {notice ? <p role="status" className="mt-3 text-sm">{notice}</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
-      </section>
-
-      <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
-        <h2 id="promotion-timeline" className="text-lg font-semibold">{selected ? "Other steps" : "Promotion timeline"}</h2>
-        {kit.steps.filter(step => step.key !== selected).map(renderStep)}
       </section>
 
       {!awaitingShow && !afterShow && <section aria-labelledby="promotion-listings" className="space-y-3">

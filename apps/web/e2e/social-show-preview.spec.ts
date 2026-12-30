@@ -72,7 +72,8 @@ test("a confirmed gig prepares one no-account draft and opening the kit does not
   await page.getByRole("link", { name: "Promote this show", exact: true }).click();
   await expect(plan.locator("details[open]")).toHaveCount(1);
   await expect(plan.locator("#remind")).toContainText("Maple Hall");
-  await expect(plan.getByText("Instagram draft")).toBeInViewport();
+  await expect(plan.getByText("Instagram draft", { exact: true })).toHaveCount(4);
+  await expect(plan.getByRole("heading", { name: "Instagram draft", exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   await expect(page.getByTestId("connect-gmail-banner")).toBeHidden();
   await expect(plan.getByText("Waiting for approval")).toBeVisible();
@@ -184,7 +185,8 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await page.keyboard.press("Enter");
   const plan = page.getByRole("region", { name: "Show promotion plan" });
   await expect(plan).toContainText("Cedar Theater");
-  await expect(plan.getByText("Instagram draft")).toBeInViewport();
+  await expect(plan.getByText("Instagram draft", { exact: true })).toHaveCount(4);
+  await expect(plan.getByRole("heading", { name: "Instagram draft", exact: true })).toBeInViewport();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
 });
@@ -222,5 +224,9 @@ test("campaign drafts keep posting order and readable venue dates on a phone", a
     ))).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText(/Customize ·/).click();
+  await page.locator("#remind summary").click();
+  await summaries.first().evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  for (const summary of await summaries.all()) await expect(summary).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: "e2e-artifacts/mobile-390/campaign-order.png", scale: "css" });
 });
