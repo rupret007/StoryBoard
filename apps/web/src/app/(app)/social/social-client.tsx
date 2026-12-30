@@ -21,7 +21,7 @@ import {
   type SocialWeeklyPlanList,
   type SocialVoiceKey
 } from "@storyboard/shared";
-import { Link2, ShieldCheck, Upload } from "lucide-react";
+import { Link2, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
@@ -583,7 +583,7 @@ export function SocialClient({
             <button
               type="button"
               data-testid="social-file-dropzone"
-              className={`flex min-h-11 w-full items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-3 text-left hover:border-[var(--accent)] disabled:opacity-45 ${
+              className={`flex min-h-11 w-full items-center justify-center rounded-lg border border-dashed px-4 py-3 text-left hover:border-[var(--accent)] disabled:opacity-45 ${
                 dragging
                   ? "border-[var(--accent)] bg-cyan-500/10"
                   : "border-[var(--border)] bg-[var(--surface-0)]"
@@ -603,7 +603,6 @@ export function SocialClient({
                 if (file) void uploadFile(file);
               }}
             >
-              <Upload className="h-5 w-5 text-[var(--accent)]" aria-hidden />
               <span className="text-sm font-medium">
                 Add a photo or video
                 <span className="block text-xs text-[var(--text-muted)]">Optional · Videos up to 2 GB</span>
@@ -629,9 +628,10 @@ export function SocialClient({
               <video src={localPreview} controls className="mt-3 max-h-48 w-full rounded-lg border border-[var(--border)]" />
             ) : null}
           </div>
-          <label className="block text-sm">
-            <span className="text-[var(--text-secondary)]">Caption preset</span>
+          <div className="text-sm">
+            <label htmlFor="social-caption-preset" className="text-[var(--text-secondary)]">Caption preset</label>
             <select
+              id="social-caption-preset"
               className="sb-select mt-1"
               value={isRecap ? "recap" : "note"}
               onChange={(event) => setRecapId(event.target.value === "recap" ? "" : null)}
@@ -640,11 +640,12 @@ export function SocialClient({
               <option value="note">From a note</option>
               <option value="recap">Post-show recap</option>
             </select>
-          </label>
+          </div>
           {isRecap && (recapShows.length ? (
-            <label className="block min-w-0 text-sm">
-              <span className="text-[var(--text-secondary)]">Past show</span>
+            <div className="min-w-0 text-sm">
+              <label htmlFor="social-past-show" className="text-[var(--text-secondary)]">Past show</label>
               <select
+                id="social-past-show"
                 className="sb-select mt-1"
                 value={recapId}
                 onChange={(event) => setRecapId(event.target.value)}
@@ -660,7 +661,7 @@ export function SocialClient({
                   );
                 })}
               </select>
-            </label>
+            </div>
           ) : (
             <p className="text-sm text-[var(--text-secondary)]">
               No past shows with a venue. Add a venue to a confirmed or completed gig in Shows, then reload.
