@@ -82,11 +82,13 @@ test("Settle up labels an overdue date with no amount as past due", () => {
     event: { id: "show" }, plan: {}, expenses: [], payouts: { payouts: [] },
     summary: {
       currency: "USD", missing: [],
-      deposit: { status: "overdue", separateDates: true, dueMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null },
+      deposit: { status: "overdue", separateDates: true, dueMinor: 5000, outstandingMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null },
       balance: { status: "due", dueMinor: 92500, receivedMinor: 0 }
     }
   };
-  const html = renderToStaticMarkup(createElement(ShowMoneyCard, { artistId: "band", initial, merch: null }));
+  const html = renderToStaticMarkup(createElement(ShowMoneyCard, { artistId: "band", canManage: true, initial, merch: null }));
+  const receipt = html.match(/<form[^>]+aria-label="Record deposit".*?<\/form>/)?.[0];
+  assert.match(receipt, /name="amount"[^>]*value=""/, "a future amount must not prefill the overdue receipt");
   assert.match(html, /Deposit was due 2026-12-08\. Amount not recorded\./);
   assert.doesNotMatch(html, /Next deposit due|\$50\.00 overdue/);
 });

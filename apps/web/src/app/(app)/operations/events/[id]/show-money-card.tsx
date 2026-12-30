@@ -49,7 +49,7 @@ function Field({ label, name, value, type = "text", inputMode }: { label: string
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-xl border border-[var(--border)] p-3">
+    <div className="min-w-0">
       <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
       <dd className="mt-1 break-words text-lg font-semibold tabular-nums">{value}</dd>
     </div>
@@ -239,6 +239,9 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
             const badge = part === "deposit" ? depositBadge : DEPOSIT_BADGES[summary.balance.status];
             const label = part === "deposit" ? "Deposit" : "Balance";
             const separateDates = part === "deposit" && summary.deposit.separateDates;
+            const unknownOverdue = separateDates && summary.deposit.status === "overdue" && summary.deposit.overdueMinor == null;
+            const receiptAmount = part === "balance" ? summary.balance.dueMinor || null
+              : unknownOverdue ? null : summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null;
             return (
               <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -246,13 +249,13 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                   <Badge variant={badge.variant}>{part === "balance" && summary.balance.status === "none" ? "Not known yet" : badge.label}</Badge>
                 </div>
                 <p className="text-sm text-[var(--text-secondary)]">
-                  {part === "deposit" ? "Agreed" : "Still due"} {money(state.dueMinor, "not recorded")}
+                  {part === "balance" ? "Still due" : unknownOverdue ? "Other deposits" : "Agreed"} {money(state.dueMinor, "not recorded")}
                   {state.dueOn && !separateDates ? ` · due ${state.dueOn}` : ""} · received {money(state.receivedMinor)}
                   {separateDates && state.dueOn ? (
                     <span className="block">
                       {summary.deposit.overdueMinor != null
                         ? `${money(summary.deposit.overdueMinor)} overdue. First due ${state.dueOn}.`
-                        : summary.deposit.status === "overdue"
+                        : unknownOverdue
                           ? `Deposit was due ${state.dueOn}. Amount not recorded.`
                           : `Next deposit due ${state.dueOn}.`}
                     </span>
@@ -268,7 +271,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                   ) : (
                     <form key={view.event.updatedAt} onSubmit={(submit) => recordReceipt(part, submit)} className="grid gap-3 sm:grid-cols-2" aria-label={`Record ${part}`}>
                       <Field label={`${label} received (${summary.currency})`} name="amount" inputMode="decimal"
-                        value={dollarsValue(part === "deposit" ? summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null : summary.balance.dueMinor || null)} />
+                        value={dollarsValue(receiptAmount)} />
                       <Field label={`${label} date received`} name="day" type="date" value={today} />
                       <button type="submit" className="sb-btn-secondary min-h-11 sm:col-span-2" disabled={busy}>Record {part} received</button>
                     </form>
