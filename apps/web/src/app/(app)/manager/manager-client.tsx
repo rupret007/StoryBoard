@@ -1,7 +1,7 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { Activity, Archive, ArrowUpRight, BrainCircuit, CalendarRange, Check, CircleAlert, CircleHelp, ClipboardList, Clock3, GitCompareArrows, ListChecks, Pencil, Plus, RefreshCw, Route, Save, Send, ShieldCheck, Target, ThumbsDown, ThumbsUp, TrendingUp, UsersRound, X } from "lucide-react";
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { Activity, Archive, ArrowUpRight, CalendarRange, Check, CircleAlert, CircleHelp, ClipboardList, Clock3, GitCompareArrows, ListChecks, Pencil, Plus, RefreshCw, Route, Save, Send, ShieldCheck, Target, ThumbsDown, ThumbsUp, TrendingUp, UsersRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { mergeEvalSnapshot } from "./eval-snapshot";
@@ -469,7 +469,7 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
           {!messages.length ? <div className="rounded-xl border border-dashed border-[var(--border)] p-4"><p className="text-sm font-medium">{canManage ? "Start with the question that is actually on your mind." : "No Manager conversation has been recorded yet."}</p>{canManage ? <div className="mt-3 flex flex-wrap gap-2">{conversationPrompts.map((prompt) => <button key={prompt} className="rounded-full border border-[var(--border)] px-3 py-2 text-left text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]" onClick={() => setQuestion(prompt)}>{prompt}</button>)}</div> : <p className="mt-2 text-xs text-[var(--text-muted)]">An owner or member can start a conversation.</p>}</div> : null}
         </div>
         {canManage ? <form className="mt-4 flex items-end gap-2" onSubmit={(event) => void chat(event)}><label className="sr-only" htmlFor="manager-question">Message your manager</label><textarea id="manager-question" className="sb-input min-h-12 flex-1 resize-y" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about priorities, shows, booking, money, or the band..." maxLength={10000} rows={2} /><button className="sb-btn-primary min-h-12 shrink-0" disabled={busy || !question.trim()} aria-label="Send message"><Send className="h-4 w-4" /><span className="hidden sm:inline">Send</span></button></form> : null}</SurfaceCard>
-    <div className="grid gap-4 md:grid-cols-3"><ManagerBriefPriorityCard brief={brief} cadence={briefCadence} busy={busy} canRefresh={canManage} priorityFactors={firstPriorityFactors} onCadence={switchBriefCadence} onRefresh={refreshBrief} />
+    <div className="grid grid-cols-1 gap-4 wrap-anywhere md:grid-cols-3"><ManagerBriefPriorityCard brief={brief} cadence={briefCadence} busy={busy} canRefresh={canManage} priorityFactors={firstPriorityFactors} onCadence={switchBriefCadence} onRefresh={refreshBrief} />
       <SurfaceCard><p className="sb-kicker">Operating context</p><dl className="mt-4 space-y-3 text-sm"><div><dt className="text-[var(--text-muted)]">Band mode</dt><dd className="font-medium capitalize">{profile.bandMode.replace("_", " / ")}</dd></div><div><dt className="text-[var(--text-muted)]">Home market</dt><dd>{[profile.homeCity, profile.homeRegion, profile.homeCountry].filter(Boolean).join(", ") || "Unknown"}</dd></div><div><dt className="text-[var(--text-muted)]">Lineup</dt><dd>{members.length} active member{members.length === 1 ? "" : "s"}</dd></div><div><dt className="text-[var(--text-muted)]">12-month ambition</dt><dd>{profile.twelveMonthAmbition ?? "Not set"}</dd></div></dl></SurfaceCard></div>
     {brief ? <ManagerBriefReview brief={brief} /> : null}
     <section id="band-context" className="scroll-mt-20">
@@ -639,18 +639,22 @@ function ManagerBriefPriorityCard({ brief, cadence, busy, canRefresh, priorityFa
   const output = brief?.output;
   return <div className="md:col-span-2" data-testid="manager-brief-priorities"><SurfaceCard>
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div><p className="sb-kicker">{cadence === "weekly" ? "Weekly operating brief" : "Daily operating brief"}</p><h2 className="mt-2 text-xl font-semibold">{output?.summary ?? "Generate your first grounded manager brief."}</h2>{priorityFactors.length ? <p data-testid="manager-priority-explanation" className="mt-2 text-xs text-[var(--text-muted)]">Ranked first because {priorityFactors.map((factor) => factor.detail).join(" · ")}.</p> : null}</div>
+      <div><p className="sb-kicker">{cadence === "weekly" ? "Weekly operating brief" : "Daily operating brief"}</p><h2 className="mt-2 text-xl font-semibold">{output?.summary ?? "No brief yet"}</h2>{priorityFactors.length ? <p data-testid="manager-priority-explanation" className="mt-2 text-xs text-[var(--text-muted)]">Ranked first because {priorityFactors.map((factor) => factor.detail).join(" · ")}.</p> : null}</div>
       <div className="flex shrink-0 flex-wrap items-center gap-2" aria-label="Manager brief cadence">
-        <div className="flex rounded-lg border border-[var(--border)] p-1">
-          {(["daily", "weekly"] as const).map((option) => <button key={option} type="button" className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${cadence === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`} aria-pressed={cadence === option} disabled={busy} onClick={() => void onCadence(option)}>{option}</button>)}
+        <div className="flex flex-wrap rounded-lg border border-[var(--border)] p-1">
+          {(["daily", "weekly"] as const).map((option) => <button key={option} type="button" className={`min-h-11 grow rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${cadence === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`} aria-pressed={cadence === option} disabled={busy} onClick={() => void onCadence(option)}>{option}</button>)}
         </div>
         {canRefresh ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void onRefresh()}><RefreshCw className="h-4 w-4" /> Refresh</button> : null}
       </div>
     </div>
     <div className="mt-6 space-y-3">
-      <div className="flex items-center gap-2"><Target className="h-4 w-4 text-[var(--accent)]" /><h3 className="font-semibold">Today</h3><Badge variant="neutral">{output?.today.length ?? 0}/5</Badge></div>
+      <div className="flex items-center gap-2"><Target className="h-4 w-4 text-[var(--accent)]" /><h3 className="font-semibold">Today</h3>{output && <Badge variant="neutral">{output.today.length}/5</Badge>}</div>
       {output?.today.map((item, index) => <div key={`${item.title}-${index}`} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4"><div className="flex items-start gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-muted)] text-xs font-bold text-[var(--accent)]">{index + 1}</span><div><h3 className="font-medium">{item.title}</h3><p className="mt-1 text-sm text-[var(--text-secondary)]">{item.reason}</p><p className="mt-2 text-sm font-medium text-[var(--text-primary)]">Next: {item.nextAction}</p></div></div></div>)}
-      {!output?.today.length ? <EmptyState title="No brief yet" description="Generate a brief after completing intake." icon={<BrainCircuit className="h-6 w-6" />} /> : null}
+      {!output?.today.length && <p className="text-sm text-[var(--text-secondary)]">
+        {output ? "This brief lists no priorities for today." : canRefresh
+          ? "Choose Daily or Weekly, then tap Refresh to see the band’s priorities."
+          : "An owner or member can refresh the brief to see the band’s priorities."}
+      </p>}
     </div>
   </SurfaceCard></div>;
 }
