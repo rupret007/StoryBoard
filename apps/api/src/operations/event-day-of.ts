@@ -145,7 +145,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const headline = mode === "closed"
     ? event.status === "cancelled" ? "The show was cancelled." : "The show is finished."
     : mode === "date_missing"
-      ? "The show date is missing, so a reliable day-of sequence cannot be built."
+      ? readiness.bookedOn ? readiness.headline : "The show date is missing, so a reliable day-of sequence cannot be built."
       : upcomingStart
         ? `Show starts ${formatRecordedShowTime(upcomingStart.toISOString(), event.timezone)}.`
         : nextCheckpoint

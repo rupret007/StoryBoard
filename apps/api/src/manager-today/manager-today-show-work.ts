@@ -29,7 +29,7 @@ export function todayAdvanceCandidates(rows: (ShowReadiness & { timezone: string
     const gap = show.gaps.find(({ code }) => code === "start_missing" || code === "advance_overdue")
       ?? timezoneGap ?? show.gaps.find(({ category }) => category !== "deal");
     if (!gap) return [];
-    const showOn = show.startsAt ? bandToday(new Date(show.startsAt), show.timezone ?? zone) : null;
+    const showOn = show.startsAt ? bandToday(new Date(show.startsAt), show.timezone ?? zone) : show.bookedOn;
     const overdue = gap.code === "advance_overdue";
     return [{
       kind: "advance_due",

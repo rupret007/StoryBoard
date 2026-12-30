@@ -1,4 +1,4 @@
-import { describeTaskDueDate, formatSetlistDuration, isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
+import { bandDayLabel, describeTaskDueDate, formatSetlistDuration, isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,6 +16,7 @@ export type ShowReadiness = {
   eventId: string;
   title: string;
   startsAt: string | null;
+  bookedOn?: string;
   daysUntil: number | null;
   score: number;
   status: "ready" | "attention" | "not_ready" | "blocked";
@@ -33,6 +34,7 @@ export type ShowReadinessInput = {
   id: string;
   title: string;
   startsAt: Date | null;
+  opportunity?: { targetDate: Date | null } | null;
   venueId?: string | null;
   locationName?: string | null;
   contactId?: string | null;
@@ -73,6 +75,7 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
 }
 
 export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
+  const bookedOn = !event.startsAt ? event.opportunity?.targetDate?.toISOString().slice(0, 10) : undefined;
   const daysUntil = event.startsAt ? Math.ceil((event.startsAt.getTime() - now.getTime()) / DAY_MS) : null;
   const gaps: ShowReadinessGap[] = [];
   const addGap = (gap: Omit<ShowReadinessGap, "severity"> & { severity?: "low" | "med" | "high" }) => gaps.push({ ...gap, severity: gap.severity ?? severity(daysUntil) });
@@ -101,6 +104,11 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const titles = showAdvanceGapTitles(event, advanceTasks.length);
   let scheduleScore = 0;
   if (event.startsAt) scheduleScore += 5;
+  else if (bookedOn) addGap({
+    code: "start_missing", category: "schedule", severity: "high", title: "Start time not set",
+    detail: `Booked for ${bandDayLabel(bookedOn)}.`, nextAction: "Confirm the start time with the venue and add it to the show.",
+    evidenceIds: [event.id]
+  });
   else addGap({ code: "start_missing", category: "schedule", severity: "high", title: "No show date yet", detail: "The show needs a date and start time.", nextAction: "Record the confirmed show date and time.", evidenceIds: [event.id] });
   if (!titles.location) scheduleScore += 5;
   else addGap({ code: "location_missing", category: "schedule", title: titles.location, detail: "The show doesn’t list a venue or meeting place.", nextAction: "Attach the venue or record the event location.", evidenceIds: [event.id] });
@@ -188,7 +196,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const headline = status === "ready"
     ? `${event.title} is show-ready based on the records currently in BandDuder.`
     : !event.startsAt
-      ? `${event.title} needs a date and start time.`
+      ? bookedOn ? `${event.title} is booked for ${bandDayLabel(bookedOn)}. Start time not set.` : `${event.title} needs a date and start time.`
       : unavailable.length
         ? `${event.title} needs a lineup change or a new date.`
         : !gaps.length
@@ -196,5 +204,5 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
           : status === "not_ready"
             ? `${event.title} is not show-ready yet. ${remaining}`
             : `${event.title} has ${remaining}`;
-  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction, categories, gaps, evidenceIds: unique(evidenceIds) };
+  return { eventId: event.id, title: event.title, ...(bookedOn && { bookedOn }), startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction, categories, gaps, evidenceIds: unique(evidenceIds) };
 }

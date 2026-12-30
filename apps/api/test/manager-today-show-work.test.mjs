@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { showPromotionTaskKey } from "@storyboard/shared";
 import workMod from "../dist/manager-today/manager-today-show-work.js";
+import { deterministicEventDayOf } from "../dist/operations/event-day-of.js";
 import { deterministicShowReadiness } from "../dist/operations/event-readiness.js";
 
 const { todayAdvanceCandidates, todayPromotionCandidates } = workMod;
@@ -59,4 +60,22 @@ test("Today's missing lineup for a confirmed gig opens Band profile at Band memb
   const [step] = todayAdvanceCandidates([{ ...show, timezone: venueZone }], venueZone, now);
   assert.equal(step.key, "advance_due:show-empty:no_active_lineup");
   assert.equal(step.href, "/band#band-members");
+});
+
+test("Home and show readiness keep the booked day when only the start time is missing", () => {
+  const event = {
+    id: "matinee", title: "Spring matinee", type: "gig", status: "confirmed", startsAt: null,
+    opportunity: { targetDate: new Date("2031-04-17T12:00:00Z") },
+    participants: [], tasks: [], deals: [], invoices: [], schedule: [], currency: "USD"
+  };
+  const show = deterministicShowReadiness(event, [], now);
+  const [step] = todayAdvanceCandidates([{ ...show, timezone: null }], venueZone, now);
+  assert.equal(step.dueOn, "2031-04-17");
+  assert.equal(step.dueType, "show_date");
+  assert.match(step.title, /start time/i);
+  assert.match(show.headline, /Apr 17, 2031/);
+  assert.equal(show.startsAt, null);
+  const dayOf = deterministicEventDayOf(event, show, [], now);
+  assert.match(dayOf.headline, /Apr 17, 2031/);
+  assert.doesNotMatch([step.detail, show.headline, dayOf.headline].join(" "), /needs a date|date is missing|\d+:\d+/i);
 });
