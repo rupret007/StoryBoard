@@ -88,6 +88,9 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   const lateKit = await promotion.prepare(artistId, late.id, lateInput, actor, now);
   assert.deepEqual(lateKit.tasks.map(({ key }) => key), ["remind", "day-of", "thank"]);
   assert.equal(lateKit.tasks[0].dueOn, "2030-05-01");
+  const review = await client.approvalRequest.findUniqueOrThrow({ where: { id: lateKit.approval.id } });
+  assert.deepEqual(review.payload.kit.steps.map(({ key, dueOn }) => [key, dueOn]),
+    lateKit.tasks.map(({ key, dueOn }) => [key, dueOn]));
   const after = new Date("2030-05-05T18:00:00Z");
   const unverified = await promotion.get(artistId, late.id, after);
   assert.deepEqual(unverified.timing.remaining, []);
