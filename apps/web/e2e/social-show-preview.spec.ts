@@ -188,3 +188,39 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
 });
+
+test("campaign drafts keep posting order and readable venue dates on a phone", async ({ page }) => {
+  const { headers, event, show } = await confirmedGig(page, "2041-01-04T02:30:00Z");
+  const workspace = await (await page.request.get(api + event + "/promotion", { headers })).json();
+  const [announce, remind, dayOf] = workspace.kit.steps;
+  // Simulate an unordered refresh while the week-of draft is selected.
+  await page.route(api + event + "/promotion/prepare", route => route.fulfill({
+    json: {
+      ...workspace,
+      details: { venueHandle: "@maplehall" },
+      kit: { ...workspace.kit, steps: [dayOf, announce, remind] }
+    }
+  }));
+  await page.goto(show + "/promotion?step=remind");
+  await page.getByText(/Customize ·/).click();
+  await page.getByLabel("Venue handle").fill("@maplehall");
+  await page.getByRole("button", { name: "Request a new approval" }).click();
+  await expect(page.getByText(/Drafts saved/)).toBeVisible();
+
+  const summaries = page.locator("[data-promotion-preview] details[id] > summary");
+  await expect(summaries).toHaveText([
+    /Announce the show.*Dec 9, 2040/,
+    /Share a week-of reminder.*Dec 29, 2040/,
+    /Share a day-of reminder.*Jan 3, 2041/
+  ]);
+  await expect(page.locator("#remind[open]")).toBeVisible();
+  for (const summary of await summaries.all()) {
+    await summary.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(summary).toBeInViewport({ ratio: 1 });
+    expect(await summary.evaluate(node => [node, ...node.children].every(element =>
+      element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight
+    ))).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/campaign-order.png", scale: "css" });
+});
