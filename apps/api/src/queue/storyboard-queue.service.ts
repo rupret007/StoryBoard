@@ -308,7 +308,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       workerEnabled: readiness.workerEnabled,
       workerRunning: readiness.workerRunning
     });
-    return buildQueueHealthSnapshot({ counts, stuck, thresholdMs });
+    return buildQueueHealthSnapshot({ counts, stuck, thresholdMs, workerEnabled: readiness.workerEnabled });
   }
 
   async evaluateStuckQueueAlert(nowMs = Date.now()): Promise<boolean> {
