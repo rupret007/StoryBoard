@@ -156,3 +156,18 @@ test("Duder separates a request still running from work already handled", () => 
   assert.match(text, /In progress \(1\).*The Loft.*wait.*Handled \(1\).*West End/i);
   assert.doesNotMatch(text, /provider call|execution|executed result/i);
 });
+
+test("Duder distinguishes a failed request, a closed decision and a test run", () => {
+  const opening = (stage, status, detail) => renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", state: "blocked", stage,
+    target: { kind: "approval", id: "calendar", title: "Add The Lantern Room to Google Calendar", status },
+    detail, nextAction: "Check the provider action.", destination: { href: "/approvals", label: "Open approvals" }
+  }]);
+  const failed = opening("approval_failed", "failed", "This outside action is stopped.");
+  const rejected = opening("approval_rejected", "rejected", "No provider action is authorized.");
+  const simulated = opening("approval_simulated", "simulated", "The linked approval ran through a mock adapter.");
+  assert.doesNotMatch(failed + rejected + simulated, /provider action|mock adapter|outside action/i);
+  assert.match(failed, /didn’t finish.*record what you find.*href="\/approvals#needs-reconciliation"/i);
+  assert.match(rejected, /was rejected.*new request/i);
+  assert.match(simulated, /test.*not a real Calendar or Drive result/i);
+});
