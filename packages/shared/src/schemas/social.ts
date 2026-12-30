@@ -17,6 +17,7 @@ export const socialShowHintSchema = z
 export const socialDropInputSchema = z
   .object({
     note: z.string().trim().min(1).max(4000),
+    preset: z.literal("recap").optional(),
     mediaAssetId: z.string().trim().min(1).optional(),
     mediaUrl: z
       .string()

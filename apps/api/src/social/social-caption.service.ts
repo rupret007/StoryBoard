@@ -10,6 +10,7 @@ import {
   SOCIAL_CAPTION_LLM_NOTICE_NO_KEY,
   assertSafeSocialCaptionInput,
   completeSocialCaptionDrafts,
+  draftPlatformCaptions,
   socialCaptionLlmInput,
   socialCaptionLlmInstructions,
   socialCaptionLlmJsonSchema,
@@ -83,6 +84,9 @@ export class SocialCaptionService {
   ): Promise<SocialCaptionDraftResult> {
     try {
       assertSafeSocialCaptionInput(input);
+      if (input.preset === "recap") {
+        return { drafts: draftPlatformCaptions(input), source: "template", notice: "Post-show recap" };
+      }
       const context = this.prisma ? await loadBandVoiceContext(this.prisma.client, artistId) : null;
       const finish = (result: SocialCaptionDraftResult) => {
         if (context?.preferences.noDashes) {
