@@ -238,6 +238,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
             const state = summary[part];
             const badge = part === "deposit" ? depositBadge : DEPOSIT_BADGES[summary.balance.status];
             const label = part === "deposit" ? "Deposit" : "Balance";
+            const separateDates = part === "deposit" && summary.deposit.separateDates;
             return (
               <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -246,7 +247,14 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                 </div>
                 <p className="text-sm text-[var(--text-secondary)]">
                   {part === "deposit" ? "Agreed" : "Still due"} {money(state.dueMinor, "not recorded")}
-                  {state.dueOn ? ` · due ${state.dueOn}` : ""} · received {money(state.receivedMinor)}
+                  {state.dueOn && !separateDates ? ` · due ${state.dueOn}` : ""} · received {money(state.receivedMinor)}
+                  {separateDates && state.dueOn ? (
+                    <span className="block">
+                      {summary.deposit.overdueMinor != null
+                        ? `${money(summary.deposit.overdueMinor)} overdue. First due ${state.dueOn}.`
+                        : `Next deposit due ${state.dueOn}.`}
+                    </span>
+                  ) : null}
                   {part === "deposit" && summary.deposit.status === "settled" ? " · deposit task checked off" : ""}
                 </p>
                 {canManage ? (
