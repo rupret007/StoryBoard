@@ -194,6 +194,7 @@ test("an observed external effect outranks an unresolved sibling and names both 
   assert.equal(item.stage, "reconciled");
   assert.equal(item.target.id, externalEffect.id);
   assert.equal(item.target.status, "reconciled_external_effect");
+  assert.equal(item.target.remainingApprovalTitle, unknown.title);
   assert.match(item.detail, /still has an unresolved provider outcome/i);
   assert.match(item.nextAction, /reconcile every remaining provider outcome/i);
   assert.match(item.nextAction, /record a task/i);
