@@ -1,4 +1,5 @@
 import test from "node:test";
+import { moneyOverdueCandidates } from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -145,6 +146,42 @@ test("shows fall back to the accepted deal only in the same currency", () => {
   const blank = showRow({ guaranteeMinor: null, depositMinor: null, depositDueAt: null });
   assert.equal(data.showMoneyInput(blank).plan.guaranteeMinor, 40000);
   assert.equal(data.showMoneyInput({ ...blank, currency: "CAD" }).plan.guaranteeMinor, null);
+});
+
+const twoDeals = [
+  { ...showRow().deals[0], offerAmountMinor: 62500, depositMinor: 10000, depositDueAt: new Date("2026-12-08T12:00Z") },
+  { ...showRow().deals[0], id: "deal-2", currency: "usd", offerAmountMinor: 30000, depositMinor: 5000, depositDueAt: new Date("2026-12-10T12:00Z") }
+];
+const fromDeals = (deals, patch = {}) => showRow({ guaranteeMinor: null, depositMinor: null, depositDueAt: null, deals, ...patch });
+
+test("Settle up subtracts the deposit once from both accepted fees in either order", async () => {
+  const balances = [];
+  for (const deals of [twoDeals, twoDeals.toReversed()]) {
+    const { service, calls } = harness({ row: fromDeals(deals, { depositReceivedMinor: 15000, depositReceivedAt: UPDATED }) });
+    const { summary, plan } = await service.summary("band-a", "event-1", NOW);
+    const query = calls.find((call) => call.method === "findFirst").args.select.deals;
+    balances.push([summary.balance.dueMinor, plan.guaranteeMinor, plan.depositMinor, summary.deposit.status, query.take]);
+    assert.deepEqual(query.where, { artistId: "band-a", status: "accepted" });
+  }
+  assert.deepEqual(balances, Array(2).fill([77500, 92500, 15000, "paid", undefined]));
+});
+
+test("Settle up and Today count both late dates and exclude later and foreign deposits", async () => {
+  const row = fromDeals([
+    ...twoDeals,
+    { ...twoDeals[0], id: "future", depositMinor: 2000, offerAmountMinor: null, depositDueAt: new Date("2026-12-18T12:00Z") },
+    { ...twoDeals[0], id: "foreign", currency: "EUR" }
+  ]);
+  const { service } = harness({ row });
+  const { summary } = await service.summary("band-a", "event-1", NOW);
+  const rows = await data.moneyOverdueRows({ bandEvent: { findMany: async () => [row] } }, "band-a", NOW);
+  const items = moneyOverdueCandidates("band-a", rows, NOW);
+  assert.equal(items.length, 1);
+  assert.match(items[0].detail, /\$150\.00/);
+  assert.equal(items[0].dueOn, "2026-12-08");
+  assert.equal(summary.deposit.overdueMinor, 15000);
+  assert.equal(summary.deposit.outstandingMinor, 17000);
+  assert.equal(summary.dealGrossMinor, 92500);
 });
 
 test("member shares must cover exactly the active members", async () => {
