@@ -145,6 +145,15 @@ test("a ticket CTA needs an approved promotion for this occurrence and current f
   assert.equal((await call(request)).previews[0].ticketUrl, null);
 });
 
+test("an approved sold-out campaign previews the status without a sales link", async () => {
+  const { db, call, show, preview } = fixture();
+  await preparePromotion(db, show, { ticketType: "Sold Out", ticketUrl: "https://tickets.example/show" });
+  const { previews: [item] } = await call({ ...preview, goal: "tickets" });
+  assert.match(item.caption, /Sold Out/i);
+  assert.doesNotMatch(item.caption, /https?:|buy tickets/i);
+  assert.equal(item.ticketUrl, null);
+});
+
 test("a matching occurrence with a post on this platform blocks a second draft", async () => {
   const { db, call, preview } = fixture();
   db.socialPost.findMany = async () => [{ id: "existing", targets: [{ platform: "facebook" }] }];
