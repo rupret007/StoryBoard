@@ -19,7 +19,7 @@ import {
   type SocialWeeklyPlanList,
   type SocialVoiceKey
 } from "@storyboard/shared";
-import { Link2, ShieldCheck, Upload } from "lucide-react";
+import { Link2, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
@@ -196,6 +196,15 @@ export function SocialClient({
   const workspace = onRefresh ? initial : localWorkspace;
   const setWorkspace = onRefresh ?? setLocalWorkspace;
   const [note, setNote] = useState("");
+  const [releaseDrop, setReleaseDrop] = useState(false);
+  const [songTitle, setSongTitle] = useState("");
+  const [listeningLink, setListeningLink] = useState("");
+  const link = listeningLink.trim();
+  const validLink = /^https?:\/\/\S+$/i.test(link) && URL.canParse(link);
+  const draftNote = releaseDrop
+    ? [songTitle.trim(), link, note.trim()].filter(Boolean).join("\n")
+    : note;
+  const readyToDraft = releaseDrop ? Boolean(songTitle.trim()) && validLink : Boolean(note.trim());
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaKind, setMediaKind] = useState<"photo" | "video">("photo");
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
@@ -253,6 +262,7 @@ export function SocialClient({
   }, [artistId, knownEventKey]);
 
   function applySeed(seed: SocialComposerSeed) {
+    setReleaseDrop(false);
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
     noteRef.current?.focus();
@@ -280,6 +290,9 @@ export function SocialClient({
 
   function resetComposerForNewDrop() {
     setNote("");
+    setReleaseDrop(false);
+    setSongTitle("");
+    setListeningLink("");
     setMediaUrl("");
     setMediaKind("photo");
     setMediaAssetId(null);
@@ -367,7 +380,7 @@ export function SocialClient({
       const created = await apiFetch<SocialPost>("/social/drops", {
         method: "POST",
         json: {
-          note,
+          note: draftNote,
           mediaAssetId: mediaAssetId || undefined,
           mediaUrl: mediaAssetId ? undefined : mediaUrl.trim() || undefined,
           mediaKind,
@@ -593,7 +606,6 @@ export function SocialClient({
                 if (file) void uploadFile(file);
               }}
             >
-              <Upload className="h-5 w-5 text-[var(--accent)]" aria-hidden />
               <span className="text-sm font-medium">
                 Add a photo or video
                 <span className="block text-xs text-[var(--text-muted)]">Optional · Videos up to 2 GB</span>
@@ -619,8 +631,35 @@ export function SocialClient({
               <video src={localPreview} controls className="mt-3 max-h-48 w-full rounded-lg border border-[var(--border)]" />
             ) : null}
           </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-6 accent-[var(--accent)]"
+              checked={releaseDrop}
+              disabled={!canManage || !hydrated}
+              onChange={(event) => setReleaseDrop(event.target.checked)}
+            />
+            Release Drop
+          </label>
+          {releaseDrop ? (
+            <>
+              <label className="block text-sm">
+                <span className="text-[var(--text-secondary)]">Song title</span>
+                <input className="sb-input mt-1" required value={songTitle}
+                  onChange={(event) => setSongTitle(event.target.value)} />
+              </label>
+              <label className="block text-sm">
+                <span className="text-[var(--text-secondary)]">Listening link</span>
+                <input className="sb-input mt-1" type="url" required value={listeningLink}
+                  onChange={(event) => setListeningLink(event.target.value)} />
+              </label>
+              {link && !validLink ? (
+                <p role="alert" className="text-sm text-[var(--danger)]">Enter a full link starting with https:// or http://.</p>
+              ) : null}
+            </>
+          ) : null}
           <div className="text-sm">
-            <label htmlFor="social-note" className="text-[var(--text-secondary)]">Note</label>
+            <label htmlFor="social-note" className="text-[var(--text-secondary)]">Note{releaseDrop ? " (optional)" : ""}</label>
             <textarea
               id="social-note"
               ref={noteRef}
@@ -631,6 +670,14 @@ export function SocialClient({
               disabled={!canManage}
             />
           </div>
+          {releaseDrop ? (
+            <div className="min-w-0 text-sm">
+              <h3 id="release-preview" className="font-medium">Release Drop preview</h3>
+              <output aria-labelledby="release-preview" className="mt-1 block whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {draftNote || "Enter the song title and listening link to preview your post."}
+              </output>
+            </div>
+          ) : null}
           <label className="block text-sm">
             <span className="text-[var(--text-secondary)]">Public media link (optional)</span>
             <input
@@ -694,7 +741,7 @@ export function SocialClient({
             type="button"
             className="sb-btn-primary min-h-11 px-4 text-sm font-medium"
             onClick={() => void drop()}
-            disabled={!canManage || !note.trim() || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
+            disabled={!canManage || !readyToDraft || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
           >
             {busy === "drop" ? "Drafting…" : "Draft captions"}
           </button>
