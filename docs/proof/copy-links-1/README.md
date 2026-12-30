@@ -22,3 +22,11 @@ These 390 × 844 Chromium captures use the production web build and a local API 
 | ![Today offers Open Band profile for Harbor Night](home-today-390x844.png) | ![Member accounts opens with the Band profile instruction above the access disclaimer](duder-accounts-390x844.png) |
 
 Run `pnpm --filter @storyboard/web exec playwright test e2e/start-choice.spec.ts -g 'Shows opens Band members|Member accounts sends'` in the built, seeded E2E environment. The tests save `lineup-home.png` and `lineup-accounts.png` in `apps/web/e2e-artifacts/mobile-390/` before following each link.
+
+### Ask Duder
+
+The first question box on Duder and the saved band chat use separate routes. These 390 × 844 captures show the first box after asking “Who is available?” The second capture follows adding two people and deactivating both. Each Band profile link opens the Band members card.
+
+| Nobody recorded | Everyone inactive |
+| --- | --- |
+| ![Ask Duder directs the bandleader to add each person who plays](ask-duder-empty-390x844.png) | ![Ask Duder directs the bandleader to reactivate existing people](ask-duder-inactive-390x844.png) |
