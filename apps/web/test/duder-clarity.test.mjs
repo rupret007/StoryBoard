@@ -176,9 +176,13 @@ test("empty Member accounts leads with Band profile before the access disclaimer
   const { MemberAccounts } = loadWebModule("../src/app/(app)/manager/member-accounts.tsx", {
     imports: { "@storyboard/ui": { SurfaceCard: "section" }, "next/navigation": { useRouter: () => ({}) } }
   });
-  const html = renderToStaticMarkup(MemberAccounts({ artistId: "river", members: [], accounts: [], loadError: false }));
+  const card = MemberAccounts({ artistId: "river", members: [], accounts: [], loadError: false });
+  const html = renderToStaticMarkup(card);
   const text = html.replace(/<[^>]*>/g, "");
   assert.match(text, /^Member accountsOpen Band profile and add each person who plays\..*This does not invite anyone or change access\./);
+  const action = elements(card).find(node => node.type === "a" && node.props.href === "/band#band-members");
+  assert.ok(action);
+  assert.equal(renderToStaticMarkup(action).replace(/<[^>]*>/g, ""), "Open Band profile and add each person who plays.");
 });
 
 test("Duder puts the checked result and next step before any warning about repeating the request", () => {
