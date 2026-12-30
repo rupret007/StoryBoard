@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuditService } from "../dist/audit/audit.service.js";
-import { managerPlanTemplate } from "../dist/manager/manager-plan.js";
+import managerPlan from "../dist/manager/manager-plan.js";
 import { ManagerService } from "../dist/manager/manager.service.js";
 
 const conflict = () => Object.assign(new Error("Transaction failed due to a write conflict"), { code: "P2034" });
@@ -60,7 +60,7 @@ function intake(failures) {
 test("Get started retries a P2034 at plan commit and saves the lineup and 90-day plan once", async () => {
   const f = intake([conflict()]);
   await f.complete();
-  const { goals } = managerPlanTemplate(input.profile.bandMode);
+  const { goals } = managerPlan.managerPlanTemplate(input.profile.bandMode);
   assert.equal(f.attempts(), 2);
   assert.deepEqual(f.saved.goals.map((goal) => goal.sourceKey), goals.map((goal) => goal.sourceKey));
   assert.equal(f.saved.initiatives.length, goals.length);
