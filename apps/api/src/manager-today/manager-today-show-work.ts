@@ -78,6 +78,7 @@ export async function todayPromotionCandidates(db: PrismaService["client"], arti
     const showOn = bandToday(show.startsAt, show.timezone ?? zone);
     const dueOn = dayOf(task.dueAt);
     const step = task.sourceKey?.slice(task.sourceKey.lastIndexOf(":") + 1);
+    if (show.startsAt > now && dueOn < today) return [];
     if (dueOn > today || (step !== "thank" && (show.status === "completed" || showOn < today))) return [];
     return [{
       kind: "promotion_due",
