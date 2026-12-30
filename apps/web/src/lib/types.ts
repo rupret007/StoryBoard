@@ -369,7 +369,7 @@ export type ApprovalReconciliation = {
 };
 
 export type ApprovalLifecycleItem = ApprovalRequest & {
-  promotionTimeChange?: { saved: string; current: string };
+  promotionTimeChange?: { saved: string; current: string | null };
   lifecycleStage: ApprovalLifecycleStage;
   pitchFit?: {
     score: number | null;

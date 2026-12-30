@@ -1657,9 +1657,10 @@ export class ApprovalsService {
           : operatorCapabilities,
         observedAt
       );
-      if (item?.actionType === SHOW_PROMOTION_APPROVAL && row.event?.startsAt && row.event.timezone &&
+      if (item?.actionType === SHOW_PROMOTION_APPROVAL && row.event &&
           isRecord(item.payload) && isRecord(item.payload.kit)) {
-        const current = formatRecordedShowTime(row.event.startsAt.toISOString(), row.event.timezone.trim());
+        const zone = row.event.timezone?.trim();
+        const current = row.event.startsAt && zone ? formatRecordedShowTime(row.event.startsAt.toISOString(), zone) : null;
         const saved = changedPromotionStart(item.payload.kit.startLabel, current);
         if (saved) item.promotionTimeChange = { saved, current };
       }
