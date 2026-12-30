@@ -53,6 +53,15 @@ test("finalize asks the server and leaves show_settled to it, so a show is count
   }
 });
 
+test("settlement badges distinguish voided from finalized for band members", () => {
+  const { SettlementRow } = loadSettlementRow([]);
+  const row = (status) => SettlementRow({ settlement: settlement({ status }), canManage: false, isOwner: false, busy: false });
+  const voided = row("voided");
+  assert.doesNotMatch(text(voided), /finalized/i);
+  assert.match(text(voided), /voided/);
+  assert.match(text(row("finalized")), /finalized/);
+});
+
 test("finalize is owner-only and absent once finalized", () => {
   const { SettlementRow } = loadSettlementRow([]);
   const save = async () => { throw new Error("should not save"); };
