@@ -28,10 +28,13 @@ test("two API instances completing setup together save one lineup and one starte
             }
           },
           managerMemoryFact: { upsert: async () => {} },
-          bandMember: { create: async ({ data }) => {
-            lineup.push(data.name);
-            return { id: `member-${lineup.length}`, ...data };
-          } }
+          bandMember: {
+            findMany: async () => lineup.map((name) => ({ name })),
+            create: async ({ data }) => {
+              lineup.push(data.name);
+              return { id: `member-${lineup.length}`, ...data };
+            }
+          }
         });
       } finally {
         finished.resolve();
