@@ -79,6 +79,54 @@ test("booking profile and campaign templates reject incomplete ranges and unknow
   );
 });
 
+test("qualified prospect conversion reuses a venue saved with just name and city", async () => {
+  const artistId = "artist-a";
+  const room = { name: "The Lantern", city: "Austin" };
+  const saved = { id: "saved", artistId, ...room, region: null, country: null };
+  const prospect = {
+    id: "lead", artistId, kind: "venue", status: "qualified", ...room,
+    region: "TX", country: "US", venueId: null, contactId: null, opportunityId: null
+  };
+  const venues = [saved];
+  let opportunity;
+  const client = {
+    $transaction: async (run) => run(client),
+    $executeRawUnsafe: async () => {},
+    $queryRaw: async (_sql, ...values) => {
+      assert.deepEqual(values, [artistId, room.name, room.city]);
+      return venues;
+    },
+    bookingProspect: {
+      findFirst: async () => prospect,
+      findMany: async () => [],
+      update: async ({ data }) => ({ ...prospect, ...data })
+    },
+    venue: {
+      create: async ({ data }) => {
+        const venue = { id: "duplicate", ...data };
+        venues.push(venue);
+        return venue;
+      }
+    },
+    bookingOpportunity: {
+      create: async ({ data }) => {
+        opportunity = { id: "booking", ...data };
+        return opportunity;
+      }
+    },
+    auditEvent: { create: async () => {} }
+  };
+  const service = new prospectsMod.BookingProspectsService(
+    { client }, auditSpy().audit, { assertReady: async () => {} }, null
+  );
+
+  const converted = await service.convert(artistId, prospect.id, {});
+
+  assert.equal(venues.length, 1);
+  assert.equal(converted.venueId, saved.id);
+  assert.equal(opportunity.venueId, saved.id);
+});
+
 test("prospects reject cross-artist links and dedupe provider imports", async () => {
   const calls = { creates: 0 };
   const { audit, events } = auditSpy();
