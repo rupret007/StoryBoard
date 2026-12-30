@@ -50,3 +50,10 @@ test("a show without gaps names the earliest open advance job and its recorded d
   assert.equal(result.gaps.length, 0);
   assert.equal(result.nextAction, "Confirm guest list (due Fri, Feb 5).");
 });
+
+test("undated advance jobs follow dated ones and show only their title when left alone", () => {
+  const rider = job("rider", { dueAt: null });
+  const dated = read({ tasks: [rider, job("parking")] });
+  assert.equal(dated.nextAction, "Confirm parking (due Wed, Feb 10).");
+  assert.equal(read({ tasks: [rider] }).nextAction, "Confirm rider");
+});
