@@ -87,3 +87,151 @@ async function renderAnswer(props, question, result, globals = {}) {
   await new Promise(resolve => setImmediate(resolve));
   return renderToStaticMarkup(render());
 }
+
+const { ManagerClient } = loadWebModule("../src/app/(app)/manager/manager-client.tsx", {
+  imports: {
+    "next/navigation": { useRouter: () => ({}) },
+    "@storyboard/ui": { SurfaceCard: () => null },
+    "@/lib/observability/analytics": {},
+    "./manager-cadence-card": {},
+    "./ask-storyboard-panel": loadWebModule("../src/app/(app)/manager/ask-storyboard-panel.tsx", {
+      imports: {
+        "@/components/visible-band": { useVisibleBand: () => "band" },
+        "@/lib/api": { scopedApiFetch: () => {} },
+        "@/components/approval-card/inline-approval-card": {},
+        "./market-pitch-desk-card": { MarketPitchDeskCard: () => null }
+      }
+    })
+  }
+});
+
+function renderOpening(items) {
+  return renderToStaticMarkup(ManagerClient({
+    activeArtistId: "band", canManage: true, initialFollowThrough: { items }
+  }));
+}
+
+test("Duder names the uncertain request and the check to make before any warning", () => {
+  const request = "Add The Lantern Room to Google Calendar";
+  const html = renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", outcome: "accepted",
+    state: "blocked", stage: "execution_unknown", target: { kind: "approval", id: "calendar", title: request },
+    detail: `BandDuder recorded an execution attempt for “${request}” but no final result. It is not safe to call this executable or retry it automatically.`,
+    nextAction: "Open Approvals and reconcile the provider result before taking another action.",
+    destination: { href: "/approvals", label: "Reconcile approval" }
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/record what you find/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /not safe|nothing (?:was|has)|did not|don[’']t (?:run|retry)|will not retry/i);
+  assert.ok(text.includes(request) && text.indexOf(request) < next);
+  assert.match(text.slice(next), /don[’']t run .* again/i);
+  assert.doesNotMatch(text, /execution attempt|provider|reconcile/i);
+  assert.match(html, /href="\/approvals#needs-reconciliation"/);
+});
+
+test("Duder counts a completed task once across updates and keeps distinct tasks with the same name", () => {
+  const task = (id, verb) => ({
+    recommendationId: verb + id, title: verb + " task: Confirm soundcheck", outcome: "completed",
+    state: "completed", stage: "internal_change_complete", target: { kind: "task", id, title: "Confirm soundcheck" },
+    destination: { href: "/tasks", label: "View task" }
+  });
+  const html = renderOpening([task("a", "Update"), task("a", "Add"), task("b", "Add")]);
+  assert.match(html, /Handled \(2\)/);
+  assert.equal(html.match(/Confirm soundcheck/g)?.length, 2);
+  assert.equal(html.match(/href="\/tasks"/g)?.length, 2);
+});
+
+test("Duder separates a request still running from work already handled", () => {
+  const html = renderOpening([{
+    recommendationId: "loft", title: "Prepare The Loft logistics", outcome: "accepted",
+    state: "in_motion", stage: "execution_in_progress", target: { kind: "approval", title: "Add The Loft to Google Calendar" },
+    detail: "Its bounded provider call may still be running.", nextAction: "Wait for the execution lease.",
+    destination: { href: "/approvals#execution-in-progress", label: "View execution" }
+  }, {
+    recommendationId: "hall", title: "Prepare West End logistics", outcome: "completed",
+    state: "completed", stage: "internal_change_complete", target: { kind: "approval", title: "Create Drive folder for West End", status: "executed" },
+    detail: "All 1 linked approval has a recorded executed result.", nextAction: "No execution step remains."
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.match(text, /In progress \(1\).*The Loft.*wait.*Handled \(1\).*West End/i);
+  assert.doesNotMatch(text, /provider call|execution|executed result/i);
+});
+
+test("Duder distinguishes a failed request, a closed decision and a test run", () => {
+  const opening = (stage, status, detail) => renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", state: "blocked", stage,
+    target: { kind: "approval", id: "calendar", title: "Add The Lantern Room to Google Calendar", status },
+    detail, nextAction: "Check the provider action.", destination: { href: "/approvals", label: "Open approvals" }
+  }]);
+  const failed = opening("approval_failed", "failed", "This outside action is stopped.");
+  const rejected = opening("approval_rejected", "rejected", "No provider action is authorized.");
+  const simulated = opening("approval_simulated", "simulated", "The linked approval ran through a mock adapter.");
+  assert.doesNotMatch(failed + rejected + simulated, /provider action|mock adapter|outside action/i);
+  assert.match(failed, /didn’t finish.*record what you find.*href="\/approvals#needs-reconciliation"/i);
+  assert.match(rejected, /was rejected.*new request/i);
+  assert.match(simulated, /test.*not a real Calendar or Drive result/i);
+});
+
+test("Duder puts the checked result and next step before any warning about repeating the request", () => {
+  const request = "Add The Lantern Room to Google Calendar";
+  const opening = (status, href, remainingApprovalTitle) => renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", state: "blocked", stage: "reconciled",
+    target: { kind: "approval", id: "calendar", title: request, status, remainingApprovalTitle },
+    detail: `A band member found an outside effect for “${request}”. This does not prove the full batch succeeded.`,
+    nextAction: "Open the provider result and linked workflow. Record a task for any CRM correction.",
+    destination: { href, label: "View reconciliation" }
+  }]);
+  const checked = opening("reconciled_external_effect", "/approvals#reconciled");
+  const text = checked.replace(/<[^>]*>/g, " ");
+  const next = text.search(/add a task/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /does not prove|nothing (?:was|has)|did not|don[’']t run|do not run/i);
+  assert.ok(text.includes(request) && text.indexOf(request) < next);
+  assert.match(text.slice(next), /don’t run .* again/i);
+  assert.match(checked, /href="\/approvals#reconciled"/);
+  const mixed = opening("reconciled_external_effect", "/approvals#needs-reconciliation", "Create Drive folder for The Lantern Room");
+  assert.match(mixed, /Create Drive folder for The Lantern Room/);
+  assert.match(mixed, /check the other requests.*add a task.*don’t run .* again.*href="\/approvals#needs-reconciliation"/i);
+  const closed = opening("reconciled_no_external_effect", "/approvals#reconciled");
+  assert.match(closed, /found no change.*new request.*closed/i);
+  assert.doesNotMatch((checked + mixed + closed).replace(/<[^>]*>/g, " "), /outside effect|CRM|provider|reconciliation/i);
+});
+
+test("Duder counts each event once across availability updates, even when two shows have the same name", () => {
+  const event = (id, title) => ({
+    recommendationId: title + id, title, outcome: "completed", state: "in_motion", stage: "event_active",
+    target: { kind: "event", id, title: "West End Hall", status: "confirmed" },
+    detail: "West End Hall is the authoritative event created or advanced by this recommendation.",
+    destination: { href: "/operations/events/" + id, label: "Open event" }
+  });
+  const html = renderOpening([event("a", "Sam: available for West End Hall"), event("a", "Add event: West End Hall"), event("b", "Add event: West End Hall")]);
+  assert.match(html, /In progress \(2\)/);
+  assert.doesNotMatch(html, /authoritative event|Add event:/);
+  assert.equal(html.match(/href="\/operations\/events\/a"/g)?.length, 1);
+  assert.equal(html.match(/href="\/operations\/events\/b"/g)?.length, 1);
+});
+
+test("Duder leads each venue with the pitch facts and the band's decision before disclaimers", async () => {
+  const venues = [{
+    venueName: "Broadway Hall", recordId: "sent", href: "/booking#sent", bucket: "follow_up_due",
+    evidenceKind: "provider_send", evidenceDate: "2026-12-22",
+    reason: "A provider-confirmed send is recorded. This list did not prepare or send it.",
+    action: "Prepare a follow-up for human review."
+  }, {
+    venueName: "The Lantern Room", recordId: "new", href: "/prospects#new", bucket: "ready_for_review",
+    evidenceKind: "qualified_prospect", reason: "Check the saved booking email before using it. Nothing has been sent.",
+    action: "Prepare a pitch for human review."
+  }, {
+    venueName: "The Bluebird", recordId: "waiting", href: "/booking#waiting", bucket: "awaiting_reply",
+    evidenceKind: "manual_report", evidenceDate: "2026-12-28", followUpDueOn: "2027-01-05",
+    reason: "A person reported a send. That report is not provider delivery.", action: "Check the original mailbox."
+  }];
+  const html = await renderAnswer({}, "Who should we pitch in Tulsa?", {
+    bandName: "River Crossing", answer: "This read did not call a model.", citations: [],
+    marketPitch: { city: "Tulsa", state: "ready", venues }
+  });
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/decide whether to draft a pitch/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /did not|nothing has been|provider-confirmed|human review/i);
+  assert.match(text, /Broadway Hall.*Dec 22, 2026.*check.*reply.*decide whether to follow up.*The Lantern Room.*booking email.*decide whether to draft/i);
+  assert.match(text, /The Bluebird.*reported.*Dec 28, 2026.*Jan 5, 2027.*original mailbox/i);
+});

@@ -438,7 +438,10 @@ export class ManagerDigestService {
         openAdvanceTaskCount: advanceTasks.filter((task) => task.status !== TaskStatus.done).length
       });
       if (!gaps.length) continue;
-      upcomingAdvance.push(reportLink(show.id, show.title, weeklyAdvanceHref(show.id), gaps.slice(0, 3).join("; ")));
+      const preview = gaps.slice(0, 3);
+      const remaining = gaps.length - preview.length;
+      if (remaining) preview.push(`${remaining} more`);
+      upcomingAdvance.push(reportLink(show.id, show.title, weeklyAdvanceHref(show.id), preview.join("; ")));
     }
 
     const dealLinks: WeeklyReportLink[] = acceptedDeals.map((row) =>
