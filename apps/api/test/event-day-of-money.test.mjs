@@ -174,3 +174,17 @@ test("Manager facts() selects invoice currency on event and deal invoices used f
   }
   assert.match(facts, /deterministicEventDayOf\(event,/);
 });
+
+test("the day-of checkpoint counts both fees and the show deposit receipt once", () => {
+  const deals = [
+    { id: "a", status: "accepted", currency: "USD", offerAmountMinor: 62500, depositMinor: 10000 },
+    { id: "b", status: "accepted", currency: "USD", offerAmountMinor: 30000, depositMinor: 5000 },
+    { id: "c", status: "accepted", currency: "EUR", offerAmountMinor: 23500, depositMinor: 3500 }
+  ];
+  for (const order of [deals, deals.toReversed()]) {
+    const result = view({ deals: order, guaranteeMinor: null, depositMinor: null, depositReceivedMinor: 15000 });
+    assert.deepEqual([result.expectedFeeMinor, result.expectedDepositMinor, result.recordedPaidMinor, result.depositRemainingMinor],
+      [92500, 15000, 15000, 0]);
+    assert.match(result.currencyReviewMessage, /EUR/);
+  }
+});

@@ -378,3 +378,24 @@ test("owner-reviewed deal memo prefills a completed show's bonus and door share 
     [[members[0].id, 42000, null], [members[1].id, 28000, null]]);
   assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: settlementId, action: "settlement.finalized", actorOperatorId: owner.id } }), 1);
 });
+
+test("the open settlement sheet keeps both fees and one receipt in the show currency", async () => {
+  const { artist, event } = await band("two-fees");
+  const artistId = artist.id;
+  const eventId = event.id;
+  await client.bandEvent.update({ where: { id: eventId }, data: { dealType: "guarantee", depositReceivedMinor: 15000 } });
+  const deals = [
+    { title: "Early set", offerAmountMinor: 62500, depositMinor: 10000, currency: "USD" },
+    { title: "Late set", offerAmountMinor: 30000, depositMinor: 5000, currency: "USD" },
+    { title: "Guest set", offerAmountMinor: 23500, depositMinor: 3500, currency: "EUR" }
+  ];
+  for (const deal of deals) {
+    await client.dealOffer.create({ data: { ...deal, artistId, eventId, status: "accepted", acceptedAt: new Date() } });
+    if (deal === deals[0]) continue;
+    const sheet = await sheets.sheet(artistId, eventId);
+    assert.deepEqual([sheet.currency, sheet.agreedDepositMinor, sheet.result.dealGrossMinor, sheet.result.dueAtShowMinor],
+      ["USD", 15000, 92500, 77500]);
+  }
+  const mixed = await sheets.sheet(artistId, eventId);
+  assert.match(mixed.currencyReviewMessage, /EUR/);
+});
