@@ -40,6 +40,18 @@ const members = [
 test("four setup completions at once for one new band never answer Internal server error", (t) => checkIntake(t, 1));
 test("four setup completions across two API instances save the lineup once", (t) => checkIntake(t, 2));
 
+test("four setup completions across instances see the winner when Postgres defaults to repeatable read", async (t) => {
+  const original = process.env.DATABASE_URL;
+  const url = new URL(original);
+  url.searchParams.set("options", "-c default_transaction_isolation=repeatable\\ read");
+  process.env.DATABASE_URL = url.href;
+  try {
+    await checkIntake(t, 2);
+  } finally {
+    process.env.DATABASE_URL = original;
+  }
+});
+
 async function intakeFixture(t, instanceCount) {
   const client = createPrismaClient();
   const artistId = `test-intake-double-tap-${randomUUID()}`;
