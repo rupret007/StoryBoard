@@ -1,8 +1,9 @@
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { BOOKING_SETUP_HREF, bookingAgentReasonLabel, defaultBookingAgentSettings, formatBookingOpenDate, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
+import { BOOKING_SETUP_HREF, bookingAgentReasonLabel, defaultBookingAgentSettings, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { AgentSetupGuide } from "./agent-setup-guide";
+import { BookingPush } from "./booking-push";
 import { BookingAgentClient, type OptOutRow } from "./booking-agent-client";
 import { ActivityTable, AgentControls, BookingAgentTabs, SendingHealthCard, type ActionRow, type AgentStatus } from "./console-client";
 
@@ -103,12 +104,10 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
     {tab === "overview" && <AgentSetupGuide status={setup} />}
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
     {tab === "overview" && access.isOwner && <SendingHealthCard key={access.artistId} artistId={access.artistId} />}
-    {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3">
+    {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3 shadow-none!">
       <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
       {!Array.isArray(openDates?.dates) ? <p>Open dates could not be loaded. Reload to try again.</p> :
-        openDates.dates.length ? <ul className="flex flex-wrap gap-x-4 gap-y-2">
-          {openDates.dates.map((date) => <li key={date}><time dateTime={date}>{formatBookingOpenDate(date)}</time></li>)}
-        </ul> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
+        openDates.dates.length ? <BookingPush key={access.artistId} dates={openDates.dates} artistName={access.artistName} /> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
       <Link href="/calendar" className="underline inline-flex min-h-11 items-center">View calendar</Link>
     </SurfaceCard>}
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline inline-flex min-h-11 items-center">Run history</Link></p>}
