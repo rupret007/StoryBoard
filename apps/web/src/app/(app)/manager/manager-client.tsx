@@ -507,12 +507,20 @@ function ManagerFollowThroughCard({ projection, busy, canManage, onMarkHandled, 
     { state: "in_motion", label: "In progress" },
     { state: "completed", label: "Handled" }
   ] as const;
-  const lead = projection.items.find(item => item.state === "needs_action" || item.state === "blocked");
+  // Creating, assigning and updating a task can each leave a recommendation for the same work.
+  const seenTasks = new Set<string>();
+  const work = projection.items.filter(({ target }) => {
+    if (target.kind !== "task") return true;
+    if (seenTasks.has(target.id)) return false;
+    seenTasks.add(target.id);
+    return true;
+  });
+  const lead = work.find(item => item.state === "needs_action" || item.state === "blocked");
   const controls = { busy, canManage, onMarkHandled, onReconcile };
   return <div data-testid="manager-follow-through" aria-live="polite" className="divide-y divide-[var(--border)] border-b border-[var(--border)]">
     {lead && <FollowThroughRow key={lead.recommendationId} item={lead} primary {...controls} />}
     {groups.map(({ state, label }) => {
-      const items = projection.items.filter(item => item.state === state && item !== lead);
+      const items = work.filter(item => item.state === state && item !== lead);
       if (!items.length) return null;
       return <details key={state}>
         <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">
@@ -527,26 +535,65 @@ function ManagerFollowThroughCard({ projection, busy, canManage, onMarkHandled, 
 }
 
 function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
-  const subject = item.target.title === item.title ? null : item.target.title;
+  const subject = item.target.title === item.title ? "this request" : `“${item.target.title}”`;
   switch (item.stage) {
+    case "execution_unknown":
+    case "approval_failed": {
+      const failed = item.stage === "approval_failed";
+      return {
+        title: failed ? "Check this failed request" : "Check this approved request",
+        detail: failed ? `“${item.target.title}” didn’t finish.` : `“${item.target.title}” may have gone through.`,
+        next: canManage
+          ? "Look for the change and record what you find. Don’t run the request again."
+          : "Ask a band member to check the result in Approvals. Don’t run the request again.",
+        link: "Check in Approvals"
+      };
+    }
+    case "approval_rejected":
+      return {
+        detail: `“${item.target.title}” ${item.target.status === "expired" ? "expired" : "was rejected"}.`,
+        next: "Review the decision. If the band still needs this, start a new request.",
+        link: "View decision"
+      };
+    case "approval_simulated":
+      return {
+        detail: "This was a test, not a real Calendar or Drive result.",
+        next: "If the band needs the real change, check the Google connection first.",
+        link: "View test in Approvals"
+      };
+    case "execution_in_progress":
+      return {
+        title: item.target.title,
+        detail: "The band approved this request. It may still be running.",
+        next: "Wait for the result. Don’t repeat the request.",
+        link: "View progress"
+      };
     case "awaiting_approval":
       return {
-        detail: `${subject ?? "This request"} is waiting for approval.`,
-        next: canManage ? "Check the details, then approve or reject the request." : "An owner or member can review this request."
+        detail: `The band still needs to approve or reject ${subject}.`,
+        next: canManage ? "Check the details before you decide." : "An owner or member can review this request.",
+        link: canManage ? "Review request" : "View request"
       };
     case "awaiting_execution":
-      return { detail: `The band approved ${subject ?? "this request"}. It hasn’t run yet.`, next: "Review the approved request before going ahead." };
+      return { detail: `The band approved ${subject}. It hasn’t run yet.`, next: "Review the approved request before going ahead." };
     case "task_ready":
-      return { detail: subject, next: "Check who’s taking this on and when it’s due." };
+      return { title: item.target.title, detail: null, next: "Check who’s taking this on and when it’s due." };
     case "task_in_progress":
-      return { detail: subject, next: "Update the task if you’re stuck or finished." };
+      return { title: item.target.title, detail: null, next: "Update the task if you’re stuck or finished." };
     case "needs_tracking":
       if (item.outcome === "accepted" && !item.actionType) {
         return { detail: "The band agreed to this, but there’s no linked task.", next: canManage ? "Add a task or mark it handled if it’s done." : null };
       }
       break;
     case "internal_change_complete":
-      if (item.target.kind === "task") return { detail: subject, next: null };
+      if (item.target.kind === "task") return { title: item.target.title, detail: null, next: null };
+      if (item.target.kind === "approval") {
+        return {
+          title: item.target.title,
+          detail: item.target.status === "executed" ? "Approvals shows this as complete." : "The band approved this request.",
+          next: null
+        };
+      }
   }
   return { detail: item.detail, next: item.nextAction };
 }
@@ -556,15 +603,17 @@ function FollowThroughRow({ item, primary, busy, canManage, onMarkHandled, onRec
   const canMarkHandled = item.canMutate && item.state === "needs_action" && item.stage === "needs_tracking" && item.outcome === "accepted" && !item.actionType;
   const reconciled = item.stage === "reconciled";
   const presentation = managerActionOutcomePresentation(item.outcome, item);
-  const approval = item.stage === "awaiting_approval";
-  const { detail, next } = followThroughCopy(item, canManage);
-  return <article className="space-y-2 py-3 wrap-anywhere" data-testid="manager-follow-through-item" data-state={item.state} data-stage={item.stage} data-tone={presentation.tone} data-can-mutate={item.canMutate ? "true" : "false"}>
-    <h2 className={primary ? "text-2xl font-semibold tracking-tight" : "font-medium"}>{item.title}</h2>
+  const { title = item.title, detail, next, link } = followThroughCopy(item, canManage);
+  const needsCheck = item.stage === "execution_unknown" || item.stage === "approval_failed";
+  const href = needsCheck && destination?.href === "/approvals"
+    ? "/approvals#needs-reconciliation" : destination?.href;
+  return <article className={primary ? "space-y-2 pb-3 wrap-anywhere" : "space-y-2 py-3 wrap-anywhere"} data-testid="manager-follow-through-item" data-state={item.state} data-stage={item.stage} data-tone={presentation.tone} data-can-mutate={item.canMutate ? "true" : "false"}>
+    <h2 className={primary ? "text-2xl font-semibold tracking-tight" : "font-medium"}>{title}</h2>
     {detail && <p className="text-sm text-[var(--text-secondary)]">{detail}</p>}
     {next && <p className={primary ? "text-base" : "text-sm font-medium"}>{next}</p>}
     <div className="flex flex-wrap items-center gap-2">
-      {destination && <a className={primary && canManage && !canMarkHandled ? "sb-btn-primary" : "sb-btn-secondary"} href={destination.href} data-testid="manager-follow-through-destination">
-        {approval ? (canManage ? "Review request" : "View request") : destination.label}
+      {destination && <a className={primary && canManage && !canMarkHandled ? "sb-btn-primary" : "sb-btn-secondary"} href={href} data-testid="manager-follow-through-destination">
+        {link ?? destination.label}
       </a>}
       {canManage && canMarkHandled && <button className={primary ? "sb-btn-primary" : "sb-btn-secondary"} disabled={busy} onClick={() => void onMarkHandled(item.recommendationId)}>Mark handled</button>}
       {canManage && item.canReconcile && <button className="sb-btn-ghost" disabled={busy} onClick={() => void onReconcile(item.recommendationId)} data-testid="manager-follow-through-reconcile">Close after review</button>}
