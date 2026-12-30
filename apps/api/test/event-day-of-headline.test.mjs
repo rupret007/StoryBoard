@@ -29,3 +29,28 @@ test("day-of keeps the existing headlines at and after the recorded start", () =
   const ended = deterministicEventDayOf({ ...event, endsAt }, readiness, [], new Date("2026-07-12T21:00:00Z"));
   assert.equal(ended.headline, "The recorded show-day sequence is complete; finish the post-show work.");
 });
+
+const matinee = { ...event, loadInAt: new Date("2026-07-12T17:00:00Z") };
+
+for (const [timing, now] of [
+  ["45 days", "2026-05-28T18:00:00Z"],
+  ["3 hours", "2026-07-12T15:00:00Z"]
+]) {
+  test(`day-of gives the local load-in date and time ${timing} before the show`, () => {
+    const view = deterministicEventDayOf(matinee, readiness, [], new Date(now));
+    assert.match(view.headline, /^Load-in: Sun, Jul 12, 2026,? (?:at )?12:00\s*PM CDT\.$/);
+    assert.equal(view.nextAction, "Check that everyone is ready for load-in.");
+  });
+}
+
+for (const [status, headline, nextAction] of [
+  ["completed", "The show is finished.", "Record the final payment, attendance and show notes."],
+  ["cancelled", "The show was cancelled.", "Check with the buyer about payment or a new date."]
+]) {
+  test(`day-of states that the show is ${status} and gives a follow-up`, () => {
+    const now = new Date("2026-07-12T15:00:00Z");
+    const view = deterministicEventDayOf({ ...matinee, status }, readiness, [], now);
+    assert.equal(view.headline, headline);
+    assert.equal(view.nextAction, nextAction);
+  });
+}
