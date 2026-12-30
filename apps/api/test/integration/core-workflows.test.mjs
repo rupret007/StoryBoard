@@ -941,6 +941,40 @@ test("database integration: approval work queue is tenant-scoped and viewer-safe
   );
 });
 
+test("database integration: prospect conversion reuses a venue saved with just name and city", async () => {
+  const { id: artistId } = await client.artist.create({
+    data: { name: "Room Band", slug: "room-band-test" }
+  });
+  const saved = await client.venue.create({
+    data: { artistId, name: "The Lantern", city: "Austin" }
+  });
+  const profiles = new profilesMod.BookingProfilesService(prisma, audit);
+  await profiles.put(artistId, {
+    homeCity: "Austin", homeRegion: "TX", homeCountry: "US",
+    genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 500,
+    bookingPitch: "An evening of original rock songs."
+  });
+  const prospects = new prospectsMod.BookingProspectsService(
+    prisma,
+    audit,
+    profiles,
+    { resolveForArtist: async () => ({ ticketmaster: { mode: "mock" } }) }
+  );
+  const lead = await prospects.create(artistId, {
+    kind: "venue",
+    status: "qualified",
+    name: "The Lantern",
+    city: "Austin",
+    region: "TX",
+    country: "US"
+  });
+
+  const converted = await prospects.convert(artistId, lead.id, {});
+  assert.equal(await client.venue.count({ where: { artistId } }), 1);
+  assert.equal(converted.venueId, saved.id);
+  assert.equal(converted.opportunity.venueId, saved.id);
+});
+
 test("database integration: prospect conversion and approved campaign drafts stay tenant-scoped", async () => {
   const [artistA, artistB] = await Promise.all([
     client.artist.create({ data: { name: "Campaign Artist", slug: "campaign-artist-test" } }),
