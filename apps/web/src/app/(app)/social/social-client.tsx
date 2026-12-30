@@ -503,7 +503,8 @@ export function SocialClient({
       <section>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">
-            {workspace.posts.length ? `Drafts (${savedDrafts.length})` : "No drafts or posts yet"}
+            {savedDrafts.length ? `Drafts (${savedDrafts.length})`
+              : recentPosts.length ? "No drafts to review" : "No drafts or posts yet"}
           </h2>
           {canManage && workspace.posts.length > 0 ? (
             <a href="#social-composer" className={savedDrafts.length ? "sb-btn-ghost" : "sb-btn-primary"}>New post</a>
@@ -909,8 +910,6 @@ export function SocialClient({
             />
           ) : null}
         </SurfaceCard>
-      ) : recentPosts.length && !savedDrafts.length ? (
-        <p className="text-sm text-[var(--text-secondary)]">No drop in review</p>
       ) : null}
 
       {notice ? (

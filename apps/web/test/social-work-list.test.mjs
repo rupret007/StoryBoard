@@ -24,12 +24,19 @@ function props(posts) {
 
 function social(posts) {
   const html = renderToStaticMarkup(createElement(SocialClient, props(posts)));
-  assert.doesNotMatch(html, /LLM|Recent sends|pending_approval|scheduled_in_metricool|platform IDs/);
+  assert.doesNotMatch(html, /LLM|Recent sends|pending_approval|scheduled_in_metricool|platform IDs|No drop in review/);
   return html.split('data-testid="social-composer"')[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 }
 
 test("an empty Social workspace points to the first draft before the form", () => {
   assert.match(social([]), /No drafts or posts yet.*note.*Draft captions/);
+});
+
+test("a post with an unconfirmed schedule is still listed when there are no drafts", () => {
+  const list = social([{ id: "tour", note: "Winter tour dates", status: "scheduled_in_metricool", sendLogs: [],
+    targets: [{ platform: "instagram", enabled: true, status: "scheduled_in_metricool" }] }]);
+  assert.match(list, /No drafts to review.*Recent posts.*Winter tour dates.*Check the date in Metricool/);
+  assert.doesNotMatch(list, /No drafts or posts yet/);
 });
 
 test("Social leads with named drafts, who needs to approve and what to check for each post", () => {

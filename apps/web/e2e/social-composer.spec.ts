@@ -43,7 +43,8 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   await expect(page.getByText("Neutral voice", { exact: true })).toBeVisible();
   const approve = page.getByTestId("social-approve-and-post");
   await expect(page.getByRole("button", { name: "Previous rehearsal", exact: true })).toBeVisible();
-  await expect(page.getByText("No drop in review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No drafts to review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh status", exact: true })).toHaveCount(0);
   await expect(approve).toHaveCount(0);
   await expect(page.getByLabel("Note", { exact: true })).toHaveValue("");
 
@@ -89,7 +90,8 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   await page.getByRole("button", { name: "Previous rehearsal", exact: true }).click();
   await expect(approve).toBeDisabled();
   await page.reload();
-  await expect(page.getByText("No drop in review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No drafts to review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh status", exact: true })).toHaveCount(0);
   await expect(approve).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Today's rehearsal clip", exact: true })).toHaveCount(1);
 });
