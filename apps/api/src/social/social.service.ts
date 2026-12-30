@@ -1,3 +1,4 @@
+import { campaignHistory, campaignVenue, captionVenueChange } from "./caption-venue";
 import { ownsPostRelations } from "./social-post-ownership";
 import { bindApproval } from "../approvals/approval-content-hash";
 import { ApprovalDecisionService } from "../approvals/approval-decision.service";
@@ -184,7 +185,10 @@ export class SocialService {
           targets: { include: { account: true } },
           mediaAsset: true,
           approval: true,
-          event: { select: { artistId: true, title: true } },
+          event: { select: {
+            artistId: true, title: true, locationName: true,
+            venue: { where: { artistId }, select: { name: true } }
+          } },
           sendLogs: { where: { artistId }, orderBy: { attemptedAt: "desc" }, take: 20 }
         },
         orderBy: { createdAt: "desc" },
@@ -245,11 +249,28 @@ export class SocialService {
       events,
       posts: posts
         .filter((post) => ownsPostRelations(artistId, post))
-        .map((post) => ({
-          ...this.execution.presentPost(post, publishModeFor(artist, globalMode)),
-          showId: post.event ? post.eventId : null,
-          showTitle: post.event?.title ?? null
-        })),
+        .map((post) => {
+          const target = post.targets[0];
+          let venueChange = null;
+          if (post.event && target) {
+            if (post.status === "draft" && target.isDraftOnly && !target.enabled) {
+              const history = campaignHistory.safeParse(target.captionVariants);
+              const revision = history.data?.[target.selectedVariantIndex];
+              if (revision?.caption === target.caption) {
+                venueChange = captionVenueChange(revision.venue, campaignVenue(post.event));
+              }
+            } else if (post.status === "pending_approval" && target.facebookEventName) {
+              // Compose records the same show facts on every platform target.
+              venueChange = captionVenueChange(target.facebookEventPlace, post.event.locationName?.trim() || null);
+            }
+          }
+          return {
+            ...this.execution.presentPost(post, publishModeFor(artist, globalMode)),
+            showId: post.event ? post.eventId : null,
+            showTitle: post.event?.title ?? null,
+            venueChange
+          };
+        }),
       captionDrafting: this.captions.draftingStatus()
     };
   }
