@@ -3,6 +3,8 @@
 import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import {
   bandDayLabel,
+  bandInstantDay,
+  bandShortDayLabel,
   canApproveSocialPost,
   defaultActiveSocialPost,
   mergeSocialPost,
@@ -116,6 +118,7 @@ export type SocialWorkspace = {
     healthCheckedAt?: string | null;
   }>;
   events: Array<{ id: string; title: string; startsAt: string | null; locationName: string | null }>;
+  recapShows: Array<{ id: string; title: string; startsAt: string; timezone: string | null; locationName: string }>;
   posts: SocialPost[];
   captionDrafting?: { llmReady: boolean; notice: string };
 };
@@ -207,6 +210,10 @@ export function SocialClient({
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
+  const [recapId, setRecapId] = useState<string | null>(null);
+  const isRecap = recapId !== null;
+  const recapShows = workspace?.recapShows ?? [];
+  const recap = recapShows.find((show) => show.id === recapId);
   const [busy, setBusy] = useState<"drop" | "post" | "upload" | null>(null);
   const [error, setError] = useState("");
   const postingRef = useRef(false);
@@ -253,6 +260,7 @@ export function SocialClient({
   }, [artistId, knownEventKey]);
 
   function applySeed(seed: SocialComposerSeed) {
+    setRecapId(null);
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
     noteRef.current?.focus();
@@ -279,6 +287,7 @@ export function SocialClient({
   }
 
   function resetComposerForNewDrop() {
+    setRecapId(null);
     setNote("");
     setMediaUrl("");
     setMediaKind("photo");
@@ -367,11 +376,12 @@ export function SocialClient({
       const created = await apiFetch<SocialPost>("/social/drops", {
         method: "POST",
         json: {
-          note,
+          note: recap ? `Post-show recap at ${recap.locationName}` : note,
+          preset: isRecap ? "recap" : undefined,
           mediaAssetId: mediaAssetId || undefined,
           mediaUrl: mediaAssetId ? undefined : mediaUrl.trim() || undefined,
           mediaKind,
-          eventId: eventId || undefined
+          eventId: isRecap ? recap?.id : eventId || undefined
         }
       });
       keepPost(created);
@@ -500,7 +510,7 @@ export function SocialClient({
         </div>
         {savedDrafts.length ? postList(savedDrafts) : (
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {canManage ? "Write a note below, then choose Draft captions." : "A band member can start a new post."}
+            {canManage ? "Write a note or choose a post-show recap, then select Draft captions." : "A band member can start a new post."}
           </p>
         )}
       </section>
@@ -619,7 +629,44 @@ export function SocialClient({
               <video src={localPreview} controls className="mt-3 max-h-48 w-full rounded-lg border border-[var(--border)]" />
             ) : null}
           </div>
-          <div className="text-sm">
+          <label className="block text-sm">
+            <span className="text-[var(--text-secondary)]">Caption preset</span>
+            <select
+              className="sb-select mt-1"
+              value={isRecap ? "recap" : "note"}
+              onChange={(event) => setRecapId(event.target.value === "recap" ? "" : null)}
+              disabled={!canManage || busy !== null}
+            >
+              <option value="note">From a note</option>
+              <option value="recap">Post-show recap</option>
+            </select>
+          </label>
+          {isRecap && (recapShows.length ? (
+            <label className="block min-w-0 text-sm">
+              <span className="text-[var(--text-secondary)]">Past show</span>
+              <select
+                className="sb-select mt-1"
+                value={recapId}
+                onChange={(event) => setRecapId(event.target.value)}
+                disabled={!canManage || busy !== null}
+              >
+                <option value="">Choose a past show</option>
+                {recapShows.map((show) => {
+                  const day = bandInstantDay(show.startsAt, show.timezone);
+                  return (
+                    <option key={show.id} value={show.id}>
+                      {show.locationName}{day ? ` · ${bandShortDayLabel(day)}` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sm text-[var(--text-secondary)]">
+              No past shows with a venue. Add a venue to a confirmed or completed gig in Shows, then reload.
+            </p>
+          ))}
+          <div className="text-sm" hidden={isRecap}>
             <label htmlFor="social-note" className="text-[var(--text-secondary)]">Note</label>
             <textarea
               id="social-note"
@@ -654,7 +701,7 @@ export function SocialClient({
                 <option value="video">Video / Reel</option>
               </select>
             </label>
-            <label className="block text-sm">
+            <label className={isRecap ? "hidden" : "block text-sm"}>
               <span className="text-[var(--text-secondary)]">Show for caption facts</span>
               <select
                 className="sb-select mt-1"
@@ -677,24 +724,24 @@ export function SocialClient({
               </select>
             </label>
           </div>
-          {selectedEvent ? (
+          {!isRecap && selectedEvent ? (
             <p className="text-xs text-[var(--text-muted)]" data-testid="social-recorded-show">
               Using details from {selectedEvent.title}
               {selectedEvent.locationName ? ` · ${selectedEvent.locationName}` : ""}
             </p>
           ) : null}
           <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)]">
-            <span>{workspace.voiceLabel}</span>
+            {!isRecap && <span>{workspace.voiceLabel}</span>}
             <span data-testid="social-publishing-status">{publishingStatus.label}</span>
             <span data-testid="social-caption-source">
-              {workspace.captionDrafting?.llmReady ? "AI captions" : "Template captions"}
+              {!isRecap && workspace.captionDrafting?.llmReady ? "AI captions" : "Template captions"}
             </span>
           </p>
           <button
             type="button"
             className="sb-btn-primary min-h-11 px-4 text-sm font-medium"
             onClick={() => void drop()}
-            disabled={!canManage || !note.trim() || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
+            disabled={!canManage || (isRecap ? !recap : !note.trim()) || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
           >
             {busy === "drop" ? "Drafting…" : "Draft captions"}
           </button>

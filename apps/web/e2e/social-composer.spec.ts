@@ -180,14 +180,17 @@ test("post-show recap thanks the crowd at the selected past venue on a phone", a
 
   await page.goto("/social");
   await page.getByLabel("Caption preset").selectOption({ label: "Post-show recap" });
-  const shows = page.getByLabel("Past show", { exact: true });
-  await shows.selectOption({ label: "River Room · Winter residency" });
-  await shows.selectOption({ label: "Cedar Hall · Winter residency" });
+  const shows = page.getByRole("combobox", { name: "Past show", exact: true });
+  for (const venue of ["River Room", "Cedar Hall"]) {
+    const option = shows.getByRole("option", { name: `${venue} · ` });
+    await shows.selectOption({ label: await option.innerText() });
+  }
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   for (const platform of ["Facebook", "Instagram", "YouTube"]) {
     const caption = page.getByLabel(`${platform} caption`, { exact: true });
     await expect(caption).toHaveValue(/Thank you .*Cedar Hall/);
     await expect(caption).not.toHaveValue(/River Room/);
   }
+  await expect(page.getByLabel("YouTube title")).toHaveValue("Winter residency");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
