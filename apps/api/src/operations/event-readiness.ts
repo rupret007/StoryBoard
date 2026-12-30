@@ -177,8 +177,8 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const evidenceIds = [event.id, ...gaps.flatMap((gap) => gap.evidenceIds)];
   let nextAction: string | null = gaps[0]?.nextAction ?? null;
   if (!gaps.length && openJobs.length) {
-    const [nextJob] = openJobs.sort((a, b) =>
-      (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity)
+    const nextJob = openJobs.reduce((earliest, job) =>
+      job.dueAt && (!earliest.dueAt || job.dueAt < earliest.dueAt) ? job : earliest
     );
     const due = describeTaskDueDate(nextJob.dueAt, now);
     nextAction = due ? `${nextJob.title} (due ${due.label}).` : nextJob.title;
