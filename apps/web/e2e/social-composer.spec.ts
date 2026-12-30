@@ -190,6 +190,8 @@ test("post-show recap thanks the crowd at the selected past venue on a phone", a
     const caption = page.getByLabel(`${platform} caption`, { exact: true });
     await expect(caption).toHaveValue(/Thank you .*Cedar Hall/);
     await expect(caption).not.toHaveValue(/River Room/);
+    const size = await caption.evaluate(field => ({ content: field.scrollHeight, visible: field.clientHeight }));
+    expect(size.content, `${platform} thank-you fits without scrolling inside the field`).toBeLessThanOrEqual(size.visible);
   }
   await expect(page.getByLabel("YouTube title")).toHaveValue("Winter residency");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
