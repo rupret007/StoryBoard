@@ -110,6 +110,7 @@ export type ManagerFollowThroughTarget = {
   label: string;
   title: string;
   status: string;
+  remainingApprovalTitle?: string;
 };
 
 export type ManagerFollowThroughItem = {
@@ -344,7 +345,8 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
         id: externalEffect.id,
         label: externalEffect.title,
         title: externalEffect.title,
-        status: "reconciled_external_effect"
+        status: "reconciled_external_effect",
+        ...(remainingUnresolved ? { remainingApprovalTitle: remainingUnresolved.title } : {})
       },
       null,
       receipt.createdAt

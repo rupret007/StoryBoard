@@ -1,6 +1,6 @@
 "use client";
 
-import { bandShortDayLabel, type AskStoryBoardAnswer, type MarketPitchDesk } from "@storyboard/shared";
+import { bandShortDayLabel, type AskStoryBoardAnswer, type MarketPitchAction, type MarketPitchDesk } from "@storyboard/shared";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 
@@ -14,7 +14,42 @@ const BUCKET_LABEL = {
 
 type PitchList = NonNullable<AskStoryBoardAnswer["marketPitch"]> & { brief: string };
 
-export function MarketPitchDeskCard({ artistId, answer }: { artistId: string; answer?: PitchList }) {
+export function venueCopy(venue: MarketPitchAction, home = false) {
+  const date = venue.evidenceDate ? bandShortDayLabel(venue.evidenceDate) : null;
+  if (venue.bucket === "ready_for_review" && venue.evidenceKind === "gmail_draft") {
+    return {
+      reason: `I found a Gmail draft${date ? " from " + date : ""}.`,
+      action: "Check Gmail’s Sent folder for this pitch before you decide whether to send it."
+    };
+  }
+  if (venue.bucket === "ready_for_review" && venue.evidenceKind === "qualified_prospect") {
+    return {
+      reason: home ? venue.reason : "I found a booking email address.",
+      action: home ? "Decide whether to draft a pitch for the band to review." : "Check the address, then decide whether to draft a pitch.",
+      update: date
+    };
+  }
+  if (!home && (venue.evidenceKind === "provider_send" || venue.evidenceKind === "manual_report") &&
+      (venue.bucket === "follow_up_due" || venue.bucket === "awaiting_reply")) {
+    const reported = venue.evidenceKind === "manual_report";
+    const sent = reported ? "A bandmate reported sending a pitch" : "The pitch was sent";
+    const reason = `${sent}${date ? " on " + date : ""}.`;
+    if (venue.bucket === "follow_up_due") {
+      return {
+        reason,
+        action: reported ? venue.action : "Check the original mailbox for a reply, then decide whether to follow up."
+      };
+    }
+    // Older answers include the follow-up date only in the original explanation.
+    if (venue.followUpDueOn !== undefined) {
+      const timing = venue.followUpDueOn ? `Wait until ${bandShortDayLabel(venue.followUpDueOn)}.` : "No follow-up date is set.";
+      return { reason, action: `${timing} Check the original mailbox before following up.` };
+    }
+  }
+  return { reason: venue.reason, action: venue.action, update: date };
+}
+
+export function MarketPitchDeskCard({ artistId, answer, home }: { artistId: string; answer?: PitchList; home?: boolean }) {
   const [loaded, setLoaded] = useState<MarketPitchDesk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -53,6 +88,7 @@ export function MarketPitchDeskCard({ artistId, answer }: { artistId: string; an
   return (
     <MarketPitchDeskView
       desk={desk}
+      home={home ?? false}
       error={error}
       copied={copied}
       onCopy={() => { void copy(); }}
@@ -62,11 +98,13 @@ export function MarketPitchDeskCard({ artistId, answer }: { artistId: string; an
 
 export function MarketPitchDeskView({
   desk,
+  home = false,
   error,
   copied,
   onCopy
 }: {
   desk: MarketPitchDesk | PitchList | null;
+  home?: boolean;
   error: string | null;
   copied: boolean;
   onCopy: () => void;
@@ -86,21 +124,17 @@ export function MarketPitchDeskView({
         {desk.venues.length ? (
           <ol className="divide-y divide-[var(--border)]">
             {desk.venues.map(venue => {
-              const draft = venue.bucket === "ready_for_review" && venue.evidenceKind === "gmail_draft";
-              const newPitch = venue.bucket === "ready_for_review" && venue.evidenceKind === "qualified_prospect";
+              const { reason, action, update } = venueCopy(venue, home);
               return (
                 <li key={venue.recordId} className="space-y-2 pb-3" data-testid={`market-pitch-${venue.recordId}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline" href={venue.href}>{venue.venueName}</a>
                     <span className="text-sm text-[var(--text-secondary)]">{BUCKET_LABEL[venue.bucket]}</span>
                   </div>
-                  <p className="text-sm text-[var(--text-secondary)]">{draft
-                    ? `I found a Gmail draft${venue.evidenceDate ? " from " + bandShortDayLabel(venue.evidenceDate) : ""}.`
-                    : venue.reason}</p>
-                  <p className="font-medium">{draft ? "Check Gmail’s Sent folder for this pitch before you decide whether to send it."
-                    : newPitch ? "Decide whether to draft a pitch for the band to review." : venue.action}</p>
-                  {(venue.sender || venue.stale || (!draft && venue.evidenceDate)) && <p className="text-sm text-[var(--text-muted)]">
-                    {!draft && venue.evidenceDate && `Last update ${bandShortDayLabel(venue.evidenceDate)}. `}
+                  <p className="text-sm text-[var(--text-secondary)]">{reason}</p>
+                  <p className="font-medium">{action}</p>
+                  {(venue.sender || venue.stale || update) && <p className="text-sm text-[var(--text-muted)]">
+                    {update && `Last update ${update}. `}
                     {venue.stale && "This information may be out of date. "}
                     {venue.sender === "Disconnected" ? "Gmail is disconnected." : venue.sender && `From ${venue.sender}`}
                   </p>}
