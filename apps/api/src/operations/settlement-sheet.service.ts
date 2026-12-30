@@ -10,6 +10,7 @@ import {
   type SettlementDeal,
   type SettlementSheetSaveInput
 } from "@storyboard/shared";
+import { acceptedDealTotals } from "./accepted-deal-totals";
 import type { Prisma } from "../generated/prisma/client";
 import { BandEventStatus, DealStatus, SettlementStatus } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -53,8 +54,8 @@ export class SettlementSheetService {
     return this.prisma.client as unknown as Db;
   }
 
-  private acceptedDeal(db: Db, artistId: string, eventId: string) {
-    return db.dealOffer.findFirst({
+  private acceptedDeals(db: Db, artistId: string, eventId: string) {
+    return db.dealOffer.findMany({
       where: { artistId, eventId, status: DealStatus.accepted, event: { artistId, type: "gig" } },
       orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
       select: {
@@ -81,7 +82,12 @@ export class SettlementSheetService {
   async saveDealTerms(artistId: string, eventId: string, input: DealTermsReview, actor: Actor) {
     try {
       await this.prisma.client.$transaction(async (tx) => {
-        const deal = await this.acceptedDeal(tx, artistId, eventId);
+        const deals = await this.acceptedDeals(tx, artistId, eventId);
+        const event = await tx.bandEvent.findFirst({
+          where: { artistId, id: eventId }, select: { currency: true, settlement: { select: { currency: true } } }
+        });
+        const currency = (event?.settlement?.currency ?? event?.currency ?? "USD").toUpperCase();
+        const [deal] = acceptedDealTotals(deals, currency).matching;
         if (!deal || deal.id !== input.dealId) throw new NotFoundException("Accepted deal not found");
         if (deal.updatedAt.toISOString() !== input.expectedUpdatedAt ||
             (deal.memos[0]?.version ?? null) !== input.expectedMemoVersion) throw new ConflictException(DEAL_CHANGED);
@@ -114,9 +120,9 @@ export class SettlementSheetService {
       select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, currency: true, dealType: true, guaranteeMinor: true, bonusMinor: true, doorSplitBasisPoints: true, depositMinor: true, depositReceivedMinor: true, balanceReceivedMinor: true }
     });
     if (!event) throw new NotFoundException("Show not found");
-    const [settlement, deal, members, expenses] = await Promise.all([
+    const [settlement, deals, members, expenses] = await Promise.all([
       db.settlement.findFirst({ where: { artistId, eventId }, include: { splits: true } }),
-      this.acceptedDeal(db, artistId, eventId),
+      this.acceptedDeals(db, artistId, eventId),
       db.bandMember.findMany({ where: { artistId }, select: { id: true, name: true, active: true, defaultSplitBasisPoints: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
       db.expense.findMany({
         where: { artistId, eventId },
@@ -124,7 +130,11 @@ export class SettlementSheetService {
         orderBy: [{ incurredAt: "asc" }, { id: "asc" }]
       })
     ]);
-    const currency = (settlement?.currency ?? deal?.currency ?? event.currency ?? "USD").toUpperCase();
+    const currency = (settlement?.currency ?? event.currency ?? "USD").toUpperCase();
+    const { matching, feeMinor, depositMinor, currencyReviewMessage } = acceptedDealTotals(deals, currency);
+    const [deal] = matching;
+    const sameCurrency = event.currency.toUpperCase() === currency;
+    const guaranteeMinor = sameCurrency ? event.guaranteeMinor ?? feeMinor : feeMinor;
     const finalized = settlement?.status === SettlementStatus.finalized ? settlement : null;
 
     const stamp = deal?.updatedAt.toISOString();
@@ -149,32 +159,25 @@ export class SettlementSheetService {
         depositReceivedMinor: settlement.depositReceivedMinor
       };
       termsSource = "saved";
-    } else if (!finalized && !grossNeedsReview && !reviewedTerms && event.dealType && event.currency.toUpperCase() === currency) {
+    } else if (!finalized && !grossNeedsReview && !reviewedTerms && event.dealType && sameCurrency) {
       // Expected door sales are a projection. Ask for the actual take at load-out.
       terms = {
         type: event.dealType,
-        guaranteeMinor: event.guaranteeMinor ?? deal?.offerAmountMinor ?? null,
+        guaranteeMinor,
         bonusMinor: event.bonusMinor,
         doorSplitBasisPoints: event.doorSplitBasisPoints
       };
       termsSource = "show";
-    } else if (!finalized && deal && deal.currency.toUpperCase() === currency && !grossNeedsReview) {
+    } else if (!finalized && !grossNeedsReview) {
       if (reviewedTerms) {
-        terms = { ...reviewedTerms, guaranteeMinor: reviewedTerms.type === "door_split" ? null : deal.offerAmountMinor, depositReceivedMinor: null };
+        terms = { ...reviewedTerms, guaranteeMinor: reviewedTerms.type === "door_split" ? null : guaranteeMinor, depositReceivedMinor: null };
         termsSource = "deal";
-      } else if (deal.offerAmountMinor != null) {
-        terms = { type: "guarantee", guaranteeMinor: deal.offerAmountMinor, depositReceivedMinor: null };
-        termsSource = "deal";
-      } else if (event.guaranteeMinor != null && event.currency.toUpperCase() === currency) {
-        terms = { type: "guarantee", guaranteeMinor: event.guaranteeMinor, depositReceivedMinor: null };
-        termsSource = "show";
+      } else if (guaranteeMinor != null) {
+        terms = { type: "guarantee", guaranteeMinor, depositReceivedMinor: null };
+        termsSource = sameCurrency && event.guaranteeMinor != null ? "show" : "deal";
       }
-    } else if (!finalized && !deal && event.guaranteeMinor != null) {
-      terms = { type: "guarantee", guaranteeMinor: event.guaranteeMinor, depositReceivedMinor: null };
-      termsSource = "show";
     }
 
-    const sameCurrency = event.currency.toUpperCase() === currency;
     if (terms && !finalized && sameCurrency && event.depositReceivedMinor != null) {
       terms.depositReceivedMinor = event.depositReceivedMinor;
     }
@@ -217,7 +220,8 @@ export class SettlementSheetService {
       merch,
       merchSuggestedMinor,
       /** The deposit the deal asked for. Only a received deposit counts on the sheet. */
-      agreedDepositMinor: deal?.depositMinor ?? event.depositMinor ?? null,
+      agreedDepositMinor: sameCurrency ? event.depositMinor ?? depositMinor : depositMinor,
+      currencyReviewMessage,
       result,
       merchAppliedMinor,
       expenses: counted,

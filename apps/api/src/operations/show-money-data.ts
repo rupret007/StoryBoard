@@ -9,6 +9,7 @@ import {
   type MoneyOverdueRow,
   type ShowMoneyInput
 } from "@storyboard/shared";
+import { acceptedDealTotals } from "./accepted-deal-totals";
 import type { Prisma } from "../generated/prisma/client";
 import { BandEventStatus, BandEventType, DealStatus, SettlementStatus, TaskStatus } from "../generated/prisma/enums";
 
@@ -64,12 +65,8 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   // A blank draft does not get to change the show's currency either.
   const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
   const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
-  const deals = row.deals.filter((deal) => deal.currency.toUpperCase() === currency);
-  const total = (key: "offerAmountMinor" | "depositMinor") => {
-    const amounts = deals.flatMap((deal) => deal[key] ?? []);
-    return amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
-  };
-  const dueMinor = row.depositMinor ?? total("depositMinor");
+  const { matching: deals, feeMinor, depositMinor } = acceptedDealTotals(row.deals, currency);
+  const dueMinor = row.depositMinor ?? depositMinor;
   const finished = new Set(row.tasks.map((task) => task.sourceKey));
   const deposits = deals.filter((deal) => deal.depositMinor || deal.depositDueAt);
   const parts = (deposits.length ? deposits : deals).map((deal) => ({
@@ -86,7 +83,7 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
     settled: settlement,
     plan: {
       dealType: row.dealType,
-      guaranteeMinor: row.guaranteeMinor ?? total("offerAmountMinor"),
+      guaranteeMinor: row.guaranteeMinor ?? feeMinor,
       bonusMinor: row.bonusMinor,
       doorGrossMinor: row.expectedDoorGrossMinor,
       doorSplitBasisPoints: row.doorSplitBasisPoints

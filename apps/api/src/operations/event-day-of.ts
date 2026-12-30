@@ -1,4 +1,5 @@
 import { formatRecordedShowTime, isTaskOverdueByUtcDay } from "@storyboard/shared";
+import { acceptedDealTotals } from "./accepted-deal-totals";
 import type { ShowReadiness } from "./event-readiness";
 
 export type DayOfTimelineItem = {
@@ -49,6 +50,7 @@ export type EventDayOfInput = {
   curfewAt?: Date | null;
   guaranteeMinor?: number | null;
   depositMinor?: number | null;
+  depositReceivedMinor?: number | null;
   currency: string;
   participants: { id: string; bandMemberId: string; response: string }[];
   tasks: { id: string; title: string; status: string; dueAt: Date | null }[];
@@ -122,18 +124,21 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const unavailableCount = activeMembers.filter((member) => responseByMember.get(member.id) === "unavailable").length;
   const unresolvedAvailabilityCount = activeMembers.filter((member) => !responseByMember.has(member.id) || ["unknown", "tentative"].includes(responseByMember.get(member.id) ?? "unknown")).length;
   const eventCurrency = recordedCurrency(event.currency) ?? event.currency;
-  const matchingDeals = event.deals.filter((deal) => matchesEventCurrency(deal.currency, eventCurrency));
-  const acceptedDeal = matchingDeals.find((deal) => ["accepted", "completed"].includes(deal.status));
-  const expectedFeeMinor = acceptedDeal?.offerAmountMinor ?? event.guaranteeMinor ?? null;
-  const expectedDepositMinor = Math.max(event.depositMinor ?? 0, ...matchingDeals.map((deal) => deal.depositMinor ?? 0), 0);
+  const accepted = event.deals.filter((deal) => deal.status === "accepted" || deal.status === "completed");
+  const totals = acceptedDealTotals(accepted, eventCurrency);
+  const expectedFeeMinor = event.guaranteeMinor ?? totals.feeMinor;
+  const expectedDepositMinor = event.depositMinor ?? totals.depositMinor ?? 0;
   const invoices = [...event.invoices, ...event.deals.flatMap((deal) => deal.invoices ?? [])].filter((invoice, index, rows) => rows.findIndex((candidate) => candidate.id === invoice.id) === index);
   const payableInvoices = invoices.filter((invoice) => invoice.status !== "voided");
   const compatibleInvoices = payableInvoices.filter((invoice) => matchesEventCurrency(invoice.currency, eventCurrency));
   const foreignInvoices = payableInvoices.filter((invoice) => !matchesEventCurrency(invoice.currency, eventCurrency));
   const currencyReviewCurrencies = unique(foreignInvoices.map((invoice) => recordedCurrency(invoice.currency)).filter((value): value is string => Boolean(value))).sort();
   const currencyReviewInvoiceCount = foreignInvoices.length;
-  const currencyReviewMessage = describeCurrencyReview(currencyReviewInvoiceCount, currencyReviewCurrencies, eventCurrency);
-  const recordedPaidMinor = compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
+  const invoiceReview = describeCurrencyReview(currencyReviewInvoiceCount, currencyReviewCurrencies, eventCurrency);
+  const currencyReviewMessage = [invoiceReview, totals.currencyReviewMessage].filter(Boolean).join(" ") || null;
+  // The same deposit may also be recorded on an invoice.
+  const invoicePaidMinor = compatibleInvoices.reduce((sum, invoice) => sum + invoice.paidMinor, 0);
+  const recordedPaidMinor = Math.max(invoicePaidMinor, event.depositReceivedMinor ?? 0);
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
   const nextAction = mode === "closed"
