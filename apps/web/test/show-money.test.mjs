@@ -69,7 +69,7 @@ test("a failed money load is stated, never drawn as zeros", () => {
   assert.match(moneyPage, /Money could not be loaded/);
 });
 
-test("Settle up labels an overdue date with no amount as past due", () => {
+function renderDeposit(deposit) {
   const { ShowMoneyCard } = loadWebModule("../src/app/(app)/operations/events/[id]/show-money-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
@@ -82,12 +82,22 @@ test("Settle up labels an overdue date with no amount as past due", () => {
     event: { id: "show" }, plan: {}, expenses: [], payouts: { payouts: [] },
     summary: {
       currency: "USD", missing: [],
-      deposit: { status: "overdue", separateDates: true, dueMinor: 5000, outstandingMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null },
+      deposit: { status: "overdue", separateDates: true, dueMinor: 5000, outstandingMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null, ...deposit },
       balance: { status: "due", dueMinor: 92500, receivedMinor: 0 }
     }
   };
   const html = renderToStaticMarkup(createElement(ShowMoneyCard, { artistId: "band", canManage: true, initial, merch: null }));
   const receipt = html.match(/<form[^>]+aria-label="Record deposit".*?<\/form>/)?.[0];
+  return { html, receipt };
+}
+
+test("Settle up prefills only the two overdue deposits and leaves the later $20 out", () => {
+  const { receipt } = renderDeposit({ dueMinor: 17000, outstandingMinor: 17000, overdueMinor: 15000 });
+  assert.match(receipt, /name="amount"[^>]*value="150\.00"/);
+});
+
+test("Settle up labels an overdue date with no amount as past due", () => {
+  const { html, receipt } = renderDeposit();
   assert.match(receipt, /name="amount"[^>]*value=""/, "a future amount must not prefill the overdue receipt");
   assert.match(html, /Deposit was due 2026-12-08\. Amount not recorded\./);
   assert.doesNotMatch(html, /Next deposit due|\$50\.00 overdue/);

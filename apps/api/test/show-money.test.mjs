@@ -220,6 +220,30 @@ test("Settle up and Today keep a late deposit with no amount separate from a kno
   }
 });
 
+test("a $50 receipt for a future deposit leaves the undetermined late deposit open until checked off", async () => {
+  const late = { ...twoDeals[0], depositMinor: null };
+  const future = { ...twoDeals[1], depositDueAt: new Date("2026-12-18T12:00Z") };
+  const receipt = { depositReceivedMinor: 5000, depositReceivedAt: NOW.toISOString() };
+  for (const deals of [[late, future], [future, late]]) {
+    const { service, calls } = harness({ row: fromDeals(deals) });
+    const { summary } = await service.patch("band-a", "event-1", patchInput(receipt), actor, NOW);
+    assert.equal(summary.deposit.status, "overdue");
+    assert.equal(summary.deposit.dueOn, "2026-12-08");
+    assert.equal(summary.deposit.overdueMinor, null);
+    assert.equal(summary.balance.dueMinor, 87500);
+    assert.ok(!calls.some((call) => call.model === "task"));
+    const row = fromDeals(deals, { ...receipt, depositReceivedAt: NOW });
+    const rows = await data.moneyOverdueRows({ bandEvent: { findMany: async () => [row] } }, "band-a", NOW);
+    const items = moneyOverdueCandidates("band-a", rows, NOW);
+    assert.equal(items.length, 1);
+    assert.match(items[0].detail, /The deposit was due 2026-12-08/);
+    assert.doesNotMatch(items[0].detail, /\$/);
+    row.tasks = [{ sourceKey: "deal-flow:deal-1:deposit" }];
+    const resolved = await harness({ row }).service.summary("band-a", "event-1", NOW);
+    assert.equal(resolved.summary.deposit.status, "paid");
+  }
+});
+
 test("member shares must cover exactly the active members", async () => {
   const { service } = harness();
   await assert.rejects(service.setMemberShares("band-a", { shares: [{ bandMemberId: "m1", basisPoints: 10000 }] }, actor), { status: 400 });
