@@ -1,5 +1,6 @@
 import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
+import { showPromotionCampaignSteps } from "@storyboard/shared";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,6 +63,28 @@ test("a pending Friday countdown must be refreshed after older drafts expire", a
   assert.equal(queue[0].capabilities.canApprove, true);
   assert.deepEqual(queue[0].payload.kit.steps.map(step => step.dueOn), ["2030-06-14", "2030-06-15"]);
   assert.equal((await approve(fresh.approval.id)).status, "approved");
+});
+
+test("rescheduling after a countdown refresh restores omitted drafts and keeps manual deadlines", async (t) => {
+  const { client, artistId, actor, event, promotion } = await fixture(t, "2030-06-15T00:30:00Z");
+  const prepare = async (now) => {
+    const kit = await promotion.get(artistId, event.id, now);
+    return promotion.prepare(artistId, event.id, { expectedRevision: kit.revision, details: kit.details }, actor, now);
+  };
+  const first = await prepare(new Date("2030-05-01T12:00:00Z"));
+  const announce = first.tasks.find(task => task.key === "announce");
+  await client.task.update({ where: { id: announce.id }, data: { dueAt: new Date("2030-06-13T00:00:00Z") } });
+
+  const wednesday = new Date("2030-06-12T18:00:00Z");
+  const refreshed = await prepare(wednesday);
+  const review = await client.approvalRequest.findUniqueOrThrow({ where: { id: refreshed.approval.id } });
+  assert.deepEqual(review.payload.kit.steps.map(step => step.key), ["day-of", "thank"]);
+
+  await client.bandEvent.update({ where: { id: event.id }, data: { startsAt: new Date("2030-07-27T00:30:00Z") } });
+  const moved = await prepare(wednesday);
+  assert.deepEqual(showPromotionCampaignSteps(moved).map(({ step, due }) => [step.key, due]), [
+    ["announce", "2030-06-13"], ["remind", "2030-07-21"], ["day-of", "2030-07-26"], ["thank", "2030-07-27"]
+  ]);
 });
 
 test("prepare saves one review and four tasks, and a reschedule invalidates the old draft", async (t) => {
