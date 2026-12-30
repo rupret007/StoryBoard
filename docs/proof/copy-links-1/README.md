@@ -12,3 +12,13 @@ Chromium at 390 × 844, with the production web build, Nest API, PostgreSQL 17 a
 The Shows test creates a confirmed gig with no performers and taps **Add people on Band profile**. The landing screenshot follows that tap without scrolling the destination. The test checks the fragment, unobscured heading and button, and page width. Run `pnpm --filter @storyboard/web exec playwright test e2e/start-choice.spec.ts -g 'Shows opens Band members'` against a built, seeded E2E environment to capture both screens in `apps/web/e2e-artifacts/mobile-390/`.
 
 For the two Duder comparisons, the operator asked “Who is available?” in Manager. One band had no recorded people. For the other, the operator added a performer and deactivated that performer before asking.
+
+## Home and Duder on the repaired branch
+
+These 390 × 844 Chromium captures use the production web build and a local API with fresh test bands. On Home, the confirmed gig has no lineup. In Duder, the band has no recorded members.
+
+| Home · Today | Duder · Member accounts |
+| --- | --- |
+| ![Today offers Open Band profile for Harbor Night](home-today-390x844.png) | ![Member accounts opens with the Band profile instruction above the access disclaimer](duder-accounts-390x844.png) |
+
+Run `pnpm --filter @storyboard/web exec playwright test e2e/start-choice.spec.ts -g 'Shows opens Band members|Member accounts sends'` in the built, seeded E2E environment. The tests save `lineup-home.png` and `lineup-accounts.png` in `apps/web/e2e-artifacts/mobile-390/` before following each link.
