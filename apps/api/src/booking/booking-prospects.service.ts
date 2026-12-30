@@ -17,6 +17,7 @@ import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
 import { BookingProfilesService } from "./booking-profiles.service";
+import { savedVenue } from "./pitch-booking";
 
 const prospectInclude = {
   venue: true,
@@ -447,7 +448,8 @@ export class BookingProspectsService {
 
       let venueId = current.venueId;
       if (current.kind === BookingProspectKind.venue && !venueId) {
-        const venue = await tx.venue.create({
+        const saved = await savedVenue(tx, artistId, current);
+        const venue = saved ?? await tx.venue.create({
           data: {
             artistId,
             name: current.name,

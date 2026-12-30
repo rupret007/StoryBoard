@@ -12,7 +12,7 @@ const conflicts = (a: Place, b: Place) =>
   Boolean(a.country?.trim() && b.country?.trim() && !sameCountry(a.country, b.country));
 
 /** The one room this band already saved for a pitch, or undefined when none or several could be it. */
-async function savedVenue(tx: Prisma.TransactionClient, artistId: string, pitch: Place & { name: string; city: string }) {
+export async function savedVenue(tx: Prisma.TransactionClient, artistId: string, pitch: Place & { name: string; city: string }) {
   const named = await tx.$queryRaw<(Place & { id: string; name: string })[]>`
     SELECT id, name, region, country FROM "Venue"
     WHERE "artistId" = ${artistId}
