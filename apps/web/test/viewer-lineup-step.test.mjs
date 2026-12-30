@@ -105,3 +105,13 @@ for (const { code, members, help } of [
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("Shows displays the advance job from readiness when there is no lineup or other gap", () => {
+  const readiness = {
+    eventId: event.id, status: "attention", score: 81, confidenceLabel: "high",
+    headline: "Harbor Night is coming together. 2 advance jobs are still open, and none are late.",
+    gaps: [], categories: [], nextAction: "Confirm guest list (due Fri, Feb 5)."
+  };
+  const html = shows("manage", [{ id: "alex", name: "Alex", active: true }], readiness);
+  assert.ok(html.includes(`data-testid="event-next-action-night">Next: ${readiness.nextAction}`));
+});
