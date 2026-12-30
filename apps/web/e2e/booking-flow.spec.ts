@@ -1139,7 +1139,7 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   const localEventStart = localTime(eventStart);
   const eventCard = operationsEventCard(page, eventTitle);
   const eventCardTitle = eventCard.locator(":scope > div.flex.items-start p.font-medium");
-  const eventCardMeta = eventCard.locator("p.text-xs.capitalize");
+  const eventCardMeta = eventCard.getByText(/^gig · /i);
   await expect(page.getByTestId("ops-show-control")).toContainText(eventTitle);
   await expect(eventCardTitle).toHaveText(eventTitle);
   await expect(eventCard.getByText(/not show-ready yet/i)).toBeVisible();

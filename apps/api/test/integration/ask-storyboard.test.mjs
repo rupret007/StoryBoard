@@ -148,7 +148,7 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   await client.task.create({ data: { artistId: other, eventId: show.id, title: "Private task" } });
   const next = await ask("What's our next show and what's missing in its advance?");
   assert.match(next.answer, /Next confirmed show: Example Next Show/);
-  assert.match(next.answer, /No arrival times yet\. Neither load-in nor soundcheck is recorded\./);
+  assert.match(next.answer, /No arrival times yet\. The schedule has no time for load-in or soundcheck\./);
   assert.match(next.answer, /Advance packet: draft/);
   assert.doesNotMatch(next.answer, /tentative date|Private task/);
   assert.deepEqual(next.citations.map(({ id }) => id), [show.id, packet.id, task.id]);
