@@ -258,8 +258,8 @@ export class ManagerService {
     const data = clean({ ...input, ...(complete ? { intakeCompletedAt: new Date() } : {}) });
     const save = async (tx: Prisma.TransactionClient) => {
       if (complete) {
-        // The profile may not exist yet. Lock the band so other API instances
-        // see the committed lineup and plan before deciding whether to start setup.
+        // The profile may not exist yet. Lock the band first. Read Committed
+        // gives the profile lookup a fresh snapshot after waiting for another save.
         await tx.$queryRaw`SELECT id FROM "Artist" WHERE id = ${artistId} FOR NO KEY UPDATE`;
         const existing = await tx.artistOperatingProfile.findUnique({ where: { artistId }, select: { intakeCompletedAt: true } });
         if (existing?.intakeCompletedAt) throw new ConflictException("Band setup is already saved. Refresh to see your plan.");
@@ -1216,7 +1216,7 @@ export class ManagerService {
         if (active !== false) activeNames.add(key);
       }
       await this.ensurePlan(artistId, actorLabel, actorOperatorId, tx);
-    });
+    }, { isolationLevel: "ReadCommitted" });
     const cadence = input.profile.communicationCadence === "weekly" ? "weekly" : "daily";
     return this.generateBrief(artistId, cadence, actorLabel, actorOperatorId);
   }
