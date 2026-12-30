@@ -172,10 +172,24 @@ test("Duder distinguishes a failed request, a closed decision and a test run", (
   assert.match(simulated, /test.*not a real Calendar or Drive result/i);
 });
 
+const { MemberAccounts } = loadWebModule("../src/app/(app)/manager/member-accounts.tsx", {
+  imports: { "@storyboard/ui": { SurfaceCard: "section" }, "next/navigation": { useRouter: () => ({}) } }
+});
+
+test("Member accounts shows every record before the access disclaimer", () => {
+  const members = ["Sam", "Alex"].map(name => ({ id: name, name, active: true }));
+  const card = MemberAccounts({ artistId: "river", members, accounts: [], loadError: false });
+  const text = renderToStaticMarkup(card).replace(/<[^>]*>/g, "");
+  assert.match(text, /^Member accountsAccount for Sam.*Save account for Alex.*This does not invite anyone or change access\./);
+});
+
+test("Member accounts leads with the load error and recovery before the access disclaimer", () => {
+  const card = MemberAccounts({ artistId: "river", members: [], accounts: [], loadError: true });
+  const text = renderToStaticMarkup(card).replace(/<[^>]*>/g, "");
+  assert.match(text, /^Member accountsMember accounts could not be loaded\. Reload accounts.*This does not invite anyone or change access\./);
+});
+
 test("empty Member accounts leads with Band profile before the access disclaimer", () => {
-  const { MemberAccounts } = loadWebModule("../src/app/(app)/manager/member-accounts.tsx", {
-    imports: { "@storyboard/ui": { SurfaceCard: "section" }, "next/navigation": { useRouter: () => ({}) } }
-  });
   const card = MemberAccounts({ artistId: "river", members: [], accounts: [], loadError: false });
   const html = renderToStaticMarkup(card);
   const text = html.replace(/<[^>]*>/g, "");
