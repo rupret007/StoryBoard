@@ -211,11 +211,14 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
   const depositReceived = input.deposit.receivedMinor ?? settled?.depositReceivedMinor ?? 0;
   const depositExpected = depositDueMinor != null ? depositDueMinor > 0 : depositDueOn != null;
   const checkedOff = input.deposit.checkedOff === true;
+  const parts = input.deposit.parts;
+  // Covering the known total cannot settle a separately dated deposit with no agreed amount.
+  const openUnknown = !depositDueOn && parts?.some((part) => !part.checkedOff && part.dueAt && part.minor == null);
   let depositStatus: ShowDepositStatus;
   let depositOutstanding: number | null = null;
   let depositCheckedOff = 0;
   let overdueMinor: number | null = null;
-  if (depositExpected && depositReceived > 0 && depositDueMinor != null && depositReceived >= depositDueMinor) {
+  if (depositExpected && depositReceived > 0 && depositDueMinor != null && depositReceived >= depositDueMinor && !openUnknown) {
     depositStatus = "paid";
     depositOutstanding = 0;
   } else if (depositReceived > 0 && depositDueMinor == null) {
@@ -228,10 +231,9 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
     depositOutstanding = 0;
     depositCheckedOff = depositDueMinor ?? 0;
   } else {
-    const parts = input.deposit.parts;
     const finished = parts?.reduce((sum, part) => sum + (part.checkedOff ? part.minor ?? 0 : 0), 0) ?? 0;
     if (!depositReceived) depositCheckedOff = Math.min(depositDueMinor ?? 0, finished);
-    depositOutstanding = depositDueMinor == null ? null : depositDueMinor - depositReceived - depositCheckedOff;
+    depositOutstanding = depositDueMinor == null ? null : Math.max(0, depositDueMinor - depositReceived - depositCheckedOff);
     if (parts && !depositDueOn && depositOutstanding != null) {
       const open = openDepositDates(parts, Math.max(0, depositReceived - finished), depositOutstanding, today);
       depositDueOn = open.dueOn;
