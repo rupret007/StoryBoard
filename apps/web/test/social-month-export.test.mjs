@@ -28,7 +28,7 @@ test("a member with no connected accounts can download the selected band's appro
   assert.match(form, /<button[^>]*type="submit"[^>]*>Download CSV<\/button>/);
 });
 
-test("Approve & post replaces the button with the no-account receipt for that drop", async () => {
+test("Approve for export replaces the button with the no-account receipt for that drop", async () => {
   const target = { id: "facebook", platform: "facebook", enabled: true, status: "pending",
     caption: "Doors at seven", tags: [], externalPostId: null };
   const post = { id: "drop", note: "Friday show", reviewFingerprint: "review", status: "pending_approval",
@@ -57,9 +57,15 @@ test("Approve & post replaces the button with the no-account receipt for that dr
   const receipt = nodes => nodes.find(node => node.props.role === "status")?.props.children;
   select(post.note);
   const copy = nodes => nodes.flatMap(node => node.props.children).filter(value => typeof value === "string").join(" ");
+  const member = elements(component.render({ ...props, isOwner: false }));
+  assert.equal(approve(member).props.disabled, true);
+  assert.match(copy(member), /Only an owner can approve for export/);
+  assert.doesNotMatch(copy(member), /approve and post/i);
   const pending = render();
   const button = approve(pending);
   assert.equal(button.props.disabled, false);
+  assert.match(copy(pending), /Approve for export/);
+  assert.doesNotMatch(copy(pending), /Approve & post/);
   button.props.onClick();
   await setImmediate();
   const approved = render();
