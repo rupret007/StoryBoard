@@ -119,6 +119,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const doors = localParts(show.doorsAt, timezone);
   const end = localParts(show.endsAt, timezone);
   const ticketUrl = details.ticketUrl;
+  const soldOut = details.ticketType === "Sold Out";
   const eventLine = `${band} at ${location}`;
   const publicDetails = [eventLine, startLabel, address, doors && `Doors ${doors.date === start.date ? "" : `${doors.date} `}${doors.time}`]
     .filter(Boolean).join("\n");
@@ -127,16 +128,17 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
     : `Find and verify ${location}’s official account on each platform before tagging it.`;
 
   const hooks = {
-    announce: "We have a show coming up.",
-    remind: "A reminder about this week's show.",
-    "day-of": "The show is today.",
+    announce: soldOut ? "This show is sold out." : "We have a show coming up.",
+    remind: soldOut ? "This week's show is sold out." : "A reminder about this week's show.",
+    "day-of": soldOut ? "Today's show is sold out." : "The show is today.",
     thank: `Thank you, ${location}, for having us.`
   };
   const subjects = { announce: "Upcoming show", remind: "This week's show", "day-of": "Today's show", thank: "Thank you" };
 
   const schedule = steps.map((step) => {
     const after = step.key === "thank";
-    const link = after ? undefined : ticketUrl;
+    const link = after || soldOut ? undefined : ticketUrl;
+    const headline = soldOut ? "Sold out · " : "";
     const social = draftPlatformCaptions({
       voice: show.voice,
       note: hooks[step.key],
@@ -151,7 +153,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
       drafts: {
         instagram,
         facebook,
-        x: xDraft(after ? hooks.thank : `${startLabel} · ${eventLine}`, link),
+        x: xDraft(after ? hooks.thank : `${headline}${startLabel} · ${eventLine}`, link),
         email: `Subject: ${subjects[step.key]} - ${band}\n\n${[
           hooks[step.key], !after && publicDetails, link, band
         ].filter(Boolean).join("\n\n")}`

@@ -33,17 +33,17 @@ test("announcement previews keep available tickets and omit sold-out sales links
     await page.goto("/operations" + path + "?step=announce");
     const announcement = page.locator("#announce");
     await expect(announcement).toContainText("Announce the show");
-    for (const channel of ["facebook", "instagram", "x", "email"]) {
-      await page.getByLabel("Draft channel").selectOption(channel);
-      const draft = announcement.getByRole("heading").locator("+ p");
+    for (const channel of ["Facebook", "Instagram", "X", "Fan newsletter"]) {
+      await page.getByLabel("Draft channel").selectOption({ label: channel });
+      const draft = announcement.getByRole("heading", { name: channel + " draft" }).locator("+ p");
       await expect(draft).toContainText("Cedar Hall");
       if (ticketType === "Sold Out") {
         await expect(draft).not.toContainText(/https?:|\b(?:buy|get|grab|order)\b.*tickets|tickets:/i);
         await expect(draft).toContainText(/sold out/i);
-      } else if (channel !== "instagram") {
+      } else if (channel !== "Instagram") {
         await expect(draft).toContainText(ticketUrl);
       }
-      if (channel === "facebook") {
+      if (channel === "Facebook") {
         await draft.scrollIntoViewIfNeeded();
         await page.screenshot({ path: test.info().outputPath("announcement-" + days + ".png") });
       }
