@@ -183,3 +183,28 @@ test("Release Drop preview fits the full song title and listening link on a phon
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
 });
+
+test("Release Drop without a listening link previews and drafts just the song on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${api}/auth/dev/login`);
+  await page.goto("/social");
+  const composer = page.locator("#social-composer");
+  await composer.getByRole("checkbox", { name: "Release Drop" }).check();
+  const title = "Midnight on Lake Street";
+  await composer.getByLabel("Song title").fill(title);
+
+  const preview = composer.getByRole("status", { name: "Release Drop preview" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveText(title);
+  await expect(preview.locator("a")).toHaveCount(0);
+  const draft = composer.getByRole("button", { name: "Draft captions" });
+  await expect(draft).toBeEnabled();
+  await draft.click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  const captions = page.getByRole("textbox", { name: /^(Facebook|Instagram|YouTube) caption$/ });
+  await expect(captions.first()).toBeVisible();
+  for (const caption of await captions.all()) {
+    await expect(caption).toHaveValue(/Midnight on Lake Street/);
+    await expect(caption).not.toHaveValue(/listen|stream|link in bio|https?:\/\//i);
+  }
+});
