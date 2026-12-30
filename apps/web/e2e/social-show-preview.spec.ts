@@ -1,3 +1,4 @@
+import { bandToday } from "@storyboard/shared";
 import { expect, test, type Page } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -5,7 +6,7 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-async function confirmedGig(page: Page, startsAt: string) {
+async function confirmedGig(page: Page, startsAt: string, timezone = "America/Chicago") {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
@@ -18,7 +19,7 @@ async function confirmedGig(page: Page, startsAt: string) {
   const post = (url: string, data: object) => page.request.post(api + url, { headers, data });
   expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
   const result = await post("/events", { title: "Summer session", locationName: "Maple Hall",
-    type: "gig", status: "confirmed", startsAt, timezone: "America/Chicago" });
+    type: "gig", status: "confirmed", startsAt, timezone });
   expect(result.ok(), await result.text()).toBeTruthy();
   const { id } = await result.json();
   const event = "/events/" + id;
@@ -47,6 +48,29 @@ test.describe("Touch preview", () => {
     await expect(draft).toContainText("8:30 PM CST");
     expect(writes).toEqual([]);
   });
+});
+
+test("show morning opens tonight's captions for the evening gig", async ({ page }) => {
+  // The API chooses the step on its own clock. Pick a venue where it's currently
+  // 04:00–11:59, then freeze the phone at 09:00 on that same venue date.
+  const now = new Date();
+  const hour = now.getUTCHours();
+  const [timezone, offset]: [string, string] = hour >= 12 && hour < 20 ? ["Pacific/Pitcairn", "-08:00"]
+    : hour >= 4 && hour < 12 ? ["UTC", "Z"] : ["Asia/Singapore", "+08:00"];
+  const day = bandToday(now, timezone);
+  await page.clock.setFixedTime(new Date(`${day}T09:00:00${offset}`));
+  const { show } = await confirmedGig(page, new Date(`${day}T20:00:00${offset}`).toISOString(), timezone);
+  await page.goto(show + "/promotion");
+  const step = page.locator("#day-of[open]");
+  await expect(step).toBeVisible();
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/show-morning.png", scale: "css" });
+  for (const channel of ["Instagram", "Facebook", "X"]) {
+    await page.getByLabel("Draft channel").selectOption({ label: channel });
+    const caption = step.getByRole("heading", { name: channel + " draft" }).locator("+ p");
+    await expect(caption).toContainText("Maple Hall");
+    await expect(caption).not.toContainText(/\b(?:0|zero) days? away\b/i);
+    expect.soft(await caption.innerText(), channel).toMatch(/\btonight\b/i);
+  }
 });
 
 test("a confirmed gig prepares one no-account draft and opening the kit does not write again", async ({ page }) => {
