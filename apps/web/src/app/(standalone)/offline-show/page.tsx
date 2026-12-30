@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ReportProblem } from "@/components/report-problem";
+import { appVersion } from "@/lib/app-version";
 import { readOfflineShow } from "@/lib/offline-show";
 import { StageClient } from "@/app/(app)/setlists/[id]/stage/stage-client";
 import { ShowDayClient } from "@/app/(app)/show-day/show-day-client";
@@ -18,9 +20,10 @@ export default function OfflineShow() {
       {saved === null && <button className="sb-btn-secondary" onClick={() => location.reload()}>Retry</button>}
     </main>
   );
+  const reportProblem = <div className="print:hidden"><ReportProblem version={appVersion} /></div>;
   if (saved.kind === "stage") {
     const { artistId, setlistId } = saved.setlist;
-    return <StageClient artistId={artistId} id={setlistId} saved={saved.setlist} scope={saved.scope} />;
+    return <StageClient artistId={artistId} id={setlistId} saved={saved.setlist} scope={saved.scope} reportProblem={reportProblem} />;
   }
   return (
     <main id="main" className="mx-auto max-w-6xl px-4 py-5">
@@ -29,6 +32,7 @@ export default function OfflineShow() {
         <button className="sb-btn-secondary" onClick={() => location.reload()}>Refresh</button>
       </div>
       <ShowDayClient model={saved.model} />
+      {reportProblem}
     </main>
   );
 }

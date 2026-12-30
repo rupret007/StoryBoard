@@ -66,7 +66,7 @@ export async function saveShow(scope: string, path: string, snapshot: Snapshot) 
     if (typeof window === "undefined" || !window.isSecureContext || !("serviceWorker" in navigator)) return false;
     await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
     await navigator.serviceWorker.ready;
-    if (!await caches.match("/offline-show", { cacheName: "bandduder-reader-v1" })) return false;
+    if (!await caches.match("/offline-show", { cacheName: "bandduder-reader-v2" })) return false;
     const cache = await caches.open(dataCache);
     if (localStorage.getItem(scopeKey) !== scope) return false;
     // Limit storage even when a shared device visits many different shows.
