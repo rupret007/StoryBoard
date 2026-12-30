@@ -230,5 +230,10 @@ test("Member accounts sends an empty band to Add member on Band profile", async 
   await page.goto("/duder#member-accounts");
   const accounts = page.getByRole("heading", { name: "Member accounts" }).locator("..");
   await expect(accounts).toContainText("Open Band profile and add each person who plays.");
-  await expect(accounts.getByRole("link", { name: "Band profile" })).toHaveAttribute("href", "/band#band-members");
+  const profile = accounts.getByRole("link", { name: "Band profile" });
+  await expect(profile).toHaveAttribute("href", "/band#band-members");
+  await accounts.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/lineup-accounts.png" });
+  await profile.click();
+  await expect.poll(() => readableNow(page.getByRole("button", { name: "Add member", exact: true }))).toBe(true);
 });
