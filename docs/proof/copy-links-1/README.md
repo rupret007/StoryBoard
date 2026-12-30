@@ -30,3 +30,11 @@ The first question box on Duder and the saved band chat use separate routes. The
 | Nobody recorded | Everyone inactive |
 | --- | --- |
 | ![Ask Duder directs the bandleader to add each person who plays](ask-duder-empty-390x844.png) | ![Ask Duder directs the bandleader to reactivate existing people](ask-duder-inactive-390x844.png) |
+
+### Member accounts with records or a failed load
+
+| Two recorded people | Account request unavailable |
+| --- | --- |
+| ![Both account selectors and save buttons precede the access note](duder-records-390x844.png) | ![The error and focused Reload accounts button appear before the access note](duder-recovery-390x844.png) |
+
+The recovery capture used a local HTTP 503 for the memberships request. After service returned, **Reload accounts** showed the empty band's **Open Band profile** link. Following it opened **Band members** with **Add member** visible.

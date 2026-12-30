@@ -14,7 +14,7 @@ export function MemberAccounts({ artistId, members, accounts, loadError }: { art
   return <SurfaceCard className="shadow-none">
     <h2 id="member-accounts" className="font-semibold">Member accounts</h2>
     {loadError ? (
-      <p role="alert" className="mt-3 text-sm">
+      <p role="alert" className="mt-3 flex flex-col items-start gap-2 text-sm">
         Member accounts could not be loaded.{" "}
         <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button>
       </p>
