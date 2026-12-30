@@ -2,6 +2,7 @@
 
 import { showPromotionHref } from "@storyboard/shared";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiHttpError, publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 
@@ -61,6 +62,9 @@ function MediaPreview({ artistId, id, kind, name }: { artistId: string; id: stri
 }
 
 export function CampaignGuide({ artistId }: { artistId: string }) {
+  const query = useSearchParams();
+  const linkedShow = query.get("show");
+  const linkedGoal = query.get("goal");
   const [options, setOptions] = useState<Options>();
   const [retry, setRetry] = useState(0);
   const [eventId, setEventId] = useState("");
@@ -72,7 +76,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   const [error, setError] = useState("");
   const active = items[index];
   const selectedShow = options?.shows.find(show => show.id === eventId) ??
-    (options?.shows.length === 1 ? options.shows[0] : undefined);
+    (!linkedShow && options?.shows.length === 1 ? options.shows[0] : undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,12 +84,20 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
       method: "POST", json: { action: "options" }, signal: controller.signal
     }).then(result => {
       if (result.artistId !== artistId) throw new Error();
-      if (!controller.signal.aborted) setOptions(result);
+      if (controller.signal.aborted) return;
+      setOptions(result);
+      if (!linkedShow) return;
+      if (!result.shows.some(show => show.id === linkedShow)) {
+        setError("This show is not in the upcoming show list. View its draft in Compose.");
+        return;
+      }
+      setEventId(linkedShow);
+      if (linkedGoal === "tickets" || linkedGoal === "share" || linkedGoal === "attendance") setGoal(linkedGoal);
     }).catch(reason => {
       if (!controller.signal.aborted) setError(message(reason));
     });
     return () => controller.abort();
-  }, [artistId, retry]);
+  }, [artistId, retry, linkedShow, linkedGoal]);
 
   function reset() {
     setItems([]);
@@ -129,7 +141,6 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   return (
     <section aria-label="Show campaign" className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
       <h2 className="text-lg font-semibold">Show campaign</h2>
-      <p>Draft only. Nothing here posts or schedules.</p>
       {busy && <p role="status">Checking the show and accounts…</p>}
       {error && (!active || active.blocked) && <p role="alert">{error}</p>}
       {!options ? error === proRequired ? (
@@ -145,9 +156,9 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
       ) : <p role="status">Checking upcoming shows…</p>
         : !options.accountCount ? (
           <div className="space-y-2">
-            {options.shows.length > 1 ? (
+            {options.shows.length > 1 || (linkedShow && options.shows.length === 1) ? (
               <label className="block">Upcoming show
-                <select className="sb-input min-h-11 w-full min-w-0" value={eventId} onChange={event => setEventId(event.target.value)}>
+                <select className="sb-input min-h-11 w-full min-w-0" value={eventId} onChange={event => { reset(); setEventId(event.target.value); }}>
                   <option value="">Choose a show</option>
                   {options.shows.map(s => <option key={s.id} value={s.id}>{s.title} · {s.date}</option>)}
                 </select>
