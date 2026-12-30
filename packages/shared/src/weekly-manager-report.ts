@@ -312,8 +312,8 @@ export function formatWeeklyReportParagraph(input: {
     ? ` ${countLine(input.upcomingAdvance, "upcoming show")} still missing advance facts.`
     : "";
   return (
-    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch")}, ` +
-    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply")} ` +
+    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch", "pitches")}, ` +
+    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply", "replies")} ` +
     `(${replySummary(counts.replies)}), placed ${countLine(counts.holdsPlaced, "hold")}, ` +
     `and confirmed ${countLine(counts.confirmedShows, "show")}. ` +
     `${countLine(counts.approvalsWaiting, "approval")} waiting. ` +
