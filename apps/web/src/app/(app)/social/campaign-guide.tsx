@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiHttpError, publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
+import { VenueWarning, type VenueChange } from "./venue-warning";
 
 const endpoint = "/manager/social-weekly-plans/campaign";
 type Options = {
@@ -18,6 +19,7 @@ type Preview = {
   eventId: string; title: string; date: string; doors: string | null; weekStart: string;
   ticketUrl: string | null; mediaId: string | null; kind: string | null;
   asset: string | null; cta: string; caption: string; limit: number; binding: string;
+  venueChange: VenueChange | null;
   history: string[]; currentRevision: boolean; blocked: boolean;
 };
 type Editor = Preview & { text: string; before?: string; saved?: boolean };
@@ -232,6 +234,13 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                   <p>The verified link is separate from this caption.</p>}
                 <p>Metricool brand {active.blogId ?? "unverified"} · Capacity unknown</p>
                 {active.blocked ? <p role="status">Another draft or post already covers this show and platform. Check existing posts.</p> : <>
+                  {active.venueChange && (
+                    <div className="space-y-2">
+                      <VenueWarning change={active.venueChange} />
+                      <p className="font-semibold">Saved caption</p>
+                      <p className="whitespace-pre-wrap">{active.history.at(-1)}</p>
+                    </div>
+                  )}
                   {active.before && <p className="whitespace-pre-wrap">Before · {active.before}</p>}
                   <label className="block">{platformNames[active.platform] ?? active.platform} caption
                     <textarea className="sb-input min-h-11 w-full" rows={6} value={active.text}
