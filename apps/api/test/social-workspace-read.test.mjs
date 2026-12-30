@@ -54,3 +54,21 @@ test("workspace and requirePost reject foreign social relations", async () => {
       error => error.status === 404 && error.message === "Social post not found");
   }
 });
+
+test("Social names a campaign draft from its own show even outside the show picker", async () => {
+  const empty = { findMany: () => [] };
+  const client = {
+    artist: { findUniqueOrThrow: () => ({ id: "band", name: "North Wind" }) },
+    socialPost: { findMany: ({ include }) => [{
+      id: "draft", status: "draft", note: "Show campaign · Tickets", targets: [], sendLogs: [],
+      event: { artistId: "band", title: include.event.select.title ? "Friday at Cedar Theater" : undefined }
+    }] },
+    socialAccount: empty, integrationConnection: empty, bandEvent: empty,
+    socialVoiceProfile: { findUnique: () => null }
+  };
+  const service = new SocialService({ client }, {}, {}, {
+    env: () => ({}), presentPost: ({ id, note }) => ({ id, note })
+  }, { draftingStatus: () => ({}) });
+  const workspace = await service.workspace("band", true);
+  assert.equal(workspace.posts[0].showTitle, "Friday at Cedar Theater");
+});

@@ -28,7 +28,7 @@ test("a member with no connected accounts can download the selected band's appro
   assert.match(form, /<button[^>]*type="submit"[^>]*>Download CSV<\/button>/);
 });
 
-test("Approve & post replaces the button with the no-account receipt for that drop", async () => {
+test("Approve for export replaces the button with the no-account receipt for that drop", async () => {
   const target = { id: "facebook", platform: "facebook", enabled: true, status: "pending",
     caption: "Doors at seven", tags: [], externalPostId: null };
   const post = { id: "drop", note: "Friday show", reviewFingerprint: "review", status: "pending_approval",
@@ -60,6 +60,8 @@ test("Approve & post replaces the button with the no-account receipt for that dr
   const pending = render();
   const button = approve(pending);
   assert.equal(button.props.disabled, false);
+  assert.match(copy(pending), /Approve for export/);
+  assert.doesNotMatch(copy(pending), /Approve & post/);
   button.props.onClick();
   await setImmediate();
   const approved = render();

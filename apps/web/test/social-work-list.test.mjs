@@ -2,24 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-const { SocialClient } = loadWebModule("../src/app/(app)/social/social-client.tsx", {
-  imports: {
-    "@/lib/api": { scopedApiFetch: () => assert.fail, publicApiBaseUrl: () => "https://api.example.test" },
-    "@storyboard/ui": { EmptyState: () => null, SurfaceCard: "section" }
-  }
-});
+const source = "../src/app/(app)/social/social-client.tsx";
+const imports = {
+  "@/lib/api": { scopedApiFetch: () => assert.fail, publicApiBaseUrl: () => "https://api.example.test" },
+  "@storyboard/ui": { EmptyState: () => null, SurfaceCard: "section" }
+};
+const { SocialClient } = loadWebModule(source, { imports });
 
-function social(posts) {
-  const html = renderToStaticMarkup(createElement(SocialClient, {
+function props(posts) {
+  return {
     artistId: "band", canManage: true, isOwner: true, showAccounts: false,
     initial: {
       artist: { id: "band", name: "North Wind" }, adapterMode: "mock", posts,
       accounts: [], connections: [], events: [],
       captionDrafting: { llmReady: false, notice: "Template captions - no LLM key is set." }
     }
-  }));
+  };
+}
+
+function social(posts) {
+  const html = renderToStaticMarkup(createElement(SocialClient, props(posts)));
   assert.doesNotMatch(html, /LLM|Recent sends|pending_approval|scheduled_in_metricool|platform IDs/);
   return html.split('data-testid="social-composer"')[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 }
@@ -43,4 +47,24 @@ test("Social leads with named drafts, who needs to approve and what to check for
   assert.match(list, /Drafts.*Maple Hall ticket giveaway.*Instagram.*owner approval.*Review.*Acoustic encore.*YouTube.*owner approval/);
   assert.match(list, /Recent posts.*Tour dates.*Check the date in Metricool.*Dress rehearsal.*Simulation/);
   assert.doesNotMatch(list, /private-reference|Public post confirmed/);
+});
+
+test("campaign drafts with the same goal name their shows and lead to editing, not approval", () => {
+  const posts = ["New Year’s Eve at Maple Hall", "Friday at Cedar Theater"].map((showTitle, i) => ({
+    id: String(i), showTitle, note: "Show campaign · Tickets", status: "draft", approval: null, sendLogs: [],
+    targets: [{ platform: "instagram", enabled: false, isDraftOnly: true, status: "draft", caption: "Get tickets today" }]
+  }));
+  const list = social(posts);
+  assert.match(list, /New Year’s Eve at Maple Hall.*Instagram.*Tickets.*This week.*Friday at Cedar Theater.*Instagram.*Tickets.*This week/);
+  assert.doesNotMatch(list, /owner approval/);
+
+  let component;
+  const react = { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect() {} };
+  component = mountComponent(loadWebModule(source, { imports: { ...imports, react } }).SocialClient);
+  const render = () => component.render(props(posts));
+  elements(render()).find(node => node.props.id === "post-1").props.onClick();
+  const preview = renderToStaticMarkup(render());
+  assert.match(preview, /<h2[^>]*>Friday at Cedar Theater<\/h2>.*Get tickets today/s);
+  assert.match(preview, /href="\/social\?tab=week"/);
+  assert.doesNotMatch(preview, /Awaiting owner approval|social-approve-and-post/);
 });
