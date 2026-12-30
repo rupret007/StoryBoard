@@ -87,3 +87,72 @@ async function renderAnswer(props, question, result, globals = {}) {
   await new Promise(resolve => setImmediate(resolve));
   return renderToStaticMarkup(render());
 }
+
+const { ManagerClient } = loadWebModule("../src/app/(app)/manager/manager-client.tsx", {
+  imports: {
+    "next/navigation": { useRouter: () => ({}) },
+    "@storyboard/ui": { SurfaceCard: () => null },
+    "@/lib/observability/analytics": {},
+    "./manager-cadence-card": {},
+    "./ask-storyboard-panel": loadWebModule("../src/app/(app)/manager/ask-storyboard-panel.tsx", {
+      imports: {
+        "@/components/visible-band": { useVisibleBand: () => "band" },
+        "@/lib/api": { scopedApiFetch: () => {} },
+        "@/components/approval-card/inline-approval-card": {},
+        "./market-pitch-desk-card": { MarketPitchDeskCard: () => null }
+      }
+    })
+  }
+});
+
+function renderOpening(items) {
+  return renderToStaticMarkup(ManagerClient({
+    activeArtistId: "band", canManage: true, initialFollowThrough: { items }
+  }));
+}
+
+test("Duder names the uncertain request and the check to make before any warning", () => {
+  const request = "Add The Lantern Room to Google Calendar";
+  const html = renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", outcome: "accepted",
+    state: "blocked", stage: "execution_unknown", target: { kind: "approval", id: "calendar", title: request },
+    detail: `BandDuder recorded an execution attempt for “${request}” but no final result. It is not safe to call this executable or retry it automatically.`,
+    nextAction: "Open Approvals and reconcile the provider result before taking another action.",
+    destination: { href: "/approvals", label: "Reconcile approval" }
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/record what you find/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /not safe|nothing (?:was|has)|did not|don[’']t (?:run|retry)|will not retry/i);
+  assert.ok(text.includes(request) && text.indexOf(request) < next);
+  assert.match(text.slice(next), /don[’']t run .* again/i);
+  assert.doesNotMatch(text, /execution attempt|provider|reconcile/i);
+  assert.match(html, /href="\/approvals#needs-reconciliation"/);
+});
+
+test("Duder counts a completed task once across updates and keeps distinct tasks with the same name", () => {
+  const task = (id, verb) => ({
+    recommendationId: verb + id, title: verb + " task: Confirm soundcheck", outcome: "completed",
+    state: "completed", stage: "internal_change_complete", target: { kind: "task", id, title: "Confirm soundcheck" },
+    destination: { href: "/tasks", label: "View task" }
+  });
+  const html = renderOpening([task("a", "Update"), task("a", "Add"), task("b", "Add")]);
+  assert.match(html, /Handled \(2\)/);
+  assert.equal(html.match(/Confirm soundcheck/g)?.length, 2);
+  assert.equal(html.match(/href="\/tasks"/g)?.length, 2);
+});
+
+test("Duder separates a request still running from work already handled", () => {
+  const html = renderOpening([{
+    recommendationId: "loft", title: "Prepare The Loft logistics", outcome: "accepted",
+    state: "in_motion", stage: "execution_in_progress", target: { kind: "approval", title: "Add The Loft to Google Calendar" },
+    detail: "Its bounded provider call may still be running.", nextAction: "Wait for the execution lease.",
+    destination: { href: "/approvals#execution-in-progress", label: "View execution" }
+  }, {
+    recommendationId: "hall", title: "Prepare West End logistics", outcome: "completed",
+    state: "completed", stage: "internal_change_complete", target: { kind: "approval", title: "Create Drive folder for West End", status: "executed" },
+    detail: "All 1 linked approval has a recorded executed result.", nextAction: "No execution step remains."
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.match(text, /In progress \(1\).*The Loft.*wait.*Handled \(1\).*West End/i);
+  assert.doesNotMatch(text, /provider call|execution|executed result/i);
+});
