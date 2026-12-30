@@ -5,7 +5,7 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-async function confirmedGig(page: Page, startsAt: string) {
+async function promotionBand(page: Page) {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
@@ -17,6 +17,11 @@ async function confirmedGig(page: Page, startsAt: string) {
   const headers = { origin, "x-artist-id": artistId };
   const post = (url: string, data: object) => page.request.post(api + url, { headers, data });
   expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
+  return { headers, post };
+}
+
+async function confirmedGig(page: Page, startsAt: string) {
+  const { headers, post } = await promotionBand(page);
   const result = await post("/events", { title: "Summer session", locationName: "Maple Hall",
     type: "gig", status: "confirmed", startsAt, timezone: "America/Chicago" });
   expect(result.ok(), await result.text()).toBeTruthy();
@@ -28,6 +33,43 @@ async function confirmedGig(page: Page, startsAt: string) {
 
 test.describe("Touch preview", () => {
   test.use({ hasTouch: true });
+
+  for (const fixture of ["date-only booking", "booking with a midnight date marker"]) {
+    test(`a ${fixture} previews the announcement without a start time`, async ({ page }) => {
+      const { headers, post } = await promotionBand(page);
+      const year = new Date().getUTCFullYear() + 1;
+      const date = `${year}-06-15`;
+      const marker = fixture === "booking with a midnight date marker";
+      const venue = await post("/venues", { name: "Maple Hall", city: "Chicago" });
+      expect(venue.ok(), await venue.text()).toBeTruthy();
+      const offer = await post("/booking-opportunities", {
+        title: "Summer session", stage: "offer", venueId: (await venue.json()).id,
+        ...(marker && { targetDate: `${date}T00:00:00Z` })
+      });
+      expect(offer.ok(), await offer.text()).toBeTruthy();
+      const { id } = await offer.json();
+      const booked = marker
+        ? await post(`/events/from-opportunity/${id}`, {})
+        : await post(`/booking/opportunities/${id}/booked`, { date });
+      expect(booked.ok(), await booked.text()).toBeTruthy();
+      const result = await booked.json();
+      const event = marker ? result : result.event;
+      if (marker) {
+        expect(event.startsAt).toBe(`${date}T00:00:00.000Z`);
+        const updated = await page.request.patch(`${api}/events/${event.id}`, { headers, data: { timezone: "UTC" } });
+        expect(updated.ok(), await updated.text()).toBeTruthy();
+      } else {
+        expect(event.startsAt).toBeNull();
+      }
+
+      await page.goto(`/operations/events/${event.id}`);
+      await page.getByRole("link", { name: "Promote this show", exact: true }).tap();
+      const draft = page.locator("#announce[open]").getByRole("paragraph").filter({ hasText: "Maple Hall" });
+      await expect(draft).toBeVisible();
+      await expect(draft).toContainText(`Jun 15, ${year}`);
+      await expect(draft).not.toContainText(/\b(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]m|midnight|noon)\b/i);
+    });
+  }
 
   test("one tap previews the announcement with the venue's local date and start time without publishing", async ({ page }) => {
     const year = new Date().getUTCFullYear() + 1;
