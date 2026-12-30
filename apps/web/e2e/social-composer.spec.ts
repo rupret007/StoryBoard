@@ -157,3 +157,29 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   expect(secondPost.id).not.toBe(firstPost.id);
   expect(secondPost.media?.kind).toBe("video");
 });
+
+test("Release Drop preview fits the full song title and listening link on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  await page.goto("/social");
+  const composer = page.locator("#social-composer");
+  const release = composer.getByRole("checkbox", { name: "Release Drop" });
+  await expect(release).toBeVisible();
+  await release.check();
+  const title = "Halfway Home (Live at Lake Echo Amphitheater, Summer Sessions)";
+  const link = "https://listen.example.test/tracks/ny7QpL2Bw9QjR8tCz4MhNx6Vb3DwEk5SuA7Fk0JvGm1?source=release&mix=live#song";
+  await composer.getByLabel("Song title").fill(title);
+  const listeningLink = composer.getByLabel("Listening link");
+  await listeningLink.fill(link);
+  await listeningLink.blur();
+
+  const preview = composer.getByRole("status", { name: "Release Drop preview" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText(title);
+  await expect(preview).toContainText(link);
+  await listeningLink.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
+});
