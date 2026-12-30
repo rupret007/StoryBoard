@@ -1,9 +1,32 @@
+import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
 const health = require("../dist/health-release.js");
+
+const { AppController } = require("../dist/app.controller.js");
+const { StoryboardQueueService } = require("../dist/queue/storyboard-queue.service.js");
+
+for (const workerEnabled of [false, true]) {
+  test(`/api/health with old waiting jobs and ENABLE_QUEUE_WORKER=${workerEnabled}`, async () => {
+    const env = { ENABLE_QUEUE_WORKER: String(workerEnabled), STUCK_QUEUE_THRESHOLD_MS: "300000" };
+    const service = new StoryboardQueueService({ get: (key) => env[key] }, {});
+    service.connection = { status: "ready" };
+    if (workerEnabled) service.worker = {};
+    service.queue = {
+      getJobCounts: async () => ({ waiting: 2 }),
+      getJobs: async ([state]) => state === "waiting" ? [{ timestamp: Date.now() - 600_000 }] : []
+    };
+
+    const { queue } = await new AppController({}, service).apiHealth();
+    assert.equal(queue.waiting, 2);
+    assert.equal(queue.stuck, workerEnabled);
+    assert.equal(queue.reason, workerEnabled ? "waiting_too_long" : "worker_disabled");
+    assert.equal(queue.workerEnabled, workerEnabled);
+  });
+}
 
 test("stuck queue detection fires within the configured 5 minute threshold", () => {
   const thresholdMs = health.stuckQueueThresholdMs(300000);
@@ -54,11 +77,13 @@ test("stuck queue alert fires once per episode and stays quiet after recovery", 
 
 test("queue health snapshot reports depth and failed jobs without payloads", () => {
   const snapshot = health.buildQueueHealthSnapshot({
+    workerEnabled: true,
     counts: { waiting: 3, delayed: 1, active: 2, paused: 0, failed: 4, completed: 9 },
     stuck: { stuck: false, reason: null },
     thresholdMs: 300000
   });
   assert.deepEqual(snapshot, {
+    workerEnabled: true,
     depth: 6,
     failed: 4,
     waiting: 3,

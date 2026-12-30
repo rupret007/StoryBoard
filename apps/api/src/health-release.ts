@@ -37,6 +37,7 @@ export type StuckQueueInput = {
 };
 
 export type QueueHealthSnapshot = {
+  workerEnabled: boolean;
   depth: number;
   failed: number;
   waiting: number;
@@ -60,10 +61,11 @@ export function queueDepth(counts: QueueHealthCounts | null | undefined): number
   return (counts.waiting ?? 0) + (counts.delayed ?? 0) + (counts.active ?? 0) + (counts.paused ?? 0);
 }
 
-/** A queue is stuck when work is waiting or running past the configured threshold. */
+/** An enabled queue worker can be stuck when work is waiting or running past the configured threshold. */
 export function detectStuckQueue(input: StuckQueueInput): { stuck: boolean; reason: string | null } {
+  if (!input.workerEnabled) return { stuck: false, reason: "worker_disabled" };
   const backlog = input.waiting + input.delayed;
-  if (input.workerEnabled && !input.workerRunning && backlog > 0) {
+  if (!input.workerRunning && backlog > 0) {
     return { stuck: true, reason: "worker_stopped" };
   }
   if (input.oldestWaitingAtMs !== null && input.nowMs - input.oldestWaitingAtMs >= input.thresholdMs && input.waiting > 0) {
@@ -88,11 +90,13 @@ export function detectStuckQueue(input: StuckQueueInput): { stuck: boolean; reas
 
 export function buildQueueHealthSnapshot(input: {
   counts: QueueHealthCounts | null;
+  workerEnabled: boolean;
   stuck: { stuck: boolean; reason: string | null };
   thresholdMs: number;
 }): QueueHealthSnapshot | null {
   if (!input.counts) return null;
   return {
+    workerEnabled: input.workerEnabled,
     depth: queueDepth(input.counts),
     failed: input.counts.failed ?? 0,
     waiting: input.counts.waiting ?? 0,
