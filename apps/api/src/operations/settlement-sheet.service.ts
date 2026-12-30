@@ -174,7 +174,8 @@ export class SettlementSheetService {
         termsSource = "deal";
       } else if (guaranteeMinor != null) {
         terms = { type: "guarantee", guaranteeMinor, depositReceivedMinor: null };
-        termsSource = sameCurrency && event.guaranteeMinor != null ? "show" : "deal";
+        // Accepting a booking copies the fee onto the show. A different saved guarantee is a show override.
+        termsSource = guaranteeMinor === feeMinor ? "deal" : "show";
       }
     }
 
