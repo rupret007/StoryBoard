@@ -32,6 +32,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const afterShow = timing.remaining[0] === "thank";
   const next = timing.remaining.find((key) => !tasks.some((task) => task.key === key && task.status === "done"));
   const selected = kit.steps.find(({ key }) => key === activeStep)?.key ?? next;
+  const otherSteps = kit.steps.filter(step => step.key !== selected);
   const hasEdited = ticketUrl.trim() !== (workspace.details.ticketUrl ?? "") ||
     ticketType !== (workspace.details.ticketType ?? "") ||
     venueHandle.trim() !== (workspace.details.venueHandle ?? "");
@@ -206,10 +207,10 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
       </section>
 
-      <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
+      {otherSteps.length > 0 && <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
         <h2 id="promotion-timeline" className="text-lg font-semibold">{selected ? "Other steps" : "Promotion timeline"}</h2>
-        {kit.steps.filter(step => step.key !== selected).map(renderStep)}
-      </section>
+        {otherSteps.map(renderStep)}
+      </section>}
 
       {!awaitingShow && !afterShow && <section aria-labelledby="promotion-listings" className="space-y-3">
         <h2 id="promotion-listings" className="text-lg font-semibold">Listing drafts</h2>
