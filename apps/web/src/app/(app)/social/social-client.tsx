@@ -54,6 +54,7 @@ export type SocialTarget = {
 export type SocialPost = {
   id: string;
   note: string;
+  showId?: string | null;
   showTitle?: string | null;
   voiceKey: string;
   status: string;
@@ -141,11 +142,25 @@ function isDraft(post: SocialPost) {
   return post.status === "draft" || post.status === "pending_approval";
 }
 
-// Show campaign saves one draft-only caption without an approval request.
-function campaignTarget(post: SocialPost) {
+// The campaign editor saves the goal in the post note.
+const campaignGoals = new Map([
+  ["Show campaign · Tickets", { label: "Tickets", value: "tickets" }],
+  ["Show campaign · Attendance", { label: "Attendance", value: "attendance" }],
+  ["Show campaign · Shares", { label: "Shares", value: "share" }]
+]);
+
+function campaignDraft(post: SocialPost) {
   const [target] = post.targets;
-  return post.status === "draft" && !post.approval && !post.approvalRequestId &&
-    post.targets.length === 1 && target?.isDraftOnly && !target.enabled ? target : null;
+  if (post.status !== "draft" || post.approval || post.approvalRequestId ||
+    post.targets.length !== 1 || !target?.isDraftOnly || target.enabled) return null;
+  const goal = campaignGoals.get(post.note);
+  return {
+    target,
+    goal: goal?.label ?? post.note,
+    href: post.showId && goal
+      ? `/social?tab=week&show=${encodeURIComponent(post.showId)}&goal=${goal.value}`
+      : "/social?tab=week"
+  };
 }
 
 function postStatus(post: SocialPost, canManage: boolean) {
@@ -159,7 +174,7 @@ function postStatus(post: SocialPost, canManage: boolean) {
       : "Needs owner approval";
   }
   switch (post.status) {
-    case "draft": return canManage ? "Edit in “This week”" : "Saved draft";
+    case "draft": return canManage && campaignDraft(post) ? "Saved · Open in “This week”" : "Saved draft";
     case "pending_approval": return "Check the decision in Approvals.";
     case "approved": return "Approved. Check progress in Approvals.";
     case "cancelled": return "Approval closed. Start a new post to try again.";
@@ -276,7 +291,7 @@ export function SocialClient({
     noteRef.current?.focus();
     noteRef.current?.scrollIntoView({ block: "center" });
   }
-  const campaign = activePost && campaignTarget(activePost);
+  const campaign = activePost && campaignDraft(activePost);
   const approvedForExport = activePost && approvedWithoutAccount(activePost);
   useEffect(() => {
     focusReview(receiptRef.current ?? reviewRef.current);
@@ -473,7 +488,8 @@ export function SocialClient({
     <ul className="divide-y divide-[var(--border-strong)]">
       {posts.map(post => {
         const platforms = post.targets.filter(target => target.enabled || (post.status === "draft" && target.isDraftOnly));
-        const showTitle = campaignTarget(post) ? post.showTitle : null;
+        const savedCampaign = campaignDraft(post);
+        const showTitle = savedCampaign && post.showTitle;
         const title = showTitle || post.note;
         const review = awaitingApproval(post);
         const primary = post === firstReview && !activePost;
@@ -497,7 +513,7 @@ export function SocialClient({
                 {title}
               </button>
               <div id={`status-${post.id}`} className="text-sm text-[var(--text-secondary)]">
-                <p>{platforms.map(target => PLATFORM_LABEL[target.platform]).join(" · ")}{showTitle ? ` · ${post.note}` : null}</p>
+                <p>{platforms.map(target => PLATFORM_LABEL[target.platform]).join(" · ")}{showTitle ? ` · ${savedCampaign.goal}` : null}</p>
                 <p className="mt-1">{post.id === uncertainPostId ? "Refresh status before trying again." : postStatus(post, canManage)}</p>
               </div>
             </div>
@@ -763,12 +779,16 @@ export function SocialClient({
       {activePost ? (
         <SurfaceCard elevated>
           <h2 ref={reviewRef} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold">{campaign && activePost.showTitle ? activePost.showTitle : activePost.note}</h2>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">{campaign ? (activePost.showTitle ? activePost.note : "Saved caption") : "Per-platform preview"}</h3>
-            <button type="button" className="sb-btn-ghost" disabled={busy !== null} onClick={() => void refreshStatus()}>
-              Refresh status
-            </button>
-          </div>
+          {campaign ? (
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{activePost.showTitle ? `Saved draft · ${campaign.goal}` : "Saved caption"}</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">Per-platform preview</h3>
+              <button type="button" className="sb-btn-ghost" disabled={busy !== null} onClick={() => void refreshStatus()}>
+                Refresh status
+              </button>
+            </div>
+          )}
           {activePost.captionNotice && awaitingApproval(activePost) ? (
             <p className="mt-2 text-sm text-[var(--text-secondary)]" data-testid="social-caption-notice">
               {activePost.captionSource === "template" || activePost.captionNotice.includes("no LLM key is set")
@@ -807,8 +827,8 @@ export function SocialClient({
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             {campaign ? (
               <article>
-                <h4 className="text-sm font-semibold">{PLATFORM_LABEL[campaign.platform]}{campaign.accountLabel ? ` · ${campaign.accountLabel}` : null}</h4>
-                <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.caption}</p>
+                <h3 className="text-sm font-semibold">{PLATFORM_LABEL[campaign.target.platform]}{campaign.target.accountLabel ? ` · ${campaign.target.accountLabel}` : null}</h3>
+                <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.target.caption}</p>
               </article>
             ) : drafts.map((target, index) => (
               <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
@@ -916,10 +936,7 @@ export function SocialClient({
           </div>
           {campaign ? (
             canManage ? (
-              <div className="mt-4 space-y-2">
-                <p className="text-sm text-[var(--text-secondary)]">Choose this show and goal to edit the caption.</p>
-                <a href="/social?tab=week" className="sb-btn-primary w-full sm:w-auto">Open show campaign</a>
-              </div>
+              <a href={campaign.href} className="sb-btn-primary mt-4 w-full sm:w-auto">Open show campaign</a>
             ) : null
           ) : approvedForExport ? (
             <p ref={receiptRef} tabIndex={-1} role="status" className="mt-4 scroll-mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">

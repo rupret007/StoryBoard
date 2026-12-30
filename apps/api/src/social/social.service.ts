@@ -247,6 +247,7 @@ export class SocialService {
         .filter((post) => ownsPostRelations(artistId, post))
         .map((post) => ({
           ...this.execution.presentPost(post, publishModeFor(artist, globalMode)),
+          showId: post.event ? post.eventId : null,
           showTitle: post.event?.title ?? null
         })),
       captionDrafting: this.captions.draftingStatus()

@@ -87,7 +87,7 @@ test("campaign drafts with the same goal name their shows and lead to editing, n
 test("only campaign drafts point to This week", () => {
   const list = social([{ id: "note", note: "Studio outtakes", status: "draft", targets: [], sendLogs: [] }]);
   assert.match(list, /Studio outtakes.*Saved draft/);
-  assert.doesNotMatch(list, /Edit in/);
+  assert.doesNotMatch(list, /Edit in|Open in/);
 });
 
 test("a campaign link selects its show and goal or explains why the show is missing", async () => {
@@ -108,6 +108,7 @@ test("a campaign link selects its show and goal or explains why the show is miss
     component.render({ artistId: "band" });
     await new Promise(resolve => setImmediate(resolve));
     const guide = component.render({ artistId: "band" });
+    assert.doesNotMatch(renderToStaticMarkup(guide), /Nothing here posts or schedules/);
     const [event, goal] = elements(guide).filter(node => node.type === "select");
     if (show === "maple") {
       assert.equal(event.props.value, "maple");
