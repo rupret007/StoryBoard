@@ -19,7 +19,9 @@ export function MemberAccounts({ artistId, members, accounts, loadError }: { art
         <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button>
       </p>
     ) : members.length ? (
-      <div className="mt-4 space-y-3">{members.map((member) => <MemberAccountRow key={`${artistId}:${member.id}:${member.linkedOperatorId ?? "none"}`} artistId={artistId} member={member} members={members} accounts={accounts} onSaved={() => router.refresh()} />)}</div>
+      <ul className="mt-2 divide-y divide-[var(--border)]">
+        {members.map((member) => <MemberAccountRow key={`${artistId}:${member.id}:${member.linkedOperatorId ?? "none"}`} artistId={artistId} member={member} members={members} accounts={accounts} onSaved={() => router.refresh()} />)}
+      </ul>
     ) : (
       <a href={BAND_MEMBERS_HREF} className="mt-3 flex min-h-11 items-center text-sm">
         <span className="text-balance"><span className="text-[var(--accent)] underline">Open Band profile</span> and add each person who plays.</span>
@@ -47,7 +49,7 @@ function MemberAccountRow({ artistId, member, members, accounts, onSaved }: { ar
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save account link"); }
     finally { setBusy(false); }
   }
-  return <div className="rounded-lg border border-[var(--border)] p-3">
+  return <li className="py-3">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <label className="min-w-0 flex-1"><span className="sb-label">Account for {member.name}{member.active ? "" : " (inactive)"}</span>
         <select className="sb-select mt-1 w-full" value={selected} disabled={busy} onChange={(event) => { setSelected(event.target.value); setSaved(false); }}>
@@ -63,5 +65,5 @@ function MemberAccountRow({ artistId, member, members, accounts, onSaved }: { ar
     </div>
     {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
     {saved ? <p className="mt-2 text-sm" role="status">Account link saved.</p> : null}
-  </div>;
+  </li>;
 }

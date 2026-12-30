@@ -179,8 +179,10 @@ const { MemberAccounts } = loadWebModule("../src/app/(app)/manager/member-accoun
 test("Member accounts shows every record before the access disclaimer", () => {
   const members = ["Sam", "Alex"].map(name => ({ id: name, name, active: true }));
   const card = MemberAccounts({ artistId: "river", members, accounts: [], loadError: false });
-  const text = renderToStaticMarkup(card).replace(/<[^>]*>/g, "");
+  const html = renderToStaticMarkup(card);
+  const text = html.replace(/<[^>]*>/g, "");
   assert.match(text, /^Member accountsAccount for Sam.*Save account for Alex.*This does not invite anyone or change access\./);
+  assert.equal(html.match(/<li\b/g)?.length, members.length);
 });
 
 test("Member accounts leads with the load error and recovery before the access disclaimer", () => {
