@@ -66,6 +66,9 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
   const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
   const { matching: deals, feeMinor, depositMinor } = acceptedDealTotals(row.deals, currency);
+  // Match the sheet's flat-fee projection when accepted fees are the only terms on a multi-deal show.
+  const feesOnly = deals.length > 1 && feeMinor != null && row.guaranteeMinor == null &&
+    row.doorSplitBasisPoints == null && row.expectedDoorGrossMinor == null;
   const dueMinor = row.depositMinor ?? depositMinor;
   const finished = new Set(row.tasks.map((task) => task.sourceKey));
   const deposits = deals.filter((deal) => deal.depositMinor || deal.depositDueAt);
@@ -82,7 +85,7 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
     currency,
     settled: settlement,
     plan: {
-      dealType: row.dealType,
+      dealType: row.dealType ?? (feesOnly ? "guarantee" : null),
       guaranteeMinor: row.guaranteeMinor ?? feeMinor,
       bonusMinor: row.bonusMinor,
       doorGrossMinor: row.expectedDoorGrossMinor,

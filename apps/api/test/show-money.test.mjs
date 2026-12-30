@@ -166,6 +166,15 @@ test("Settle up subtracts the deposit once from both accepted fees in either ord
   assert.deepEqual(balances, Array(2).fill([77500, 92500, 15000, "paid", undefined]));
 });
 
+test("Settle up projects both accepted fees when the show has no deal type or guarantee", async () => {
+  const row = fromDeals(twoDeals, { dealType: null, depositReceivedMinor: 15000, depositReceivedAt: UPDATED });
+  const { service } = harness({ row });
+  const { summary } = await service.summary("band-a", "event-1", NOW);
+  assert.equal(summary.balance.dueMinor, 77500);
+  assert.equal(data.showMoneyInput({ ...row, dealType: "door_split" }).plan.dealType, "door_split");
+  assert.equal(data.showMoneyInput({ ...row, deals: [] }).plan.dealType, null);
+});
+
 test("Settle up and Today count both late dates and exclude later and foreign deposits", async () => {
   const row = fromDeals([
     ...twoDeals,
