@@ -137,7 +137,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
   const nextAction = mode === "closed"
-    ? event.status === "cancelled" ? "Check with the buyer about payment or a new date." : "Record the final payment, attendance and show notes."
+    ? event.status === "cancelled" ? "Record the cancellation outcome. Check with the buyer about payment or a new date." : "Record the final payment, attendance and show notes."
     : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
       ?? overdueTasks[0]?.title
       ?? (nextCheckpoint ? `Check that everyone is ready for ${nextCheckpoint.label.toLowerCase()}.` : mode === "post_show" ? "Record the settlement, attendance, notes, and relationship follow-up." : readiness.nextAction)

@@ -45,7 +45,7 @@ for (const [timing, now] of [
 
 for (const [status, headline, nextAction] of [
   ["completed", "The show is finished.", "Record the final payment, attendance and show notes."],
-  ["cancelled", "The show was cancelled.", "Check with the buyer about payment or a new date."]
+  ["cancelled", "The show was cancelled.", "Record the cancellation outcome. Check with the buyer about payment or a new date."]
 ]) {
   test(`day-of states that the show is ${status} and gives a follow-up`, () => {
     const now = new Date("2026-07-12T15:00:00Z");
