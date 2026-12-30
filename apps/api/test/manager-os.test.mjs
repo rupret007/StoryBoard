@@ -4004,8 +4004,8 @@ test("show readiness is date-aware, evidence-backed, and transparent about incom
   assert.ok(result.evidenceIds.includes("event-a"));
 });
 
-test("show readiness blocks on an unavailable performer and becomes ready only from recorded facts", () => {
-  const event = {
+function festivalSet() {
+  return {
     id: "event-b",
     title: "Festival set",
     startsAt: new Date("2026-08-15T01:00:00.000Z"),
@@ -4026,6 +4026,28 @@ test("show readiness blocks on an unavailable performer and becomes ready only f
     deals: [{ id: "deal-a", status: "accepted", offerAmountMinor: 100000, depositMinor: 25000, agreements: [{ id: "agreement-a", status: "signed" }], invoices: [{ id: "invoice-a", totalMinor: 25000, paidMinor: 25000, status: "paid" }] }],
     invoices: []
   };
+}
+
+test("the Duder brief names the next advance job for a gap-free show", () => {
+  const event = festivalSet();
+  const observed = new Date("2026-07-30T12:00:00Z");
+  event.participants[0].response = "available";
+  event.tasks.push(
+    { id: "parking", title: "Confirm parking", status: "todo", dueAt: new Date("2026-08-10T00:00:00Z"), ownerLabel: "Show advance" },
+    { id: "rider", title: "Send stage rider", status: "todo", dueAt: new Date("2026-08-05T00:00:00Z"), ownerLabel: "Show advance" }
+  );
+  const members = [{ id: "member-a", name: "Alex" }];
+  const readiness = eventReadiness.deterministicShowReadiness(event, members, observed);
+  assert.deepEqual(readiness.gaps, []);
+  const facts = managerFacts({ members, events: [{ ...event, type: "gig", status: "confirmed", readiness }] });
+  const brief = intelligence.deterministicManagerBrief(facts, observed);
+  const item = brief.today.find((row) => row.stableKey === `event-${event.id}`);
+  assert.equal(item.nextAction, "Send stage rider (due Wed, Aug 5).");
+  assert.ok(item.evidenceIds.includes("rider"));
+});
+
+test("show readiness blocks on an unavailable performer and becomes ready only from recorded facts", () => {
+  const event = festivalSet();
   const blocked = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
   assert.equal(blocked.status, "blocked");
   assert.equal(blocked.gaps[0].code, "member_unavailable");
