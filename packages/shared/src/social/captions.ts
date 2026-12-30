@@ -230,6 +230,7 @@ function radDadDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
 
 function unknownDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
   const note = input.note.trim();
+  const noteTitle = note.split(/[\r\n]/, 1)[0]?.trimEnd().slice(0, 80) || "Untitled";
   const showLine = formatShowLine(input.show);
   const ticket = input.show?.ticketUrl ?? "";
   const caption = [note, showLine, ticket].filter(Boolean).join("\n\n");
@@ -239,8 +240,8 @@ function unknownDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
     pack(
       "youtube",
       [
-        variant("youtube", caption, [], note.slice(0, 80) || "Untitled"),
-        variant("youtube", [showLine, note].filter(Boolean).join("\n\n"), [], input.show?.name || note.slice(0, 80) || "Untitled")
+        variant("youtube", caption, [], noteTitle),
+        variant("youtube", [showLine, note].filter(Boolean).join("\n\n"), [], input.show?.name || noteTitle)
       ],
       false
     ),

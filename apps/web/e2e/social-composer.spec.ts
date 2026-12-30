@@ -208,3 +208,16 @@ test("Release Drop without a listening link previews and drafts just the song on
     await expect(caption).not.toHaveValue(/listen|stream|link in bio|https?:\/\//i);
   }
 });
+
+test("Release Drop keeps a link-free release note out of the YouTube title", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${api}/auth/dev/login`);
+  await page.goto("/social");
+  const composer = page.locator("#social-composer");
+  await composer.getByRole("checkbox", { name: "Release Drop" }).check();
+  await composer.getByLabel("Song title").fill("Tin Finch");
+  await composer.getByLabel("Note (optional)").fill("Live acoustic cut.");
+  await composer.getByRole("button", { name: "Draft captions" }).click();
+  await expect(page.getByLabel("YouTube caption", { exact: true })).toHaveValue("Tin Finch\nLive acoustic cut.");
+  await expect(page.getByLabel("YouTube title", { exact: true })).toHaveValue("Tin Finch");
+});
