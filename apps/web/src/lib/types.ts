@@ -370,6 +370,7 @@ export type ApprovalReconciliation = {
 
 export type ApprovalLifecycleItem = ApprovalRequest & {
   lifecycleStage: ApprovalLifecycleStage;
+  promotionDatesExpired?: true;
   pitchFit?: {
     score: number | null;
     venueCount: number;

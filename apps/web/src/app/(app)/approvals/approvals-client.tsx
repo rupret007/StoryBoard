@@ -904,6 +904,9 @@ function ApprovalCard({
                 ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType)}
               key={approval.updatedAt} />
             {approval.actionType === "calendar_hold_batch" ? <CalendarApprovalPreview payload={approval.payload} /> : null}
+            {approval.promotionDatesExpired ? (
+              <p className="mt-2 text-sm">Campaign dates have passed. Request approval for the remaining drafts in the promotion kit.</p>
+            ) : null}
             {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
               <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>
             ) : null}

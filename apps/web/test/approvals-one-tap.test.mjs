@@ -86,6 +86,18 @@ const render = (component, q, replyChecks) => expand(component.render({
   artistId: "example-band", initialQueue: q, loadError: null, replyChecks
 }));
 
+test("an expired promotion links back to the kit for a new review instead of offering export", () => {
+  const { component } = load();
+  const tree = render(component, queue([approval({
+    actionType: shared.SHOW_PROMOTION_APPROVAL, eventId: "friday", payload: {}, promotionDatesExpired: true,
+    capabilities: { canApprove: false, canReject: true }
+  })]));
+  assert.match(words(tree), /Campaign dates have passed/);
+  assert.ok(all(tree).some(({ type, props }) => type === "a" && props.href === shared.showPromotionHref("friday")));
+  assert.equal(button(tree, "Approve for export"), undefined);
+  assert.ok(button(tree, "Reject"));
+});
+
 test("a confirmed Calendar draft exposes the reviewed venue and schedule beside Approve", () => {
   const { component, calls } = load();
   const tree = render(component, queue([approval({

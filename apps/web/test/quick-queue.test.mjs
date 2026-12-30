@@ -69,6 +69,18 @@ test("each waiting item gets one-tap approve and set-aside; deciding records onl
   assert.deepEqual(shared.bookingCopyLintViolations(text(component.render(props))), []);
 });
 
+test("Quick approvals sends expired promotion reviews back to the kit without offering approval", () => {
+  const pendingDecision = [item("gig", {
+    actionType: shared.SHOW_PROMOTION_APPROVAL, eventId: "friday", payload: {}, promotionDatesExpired: true,
+    capabilities: { canApprove: false, canReject: true }
+  })];
+  const tree = load([], []).render({ queue: queue({ pendingDecision }), loadError: null });
+  assert.equal(buttons(tree, "Approve").length, 0);
+  assert.equal(buttons(tree, "Not this one").length, 1);
+  assert.match(text(tree), /Campaign dates have passed/);
+  assert.ok(elements(tree).some(({ type, props }) => type === "a" && props.href === shared.showPromotionHref("friday")));
+});
+
 test("a viewer sees the queue and edit links but no decision buttons", () => {
   const tree = load([], []).render({ queue: queue({ capabilities: { canDecide: false, canExecute: false, canReconcile: false } }), loadError: null });
   assert.equal(buttons(tree, "Approve").length, 0);

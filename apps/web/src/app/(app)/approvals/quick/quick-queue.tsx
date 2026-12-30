@@ -2,7 +2,7 @@
 
 import { reviewedAction } from "@/lib/approval-review";
 
-import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -87,9 +87,9 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
   return (
     <section aria-labelledby="quick-heading" data-testid="quick-queue" className="mx-auto max-w-xl space-y-3">
       <h2 id="quick-heading" className="text-lg font-semibold">{pending.length ? `${pending.length} waiting on you` : "Nothing waiting on you"}</h2>
-      <p className="text-sm text-[var(--text-secondary)]">
+      {pending.some(row => row.capabilities.canApprove) ? <p className="text-sm text-[var(--text-secondary)]">
         {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
-      </p>
+      </p> : null}
       {sendResults}
       <div className={`${stickyApprovalActions} empty:hidden`}>
         <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
@@ -99,6 +99,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
         <GuardrailResult.Provider value={publish}>
         {pending.map((approval) => {
           const item = quickApprovalView(approval);
+          const refreshHref = approval.promotionDatesExpired && approval.eventId ? showPromotionHref(approval.eventId) : null;
           const voiceFlags = Array.from(new Set(item.voiceFlags.map(voiceFlagCopy)));
           const decided = done[item.id];
           const sendChoice = pitchSendChoice(approval);
@@ -107,10 +108,11 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
             <li key={item.id}>
               <SurfaceCard>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge variant="neutral">{item.kind}</Badge>
+                  {!refreshHref ? <Badge variant="neutral">{item.kind}</Badge> : null}
                   {item.count > 1 ? <span className="text-[var(--text-secondary)]">{`${item.count} items`}</span> : null}
                 </div>
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
+                {refreshHref && !decided ? <p className="mt-2 text-sm">Campaign dates have passed. Request approval for the remaining drafts.</p> : null}
                 {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
                 {!decided && ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType) &&
                   <GuardrailBand.Provider value={artistId}><GuardrailBadge id={approval.id} key={approval.updatedAt} /></GuardrailBand.Provider>}
@@ -134,17 +136,19 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
                         <SendCheckbox sends={sends} approval={approval} disabled={disabled || blocked(approval)} />
                       </div>
                     ) : null}
-                    {canDecide ? (
-                      <>
-                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled || blocked(approval)} onClick={() => void decide(item.id, "approve")}>
-                          {busy === item.id ? "Saving…" : canSendThis ? "Approve only" : "Approve"}
-                        </button>
-                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "reject")}>
-                          Not this one
-                        </button>
-                      </>
+                    {refreshHref ? (
+                      <Link href={refreshHref} className="sb-btn-primary min-h-12 text-center">Open promotion kit</Link>
+                    ) : canDecide && approval.capabilities.canApprove ? (
+                      <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled || blocked(approval)} onClick={() => void decide(item.id, "approve")}>
+                        {busy === item.id ? "Saving…" : canSendThis ? "Approve only" : "Approve"}
+                      </button>
                     ) : null}
-                    <Link href={item.editHref} className="sb-btn-secondary col-span-2 min-h-12 text-center">{item.editLabel}</Link>
+                    {canDecide && approval.capabilities.canReject ? (
+                      <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "reject")}>
+                        Not this one
+                      </button>
+                    ) : null}
+                    {!refreshHref ? <Link href={item.editHref} className="sb-btn-secondary col-span-2 min-h-12 text-center">{item.editLabel}</Link> : null}
                   </div>
                 )}
               </SurfaceCard>
