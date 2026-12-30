@@ -88,7 +88,7 @@ export class ShowPromotionService {
     const defaults = stored?.taskDefaults;
     if (defaults && typeof defaults === "object" && !Array.isArray(defaults)) {
       for (const [key, date] of Object.entries(defaults)) {
-        if (typeof date === "string" && priorDeadlines.has(key)) priorDeadlines.set(key, date);
+        if (typeof date === "string") priorDeadlines.set(key, date);
       }
     }
     const parsed = showPromotionDetailsSchema.safeParse(stored?.details);
@@ -171,7 +171,9 @@ export class ShowPromotionService {
         const campaign = showPromotionCampaignSteps({ ...workspace, kit }).filter(row => row.current);
         const steps = campaign.map(({ step, due }) => ({ ...step, dueOn: due }));
         const campaignDates = Object.fromEntries(steps.map(({ key, dueOn }) => [key, dueOn]));
-        const taskDefaults = Object.fromEntries(campaign.map(({ step, suggested }) => [step.key, suggested]));
+        // Expired steps leave the review, but their tasks can return when the show moves.
+        const taskDefaults = Object.fromEntries(priorDeadlines);
+        for (const { step, suggested } of campaign) taskDefaults[step.key] = suggested;
         const [approval] = await this.approvals.createMany(artistId, [{
           eventId,
           title: `Review promotion for ${event.title}`,
