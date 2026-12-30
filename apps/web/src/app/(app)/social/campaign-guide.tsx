@@ -75,6 +75,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = items[index];
+  const overBy = active ? active.text.length - active.limit : 0;
   const selectedShow = options?.shows.find(show => show.id === eventId) ??
     (!linkedShow && options?.shows.length === 1 ? options.shows[0] : undefined);
 
@@ -235,9 +236,13 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                   {active.before && <p className="whitespace-pre-wrap">Before · {active.before}</p>}
                   <label className="block">{platformNames[active.platform] ?? active.platform} caption
                     <textarea className="sb-input min-h-11 w-full" rows={6} value={active.text}
+                      aria-describedby="campaign-caption-length" aria-invalid={overBy > 0}
                       onChange={e => update({ ...active, text: e.target.value, saved: false })} />
                   </label>
-                  <p>{active.text.length} / {active.limit}</p>
+                  <p id="campaign-caption-length" className={overBy > 0 ? "text-[var(--danger)]" : undefined}>
+                    {active.text.length} of {active.limit}
+                    <span role="status">{overBy > 0 && `. ${overBy} character${overBy === 1 ? "" : "s"} over the limit.`}</span>
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className="sb-btn-ghost" disabled={!active.text.trim()} onClick={() => {
                       if (!navigator.clipboard) return setError("Select the caption and copy it manually.");
