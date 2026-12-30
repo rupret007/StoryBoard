@@ -197,7 +197,7 @@ test("Duder puts the checked result and next step before any warning about repea
 
 test("Duder counts each event once across availability updates, even when two shows have the same name", () => {
   const event = (id, title) => ({
-    recommendationId: title + id, title, state: "in_motion", stage: "event_active",
+    recommendationId: title + id, title, outcome: "completed", state: "in_motion", stage: "event_active",
     target: { kind: "event", id, title: "West End Hall", status: "confirmed" },
     detail: "West End Hall is the authoritative event created or advanced by this recommendation.",
     destination: { href: "/operations/events/" + id, label: "Open event" }
