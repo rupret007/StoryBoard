@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request } from "@playwright/test";
+import { appVersion } from "../src/lib/app-version";
 
 const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -115,6 +116,27 @@ test("offline reload keeps the packet, running order and inline lyrics", async (
     type: "gig", status: "confirmed", title: "Hall show", setlistId: set.id,
     startsAt: "2030-06-16T01:00:00Z", timezone: "UTC", parkingNotes: "Use the west gate"
   });
+  async function checkOfflineReport(route: string) {
+    const open = page.getByRole("button", { name: "Report a problem" });
+    await expect(open).toBeVisible();
+    const requests: string[] = [];
+    const track = (request: Request) => requests.push(request.url());
+    page.on("request", track);
+    await open.tap();
+    const dialog = page.getByRole("dialog", { name: "Report a problem" });
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    const expected = `Problem report\nPage: ${route}\nVersion: ${appVersion}\n\nWhat went wrong?`;
+    await expect(dialog.getByLabel("Report text")).toHaveValue(expected);
+    await page.screenshot({ path: `e2e-artifacts/mobile-390/report-offline-${route.split("/")[1]}.png` });
+    await dialog.getByRole("button", { name: "Copy text" }).tap();
+    await expect(dialog.getByRole("status")).toContainText("Copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    await dialog.getByRole("button", { name: "Close" }).tap();
+    await expect(dialog).toBeHidden();
+    page.off("request", track);
+    expect(requests).toEqual([]);
+  }
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const stage = `/setlists/${set.id}/stage`;
   const packet = `/show-day?eventId=${gig.id}`;
   await page.goto(stage);
@@ -129,6 +151,7 @@ test("offline reload keeps the packet, running order and inline lyrics", async (
   });
   expect((await page.reload())?.fromServiceWorker()).toBe(true);
   await expect(page.getByTestId("stage-offline-copy")).toBeVisible();
+  await checkOfflineReport("/setlists/[id]/stage");
   await expect(page.getByText("Tonight at the Hall")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Signal Lost" })).toBeVisible();
   await expect(page.getByText("Light the room with a match")).toBeVisible();
@@ -144,6 +167,7 @@ test("offline reload keeps the packet, running order and inline lyrics", async (
   await expect(page.getByText(/Offline — showing saved packet/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hall show" })).toBeVisible();
   await expect(page.getByText("Use the west gate")).toBeVisible();
+  await checkOfflineReport("/show-day");
   await page.emulateMedia({ media: "print" });
   await expect(page.getByTestId("show-day-live-tools")).toBeHidden();
   await expect(page.getByTestId("show-day-timeline")).toBeVisible();
