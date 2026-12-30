@@ -3,6 +3,7 @@ import {
   DEAL_FLOW_TASK_PREFIX,
   MONEY_OVERDUE_WINDOW_DAYS,
   dealTaskKey,
+  moneyDay,
   settlementHasFigures,
   showMoneySummary,
   type MoneyOverdueRow,
@@ -33,7 +34,6 @@ export function showMoneySelect(artistId: string) {
     deals: {
       where: { artistId, status: DealStatus.accepted },
       orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
-      take: 1,
       select: {
         id: true, currency: true, offerAmountMinor: true, depositMinor: true, depositDueAt: true, balanceDueAt: true,
         buyerName: true, buyerEmail: true
@@ -57,22 +57,36 @@ export function showMoneySelect(artistId: string) {
 
 export type ShowMoneyRow = Prisma.BandEventGetPayload<{ select: ReturnType<typeof showMoneySelect> }>;
 
-/** The show's money terms: the show record first, the accepted deal where the show is blank. */
+/** The show's money terms: the show record first, accepted deals in its currency where the show is blank. */
 export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const settlement = row.settlement && row.settlement.artistId === row.artistId && row.settlement.status !== SettlementStatus.voided
     ? row.settlement : null;
   // A blank draft does not get to change the show's currency either.
   const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
   const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
-  const accepted = row.deals[0];
-  const deal = accepted && accepted.currency.toUpperCase() === currency ? accepted : null;
+  const deals = row.deals.filter((deal) => deal.currency.toUpperCase() === currency);
+  const total = (key: "offerAmountMinor" | "depositMinor") => {
+    const amounts = deals.flatMap((deal) => deal[key] ?? []);
+    return amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+  };
+  const dueMinor = row.depositMinor ?? total("depositMinor");
+  const finished = new Set(row.tasks.map((task) => task.sourceKey));
+  const deposits = deals.filter((deal) => deal.depositMinor || deal.depositDueAt);
+  const parts = (deposits.length ? deposits : deals).map((deal) => ({
+    minor: deal.depositMinor ?? 0,
+    dueAt: row.depositDueAt ?? deal.depositDueAt,
+    checkedOff: finished.has(dealTaskKey(deal.id, DEAL_DEPOSIT_TASK[0]))
+  }));
+  const dates = new Set(parts.map((part) => moneyDay(part.dueAt)));
+  const separateDates = dates.size > 1 && dueMinor != null;
+  const firstOpen = parts.flatMap((part) => !part.checkedOff && part.dueAt ? [part.dueAt] : []).sort((a, b) => +a - +b)[0];
   const sales = row.merchSales.filter((sale) => sale.item.currency.toUpperCase() === currency);
   return {
     currency,
     settled: settlement,
     plan: {
       dealType: row.dealType,
-      guaranteeMinor: row.guaranteeMinor ?? deal?.offerAmountMinor ?? null,
+      guaranteeMinor: row.guaranteeMinor ?? total("offerAmountMinor"),
       bonusMinor: row.bonusMinor,
       doorGrossMinor: row.expectedDoorGrossMinor,
       doorSplitBasisPoints: row.doorSplitBasisPoints
@@ -82,14 +96,15 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
     agentCommissionBasisPoints: row.agentCommissionBasisPoints,
     merchHouseCutBasisPoints: row.merchHouseCutBasisPoints,
     deposit: {
-      dueMinor: row.depositMinor ?? deal?.depositMinor ?? null,
-      dueAt: row.depositDueAt ?? deal?.depositDueAt ?? null,
+      dueMinor,
+      dueAt: separateDates ? null : row.depositDueAt ?? firstOpen ?? parts[0]?.dueAt ?? null,
+      ...(parts.length > 1 ? { parts } : {}),
       receivedMinor: row.depositReceivedMinor,
       receivedAt: row.depositReceivedAt,
-      checkedOff: accepted != null && row.tasks.some((task) => task.sourceKey === dealTaskKey(accepted.id, DEAL_DEPOSIT_TASK[0]))
+      checkedOff: parts.length > 0 && parts.every((part) => part.checkedOff)
     },
     balance: {
-      dueAt: row.balanceDueAt ?? deal?.balanceDueAt ?? null,
+      dueAt: row.balanceDueAt ?? deals[0]?.balanceDueAt ?? null,
       receivedMinor: row.balanceReceivedMinor,
       receivedAt: row.balanceReceivedAt
     },

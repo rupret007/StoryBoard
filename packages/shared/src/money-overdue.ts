@@ -43,7 +43,11 @@ export function moneyOverdueCandidates(artistId: string, rows: readonly MoneyOve
     if (summary.finalized) continue;
     const { deposit, balance } = summary;
     if (deposit.status === "overdue" && deposit.dueOn) {
-      candidates.push(item("deposit", "Deposit", deposit.outstandingMinor, deposit.dueOn));
+      const reminder = item("deposit", "Deposit", deposit.overdueMinor, deposit.dueOn);
+      if (deposit.separateDates && deposit.overdueMinor != null) {
+        reminder.detail = `${formatMinorAmount(deposit.overdueMinor, summary.currency)} overdue. Earliest due date ${deposit.dueOn}. Check whether it arrived.`;
+      }
+      candidates.push(reminder);
     }
     if (balance.status === "overdue" && balance.dueOn && !row.settlePromptOpen) {
       candidates.push(item("balance", "Balance", balance.dueMinor, balance.dueOn));
