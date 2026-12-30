@@ -35,10 +35,13 @@ async function checkConcurrentSetup(t, defaultIsolation) {
             }
           },
           managerMemoryFact: { upsert: async () => {} },
-          bandMember: { create: async ({ data }) => {
-            lineup.push(data.name);
-            return { id: `member-${lineup.length}`, ...data };
-          } }
+          bandMember: {
+            findMany: async () => lineup.map((name) => ({ name })),
+            create: async ({ data }) => {
+              lineup.push(data.name);
+              return { id: `member-${lineup.length}`, ...data };
+            }
+          }
         });
       } finally {
         finished.resolve();
