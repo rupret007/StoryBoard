@@ -80,6 +80,7 @@ export type ApprovalReconciliationItem = Omit<
 >;
 
 export type ApprovalLifecycleItem = {
+  promotionTimeChange?: { saved: string; current: string };
   id: string;
   title: string;
   status: string;

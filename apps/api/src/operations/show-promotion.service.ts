@@ -12,6 +12,7 @@ import {
   type ShowPromotionPrepare,
   type ShowPromotionWorkspace
 } from "@storyboard/shared";
+import { changedPromotionStart } from "./promotion-start";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -74,8 +75,6 @@ export class ShowPromotionService {
     const priorKit = stored?.kit;
     const snapshot = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) ? priorKit : null;
     const priorSteps = Array.isArray(snapshot?.steps) ? snapshot.steps : [];
-    // Only carry the generated public time across drafts, never the old copy or notes.
-    const priorTime = snapshot?.startLabel;
     const priorDeadlines = new Map(priorSteps.flatMap((step) =>
       step && typeof step === "object" && !Array.isArray(step) && typeof step.key === "string" && typeof step.dueOn === "string"
         ? [[step.key, step.dueOn] as const]
@@ -101,13 +100,12 @@ export class ShowPromotionService {
       return row ? [{ key, id: row.id, dueOn: row.dueAt?.toISOString().slice(0, 10) ?? null, status: row.status }] : [];
     });
     const timing = showPromotionWindow(kit, event.startsAt!, event.status === "completed", now);
+    const previousStartLabel = !current && changedPromotionStart(snapshot?.startLabel, kit.startLabel);
     const workspace: ShowPromotionWorkspace = {
       kit, details, approval, tasks, timing,
       revision: fingerprint([factsRevision, latest?.id, latest?.status, timing.remaining]),
       needsRefresh: Boolean(latest && !current),
-      ...(!current && typeof priorTime === "string" && priorTime !== kit.startLabel &&
-        /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M [A-Z0-9:+-]{2,12}$/.test(priorTime)
-        ? { previousStartLabel: priorTime } : {})
+      ...(previousStartLabel ? { previousStartLabel } : {})
     };
     return { event, facts, factsRevision, workspace, priorDeadlines };
   }

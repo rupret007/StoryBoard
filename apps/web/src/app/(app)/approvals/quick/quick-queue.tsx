@@ -1,5 +1,6 @@
 "use client";
 
+import { PromotionReview } from "../promotion-review";
 import { reviewedAction } from "@/lib/approval-review";
 
 import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
@@ -111,6 +112,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
                   {item.count > 1 ? <span className="text-[var(--text-secondary)]">{`${item.count} items`}</span> : null}
                 </div>
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
+                {approval.promotionTimeChange ? <PromotionReview approval={approval} /> : null}
                 {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
                 {!decided && ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType) &&
                   <GuardrailBand.Provider value={artistId}><GuardrailBadge id={approval.id} key={approval.updatedAt} /></GuardrailBand.Provider>}
