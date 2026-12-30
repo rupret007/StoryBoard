@@ -552,13 +552,14 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
     }
     case "reconciled":
       if (item.target.status === "reconciled_external_effect") {
-        const moreToCheck = item.destination?.href === "/approvals#needs-reconciliation";
+        const remaining = item.target.remainingApprovalTitle;
+        const moreToCheck = remaining || item.destination?.href === "/approvals#needs-reconciliation";
         const next = moreToCheck
           ? "Record what happened with each request in Approvals. Add a task for any fixes. Don’t run the requests again."
           : "Compare the result with what the band saved. Add a task for anything that still needs fixing. Don’t run the request again.";
         return {
           title: moreToCheck ? "Check the other requests" : "Check the band’s records",
-          detail: `A bandmate checked “${item.target.title}” and saw a change.`,
+          detail: `A bandmate checked “${item.target.title}” and saw a change.${remaining ? ` “${remaining}” still needs a check.` : ""}`,
           next: canManage ? next : "Ask a band member to check the results in Approvals. Don’t repeat the request.",
           link: moreToCheck ? "Check remaining results" : "View checked results"
         };

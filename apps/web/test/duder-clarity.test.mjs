@@ -174,9 +174,9 @@ test("Duder distinguishes a failed request, a closed decision and a test run", (
 
 test("Duder puts the checked result and next step before any warning about repeating the request", () => {
   const request = "Add The Lantern Room to Google Calendar";
-  const opening = (status, href) => renderOpening([{
+  const opening = (status, href, remainingApprovalTitle) => renderOpening([{
     recommendationId: "show", title: "Prepare The Lantern Room logistics", state: "blocked", stage: "reconciled",
-    target: { kind: "approval", id: "calendar", title: request, status },
+    target: { kind: "approval", id: "calendar", title: request, status, remainingApprovalTitle },
     detail: `A band member found an outside effect for “${request}”. This does not prove the full batch succeeded.`,
     nextAction: "Open the provider result and linked workflow. Record a task for any CRM correction.",
     destination: { href, label: "View reconciliation" }
@@ -188,7 +188,8 @@ test("Duder puts the checked result and next step before any warning about repea
   assert.ok(text.includes(request) && text.indexOf(request) < next);
   assert.match(text.slice(next), /don’t run .* again/i);
   assert.match(checked, /href="\/approvals#reconciled"/);
-  const mixed = opening("reconciled_external_effect", "/approvals#needs-reconciliation");
+  const mixed = opening("reconciled_external_effect", "/approvals#needs-reconciliation", "Create Drive folder for The Lantern Room");
+  assert.match(mixed, /Create Drive folder for The Lantern Room/);
   assert.match(mixed, /check the other requests.*add a task.*don’t run .* again.*href="\/approvals#needs-reconciliation"/i);
   const closed = opening("reconciled_no_external_effect", "/approvals#reconciled");
   assert.match(closed, /found no change.*new request.*closed/i);
