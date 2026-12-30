@@ -501,3 +501,12 @@ test("show day remounts on event switch so a stale copied show sheet cannot leak
   const showDay = readFileSync(new URL("../src/app/(app)/show-day/page.tsx", import.meta.url), "utf8");
   assert.match(showDay, /<ShowDayClient key=\{model\.eventId\} model=\{model\} \/>/);
 });
+
+test("Show day carries the settlement sheet's excluded currency note", () => {
+  const currencyReviewMessage = "These USD totals exclude deals in EUR.";
+  const panel = settlementPanel({
+    currency: "USD", currencyReviewMessage, terms: { guaranteeMinor: 41000 }, expenseMinor: 0,
+    grossMinor: 41000, netMinor: 41000, splits: [], settlement: null
+  }, "mixed", false);
+  assert.equal(panel.currencyReviewMessage, currencyReviewMessage);
+});

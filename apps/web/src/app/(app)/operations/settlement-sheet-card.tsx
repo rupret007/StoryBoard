@@ -34,6 +34,7 @@ export type SettlementSheet = {
   merch: { grossMinor: number; currencyMismatch: boolean };
   merchSuggestedMinor: number;
   agreedDepositMinor: number | null;
+  currencyReviewMessage: string | null;
   balanceReceivedMinor: number | null;
   merchAppliedMinor: number;
   expenses: { id: string; description: string; amountMinor: number }[];
@@ -322,6 +323,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
             ) : null}
           </div>
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
+            {sheet.currencyReviewMessage ? <p role="status" className="text-xs text-amber-100">{sheet.currencyReviewMessage}</p> : null}
             {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
             {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show. Check it against the night.</p> : null}
             {sheet.dealNeedsReview && !locked ? <p role="status" className="text-xs text-amber-100">The owner needs to review the deal’s door or bonus terms.</p> : null}

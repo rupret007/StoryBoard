@@ -114,6 +114,7 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
             <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Settlement</h2>
             <p className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">{settlement.status}</p>
           </div>
+          {settlement.currencyReviewMessage ? <p className="mt-3 text-sm text-[var(--text-secondary)]">{settlement.currencyReviewMessage}</p> : null}
           {settlement.empty ? <p className="mt-3 text-sm text-[var(--text-secondary)]">{settlement.empty}</p> : (
             <dl className="mt-2 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-0)] px-3">
               {settlement.lines.map((line) => (

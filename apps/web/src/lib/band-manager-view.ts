@@ -91,6 +91,7 @@ export type ShowDayTimelineSlot = { key: string; label: string; time: string };
 export type ShowDayNote = { label: string; title: string; detail: string; href?: string };
 
 export type SettlementSnapshot = {
+  currencyReviewMessage?: string | null;
   currency: string;
   terms: { guaranteeMinor?: number | null; bonusMinor?: number | null } | null;
   expenseMinor: number;
@@ -103,6 +104,7 @@ export type SettlementSnapshot = {
 export type SettlementLine = { label: string; value: string; tone?: "positive" | "negative" };
 
 export type SettlementPanel = {
+  currencyReviewMessage?: string | null;
   status: string;
   lines: SettlementLine[];
   splits: { id: string; label: string; amount: string }[];
@@ -457,7 +459,7 @@ export function settlementPanel(sheet: SettlementSnapshot | null, eventId: strin
   }
   const recorded = sheet.settlement != null || sheet.terms != null || sheet.expenseMinor > 0 || sheet.grossMinor != null || sheet.netMinor != null;
   if (!recorded) {
-    return { status: "Not saved", lines: [], splits: [], even: null, empty: "No settlement terms are recorded yet.", href };
+    return { currencyReviewMessage: sheet.currencyReviewMessage ?? null, status: "Not saved", lines: [], splits: [], even: null, empty: "No settlement terms are recorded yet.", href };
   }
   const money = (minor: number) => formatMinor(minor, sheet.currency);
   const lines: SettlementLine[] = [];
@@ -486,6 +488,7 @@ export function settlementPanel(sheet: SettlementSnapshot | null, eventId: strin
     ? `${money(amounts[0]!)} × ${sheet.splits.length} members`
     : null;
   return {
+    currencyReviewMessage: sheet.currencyReviewMessage ?? null,
     status: sheet.settlement ? (SETTLEMENT_STATUS[sheet.settlement.status] ?? sheet.settlement.status) : "Not saved",
     lines,
     splits,
