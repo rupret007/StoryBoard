@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+
+test.use({ viewport: { width: 375, height: 812 } });
+
+test("campaign previews flag captions only above the selected platform's limit", async ({ page }) => {
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const artistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const show = { id: "club", title: "Friday Club", date: "Jan 8, 2027" };
+  const caption = "Friday Club on January 8";
+  const previews = ["facebook", "instagram"].map((platform, index) => ({
+    ...show, eventId: show.id, accountId: platform, platform, account: "River Lights", mode: "Draft",
+    weekStart: "2027-01-04", cta: "Save the date.", caption, limit: caption.length + index, history: []
+  }));
+  await page.route("**/manager/social-weekly-plans/campaign", route => {
+    const { action } = route.request().postDataJSON();
+    return route.fulfill({ json: action === "options"
+      ? { artistId, accountCount: previews.length, shows: [show], assets: [] }
+      : { artistId, previews } });
+  });
+
+  await page.goto("/social?tab=week");
+  const guide = page.getByRole("region", { name: "Show campaign" });
+  await guide.getByLabel("Upcoming show").selectOption(show.id);
+  await guide.getByRole("button", { name: "Preview drafts" }).click();
+  const field = guide.getByRole("textbox", { name: "Facebook caption" });
+  const save = guide.getByRole("button", { name: "Save draft" });
+  const warning = guide.getByText(/over the limit/i);
+  await expect(field).toHaveValue(caption);
+  await expect(warning).toBeHidden();
+  await expect(save).toBeEnabled();
+  await field.fill(caption + "!");
+  await expect(warning).toContainText("1 character over the limit");
+  await expect(field).toHaveAccessibleDescription(/1 character over the limit/);
+  await expect(save).toBeDisabled();
+  await guide.getByRole("tab", { name: "Instagram" }).click();
+  await guide.getByRole("textbox", { name: "Instagram caption" }).fill(caption + "!");
+  await expect(warning).toBeHidden();
+  await expect(save).toBeEnabled();
+  await guide.getByRole("tab", { name: "Facebook" }).click();
+  await expect(warning).toBeVisible();
+  await field.fill(caption);
+  await expect(warning).toBeHidden();
+  await expect(save).toBeEnabled();
+});
