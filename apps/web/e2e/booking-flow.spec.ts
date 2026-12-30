@@ -1,6 +1,6 @@
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
+import { dateTimeLocalToIso, formatRecordedShowTime, instantToDateTimeLocal } from "@storyboard/shared";
 import canonicalVenue from "../../../packages/shared/test/fixtures/e2e-venue-pack.json";
 
 const browserTestWebUrl = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
@@ -1151,7 +1151,8 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(page.getByLabel(`Availability for Alex at E2E rehearsal ${suffix}`)).toHaveValue("available");
   await expect(page.getByLabel(`Availability for Morgan at E2E rehearsal ${suffix}`)).toHaveValue("available");
   await page.getByLabel(`Location name for E2E rehearsal ${suffix}`).fill("E2E Working Room");
-  await page.getByLabel(`Load-in for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 3 * 3600000)));
+  const loadIn = new Date(eventStart.getTime() - 3 * 3600000);
+  await page.getByLabel(`Load-in for E2E rehearsal ${suffix}`).fill(localTime(loadIn));
   await page.getByLabel(`Soundcheck for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 2 * 3600000)));
   await page.getByLabel(`Doors for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 1 * 3600000)));
   await page.getByLabel(`Set time for E2E rehearsal ${suffix}`).fill(localEventStart);
@@ -1166,7 +1167,8 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(eventCard.getByText("20/20", { exact: true })).toBeVisible();
   await eventCard.getByRole("link", { name: "Open day-of view" }).click();
   await expect(page.getByRole("heading", { name: "Run of show" })).toBeVisible();
-  await expect(page.getByText(/Next checkpoint: Load-in/i)).toBeVisible();
+  const loadInTime = formatRecordedShowTime(loadIn.toISOString(), "America/Chicago");
+  await expect(page.getByRole("heading", { name: `Load-in: ${loadInTime}.`, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Add checkpoint" }).click();
   await page.getByLabel("Checkpoint title").fill(`Band meal ${suffix}`);
   await page.getByLabel("Location (optional)").fill("Green room");
