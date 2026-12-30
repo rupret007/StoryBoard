@@ -35,7 +35,11 @@ export default async function SocialPage({
 
   return (
     <div className="space-y-3 [&>header]:border-0 [&>header]:pb-0">
-      <PageHeader title="Social" eyebrow="" />
+      <PageHeader
+        title="Social"
+        eyebrow=""
+        description="Drafts, posts and this week’s plan."
+      />
       {loadError ? (
         <p role="alert" className="text-sm text-rose-200">
           {loadError}
