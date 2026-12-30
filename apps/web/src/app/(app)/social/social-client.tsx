@@ -227,7 +227,7 @@ export function SocialClient({
   const draftNote = releaseDrop
     ? [songTitle.trim(), link, note.trim()].filter(Boolean).join("\n")
     : note;
-  const readyToDraft = releaseDrop ? Boolean(songTitle.trim()) && validLink : Boolean(note.trim());
+  const readyToDraft = releaseDrop ? Boolean(songTitle.trim()) && (!link || validLink) : Boolean(note.trim());
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaKind, setMediaKind] = useState<"photo" | "video">("photo");
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
@@ -677,8 +677,8 @@ export function SocialClient({
                   onChange={(event) => setSongTitle(event.target.value)} />
               </label>
               <label className="block text-sm">
-                <span className="text-[var(--text-secondary)]">Listening link</span>
-                <input className="sb-input mt-1" type="url" required value={listeningLink}
+                <span className="text-[var(--text-secondary)]">Listening link (optional)</span>
+                <input className="sb-input mt-1" type="url" value={listeningLink}
                   onChange={(event) => setListeningLink(event.target.value)} />
               </label>
               {link && !validLink ? (
@@ -694,7 +694,7 @@ export function SocialClient({
               className="sb-input mt-1 min-h-28"
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Live at Example Hall on Friday"
+              placeholder={releaseDrop ? undefined : "Live at Example Hall on Friday"}
               disabled={!canManage}
             />
           </div>
@@ -702,7 +702,7 @@ export function SocialClient({
             <div className="min-w-0 text-sm">
               <h3 id="release-preview" className="font-medium">Release Drop preview</h3>
               <output aria-labelledby="release-preview" className="mt-1 block whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {draftNote || "Enter the song title and listening link to preview your post."}
+                {draftNote || "Enter the song title to preview your post."}
               </output>
             </div>
           ) : null}
