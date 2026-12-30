@@ -73,6 +73,22 @@ test("needs-you takes the first three already-ranked items and never reorders th
   assert.deepEqual(pickWeeklyNeedsYou([]), []);
 });
 
+test("the weekly summary uses the right forms of pitch and reply", () => {
+  const openings = [0, 1, 2].map((count) => {
+    const counts = emptyWeeklyReportCounts();
+    counts.pitchesSent = count;
+    counts.replies.interested = count;
+    return formatWeeklyReportParagraph({
+      artistName: "The Pines", counts, needsYou: [], stopDoing: [], upcomingAdvance: 0
+    }).split(" (")[0];
+  });
+  assert.deepEqual(openings, [
+    "This week The Pines sent 0 pitches, heard 0 replies",
+    "This week The Pines sent 1 pitch, heard 1 reply",
+    "This week The Pines sent 2 pitches, heard 2 replies"
+  ]);
+});
+
 test("unknown reply intents collapse to unknown; known ones stay put", () => {
   assert.equal(normalizeWeeklyReplyIntent("offer"), "offer");
   assert.equal(normalizeWeeklyReplyIntent("needs_info"), "needs_info");
