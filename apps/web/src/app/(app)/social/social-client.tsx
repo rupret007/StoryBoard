@@ -862,7 +862,8 @@ export function SocialClient({
                 </label>
                 <textarea
                   id={`caption-${target.id}`}
-                  className="sb-input mt-1 min-h-32"
+                  className="sb-input mt-1"
+                  rows={3}
                   value={target.caption}
                   onChange={(event) => {
                     const next = [...drafts];
