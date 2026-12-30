@@ -188,3 +188,34 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
 });
+
+test("editing the show time flags the saved promotion draft in both approval views", async ({ page }) => {
+  const year = new Date().getUTCFullYear() + 1;
+  const { event } = await confirmedGig(page, `${year}-01-16T02:30:00Z`);
+  const title = "Review promotion for Summer session";
+  const draft = page.getByRole("article", { name: title });
+  await page.goto("/approvals");
+  await expect(draft).toBeVisible();
+  await expect(draft).not.toContainText("Show time changed");
+  const draftId = await draft.getAttribute("id");
+
+  await page.goto("/operations?tab=events");
+  await page.getByText("Manage readiness details").click();
+  await page.getByLabel("Event start for Summer session").fill(`${year}-01-15T21:15`);
+  const saved = page.waitForResponse(response =>
+    response.request().method() === "PATCH" && response.url() === api + event);
+  await page.getByRole("button", { name: "Save event details" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  await page.goto("/approvals");
+  await expect(draft).toHaveAttribute("id", draftId!);
+  const warning = /Show time changed.*8:30 PM CST.*9:15 PM CST/;
+  await expect(draft.getByRole("status")).toHaveText(warning);
+  await draft.getByRole("status").evaluate(node => node.scrollIntoView({ block: "center" }));
+  await expect(draft.getByRole("status")).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/promotion-time-change.png", scale: "css" });
+
+  await page.getByRole("link", { name: "Quick approvals (phone view)" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: title }).getByRole("status")).toHaveText(warning);
+});
