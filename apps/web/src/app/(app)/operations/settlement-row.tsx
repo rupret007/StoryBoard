@@ -39,6 +39,6 @@ export function SettlementRow({ settlement, canManage, isOwner, busy, save }: { 
       {isOwner && canManage ? <button type="button" className="sb-btn-secondary" disabled={busy || !settlement.updatedAt}
         onClick={finalize}>Finalize PDF</button>
         : <p className="text-xs text-[var(--text-muted)]">An owner finalizes the settlement.</p>}
-    </div> : <Badge variant="success">finalized</Badge>}
+    </div> : <Badge variant={status === "voided" ? "danger" : "success"}>{status}</Badge>}
   </div>;
 }
