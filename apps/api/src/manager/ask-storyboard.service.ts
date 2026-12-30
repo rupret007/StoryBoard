@@ -7,7 +7,7 @@ import { stripDuderGreeting, parseBookingRequest, bandDay, bandWeekdays, bandVoi
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
-  asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, outboundEmailBatchPayloadSchema,
+  BAND_MEMBERS_HREF, asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, outboundEmailBatchPayloadSchema,
   readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
@@ -27,6 +27,9 @@ import { presentSocialStatus } from "./ask-social-status";
 import { loadSocialStatusRecords } from "./social-status.service";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { MarketPitchDeskService } from "./market-pitch-desk.service";
+import { managerQuestionAsksAboutVenuePack, managerQuestionAsksForBookingPackage } from "./manager-intelligence";
+import { managerPilotQuestion } from "./manager-pilot-desk";
+import { lineupNextStep } from "./manager-team-load";
 import { ManagerService } from "./manager.service";
 
 const DAY_MS = 86_400_000;
@@ -329,8 +332,10 @@ export class AskStoryBoardService {
           href:`/booking?tab=venues&festivalRadius=${radius}#festivals`}]
       };
     }
-    let read: Answer;
-    switch (intent.kind) {
+    let read = intent.kind === "overview" || intent.kind === "next_show" || intent.kind === "next_rehearsal"
+      ? await this.missingLineup(artistId, stripDuderGreeting(question))
+      : null;
+    if (!read) switch (intent.kind) {
       case "band_preferences": {
         const context = await loadBandVoiceContext(this.prisma.client, artistId);
         const p = context.preferences;
@@ -408,6 +413,31 @@ export class AskStoryBoardService {
       }
     });
     return result;
+  }
+
+  private async missingLineup(artistId: string, question: string): Promise<Answer | null> {
+    const packaging = managerQuestionAsksForBookingPackage(question);
+    if (!packaging && managerPilotQuestion(question, true) !== "missing_lineup") return null;
+    if (asksToChangeDealOrHold(question)) return null;
+
+    // An active person sorts first. An inactive row and no row require different actions.
+    const db = this.prisma.client;
+    const member = await db.bandMember.findFirst({ where: { artistId }, orderBy: { active: "desc" }, select: { active: true } });
+    if (member?.active) return null;
+    const step = lineupNextStep(member ? 1 : 0);
+    const links = [evidence("band-members", "Band profile", BAND_MEMBERS_HREF, step, { type: "lineup" })];
+    if (!packaging) return { answer: step, evidence: links };
+
+    const opportunities = await db.bookingOpportunity.findMany({
+      where: { artistId, stage: { not: "closed" } }, orderBy: { updatedAt: "desc" }, take: 30,
+      select: { id: true, title: true, stage: true, targetDate: true, venue: { select: { artistId: true, name: true } } }
+    });
+    const target = managerQuestionAsksAboutVenuePack(question, opportunities.map(row => ({
+      ...row, venueName: row.venue?.artistId === artistId ? row.venue.name : null
+    })));
+    if (!target) return null;
+    links.push(evidence(target.id, target.title, bookingHref(target.id), target.title, { type: "booking", stage: target.stage }));
+    return { answer: `Booking package for ${target.title}\n${step}`, evidence: links };
   }
 
   private opportunities(artistId: string, search?: string, alias?: string, holdsOnly = false) {
