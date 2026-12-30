@@ -252,7 +252,9 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
                     <span className="block">
                       {summary.deposit.overdueMinor != null
                         ? `${money(summary.deposit.overdueMinor)} overdue. First due ${state.dueOn}.`
-                        : `Next deposit due ${state.dueOn}.`}
+                        : summary.deposit.status === "overdue"
+                          ? `Deposit was due ${state.dueOn}. Amount not recorded.`
+                          : `Next deposit due ${state.dueOn}.`}
                     </span>
                   ) : null}
                   {part === "deposit" && summary.deposit.status === "settled" ? " · deposit task checked off" : ""}

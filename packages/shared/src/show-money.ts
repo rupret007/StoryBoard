@@ -85,7 +85,7 @@ export type ShowMoneyInput = {
     receivedAt: Date | null;
     /** A person finished the deal's "check the deposit arrived" task, with or without a receipt here. */
     checkedOff?: boolean;
-    parts?: readonly { minor: number; dueAt: Date | null; checkedOff: boolean }[];
+    parts?: readonly { minor: number | null; dueAt: Date | null; checkedOff: boolean }[];
   };
   balance: { dueAt: Date | null; receivedMinor: number | null; receivedAt: Date | null };
   showDate: Date | null;
@@ -157,20 +157,21 @@ function dealFromPlan(input: ShowMoneyInput): { dealGrossMinor: number | null; v
 
 /** A show receipt covers checked tasks first, then the oldest deposits. */
 function openDepositDates(parts: NonNullable<ShowMoneyInput["deposit"]["parts"]>, received: number, outstanding: number, today: string) {
-  const dated = parts.filter((part) => !part.checkedOff && part.dueAt && part.minor > 0)
+  const dated = parts.filter((part) => !part.checkedOff && part.dueAt && part.minor !== 0)
     .sort((a, b) => +a.dueAt! - +b.dueAt!);
   let dueOn: string | null = null;
   let overdueMinor = 0;
   for (const part of dated) {
-    const covered = Math.min(received, part.minor);
+    // A date alone warrants a reminder, but cannot consume a receipt or add to the late amount.
+    const covered = Math.min(received, part.minor ?? 0);
     received -= covered;
     if (covered === part.minor) continue;
     const day = moneyDay(part.dueAt)!;
     dueOn ??= day;
     if (day >= today) break;
-    overdueMinor += part.minor - covered;
+    if (part.minor != null) overdueMinor += part.minor - covered;
   }
-  return { dueOn, overdueMinor: Math.min(overdueMinor, outstanding) };
+  return { dueOn, overdueMinor: overdueMinor > 0 ? Math.min(overdueMinor, outstanding) : null };
 }
 
 /** A blank draft must not hide the booked plan. A finalized settlement always counts. */
@@ -228,13 +229,15 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
     depositCheckedOff = depositDueMinor ?? 0;
   } else {
     const parts = input.deposit.parts;
-    const finished = parts?.reduce((sum, part) => sum + (part.checkedOff ? part.minor : 0), 0) ?? 0;
+    const finished = parts?.reduce((sum, part) => sum + (part.checkedOff ? part.minor ?? 0 : 0), 0) ?? 0;
     if (!depositReceived) depositCheckedOff = Math.min(depositDueMinor ?? 0, finished);
     depositOutstanding = depositDueMinor == null ? null : depositDueMinor - depositReceived - depositCheckedOff;
     if (parts && !depositDueOn && depositOutstanding != null) {
       const open = openDepositDates(parts, Math.max(0, depositReceived - finished), depositOutstanding, today);
       depositDueOn = open.dueOn;
       overdueMinor = open.overdueMinor;
+    } else {
+      overdueMinor = depositOutstanding;
     }
     // A checked-off task is never overdue, though a short receipt still shows as short.
     depositStatus = !checkedOff && depositDueOn && depositDueOn < today ? "overdue" : depositReceived + depositCheckedOff > 0 ? "partial" : "due";
@@ -273,7 +276,7 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
       receivedOn: moneyDay(input.deposit.receivedAt),
       outstandingMinor: depositOutstanding,
       separateDates: Boolean(input.deposit.parts && !input.deposit.dueAt),
-      overdueMinor: depositStatus === "overdue" ? overdueMinor ?? depositOutstanding : null,
+      overdueMinor: depositStatus === "overdue" ? overdueMinor : null,
       checkedOffMinor: depositCheckedOff,
       status: depositStatus
     },

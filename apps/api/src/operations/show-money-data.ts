@@ -73,7 +73,7 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const finished = new Set(row.tasks.map((task) => task.sourceKey));
   const deposits = deals.filter((deal) => deal.depositMinor || deal.depositDueAt);
   const parts = (deposits.length ? deposits : deals).map((deal) => ({
-    minor: deal.depositMinor ?? 0,
+    minor: deal.depositMinor,
     dueAt: row.depositDueAt ?? deal.depositDueAt,
     checkedOff: finished.has(dealTaskKey(deal.id, DEAL_DEPOSIT_TASK[0]))
   }));
