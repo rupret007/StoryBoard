@@ -83,24 +83,24 @@ test("every show readiness title and detail tells the band what is still missing
     member_unavailable: ["Someone can’t play", "1 bandmate can’t make this show."],
     availability_unresolved: ["Still waiting on the lineup", "2 bandmates haven’t answered or aren’t sure yet."],
     start_missing: ["No show date yet", "The show needs a date and start time."],
-    location_missing: ["No venue yet", "The show has no venue or address listed."],
+    location_missing: ["No venue yet", "The show doesn’t list a venue or meeting place."],
     set_time_missing: ["No set time yet", "The schedule doesn’t say when you go on."],
     arrival_schedule_missing: ["No arrival times yet", "The schedule has no time for load-in or soundcheck."],
     day_of_contact_missing: ["No show-day contact yet", "The show doesn’t list anyone to call on the day."],
-    deal_not_accepted: ["No deal marked accepted", "No one has marked a deal as accepted for this show."],
+    deal_not_accepted: ["No accepted deal yet", "None of the deals for this show are marked accepted."],
     fee_missing: ["No fee yet", "The show doesn’t say what the band will earn."],
-    agreement_unsigned: ["No signed agreement yet", "There’s no signed copy on file for this deal."],
+    agreement_unsigned: ["No signed agreement yet", "No agreement is marked as signed for this show."],
     deposit_unpaid: ["Deposit still due", "CAD 75.00 is still due on the deposit."],
     advance_missing: ["No advance checklist yet", "There are no advance jobs for this show yet."],
     advance_overdue: ["Late advance jobs", "1 advance job is past due."],
-    setlist_missing: ["No setlist yet", "You haven’t picked a setlist for this show."],
+    setlist_missing: ["No setlist yet", "This show doesn’t have a setlist yet."],
     setlist_duration_incomplete: ["Missing song lengths", "1 song needs a length. Timed songs total 2:00, excluding breaks."],
     production_details_missing: ["No stage details yet", "The show has no stage notes, stage plot, input list or tech rider."]
   });
-  assert.equal(upcoming.headline, "Saturday show has 10 things left to sort out.");
+  assert.equal(upcoming.headline, "Saturday show is not show-ready yet. 10 things left to sort out.");
   assert.equal(blocked.headline, "Saturday show needs a date and start time.");
   const partial = assess({ deals: [{ id: "d", buyerName: "Pat", status: "draft" }], setlist: { id: "s", items: [] } });
   const detail = (code) => partial.gaps.find((gap) => gap.code === code)?.detail;
-  assert.equal(detail("day_of_contact_missing"), "The buyer is listed, but there’s no one to call on show day.");
+  assert.equal(detail("day_of_contact_missing"), "The buyer is listed, but the show-day contact is blank.");
   assert.equal(detail("setlist_missing"), "The setlist for this show has no songs yet.");
 });
