@@ -193,6 +193,33 @@ test("Settle up and Today count both late dates and exclude later and foreign de
   assert.equal(summary.dealGrossMinor, 92500);
 });
 
+test("Settle up and Today keep a late deposit with no amount separate from a known future deposit", async () => {
+  const late = { ...twoDeals[0], depositMinor: null };
+  const future = { ...twoDeals[1], depositDueAt: new Date("2026-12-18T12:00Z") };
+  for (const deals of [[future, late], [late, future]]) {
+    const row = fromDeals(deals);
+    const { summary } = await harness({ row }).service.summary("band-a", "event-1", NOW);
+    assert.equal(summary.deposit.status, "overdue");
+    assert.equal(summary.deposit.dueOn, "2026-12-08");
+    assert.equal(summary.deposit.overdueMinor, null);
+    assert.equal(summary.deposit.outstandingMinor, 5000);
+    const rows = await data.moneyOverdueRows({ bandEvent: { findMany: async () => [row] } }, "band-a", NOW);
+    const items = moneyOverdueCandidates("band-a", rows, NOW);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].dueOn, "2026-12-08");
+    assert.match(items[0].detail, /The deposit was due 2026-12-08/);
+    assert.doesNotMatch(items[0].detail, /\$/);
+  }
+  for (const row of [
+    fromDeals([{ ...late, depositMinor: 0 }, future]),
+    fromDeals([late, future], { tasks: [{ sourceKey: "deal-flow:deal-1:deposit" }] })
+  ]) {
+    const { summary } = await harness({ row }).service.summary("band-a", "event-1", NOW);
+    assert.equal(summary.deposit.dueOn, "2026-12-18");
+    assert.equal(summary.deposit.status, "due");
+  }
+});
+
 test("member shares must cover exactly the active members", async () => {
   const { service } = harness();
   await assert.rejects(service.setMemberShares("band-a", { shares: [{ bandMemberId: "m1", basisPoints: 10000 }] }, actor), { status: 400 });

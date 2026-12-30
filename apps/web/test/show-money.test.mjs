@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as shared from "@storyboard/shared";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
 const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 const card = read("app/(app)/operations/events/[id]/show-money-card.tsx");
@@ -64,4 +67,26 @@ test("viewers get no per-show Money section, matching the Money page", () => {
 test("a failed money load is stated, never drawn as zeros", () => {
   assert.match(read("app/(app)/operations/events/[id]/page.tsx"), /Money for this show could not be loaded/);
   assert.match(moneyPage, /Money could not be loaded/);
+});
+
+test("Settle up labels an overdue date with no amount as past due", () => {
+  const { ShowMoneyCard } = loadWebModule("../src/app/(app)/operations/events/[id]/show-money-card.tsx", {
+    imports: {
+      "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
+      "../../merch-cards": { MerchSales: () => null },
+      "../../payouts-card": {},
+      "../../settlement-sheet-card": {}
+    }
+  });
+  const initial = {
+    event: { id: "show" }, plan: {}, expenses: [], payouts: { payouts: [] },
+    summary: {
+      currency: "USD", missing: [],
+      deposit: { status: "overdue", separateDates: true, dueMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null },
+      balance: { status: "due", dueMinor: 92500, receivedMinor: 0 }
+    }
+  };
+  const html = renderToStaticMarkup(createElement(ShowMoneyCard, { artistId: "band", initial, merch: null }));
+  assert.match(html, /Deposit was due 2026-12-08\. Amount not recorded\./);
+  assert.doesNotMatch(html, /Next deposit due|\$50\.00 overdue/);
 });
