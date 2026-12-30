@@ -160,7 +160,7 @@ test("Release Drop preview fits the full song title and listening link on a phon
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api}/auth/dev/login`);
   await page.goto("/social");
-  const composer = page.getByTestId("social-composer");
+  const composer = page.locator("#social-composer");
   const release = composer.getByRole("checkbox", { name: "Release Drop" });
   await expect(release).toBeVisible();
   await release.check();
