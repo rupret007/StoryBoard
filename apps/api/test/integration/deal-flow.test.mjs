@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bookingCopyLintViolations, holdTaskKey, readCampaignReply } from "@storyboard/shared";
+import { bookingRace } from "../helpers/booking-race.mjs";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -962,36 +963,42 @@ function offerFor(opportunity) {
   } });
 }
 
+for (const action of ["start", "pass"]) {
+  test(`two bandmates racing to ${action} a deal get one save and one changed message`, async () => {
+    const { artist: { id: artistId }, actor, approvals, opportunities } = await band(`race-${action}`);
+    const { db, bandmate } = await bookingRace(client, artistId, created);
+    const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
+    const opportunity = await client.bookingOpportunity.create({ data: {
+      artistId, title: "Example Room", stage: action === "start" ? "conversation" : "offer"
+    } });
+    const offer = action === "pass" ? await offerFor(opportunity) : null;
+    const save = who => offer
+      ? deals.pass(artistId, offer.id, who)
+      : deals.start(artistId, { opportunityId: opportunity.id }, who);
+    const results = await Promise.allSettled([save(actor), save(bandmate)]);
+    const rejected = results.filter(result => result.status === "rejected");
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.status, 409, rejected[0].reason.message);
+    assert.equal(rejected[0].reason.message, "This deal changed while you were working on it. Reload and try again.");
+    const saved = await client.dealOffer.findMany({ where: { artistId, opportunityId: opportunity.id } });
+    assert.deepEqual(saved.map(deal => deal.status), [offer ? "declined" : "proposed"]);
+    assert.equal(await client.auditEvent.count({ where: { artistId, action: offer ? "deal.passed" : "deal.started" } }), 1);
+  });
+}
+
 test("two bandmates accepting the same deal get one booking and one already-accepted conflict", async () => {
   const { artist: { id: artistId }, actor, approvals, opportunities, notifications } = await band("same-deal");
-  const member = await client.operator.create({ data: { email: `member-${randomUUID()}@example.test` } });
-  created.operators.push(member.id);
-  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "member" } });
+  const { db, bandmate } = await bookingRace(client, artistId, created);
   const deal = await offerFor(await client.bookingOpportunity.create({ data: {
     artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
   } }));
 
-  // Pin both serializable snapshots before either SELECT FOR UPDATE can win.
-  // The second lock then hits PostgreSQL 40001 even on a slow test runner.
-  const ready = Promise.withResolvers();
-  let snapshots = 0;
-  const db = { client: {
-    bandEvent: client.bandEvent,
-    $transaction: (work, options) => client.$transaction(async tx => {
-      if (snapshots < 2) {
-        await tx.$queryRaw`SELECT 1`;
-        if (++snapshots === 2) ready.resolve();
-        await ready.promise;
-      }
-      return work(tx);
-    }, options)
-  } };
   const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
   const accept = who => deals.accept(artistId, deal.id, {
     basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
   }, who);
   const results = await Promise.allSettled([
-    accept(actor), accept({ actorLabel: member.email, actorOperatorId: member.id })
+    accept(actor), accept(bandmate)
   ]);
   const rejected = results.filter(result => result.status === "rejected");
   assert.equal(rejected.length, 1);

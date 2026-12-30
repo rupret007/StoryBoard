@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bandToday, bookingCopyLintViolations, BOOKING_STAGE_STALE_MESSAGE } from "@storyboard/shared";
+import { bookingRace } from "../helpers/booking-race.mjs";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -78,25 +79,12 @@ test("two bandmates saving a hold on the same booking get one save and one chang
   const ctx = await band("same-booking");
   const artistId = ctx.artist.id;
   const row = await booking(ctx, "Example Hall show");
-  const member = await client.operator.create({ data: { email: `member-${randomUUID()}@example.test` } });
-  created.operators.push(member.id);
-  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "member" } });
-
-  // Start both serializable snapshots before either booking row lock can win.
-  const ready = Promise.withResolvers();
-  let snapshots = 0;
-  const concurrent = new holdsMod.BookingHoldsService({ client: {
-    $transaction: (work, options) => client.$transaction(async tx => {
-      await tx.$queryRaw`SELECT 1`;
-      if (++snapshots === 2) ready.resolve();
-      await ready.promise;
-      return work(tx);
-    }, options)
-  } });
+  const { db, bandmate } = await bookingRace(client, artistId, created);
+  const concurrent = new holdsMod.BookingHoldsService(db);
   const save = (actor, date) => concurrent.place(artistId, row.id, { date, expiresOn: day(7) }, actor);
   const results = await Promise.allSettled([
     save(ctx.actor, day(30)),
-    save({ actorLabel: member.email, actorOperatorId: member.id }, day(31))
+    save(bandmate, day(31))
   ]);
   const rejected = results.filter(result => result.status === "rejected");
   assert.equal(rejected.length, 1);
