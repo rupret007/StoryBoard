@@ -5,6 +5,7 @@ import {
   SHOW_PROMOTION_APPROVAL,
   SHOW_PROMOTION_TASK_PREFIX,
   buildShowPromotion,
+  showPromotionCampaignSteps,
   showPromotionDetailsSchema,
   showPromotionWindow,
   showPromotionTaskKey,
@@ -164,20 +165,20 @@ export class ShowPromotionService {
           data: { status: "expired" },
           select: { id: true }
         });
-        const taskDefaults = Object.fromEntries(kit.steps.map(({ key, dueOn }) =>
-          [key, dueOn < workspace.timing.today ? workspace.timing.today : dueOn]
-        ));
+        const campaign = showPromotionCampaignSteps({ ...workspace, kit }).filter(row => row.current);
+        const steps = campaign.map(({ step, due }) => ({ ...step, dueOn: due }));
+        const campaignDates = Object.fromEntries(steps.map(({ key, dueOn }) => [key, dueOn]));
+        const taskDefaults = Object.fromEntries(campaign.map(({ step, suggested }) => [step.key, suggested]));
         const [approval] = await this.approvals.createMany(artistId, [{
           eventId,
           title: `Review promotion for ${event.title}`,
           actionType: SHOW_PROMOTION_APPROVAL,
-          payload: { factsRevision, kitRevision, details: input.details, kit, taskDefaults },
+          payload: { factsRevision, kitRevision, details: input.details, kit: { ...kit, steps }, campaignDates, taskDefaults },
           proposedBy: actor.email,
           actorOperatorId: actor.id
         }], { tx });
 
-        for (const step of kit.steps) {
-          if (!workspace.timing.remaining.includes(step.key)) continue;
+        for (const step of steps) {
           const sourceKey = showPromotionTaskKey(eventId, step.key);
           const dueAt = new Date(`${taskDefaults[step.key]}T00:00:00Z`);
           const old = event.tasks.find((row) => row.sourceKey === sourceKey);

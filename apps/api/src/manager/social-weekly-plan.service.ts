@@ -173,7 +173,8 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
   if (approval.artistId !== artistId || approval.eventId !== id || approval.actionType !== SHOW_PROMOTION_APPROVAL ||
       !Number.isInteger(approval.revision) || approval.revision < 1 || !approval.approvedAt || !approval.approvedBy) return null;
   const payload = z.object({
-    kit: z.looseObject({}), factsRevision: z.string(), kitRevision: z.string(), details: showPromotionDetailsSchema
+    kit: z.looseObject({}), factsRevision: z.string(), kitRevision: z.string(), details: showPromotionDetailsSchema,
+    campaignDates: z.record(z.string(), z.iso.date()).optional()
   }).safeParse(approval.payload);
   if (!payload.success || !payload.data.details.ticketUrl) return null;
   const { details, factsRevision, kitRevision } = payload.data;
@@ -188,7 +189,15 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     const prior = digest(base) !== factsRevision;
     if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
     const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
-    if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
+    if (digest(expected) !== kitRevision) return null;
+    // The revision binds the complete template. Rebuild the reviewed subset using only
+    // dates from the frozen approval, never today's calendar or saved caption text.
+    const dates = payload.data.campaignDates;
+    const reviewed = dates ? { ...expected, steps: expected.steps.flatMap(step => {
+      const dueOn = dates[step.key];
+      return dueOn ? [{ ...step, dueOn }] : [];
+    }) } : expected;
+    if (!reviewed.steps.length || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(reviewed)))) return null;
     return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
   } catch {
     // Promotion requires a complete venue and valid recorded timezone.

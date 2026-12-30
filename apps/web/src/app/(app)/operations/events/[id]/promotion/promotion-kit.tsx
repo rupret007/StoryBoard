@@ -1,6 +1,6 @@
 "use client";
 
-import { operatorActionErrorMessage, showPromotionDetailsSchema, type ShowPromotionWorkspace } from "@storyboard/shared";
+import { operatorActionErrorMessage, showPromotionCampaignSteps, showPromotionDetailsSchema, type ShowPromotionWorkspace } from "@storyboard/shared";
 import { Badge } from "@storyboard/ui";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -30,14 +30,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const awaitingShow = !timing.remaining.length;
   const inconsistent = awaitingShow && timing.started === false;
   const afterShow = timing.remaining[0] === "thank";
-  // Keep the post-show history, but only offer upcoming drafts on their effective campaign dates.
-  const steps = kit.steps.map(step => {
-    const task = tasks.find(({ key }) => key === step.key);
-    const current = timing.remaining.includes(step.key);
-    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
-    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
-    return { step, task, current, due };
-  }).filter(({ current, due }) => awaitingShow || afterShow || (current && due >= timing.today));
+  const steps = showPromotionCampaignSteps(workspace);
   const next = steps.find(row => row.current && row.task?.status !== "done")?.step.key;
   const selected = steps.find(({ step }) => step.key === activeStep)?.step.key ?? next;
   const hasEdited = ticketUrl.trim() !== (workspace.details.ticketUrl ?? "") ||

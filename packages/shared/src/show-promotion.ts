@@ -248,3 +248,15 @@ export type ShowPromotionWorkspace = {
   previousStartLabel?: string;
   tasks: { key: ShowPromotionStepKey; id: string; dueOn: string | null; status: string }[];
 };
+
+export function showPromotionCampaignSteps({ kit, timing, tasks, needsRefresh }: ShowPromotionWorkspace) {
+  const history = !timing.remaining.length || timing.remaining[0] === "thank";
+  // Keep the post-show history, but only offer upcoming drafts on their effective campaign dates.
+  return kit.steps.map(step => {
+    const task = tasks.find(({ key }) => key === step.key);
+    const current = timing.remaining.includes(step.key);
+    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
+    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
+    return { step, task, current, due, suggested };
+  }).filter(({ current, due }) => history || (current && due >= timing.today));
+}
