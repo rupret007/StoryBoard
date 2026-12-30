@@ -119,3 +119,35 @@ test("a campaign link selects its show and goal or explains why the show is miss
     }
   }
 });
+
+test("Social shows one plan decision and distinguishes the saved photos before using a note", async () => {
+  const photos = ["Encore at Cedar Hall.jpg", "Backstage at Maple Hall.jpg"].map((name, index) => ({
+    id: `asset:pic-${index}`, title: "Saved photo", kind: "filler", dueOn: null,
+    idea: `Saved photo "${name}" can be used in a later draft.`
+  }));
+  const plan = { artistId: "band", weekStart: "2026-12-28", status: "drafted", items: photos };
+  const workspace = props([{ id: "one", note: "Maple Hall ticket giveaway", status: "pending_approval",
+    approval: { status: "pending" }, targets: [{ platform: "instagram", enabled: true }], sendLogs: [] }]);
+  let component;
+  const react = { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect: fn => fn() };
+  const api = { ...imports["@/lib/api"], scopedApiFetch: () => async path => {
+    assert.equal(path, "/manager/social-weekly-plans");
+    return { artistId: "band", currentWeekStart: plan.weekStart, plans: [plan] };
+  } };
+  component = mountComponent(loadWebModule(source, {
+    globals: { window: { location: { hash: "" } } },
+    imports: { ...imports, react, "@/lib/api": api }
+  }).SocialClient);
+  component.render(workspace);
+  await new Promise(resolve => setImmediate(resolve));
+  const tree = component.render(workspace);
+  const html = renderToStaticMarkup(tree);
+  assert.match(html, /Maple Hall ticket giveaway.*Review.*This week’s plan.*Review plan/s);
+  assert.equal(html.match(/needs approval/gi)?.length, 1);
+  const section = elements(tree).find(node => node.props["data-testid"] === "social-plan-seeds");
+  const rows = elements(section).filter(node => node.type === "li");
+  assert.match(renderToStaticMarkup(rows[0]), /Encore at Cedar Hall\.jpg/);
+  assert.match(renderToStaticMarkup(rows[1]), /Backstage at Maple Hall\.jpg/);
+  elements(rows[1]).find(node => node.type === "button").props.onClick();
+  assert.ok(elements(component.render(workspace)).some(node => node.type === "textarea" && node.props.value === photos[1].idea));
+});

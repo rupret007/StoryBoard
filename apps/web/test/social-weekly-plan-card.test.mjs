@@ -184,3 +184,12 @@ test("Social hub renders the weekly plan and Manager keeps one status link", () 
   assert.doesNotMatch(manager, /SocialWeeklyPlanCard/);
   assert.match(hub, /SocialWeeklyPlanCard artistId=\{artistId\} canManage=\{canManage\} part="plan"/);
 });
+
+test("Social’s weekly plan names the work before approval and gives an empty week a next step", () => {
+  const draft = text(view({ part: "plan" }));
+  assert.match(draft, /Needs approval.*Share a day-of reminder.*Example Hall.*Approve week/);
+  assert.doesNotMatch(draft, /Monday draft|records that decision locally|Draft only|2026-12-14|America\/Chicago/);
+  const empty = text(view({ part: "plan", plans: { ...plans, plans: [], emptyDetail: null } }));
+  assert.match(empty, /No weekly plan is saved.*confirmed shows and saved media.*Draft this week/);
+  assert.doesNotMatch(empty, /Approve week|Nothing is posted/);
+});
