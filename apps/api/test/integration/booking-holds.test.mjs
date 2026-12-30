@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bandToday, bookingCopyLintViolations } from "@storyboard/shared";
+import { bandToday, bookingCopyLintViolations, BOOKING_STAGE_STALE_MESSAGE } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -72,6 +72,41 @@ test("holding a date moves the booking to hold with a last day and a task; other
   await assert.rejects(holds.release(other.artist.id, row.id, other.actor), (error) => error.status === 404);
   assert.deepEqual((await holds.list(other.artist.id)).holds, []);
   assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: row.id } })).stage, "hold");
+});
+
+test("two bandmates saving a hold on the same booking get one save and one changed message", async () => {
+  const ctx = await band("same-booking");
+  const artistId = ctx.artist.id;
+  const row = await booking(ctx, "Example Hall show");
+  const member = await client.operator.create({ data: { email: `member-${randomUUID()}@example.test` } });
+  created.operators.push(member.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "member" } });
+
+  // Start both serializable snapshots before either booking row lock can win.
+  const ready = Promise.withResolvers();
+  let snapshots = 0;
+  const concurrent = new holdsMod.BookingHoldsService({ client: {
+    $transaction: (work, options) => client.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1`;
+      if (++snapshots === 2) ready.resolve();
+      await ready.promise;
+      return work(tx);
+    }, options)
+  } });
+  const save = (actor, date) => concurrent.place(artistId, row.id, { date, expiresOn: day(7) }, actor);
+  const results = await Promise.allSettled([
+    save(ctx.actor, day(30)),
+    save({ actorLabel: member.email, actorOperatorId: member.id }, day(31))
+  ]);
+  const rejected = results.filter(result => result.status === "rejected");
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.status, 409, rejected[0].reason.message);
+  assert.equal(rejected[0].reason.message, BOOKING_STAGE_STALE_MESSAGE);
+  const saved = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: row.id } });
+  assert.equal(saved.stage, "hold");
+  assert.equal(saved.targetDate.toISOString().slice(0, 10), results[0].status === "fulfilled" ? day(30) : day(31));
+  assert.equal((await holdTasks(artistId, row.id)).length, 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: row.id, action: "booking.hold_placed" } }), 1);
 });
 
 test("shows, other holds and time off stop a hold until a person says hold anyway; nothing changes before that", async () => {
