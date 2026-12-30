@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -45,13 +45,13 @@ test("the booking agent offers the band's saved show nights on a phone", async (
 test.describe("Booking Push", () => {
   test.use({ hasTouch: true });
 
-  test("two selected open nights appear in the band's unsent draft", async ({ page, baseURL }) => {
+  async function openBookingPush(page: Page, baseURL: string, name: string) {
     const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
     await page.goto(`${api}/auth/dev/login`);
     const me = await (await page.request.get(`${api}/auth/me`)).json();
-    const name = "Cedar Lights and the Prairie Ramblers";
+    const origin = new URL(baseURL).origin;
     const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
-      headers: { origin: new URL(baseURL!).origin },
+      headers: { origin },
       data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name }
     });
     expect(workspace.ok(), await workspace.text()).toBe(true);
@@ -60,6 +60,43 @@ test.describe("Booking Push", () => {
     expect((await session.json()).currentArtistId).toBe(artistId);
 
     await page.goto("/booking-agent");
+    return { api, headers: { origin, "x-artist-id": artistId } };
+  }
+
+  test("a confirmed show removes its local night from a three-date preview", async ({ page, baseURL }) => {
+    const { api, headers } = await openBookingPush(page, baseURL!, "River Road Trio");
+    const dates = page.locator("#booking-open-dates");
+    const nights = dates.getByRole("checkbox");
+    const draft = dates.getByRole("region", { name: "Unsent draft" });
+    await expect(nights).toHaveCount(6);
+    const [first, middle, last] = await dates.locator("time").allTextContents();
+    for (const index of [0, 1, 2]) await nights.nth(index).tap();
+    for (const night of [first, middle, last]) await expect(draft).toContainText(night!);
+
+    // A Chicago evening show falls on the following UTC day.
+    const day = await dates.locator("time").nth(1).getAttribute("datetime");
+    const show = await page.request.post(`${api}/events`, {
+      headers,
+      data: {
+        type: "gig", status: "confirmed", title: "Maple Hall", timezone: "America/Chicago",
+        startsAt: new Date(`${day}T20:00:00-05:00`).toISOString()
+      }
+    });
+    expect(show.ok(), await show.text()).toBe(true);
+
+    await page.reload();
+    await expect(nights).toHaveCount(6);
+    await expect(dates.getByRole("checkbox", { name: middle, exact: true })).toHaveCount(0);
+    for (const name of [first, last]) await dates.getByRole("checkbox", { name, exact: true }).tap();
+    await expect(draft).toContainText(`We’re available on ${first} or ${last}.`);
+    await expect(draft).not.toContainText(middle!);
+    await dates.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-confirmed.png" });
+  });
+
+  test("two selected open nights appear in the band's unsent draft", async ({ page, baseURL }) => {
+    const name = "Cedar Lights and the Prairie Ramblers";
+    await openBookingPush(page, baseURL!, name);
     const dates = page.locator("#booking-open-dates");
     const nights = dates.getByRole("checkbox");
     await expect(nights).toHaveCount(6);
