@@ -26,7 +26,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [channel, setChannel] = useState<keyof typeof draftLabels>("instagram");
-  const { approval, kit, needsRefresh, tasks, timing } = workspace;
+  const { approval, kit, needsRefresh, timing } = workspace;
   const awaitingShow = !timing.remaining.length;
   const inconsistent = awaitingShow && timing.started === false;
   const afterShow = timing.remaining[0] === "thank";
