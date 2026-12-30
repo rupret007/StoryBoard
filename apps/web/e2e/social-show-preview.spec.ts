@@ -174,7 +174,7 @@ test("Friday countdown skips drafts dated before Wednesday at the venue", async 
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
   const created = await page.request.post(api + "/onboarding/additional-artist", {
-    headers: { origin }, data: { sourceArtistId, name: "Friday Lights " + Date.now() }
+    headers: { origin }, data: { sourceArtistId, name: "Paper Lanterns" }
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const { artistId } = await created.json();
@@ -204,4 +204,13 @@ test("Friday countdown skips drafts dated before Wednesday at the venue", async 
   await expect(summaries).toContainText([date.format(friday), date.format(saturday)]);
   await expect(summaries).toHaveCount(2);
   await expect(page.locator("#day-of[open]")).toContainText("Lake Hall");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText(/Customize ·/).click();
+  await page.getByLabel("Draft channel").evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(page.locator("#day-of[open]")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#thank summary")).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const png = await page.screenshot({ path: "e2e-artifacts/mobile-390/friday-countdown.png", scale: "css" });
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
 });
