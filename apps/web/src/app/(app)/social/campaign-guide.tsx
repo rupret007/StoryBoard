@@ -16,7 +16,7 @@ type Options = {
 type Preview = {
   accountId: string; account: string; platform: string; mode: string; blogId: string | null;
   eventId: string; title: string; date: string; doors: string | null; weekStart: string;
-  ticketUrl: string | null; mediaId: string | null; kind: string | null;
+  soldOut: boolean; ticketUrl: string | null; mediaId: string | null; kind: string | null;
   asset: string | null; cta: string; caption: string; limit: number; binding: string;
   history: string[]; currentRevision: boolean; blocked: boolean;
 };
@@ -221,13 +221,13 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
-                <p>Call to action · {active.cta}</p>
+                {(!active.soldOut || goal !== "tickets") && <p>Call to action · {active.cta}</p>}
                 {active.ticketUrl ? (
                   <details key={active.binding}>
                     <summary className="min-h-11 cursor-pointer py-3">Verified ticket link</summary>
                     <p className="select-all">{active.ticketUrl}</p>
                   </details>
-                ) : <p>Ticket link unverified</p>}
+                ) : <p>{active.soldOut ? "Sold out" : "Ticket link unverified"}</p>}
                 {goal === "tickets" && active.ticketUrl && !active.text.includes(active.ticketUrl) &&
                   <p>The verified link is separate from this caption.</p>}
                 <p>Metricool brand {active.blogId ?? "unverified"} · Capacity unknown</p>

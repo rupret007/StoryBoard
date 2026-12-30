@@ -189,7 +189,8 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
     const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
     if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
-    return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
+    return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash,
+      url: details.ticketType === "Sold Out" ? undefined : details.ticketUrl, type: details.ticketType };
   } catch {
     // Promotion requires a complete venue and valid recorded timezone.
     return null;
@@ -277,7 +278,8 @@ export class SocialWeeklyPlanService {
         const ticket = await campaignTicket(tx, artistId, show.id);
         const cta = input.goal === "tickets" ? (ticket?.type ?? "Ticket link unverified")
           : input.goal === "share" ? "Share the show details." : "Save the date.";
-        const closing = input.goal === "tickets" ? (ticket ? `\n${cta} · ${ticket.url}` : "") : "\n" + cta;
+        const closing = input.goal !== "tickets" || ticket?.type === "Sold Out" ? "\n" + cta
+          : ticket?.url ? `\n${cta} · ${ticket.url}` : "";
         const today = socialWeekForInstant(now, show.timezone).bandDay;
         const items = accounts.map(account => {
           const platform = account.platform;
@@ -307,7 +309,8 @@ export class SocialWeeklyPlanService {
             accountId: account.id, account: account.accountLabel, platform, mode: account.adapterMode,
             blogId, date, weekStart: week.weekStart, eventId: show.id, title: show.title, cta,
             doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
-            ticketUrl: ticket?.url ?? null, mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
+            soldOut: ticket?.type === "Sold Out", ticketUrl: ticket?.url ?? null,
+            mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
             asset: asset?.filename ?? null, limit, blocked: locked || duplicate,
             caption: !locked && latest?.evidence === evidence && valid(latest.caption) ? latest.caption : generated,
             currentRevision: latest?.evidence === evidence,
