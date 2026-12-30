@@ -184,3 +184,11 @@ test("overlapping intake A, B, A saves each lineup once in order", async () => {
   assert.deepEqual(saves, ["Chicago", "Madison"]);
   assert.deepEqual(state().members.slice(2).map((member) => member.name), ["Alex", "Morgan"]);
 });
+
+test("guided setup keeps the existing performer ID used by show availability", async () => {
+  const { complete, state } = intakeFixture();
+  const existing = state().member;
+  await complete("owner", { name: existing.name, roles: [], instruments: [], active: true });
+  assert.deepEqual(state().members.filter((member) => member.artistId === "band-a"), [existing]);
+  assert.equal(state().audits.length, 0);
+});

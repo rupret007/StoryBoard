@@ -1203,7 +1203,17 @@ export class ManagerService {
     assertDistinctAccountLinks(input.members);
     const save = async (tx: Prisma.TransactionClient) => {
       await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, tx);
-      for (const member of input.members) await this.createMember(artistId, member, actorLabel, actorOperatorId, tx);
+      // Guided setup submits names only. Keep the IDs that already own show responses.
+      const roster = await tx.bandMember.findMany({ where: { artistId, active: true }, select: { name: true } });
+      const activeNames = new Set(roster.map(({ name }) => name.trim().toLowerCase()));
+      for (const member of input.members) {
+        const { name, active, roles, instruments, ...details } = member;
+        const nameOnly = active !== false && !roles?.length && !instruments?.length && !Object.keys(details).length;
+        const key = name.trim().toLowerCase();
+        if (nameOnly && activeNames.has(key)) continue;
+        await this.createMember(artistId, member, actorLabel, actorOperatorId, tx);
+        if (active !== false) activeNames.add(key);
+      }
       await this.ensurePlan(artistId, actorLabel, actorOperatorId, tx);
     };
     for (let attempt = 1; ; attempt++) {

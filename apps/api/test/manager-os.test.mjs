@@ -4046,6 +4046,25 @@ test("the Duder brief names the next advance job for a gap-free show", () => {
   assert.ok(item.evidenceIds.includes("rider"));
 });
 
+test("the Duder brief keeps the earliest advance job on show day before load-in", () => {
+  const observed = new Date("2026-08-14T15:00:00Z");
+  const event = { ...festivalSet(), type: "gig", status: "confirmed", schedule: [] };
+  event.participants[0].response = "available";
+  event.tasks.push(
+    { id: "parking", title: "Confirm parking", status: "todo", dueAt: event.startsAt, ownerLabel: "Show advance" },
+    { id: "rider", title: "Send stage rider", status: "todo", dueAt: event.loadInAt, ownerLabel: "Show advance" }
+  );
+  const members = [{ id: "member-a", name: "Alex" }];
+  const readiness = eventReadiness.deterministicShowReadiness(event, members, observed);
+  const dayOf = eventDayOf.deterministicEventDayOf(event, readiness, members, observed);
+  assert.deepEqual(readiness.gaps, []);
+  assert.equal(readiness.nextAction, "Send stage rider (due Fri, Aug 14).");
+  const facts = managerFacts({ members, events: [{ ...event, readiness, dayOf }] });
+  const brief = intelligence.deterministicManagerBrief(facts, observed);
+  const item = brief.today.find((row) => row.stableKey === `event-${event.id}`);
+  assert.equal(item.nextAction, readiness.nextAction);
+});
+
 test("show readiness blocks on an unavailable performer and becomes ready only from recorded facts", () => {
   const event = festivalSet();
   const blocked = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
