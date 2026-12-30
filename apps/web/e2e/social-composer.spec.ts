@@ -179,7 +179,7 @@ test("post-show recap thanks the crowd at the selected past venue on a phone", a
   }
 
   await page.goto("/social");
-  await page.getByLabel("Caption preset").selectOption({ label: "Post-show recap" });
+  await page.getByLabel("Caption preset", { exact: true }).selectOption({ label: "Post-show recap" });
   const shows = page.getByRole("combobox", { name: "Past show", exact: true });
   for (const venue of ["River Room", "Cedar Hall"]) {
     const option = shows.getByRole("option", { name: `${venue} · ` });
