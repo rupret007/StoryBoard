@@ -77,11 +77,13 @@ test("stuck queue alert fires once per episode and stays quiet after recovery", 
 
 test("queue health snapshot reports depth and failed jobs without payloads", () => {
   const snapshot = health.buildQueueHealthSnapshot({
+    workerEnabled: true,
     counts: { waiting: 3, delayed: 1, active: 2, paused: 0, failed: 4, completed: 9 },
     stuck: { stuck: false, reason: null },
     thresholdMs: 300000
   });
   assert.deepEqual(snapshot, {
+    workerEnabled: true,
     depth: 6,
     failed: 4,
     waiting: 3,
