@@ -137,9 +137,10 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const schedule = steps.map((step) => {
     const after = step.key === "thank";
     const link = after ? undefined : ticketUrl;
+    const tonight = step.key === "day-of" && start.time >= "18:00";
     const social = draftPlatformCaptions({
       voice: show.voice,
-      note: hooks[step.key],
+      note: tonight ? "The show is tonight." : hooks[step.key],
       mediaKind: "photo",
       show: after ? null : { name: eventLine, place: locality?.city ?? null, startsAt: startLabel, ticketUrl: link }
     });
@@ -151,7 +152,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
       drafts: {
         instagram,
         facebook,
-        x: xDraft(after ? hooks.thank : `${startLabel} · ${eventLine}`, link),
+        x: xDraft(after ? hooks.thank : tonight ? `Tonight: ${startLabel}\n${eventLine}` : `${startLabel} · ${eventLine}`, link),
         email: `Subject: ${subjects[step.key]} - ${band}\n\n${[
           hooks[step.key], !after && publicDetails, link, band
         ].filter(Boolean).join("\n\n")}`
