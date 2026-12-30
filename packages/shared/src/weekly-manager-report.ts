@@ -309,11 +309,11 @@ export function formatWeeklyReportParagraph(input: {
     ? ` Park ${countLine(input.stopDoing.length, "venue")} that never answered.`
     : "";
   const advance = input.upcomingAdvance
-    ? ` ${countLine(input.upcomingAdvance, "upcoming show")} still missing advance facts.`
+    ? ` ${countLine(input.upcomingAdvance, "upcoming show")} ${input.upcomingAdvance === 1 ? "needs" : "need"} more details.`
     : "";
   return (
-    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch")}, ` +
-    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply")} ` +
+    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch", "pitches")}, ` +
+    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply", "replies")} ` +
     `(${replySummary(counts.replies)}), placed ${countLine(counts.holdsPlaced, "hold")}, ` +
     `and confirmed ${countLine(counts.confirmedShows, "show")}. ` +
     `${countLine(counts.approvalsWaiting, "approval")} waiting. ` +
@@ -419,7 +419,7 @@ export function formatWeeklyReportEmail(
     "What to stop doing",
     ...(stop.length ? stop.map((row) => `- ${row.venueName}: ${row.detail}`) : ["No venues finished the cadence without a reply."]),
     "",
-    ...linkLines("Upcoming shows missing advance", report.lists.upcomingAdvance),
+    ...linkLines("Upcoming shows with missing details", report.lists.upcomingAdvance),
     "",
     "This is a BandDuder draft for you to review in Approvals. Nothing was sent."
   ].join("\n");

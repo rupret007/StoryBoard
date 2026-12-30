@@ -870,11 +870,14 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
         ? `${unresolved} member response${unresolved === 1 ? " is" : "s are"} still unresolved.`
         : "Availability is clear; logistics still need a final pass.";
     const showDay = upcomingEvent.dayOf && upcomingEvent.startsAt && upcomingEvent.startsAt.getTime() <= now.getTime() + DAY_MS;
+    const advanceJob = upcomingEvent.dayOf?.mode === "pre_show" && upcomingEvent.dayOf.nextCheckpoint
+      && !upcomingEvent.dayOf.overdueTaskCount && !upcomingEvent.readiness?.gaps.length
+      ? upcomingEvent.readiness?.nextAction : null;
     addToday({
       stableKey: `event-${upcomingEvent.id}`,
       title: showDay ? `Run ${upcomingEvent.title} day-of` : upcomingEvent.readiness?.status === "ready" ? `Keep ${upcomingEvent.title} show-ready` : `Get ${upcomingEvent.title} show-ready`,
       reason: showDay ? `${upcomingEvent.dayOf!.headline} ${upcomingEvent.readiness?.headline ?? availabilitySummary}` : upcomingEvent.readiness ? `${showDate(upcomingEvent, facts)} is within three weeks. ${upcomingEvent.readiness.headline} Confidence is ${upcomingEvent.readiness.confidenceLabel}.` : `${showDate(upcomingEvent, facts)} is within three weeks. ${availabilitySummary}`,
-      nextAction: showDay ? upcomingEvent.dayOf!.nextAction : upcomingEvent.readiness?.nextAction ?? "Open Band operations and review availability, schedule, contacts, payment terms, and the advance checklist.",
+      nextAction: showDay ? advanceJob ?? upcomingEvent.dayOf!.nextAction : upcomingEvent.readiness?.nextAction ?? "Open Band operations and review availability, schedule, contacts, payment terms, and the advance checklist.",
       workstream: "live",
       priority: showDay || upcomingEvent.readiness ? (["blocked", "not_ready"].includes(upcomingEvent.readiness?.status ?? "") || (upcomingEvent.dayOf?.overdueTaskCount ?? 0) > 0 ? "high" : "med") : unavailable > 0 || unresolved > 0 ? "high" : "med",
       evidenceIds: (showDay ? upcomingEvent.dayOf?.evidenceIds : upcomingEvent.readiness?.evidenceIds)?.slice(0, 8) ?? [upcomingEvent.id],

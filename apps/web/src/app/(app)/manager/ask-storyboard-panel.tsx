@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { useVisibleBand } from "@/components/visible-band";
-import { MarketPitchDeskCard } from "./market-pitch-desk-card";
+import { MarketPitchDeskCard, venueCopy } from "./market-pitch-desk-card";
 import { BookingRequestEditor } from "./booking-request-editor";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -28,8 +28,11 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
   useEffect(() => {
     if (!focusAnswer.current) return;
     focusAnswer.current = false;
-    if (document.activeElement === document.body) status.current?.focus();
-  }, [result]);
+    if (document.activeElement !== document.body) return;
+    const showVenues = !home && Boolean(result?.marketPitch);
+    status.current?.focus({ preventScroll: showVenues });
+    if (showVenues) status.current?.scrollIntoView({ block: "start" });
+  }, [home, result]);
 
   function clearAccess() {
     setQuestion("");
@@ -67,7 +70,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
         method: "POST", json: { question: query }, signal: AbortSignal.timeout(20_000)
       });
       if (!home && result && !result.bookingPlan) {
-        const summary = result.marketPitch?.venues.map(venue => venue.venueName + " · " + venue.action).join("\n");
+        const summary = result.marketPitch?.venues.map(venue => venue.venueName + " · " + venueCopy(venue).action).join("\n");
         setEarlier(items => [...items.slice(-3), { question: asked, answer: summary || result.answer }]);
       }
       setAsked(text);
@@ -143,12 +146,13 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
   const hasAnswer = !home && result && !result.bookingPlan;
+  const compactHeading = Boolean(result?.bookingPlan || pitch || (!result && priorities));
   return (<>
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "@container flex min-w-0 flex-col gap-4 wrap-anywhere"} aria-labelledby="ask-storyboard-heading">
       <div className="order-first flex items-center gap-3">
-        {!home && !result?.bookingPlan && <DuderAvatar size="md" />}
+        {!home && !compactHeading && <DuderAvatar size="md" />}
         {home ? <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2> :
-          <h1 id="ask-storyboard-heading" className={result?.bookingPlan ? "text-sm font-medium text-[var(--text-secondary)]" : "text-xl font-semibold"}>Hey Duder</h1>}
+          <h1 id="ask-storyboard-heading" className={compactHeading ? "text-sm font-medium text-[var(--text-secondary)]" : "text-xl font-semibold"}>Hey Duder</h1>}
         {home && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--accent)]" href="/duder">More tools</Link>}
       </div>
       {!result && priorities}
@@ -158,8 +162,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
       {result && !result.bookingPlan && !(home && (error || busy) && result.unansweredDays !== undefined) ? (
         <div className={home ? "mt-3 space-y-3 border-t border-[var(--border)] pt-4" : "space-y-3"}>
           {!home && <p className="text-sm text-[var(--text-secondary)]">{asked}</p>}
-          <div ref={status} tabIndex={-1} role="status" className={home ? undefined : "scroll-mt-20"}>
-            {pitch ? <MarketPitchDeskCard key={asked} artistId={artistId} answer={{ ...pitch, brief: result.answer }} /> : <>
+          <div ref={status} tabIndex={-1} role="status" className={home ? undefined : pitch ? "scroll-mt-16" : "scroll-mt-20"}>
+            {pitch ? <MarketPitchDeskCard key={asked} artistId={artistId} home={home} answer={{ ...pitch, brief: result.answer }} /> : <>
               {home && <p className="text-sm font-medium">{result.bandName}</p>}
               {home && windowLabel && <p className="text-sm">{windowLabel}</p>}
               <p className={home ? "mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]" : "whitespace-pre-line text-base leading-relaxed"}>{result.answer}</p>

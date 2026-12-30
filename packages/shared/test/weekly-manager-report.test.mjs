@@ -73,6 +73,22 @@ test("needs-you takes the first three already-ranked items and never reorders th
   assert.deepEqual(pickWeeklyNeedsYou([]), []);
 });
 
+test("the weekly summary uses the right forms of pitch and reply", () => {
+  const openings = [0, 1, 2].map((count) => {
+    const counts = emptyWeeklyReportCounts();
+    counts.pitchesSent = count;
+    counts.replies.interested = count;
+    return formatWeeklyReportParagraph({
+      artistName: "The Pines", counts, needsYou: [], stopDoing: [], upcomingAdvance: 0
+    }).split(" (")[0];
+  });
+  assert.deepEqual(openings, [
+    "This week The Pines sent 0 pitches, heard 0 replies",
+    "This week The Pines sent 1 pitch, heard 1 reply",
+    "This week The Pines sent 2 pitches, heard 2 replies"
+  ]);
+});
+
 test("unknown reply intents collapse to unknown; known ones stay put", () => {
   assert.equal(normalizeWeeklyReplyIntent("offer"), "offer");
   assert.equal(normalizeWeeklyReplyIntent("needs_info"), "needs_info");
@@ -192,6 +208,7 @@ test("the email draft is a review text, never a send, and names the week", () =>
   const email = formatWeeklyReportEmail(report);
   assert.match(email.subject, /Weekly manager report - Example Band/);
   assert.match(email.body, /Quiet week/);
+  assert.match(email.body, /Upcoming shows with missing details:/);
   assert.match(email.body, /3 things that need you/);
   assert.match(email.body, /Read 1 venue reply/);
   assert.match(email.body, /\/booking-inbox/);
@@ -209,4 +226,13 @@ test("the email draft is a review text, never a send, and names the week", () =>
   assert.equal(weeklyReportEmailDraftSchema.safeParse({ scope: "combined" }).success, true);
   assert.equal(weeklyReportEmailDraftSchema.safeParse({ scope: "send" }).success, false);
   assert.equal(capWeeklyReportList([1, 2, 3, 4, 5, 6, 7, 8, 9]).length, 8);
+});
+
+test("the weekly summary counts shows that need more details", () => {
+  const summary = (upcomingAdvance) => formatWeeklyReportParagraph({
+    artistName: "Example Band", counts: emptyWeeklyReportCounts(), needsYou: [], stopDoing: [], upcomingAdvance
+  });
+  assert.match(summary(1), /1 upcoming show needs more details\./);
+  assert.match(summary(2), /2 upcoming shows need more details\./);
+  assert.doesNotMatch(summary(0), /upcoming show/);
 });
