@@ -49,7 +49,7 @@ test("both approval routes show an unobstructed no-account receipt and keep capt
   await page.getByLabel("Note", { exact: true }).fill("Friday rehearsal");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   await page.getByLabel("Facebook caption", { exact: true }).fill("Friday rehearsal at seven");
-  await page.getByRole("button", { name: "Approve & post", exact: true }).click();
+  await page.getByRole("button", { name: "Approve for export", exact: true }).click();
   await checkReceipt();
   await expect(page.getByTestId("social-approve-and-post")).toHaveCount(0);
 
@@ -90,6 +90,7 @@ test("owner approval with a lost response remains a single simulated send after 
   await page.getByLabel("Note", { exact: true }).fill("Rehearsal clip");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   await expect(page.getByTestId("social-approve-and-post")).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Approve & post", exact: true })).toBeEnabled();
   const before = await (await page.request.get(`${api}/social`, { headers: { "x-artist-id": artistId } })).json();
   expect(before.posts).toHaveLength(1);
   const draft = before.posts[0];
