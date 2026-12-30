@@ -30,8 +30,16 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const awaitingShow = !timing.remaining.length;
   const inconsistent = awaitingShow && timing.started === false;
   const afterShow = timing.remaining[0] === "thank";
-  const next = timing.remaining.find((key) => !tasks.some((task) => task.key === key && task.status === "done"));
-  const selected = kit.steps.find(({ key }) => key === activeStep)?.key ?? next;
+  // Keep the post-show history, but only offer upcoming drafts on their effective campaign dates.
+  const steps = kit.steps.map(step => {
+    const task = tasks.find(({ key }) => key === step.key);
+    const current = timing.remaining.includes(step.key);
+    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
+    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
+    return { step, task, current, due };
+  }).filter(({ current, due }) => awaitingShow || afterShow || (current && due >= timing.today));
+  const next = steps.find(row => row.current && row.task?.status !== "done")?.step.key;
+  const selected = steps.find(({ step }) => step.key === activeStep)?.step.key ?? next;
   const hasEdited = ticketUrl.trim() !== (workspace.details.ticketUrl ?? "") ||
     ticketType !== (workspace.details.ticketType ?? "") ||
     venueHandle.trim() !== (workspace.details.venueHandle ?? "");
@@ -85,14 +93,10 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     }
   }
 
-  function renderStep(step: ShowPromotionWorkspace["kit"]["steps"][number]) {
-    const task = tasks.find(({ key }) => key === step.key);
-    const current = timing.remaining.includes(step.key);
+  function renderStep({ step, task, current, due }: (typeof steps)[number]) {
     const conditional = step.key === "thank" && !afterShow;
     const blocked = task?.status === "blocked";
     const done = task?.status === "done";
-    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
-    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
     const date = dateLabel.format(new Date(`${due}T00:00:00Z`));
     const focused = step.key === selected;
     const draft = step.drafts[channel];
@@ -109,7 +113,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
         </p>
-        <div className="mt-3 space-y-2 rounded-lg bg-[var(--surface-0)] p-3">
+        <div className="mt-3 space-y-2">
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
           {canCopy && current && !conditional && !blocked ?
@@ -157,7 +161,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
             </label>
           </div>
         ) : null}
-        {kit.steps.filter(step => step.key === selected).map(renderStep)}
+        {steps.filter(({ step }) => step.key === selected).map(renderStep)}
         {approval && !awaitingShow && approval.status !== "rejected" ? (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Badge variant={canCopy ? "success" : "warning"}>{hasEdited ? "Unsaved changes" : approval.status === "approved" ? "Approved for export" : "Waiting for approval"}</Badge>
@@ -208,7 +212,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
 
       <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
         <h2 id="promotion-timeline" className="text-lg font-semibold">{selected ? "Other steps" : "Promotion timeline"}</h2>
-        {kit.steps.filter(step => step.key !== selected).map(renderStep)}
+        {steps.filter(({ step }) => step.key !== selected).map(renderStep)}
       </section>
 
       {!awaitingShow && !afterShow && <section aria-labelledby="promotion-listings" className="space-y-3">

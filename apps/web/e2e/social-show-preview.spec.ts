@@ -164,8 +164,11 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
 
 test("Friday countdown skips drafts dated before Wednesday at the venue", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  const wednesday = new Date("2030-06-13T03:00:00Z"); // Wednesday evening in Chicago, Thursday in Tokyo.
-  const friday = new Date("2030-06-15T01:00:00Z");
+  // Book well ahead so the saved campaign includes both the announcement and the reminder.
+  const friday = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 5, 7, 20));
+  friday.setUTCDate(friday.getUTCDate() + (5 - friday.getUTCDay() + 7) % 7);
+  const wednesday = new Date(friday);
+  wednesday.setUTCDate(friday.getUTCDate() - 2);
   await page.clock.setFixedTime(wednesday);
   await page.request.get(api + "/auth/dev/login", { maxRedirects: 0 });
   const me = await (await page.request.get(api + "/auth/me")).json();
@@ -196,6 +199,9 @@ test("Friday countdown skips drafts dated before Wednesday at the venue", async 
   await page.getByRole("button", { name: "Request a new approval" }).click();
   await expect(page.getByText(/Drafts saved/)).toBeVisible();
   const summaries = page.locator("[data-promotion-preview] details[id] > summary");
-  await expect(summaries).toHaveText([/Jun 14, 2030/, /Jun 15, 2030/]);
+  const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" });
+  const saturday = new Date(friday.getTime() + 86_400_000);
+  await expect(summaries).toContainText([date.format(friday), date.format(saturday)]);
+  await expect(summaries).toHaveCount(2);
   await expect(page.locator("#day-of[open]")).toContainText("Lake Hall");
 });
