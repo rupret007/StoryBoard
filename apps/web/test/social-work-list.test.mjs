@@ -7,7 +7,7 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 const source = "../src/app/(app)/social/social-client.tsx";
 const imports = {
   "@/lib/api": { scopedApiFetch: () => assert.fail, publicApiBaseUrl: () => "https://api.example.test" },
-  "@storyboard/ui": { EmptyState: () => null, SurfaceCard: "section" }
+  "@storyboard/ui": { EmptyState: () => null, SurfaceCard: ({ elevated, ...attrs }) => createElement("section", attrs) }
 };
 const { SocialClient } = loadWebModule(source, { imports });
 
@@ -61,10 +61,13 @@ test("campaign drafts with the same goal name their shows and lead to editing, n
   let component;
   const react = { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect() {} };
   component = mountComponent(loadWebModule(source, { imports: { ...imports, react } }).SocialClient);
-  const render = () => component.render(props(posts));
+  const render = (canManage = true) => component.render({ ...props(posts), canManage, isOwner: canManage });
   elements(render()).find(node => node.props.id === "post-1").props.onClick();
   const preview = renderToStaticMarkup(render());
   assert.match(preview, /<h2[^>]*>Friday at Cedar Theater<\/h2>.*Get tickets today/s);
   assert.match(preview, /href="\/social\?tab=week"/);
   assert.doesNotMatch(preview, /Awaiting owner approval|social-approve-and-post/);
+  const viewer = renderToStaticMarkup(render(false));
+  assert.match(viewer, /Friday at Cedar Theater.*Get tickets today/s);
+  assert.doesNotMatch(viewer, /Edit in|Open show campaign|social-approve-and-post/);
 });

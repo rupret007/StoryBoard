@@ -19,7 +19,7 @@ import {
   type SocialWeeklyPlanList,
   type SocialVoiceKey
 } from "@storyboard/shared";
-import { Link2, ShieldCheck, Upload } from "lucide-react";
+import { Link2, Upload } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
@@ -54,6 +54,7 @@ export type SocialTarget = {
 export type SocialPost = {
   id: string;
   note: string;
+  showTitle?: string | null;
   voiceKey: string;
   status: string;
   approvalRequestId: string | null;
@@ -140,7 +141,14 @@ function isDraft(post: SocialPost) {
   return post.status === "draft" || post.status === "pending_approval";
 }
 
-function postStatus(post: SocialPost) {
+// Show campaign saves one draft-only caption without an approval request.
+function campaignTarget(post: SocialPost) {
+  const [target] = post.targets;
+  return post.status === "draft" && !post.approval && !post.approvalRequestId &&
+    post.targets.length === 1 && target?.isDraftOnly && !target.enabled ? target : null;
+}
+
+function postStatus(post: SocialPost, canManage: boolean) {
   const enabled = post.targets.filter(target => target.enabled);
   if (approvedWithoutAccount(post)) return "Approved for export. Use Download CSV.";
   if (post.status === "scheduled_in_metricool" || post.metricoolPostId) return "Schedule unconfirmed. Check the date in Metricool.";
@@ -151,7 +159,7 @@ function postStatus(post: SocialPost) {
       : "Needs owner approval";
   }
   switch (post.status) {
-    case "draft": return "Open This week to edit this draft.";
+    case "draft": return canManage ? "Edit in “This week”" : "Saved draft";
     case "pending_approval": return "Check the decision in Approvals.";
     case "approved": return "Approved. Check progress in Approvals.";
     case "cancelled": return "Approval closed. Start a new post to try again.";
@@ -258,6 +266,7 @@ export function SocialClient({
     noteRef.current?.focus();
     noteRef.current?.scrollIntoView({ block: "center" });
   }
+  const campaign = activePost && campaignTarget(activePost);
   const approvedForExport = activePost && approvedWithoutAccount(activePost);
   useEffect(() => {
     focusReview(receiptRef.current ?? reviewRef.current);
@@ -451,6 +460,8 @@ export function SocialClient({
     <ul className="divide-y divide-[var(--border-strong)]">
       {posts.map(post => {
         const platforms = post.targets.filter(target => target.enabled || (post.status === "draft" && target.isDraftOnly));
+        const showTitle = campaignTarget(post) ? post.showTitle : null;
+        const title = showTitle || post.note;
         const review = awaitingApproval(post);
         const primary = post === firstReview && !activePost;
         return (
@@ -460,7 +471,7 @@ export function SocialClient({
                 type="button"
                 id={`post-${post.id}`}
                 className="line-clamp-2 min-h-11 min-w-11 text-left font-semibold hover:text-[var(--accent-hover)] disabled:opacity-45"
-                aria-label={post.note}
+                aria-label={title}
                 aria-describedby={`status-${post.id} action-${post.id}`}
                 disabled={busy !== null}
                 onClick={() => {
@@ -470,15 +481,15 @@ export function SocialClient({
                   setDrafts(post.targets);
                 }}
               >
-                {post.note}
+                {title}
               </button>
               <div id={`status-${post.id}`} className="text-sm text-[var(--text-secondary)]">
-                <p>{platforms.map(target => PLATFORM_LABEL[target.platform]).join(" · ")}</p>
-                <p className="mt-1">{post.id === uncertainPostId ? "Refresh status before trying again." : postStatus(post)}</p>
+                <p>{platforms.map(target => PLATFORM_LABEL[target.platform]).join(" · ")}{showTitle ? ` · ${post.note}` : null}</p>
+                <p className="mt-1">{post.id === uncertainPostId ? "Refresh status before trying again." : postStatus(post, canManage)}</p>
               </div>
             </div>
             <label id={`action-${post.id}`} htmlFor={`post-${post.id}`}
-              className={`${primary ? "sb-btn-primary" : "sb-btn-secondary"} shrink-0 cursor-pointer ${busy ? "opacity-45" : ""}`}>
+              className={`${primary ? "sb-btn-primary" : review ? "sb-btn-secondary" : "sb-btn-ghost"} shrink-0 cursor-pointer ${busy ? "opacity-45" : ""}`}>
               {review ? "Review" : "View"}
             </label>
           </li>
@@ -703,9 +714,9 @@ export function SocialClient({
 
       {activePost ? (
         <SurfaceCard elevated>
-          <h2 ref={reviewRef} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold">{activePost.note}</h2>
+          <h2 ref={reviewRef} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold">{campaign && activePost.showTitle ? activePost.showTitle : activePost.note}</h2>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">Per-platform preview</h3>
+            <h3 className="font-medium">{campaign ? (activePost.showTitle ? activePost.note : "Saved caption") : "Per-platform preview"}</h3>
             <button type="button" className="sb-btn-ghost" disabled={busy !== null} onClick={() => void refreshStatus()}>
               Refresh status
             </button>
@@ -716,24 +727,28 @@ export function SocialClient({
                 ? "Review the template captions before approval." : "Choose and edit a caption for each platform."}
             </p>
           ) : null}
-          {!approvedForExport && !awaitingApproval(activePost) ? (
+          {!campaign && !approvedForExport && !awaitingApproval(activePost) ? (
             <p className="mt-2 text-sm text-[var(--text-secondary)]" data-testid="social-approve-blocked">
               {approveBlock === "already_posted"
-                ? <span data-testid="social-already-posted">{postStatus(activePost)}</span>
-                : postStatus(activePost)}
+                ? <span data-testid="social-already-posted">{postStatus(activePost, canManage)}</span>
+                : postStatus(activePost, canManage)}
             </p>
           ) : null}
-          {!isOwner && awaitingApproval(activePost) ? <p className="mt-3 text-sm text-[var(--text-muted)]">Only an owner can approve and post.</p> : null}
+          {!isOwner && awaitingApproval(activePost) ? (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">
+              {noDestination ? "Only an owner can approve for export." : "Only an owner can approve and post."}
+            </p>
+          ) : null}
           {awaitingApproval(activePost) && !approveBlockReason ? (
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               {noDestination
-                ? "No social account is connected. Approval saves the captions without posting. Then use Download CSV."
+                ? "No social account is connected for these captions. After approval, choose Download CSV."
                 : publishingStatus.detail}
             </p>
           ) : null}
           {activePost.media ? (
             <div className="mt-4">
-              <p className="text-sm text-[var(--text-secondary)]">Media for this approval: {activePost.media.filename}</p>
+              <p className="text-sm text-[var(--text-secondary)]">{campaign ? "Saved media" : "Media for this approval"} · {activePost.media.filename}</p>
               {activePost.media.kind === "video" ? (
                 <video controls className="mt-2 max-h-64 w-full rounded-lg" src={activePost.media.publicUrl.startsWith("/") ? `${publicApiBaseUrl()}${activePost.media.publicUrl}` : activePost.media.publicUrl} />
               ) : (
@@ -742,7 +757,12 @@ export function SocialClient({
             </div>
           ) : null}
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
-            {drafts.map((target, index) => (
+            {campaign ? (
+              <article>
+                <h4 className="text-sm font-semibold">{PLATFORM_LABEL[campaign.platform]}{campaign.accountLabel ? ` · ${campaign.accountLabel}` : null}</h4>
+                <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.caption}</p>
+              </article>
+            ) : drafts.map((target, index) => (
               <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
@@ -846,7 +866,14 @@ export function SocialClient({
               </article>
             ))}
           </div>
-          {approvedForExport ? (
+          {campaign ? (
+            canManage ? (
+              <div className="mt-4 space-y-2">
+                <p className="text-sm text-[var(--text-secondary)]">Choose this show and goal to edit the caption.</p>
+                <a href="/social?tab=week" className="sb-btn-primary w-full sm:w-auto">Open show campaign</a>
+              </div>
+            ) : null
+          ) : approvedForExport ? (
             <p ref={receiptRef} tabIndex={-1} role="status" className="mt-4 scroll-mt-4 rounded-lg bg-[var(--accent-muted)] p-3 text-sm text-[var(--text-primary)]">
               {socialApprovalNotice(activePost.targets)}
             </p>
@@ -859,8 +886,11 @@ export function SocialClient({
                 disabled={!approveEnabled}
                 data-testid="social-approve-and-post"
               >
-                <ShieldCheck className="h-4 w-4" />
-                {busy === "post" ? "Posting…" : activePost.status === "posted" ? "Already posted" : activePost.status === "simulated" ? "Simulation complete" : approveBlockReason ? "Approval unavailable" : "Approve & post"}
+                {busy === "post" ? (noDestination ? "Approving…" : "Posting…")
+                  : activePost.status === "posted" ? "Already posted"
+                  : activePost.status === "simulated" ? "Simulation complete"
+                  : approveBlockReason ? "Approval unavailable"
+                  : noDestination ? "Approve for export" : "Approve & post"}
               </button>
               <button
                 type="button"

@@ -57,6 +57,10 @@ test("Approve for export replaces the button with the no-account receipt for tha
   const receipt = nodes => nodes.find(node => node.props.role === "status")?.props.children;
   select(post.note);
   const copy = nodes => nodes.flatMap(node => node.props.children).filter(value => typeof value === "string").join(" ");
+  const member = elements(component.render({ ...props, isOwner: false }));
+  assert.equal(approve(member).props.disabled, true);
+  assert.match(copy(member), /Only an owner can approve for export/);
+  assert.doesNotMatch(copy(member), /approve and post/i);
   const pending = render();
   const button = approve(pending);
   assert.equal(button.props.disabled, false);
