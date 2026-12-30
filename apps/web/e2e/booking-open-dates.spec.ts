@@ -41,3 +41,49 @@ test("the booking agent offers the band's saved show nights on a phone", async (
   await expect(dates.getByRole("link", { name: "View calendar" })).toHaveAttribute("href", "/calendar");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test.describe("Booking Push", () => {
+  test.use({ hasTouch: true });
+
+  test("two selected open nights appear in the band's unsent draft", async ({ page, baseURL }) => {
+    const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+    await page.goto(`${api}/auth/dev/login`);
+    const me = await (await page.request.get(`${api}/auth/me`)).json();
+    const name = `Test Band Cedar Lights ${Date.now()}`;
+    const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+      headers: { origin: new URL(baseURL!).origin },
+      data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name }
+    });
+    expect(workspace.ok(), await workspace.text()).toBe(true);
+
+    await page.goto("/booking-agent");
+    const dates = page.locator("#booking-open-dates");
+    const nights = dates.getByRole("checkbox");
+    await expect(nights).toHaveCount(6);
+    const labels = await dates.locator("time").allTextContents();
+    const draft = dates.getByRole("region", { name: "Unsent draft" });
+    await expect(draft).toHaveCount(0);
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (request.url().startsWith(`${api}/`) && !["GET", "OPTIONS"].includes(request.method())) writes.push(request.url());
+    });
+
+    await nights.nth(0).tap();
+    await nights.nth(2).tap();
+    await expect(draft).toBeVisible();
+    await expect(draft).toContainText(name);
+    await expect(draft).toContainText(labels[0]!);
+    await expect(draft).toContainText(labels[2]!);
+    await expect(draft).not.toContainText(labels[1]!);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await dates.evaluate(node => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push.png" });
+
+    await nights.nth(0).tap();
+    await expect(draft).not.toContainText(labels[0]!);
+    await expect(draft).toContainText(labels[2]!);
+    await nights.nth(2).tap();
+    await expect(draft).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+});
