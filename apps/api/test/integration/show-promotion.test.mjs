@@ -47,6 +47,7 @@ test("a pending Friday countdown must be refreshed after older drafts expire", a
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-06-13T02:00:00Z") }); // Wednesday in Chicago
   const pending = async () => (await approvals.workQueue(artistId, true)).pendingDecision;
   const [old] = await pending();
+  assert.equal(old.promotionDatesExpired, true);
   assert.equal(old.capabilities.canApprove, false);
   assert.equal(old.capabilities.canReject, true);
   const approve = id => afterReview(approvals, actor.id).approve(artistId, id, actor.email, actor.id);

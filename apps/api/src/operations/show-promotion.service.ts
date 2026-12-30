@@ -14,6 +14,7 @@ import {
   type ShowPromotionWorkspace
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
+import { promotionDatesExpired } from "../approvals/promotion-review";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
 import type { Prisma } from "../generated/prisma/client";
@@ -94,7 +95,9 @@ export class ShowPromotionService {
     const details = parsed.success ? parsed.data : {};
     const kit = parsed.success ? generate(facts, details) : base;
     const current = latest && stored?.factsRevision === factsRevision && stored?.kitRevision === fingerprint(kit);
-    const approval = current && (latest.status === "pending" || latest.status === "approved" || latest.status === "rejected")
+    // A date rollover needs a new review, but must not reset saved task dates like a rescheduled show.
+    const expired = latest?.status === "pending" && promotionDatesExpired(payload, now);
+    const approval = current && !expired && (latest.status === "pending" || latest.status === "approved" || latest.status === "rejected")
       ? { id: latest.id, status: latest.status }
       : null;
     const tasks = kit.steps.flatMap(({ key }) => {

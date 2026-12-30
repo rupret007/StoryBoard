@@ -89,6 +89,7 @@ import { assertBookingReplyCanAdvance, assertVenueHoldCanConfirm } from "../book
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
 import { approveApprovalBatch } from "./approval-batch";
+import { promotionDatesExpired } from "./promotion-review";
 import type { SocialPublisherPort } from "../social/social-publisher";
 import { SOCIAL_SERVICE } from "../social/social.tokens";
 import {
@@ -2114,6 +2115,9 @@ export class ApprovalsService {
     const execute = options.decision === "approve_and_send";
     let sendFields: { actionType?: string; payload?: object } = {};
     if (!reject) {
+      if (approvalRow.actionType === SHOW_PROMOTION_APPROVAL && promotionDatesExpired(approvalRow.payload, new Date())) {
+        throw new ConflictException("Campaign dates have passed. Open the promotion kit to request approval for the remaining drafts.");
+      }
       // A broken campaign must stay reviewable so its follow-up dates can be repaired.
       if (isCampaignOutboundActionType(approvalRow.actionType) &&
           isRecord(approvalRow.payload) && (isRecord(approvalRow.payload.campaign) || "followUp" in approvalRow.payload)) {

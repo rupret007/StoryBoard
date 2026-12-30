@@ -1,4 +1,5 @@
-import type { ApprovalLifecycleStage } from "@storyboard/shared";
+import { SHOW_PROMOTION_APPROVAL, type ApprovalLifecycleStage } from "@storyboard/shared";
+import { promotionDatesExpired } from "./promotion-review";
 import {
   approvalReconciliationIsConclusive,
   latestApprovalReconciliation,
@@ -81,6 +82,7 @@ export type ApprovalReconciliationItem = Omit<
 
 export type ApprovalLifecycleItem = {
   id: string;
+  promotionDatesExpired?: true;
   title: string;
   status: string;
   lifecycleStage: ApprovalLifecycleStage;
@@ -303,6 +305,8 @@ export function projectApprovalLifecycleItem(
   const lifecycleStage = approvalLifecycleStage(approval, observedAt);
   if (!lifecycleStage) return null;
   const pendingDecision = lifecycleStage === "pending_decision";
+  const expired = pendingDecision && approval.actionType === SHOW_PROMOTION_APPROVAL &&
+    promotionDatesExpired(approval.payload, observedAt);
   const approvedReady = lifecycleStage === "approved_ready";
   const reconciliationPending =
     lifecycleStage === "execution_unknown" ||
@@ -334,6 +338,7 @@ export function projectApprovalLifecycleItem(
   );
   return {
     id: approval.id,
+    ...(expired ? { promotionDatesExpired: true } : {}),
     revision: approval.revision ?? 1, contentHash: approval.contentHash ?? null, executionState: approval.executionState ?? "none",
     title: approval.title,
     status: approval.status,
@@ -358,7 +363,7 @@ export function projectApprovalLifecycleItem(
     latestReconciliation: latestApprovalReconciliation(reconciliations),
     terminalReconciliation: terminalApprovalReconciliation(reconciliations),
     capabilities: {
-      canApprove: capabilities.canDecide && pendingDecision,
+      canApprove: capabilities.canDecide && pendingDecision && !expired,
       canReject: capabilities.canDecide && pendingDecision,
       canExecute: capabilities.canExecute && approvedReady,
       canReconcile:
