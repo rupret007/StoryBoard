@@ -58,7 +58,7 @@ test("Social leads with named drafts, who needs to approve and what to check for
 
 test("campaign drafts with the same goal name their shows and lead to editing, not approval", () => {
   const posts = ["New Year’s Eve at Maple Hall", "Friday at Cedar Theater"].map((showTitle, i) => ({
-    id: String(i), showTitle, note: "Show campaign · Tickets", status: "draft", approval: null, sendLogs: [],
+    id: String(i), showId: i === 0 ? "maple" : undefined, showTitle, note: "Show campaign · Tickets", status: "draft", approval: null, sendLogs: [],
     targets: [{ platform: "instagram", enabled: false, isDraftOnly: true, status: "draft", caption: "Get tickets today" }]
   }));
   const list = social(posts);
@@ -74,7 +74,47 @@ test("campaign drafts with the same goal name their shows and lead to editing, n
   assert.match(preview, /<h2[^>]*>Friday at Cedar Theater<\/h2>.*Get tickets today/s);
   assert.match(preview, /href="\/social\?tab=week"/);
   assert.doesNotMatch(preview, /Awaiting owner approval|social-approve-and-post/);
+  assert.doesNotMatch(preview, /Refresh status|Show campaign · Tickets/);
   const viewer = renderToStaticMarkup(render(false));
   assert.match(viewer, /Friday at Cedar Theater.*Get tickets today/s);
   assert.doesNotMatch(viewer, /Edit in|Open show campaign|social-approve-and-post/);
+
+  elements(render()).find(node => node.props.id === "post-0").props.onClick();
+  const link = elements(render()).find(node => node.props.children === "Open show campaign");
+  assert.equal(link.props.href, "/social?tab=week&show=maple&goal=tickets");
+});
+
+test("only campaign drafts point to This week", () => {
+  const list = social([{ id: "note", note: "Studio outtakes", status: "draft", targets: [], sendLogs: [] }]);
+  assert.match(list, /Studio outtakes.*Saved draft/);
+  assert.doesNotMatch(list, /Edit in/);
+});
+
+test("a campaign link selects its show and goal or explains why the show is missing", async () => {
+  for (const show of ["maple", "past"]) {
+    let component;
+    const { CampaignGuide } = loadWebModule("../src/app/(app)/social/campaign-guide.tsx", {
+      globals: { AbortController },
+      imports: {
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ show, goal: "tickets" }) },
+        "next/image": {},
+        "@/lib/api": { scopedApiFetch: () => async () => ({
+          artistId: "band", shows: [{ id: "maple", title: "Maple Hall" }], assets: [], accountCount: 1
+        }) },
+        react: { useState: value => component.useState(value), useEffect: fn => fn() }
+      }
+    });
+    component = mountComponent(CampaignGuide);
+    component.render({ artistId: "band" });
+    await new Promise(resolve => setImmediate(resolve));
+    const guide = component.render({ artistId: "band" });
+    const [event, goal] = elements(guide).filter(node => node.type === "select");
+    if (show === "maple") {
+      assert.equal(event.props.value, "maple");
+      assert.equal(goal.props.value, "tickets");
+    } else {
+      assert.equal(event.props.value, "");
+      assert.match(renderToStaticMarkup(guide), /not in the upcoming show list.*Compose/);
+    }
+  }
 });

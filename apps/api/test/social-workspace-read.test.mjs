@@ -60,7 +60,7 @@ test("Social names a campaign draft from its own show even outside the show pick
   const client = {
     artist: { findUniqueOrThrow: () => ({ id: "band", name: "North Wind" }) },
     socialPost: { findMany: ({ include }) => [{
-      id: "draft", status: "draft", note: "Show campaign · Tickets", targets: [], sendLogs: [],
+      id: "draft", eventId: "cedar", status: "draft", note: "Show campaign · Tickets", targets: [], sendLogs: [],
       event: { artistId: "band", title: include.event.select.title ? "Friday at Cedar Theater" : undefined }
     }] },
     socialAccount: empty, integrationConnection: empty, bandEvent: empty,
@@ -71,4 +71,5 @@ test("Social names a campaign draft from its own show even outside the show pick
   }, { draftingStatus: () => ({}) });
   const workspace = await service.workspace("band", true);
   assert.equal(workspace.posts[0].showTitle, "Friday at Cedar Theater");
+  assert.equal(workspace.posts[0].showId, "cedar");
 });
