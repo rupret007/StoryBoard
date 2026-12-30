@@ -69,7 +69,7 @@ for (const [state, people, step] of [
 ]) {
   test(`show-specific availability and lineup questions guide an ${state} band to Band profile`, async () => {
     const facts = await lineupFacts(people, [{ ...gig, tasks: [], schedule: [], deals: [], invoices: [], approvals: [] }]);
-    for (const question of ["Who is available for Harbor Night?", "Who’s available for the show?", "Who is available for the show?", "Who is in the lineup for our show?"]) {
+    for (const question of ["Who is available this weekend?", "Who is available for Harbor Night?", "Who’s available for the show?", "Who is available for the show?", "Who is in the lineup for our show?"]) {
       const { answer } = deterministicManagerChat(facts, question);
       assert.match(answer, step, `${question} — ${answer}`);
       assert.doesNotMatch(answer, /availability is clear|add performers/i);
