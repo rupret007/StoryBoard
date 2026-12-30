@@ -51,6 +51,20 @@ test("promotion uses the venue's day boundary and skips reminders for past shows
   ]);
 });
 
+test("Home skips expired promotion tasks but keeps a reminder due today at the venue", async () => {
+  const event = { id: "gig", title: "Friday night", timezone: venueZone, status: "confirmed", startsAt: new Date("2030-06-15T01:00:00Z") };
+  const task = (step, date) => ({
+    id: step, title: step, event, sourceKey: showPromotionTaskKey(event.id, step), dueAt: new Date(date)
+  });
+  const db = {
+    task: { findMany: async () => [task("announce", "2030-05-20"), task("remind", "2030-06-12"), task("day-of", "2030-06-14")] },
+    bandEvent: { findMany: async () => [] }
+  };
+  const due = (at) => todayPromotionCandidates(db, "band", "UTC", new Date(at));
+  assert.deepEqual((await due("2030-06-13T04:59:00Z")).map(row => row.key), ["promotion_due:remind"]);
+  assert.deepEqual(await due("2030-06-13T05:00:00Z"), []);
+});
+
 test("Today's missing lineup for a confirmed gig opens Band profile at Band members", () => {
   const show = deterministicShowReadiness({
     id: "show-empty", type: "gig", status: "confirmed", title: "Harbor Night",

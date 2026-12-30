@@ -11,7 +11,7 @@ import serviceMod from "../../dist/operations/show-promotion.service.js";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
-test("prepare saves one review and four tasks, and a reschedule invalidates the old draft", async (t) => {
+async function fixture(t, startsAt) {
   const client = prismaMod.createPrismaClient();
   const prisma = { client };
   const suffix = randomUUID().slice(0, 8);
@@ -29,7 +29,7 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
   const event = await client.bandEvent.create({
     data: {
       artistId, type: "gig", status: "confirmed", title: "Example Music Night",
-      locationName: "Example Hall", startsAt: new Date("2030-06-16T00:30:00Z"), timezone: "America/Chicago"
+      locationName: "Example Hall", startsAt: new Date(startsAt), timezone: "America/Chicago"
     }
   });
   const notifications = [];
@@ -38,6 +38,33 @@ test("prepare saves one review and four tasks, and a reschedule invalidates the 
     resolveForArtist() { assert.fail("promotion must never resolve provider adapters"); }
   }, { enqueueApprovalNotify: async (input) => notifications.push(input) });
   const promotion = new serviceMod.ShowPromotionService(prisma, approvals, audit);
+  return { client, artistId, actor, event, other, approvals, promotion, notifications };
+}
+
+test("a pending Friday countdown must be refreshed after older drafts expire", async (t) => {
+  const { client, artistId, actor, event, approvals, promotion } = await fixture(t, "2030-06-15T00:30:00Z");
+  await promotion.prepareIfReady(artistId, event.id, actor, new Date("2030-05-01T12:00:00Z"));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-06-13T02:00:00Z") }); // Wednesday in Chicago
+  const pending = async () => (await approvals.workQueue(artistId, true)).pendingDecision;
+  const [old] = await pending();
+  assert.equal(old.capabilities.canApprove, false);
+  assert.equal(old.capabilities.canReject, true);
+  const approve = id => afterReview(approvals, actor.id).approve(artistId, id, actor.email, actor.id);
+  await assert.rejects(approve(old.id), { status: 409 });
+  const kit = await promotion.get(artistId, event.id);
+  assert.equal(kit.approval, null);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: old.id } })).status, "pending");
+  const fresh = await promotion.prepare(artistId, event.id, { expectedRevision: kit.revision, details: kit.details }, actor);
+  const queue = await pending();
+  assert.deepEqual(queue.map(row => row.id), [fresh.approval.id]);
+  assert.notEqual(fresh.approval.id, old.id);
+  assert.equal(queue[0].capabilities.canApprove, true);
+  assert.deepEqual(queue[0].payload.kit.steps.map(step => step.dueOn), ["2030-06-14", "2030-06-15"]);
+  assert.equal((await approve(fresh.approval.id)).status, "approved");
+});
+
+test("prepare saves one review and four tasks, and a reschedule invalidates the old draft", async (t) => {
+  const { client, artistId, actor, event, other, approvals, promotion, notifications } = await fixture(t, "2030-06-16T00:30:00Z");
   const now = new Date("2030-05-01T12:00:00Z");
 
   await assert.rejects(promotion.get(other.id, event.id), { status: 404 });
