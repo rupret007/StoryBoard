@@ -155,3 +155,26 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   expect(secondPost.id).not.toBe(firstPost.id);
   expect(secondPost.media?.kind).toBe("video");
 });
+
+test("Release Drop preview fits the full song title and listening link on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  await page.goto("/social");
+  const composer = page.getByTestId("social-composer");
+  const release = composer.getByRole("checkbox", { name: "Release Drop" });
+  await expect(release).toBeVisible();
+  await release.check();
+  const title = "Halfway Home (Live at Lake Echo)";
+  const link = "https://listen.example.test/tracks/ny7QpL2Bw9QjR8tCz4MhNx6Vb3DwEk5SuA7Fk0JvGm1?source=release&mix=live#song";
+  await composer.getByLabel("Song title").fill(title);
+  await composer.getByLabel("Listening link").fill(link);
+
+  const preview = composer.getByRole("status", { name: "Release Drop preview" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText(title);
+  await expect(preview).toContainText(link);
+  await preview.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
