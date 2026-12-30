@@ -216,4 +216,19 @@ test("Shows opens Band members with Add member in reach on a phone", async ({ pa
   await expect(page).toHaveURL(/\/band#band-members$/);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/lineup-band.png" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.getByTestId("band-tab-bar").getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("link", { name: "Open Band profile", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Band members" })).toBeVisible();
+  await expect(page).toHaveURL(/\/band#band-members$/);
+  await page.reload();
+  await expect.poll(() => readableNow(add)).toBe(true);
+});
+
+test("Member accounts sends an empty band to Add member on Band profile", async ({ page }) => {
+  await createBand(page);
+  await page.goto("/duder#member-accounts");
+  const accounts = page.getByRole("heading", { name: "Member accounts" }).locator("..");
+  await expect(accounts).toContainText("Open Band profile and add each person who plays.");
+  await expect(accounts.getByRole("link", { name: "Band profile" })).toHaveAttribute("href", "/band#band-members");
 });
