@@ -45,8 +45,9 @@ export class ShowPromotionService {
       select: {
         id: true, type: true, status: true, title: true, timezone: true, startsAt: true, endsAt: true,
         doorsAt: true, locationName: true, address: true,
+        opportunity: { where: { artistId }, select: { targetDate: true } },
         venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
-        artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
+        artist: { select: { name: true, managerSettings: { select: { timezone: true } }, socialVoiceProfile: { select: { voiceKey: true } } } },
         tasks: {
           where: { artistId, sourceKey: { startsWith: SHOW_PROMOTION_TASK_PREFIX } },
           select: { id: true, sourceKey: true, dueAt: true, status: true }
@@ -58,8 +59,15 @@ export class ShowPromotionService {
       }
     });
     if (!event) throw new NotFoundException("Confirmed show not found");
+    // Older confirmations copied the booking's midnight/noon UTC date marker into startsAt.
+    const target = event.opportunity?.targetDate;
+    const copiedDate = target && !event.endsAt && event.startsAt?.getTime() === target.getTime()
+      && /T(?:00|12):00:00\.000Z$/.test(target.toISOString());
     const facts = {
       ...event,
+      startsAt: copiedDate ? null : event.startsAt,
+      bookingDate: target?.toISOString().slice(0, 10) ?? null,
+      bandTimezone: event.artist.managerSettings?.timezone ?? null,
       bandName: event.artist.name,
       voice: resolveBandSocialVoice({
         bandName: event.artist.name,
@@ -100,7 +108,7 @@ export class ShowPromotionService {
       const row = event.tasks.find((task) => task.sourceKey === showPromotionTaskKey(eventId, key));
       return row ? [{ key, id: row.id, dueOn: row.dueAt?.toISOString().slice(0, 10) ?? null, status: row.status }] : [];
     });
-    const timing = showPromotionWindow(kit, event.startsAt!, event.status === "completed", now);
+    const timing = showPromotionWindow(kit, facts.startsAt, event.status === "completed", now);
     const workspace: ShowPromotionWorkspace = {
       kit, details, approval, tasks, timing,
       revision: fingerprint([factsRevision, latest?.id, latest?.status, timing.remaining]),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bandDayLabel, bandTimeZone } from "./band-time";
 import { bandToday } from "./booking-holds";
 import { formatRecordedShowTime } from "./recorded-show-time";
 import { draftPlatformCaptions, type SocialVoiceKey } from "./social";
@@ -44,6 +45,8 @@ type PromotionShow = {
   status: string;
   title: string;
   startsAt?: Date | string | null;
+  bookingDate?: string | null;
+  bandTimezone?: string | null;
   endsAt?: Date | string | null;
   doorsAt?: Date | string | null;
   timezone?: string | null;
@@ -103,9 +106,12 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   if (show.type !== "gig" || !["confirmed", "completed"].includes(show.status)) {
     throw new Error("Open a confirmed show to prepare promotion.");
   }
-  const timezone = show.timezone?.trim();
-  const start = timezone && isValidIanaTimeZone(timezone) ? localParts(show.startsAt, timezone) : null;
-  if (!timezone || !start || !show.startsAt) {
+  const venueZone = show.timezone?.trim();
+  const dateOnly = !show.startsAt && show.bookingDate;
+  const timezone = dateOnly ? bandTimeZone(venueZone || show.bandTimezone) : venueZone;
+  const start = dateOnly ? { date: dateOnly, time: null }
+    : timezone && isValidIanaTimeZone(timezone) ? localParts(show.startsAt, timezone) : null;
+  if (!timezone || !start) {
     throw new Error("Add the public show start time and venue timezone in Band Operations.");
   }
   const title = show.title.trim();
@@ -115,7 +121,9 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const venue = location.toLowerCase() === show.venue?.name.trim().toLowerCase() ? show.venue : null;
   const address = show.address?.trim() || venue?.addressLine;
   const locality = !show.address?.trim() || show.address.trim() === venue?.addressLine?.trim() ? venue : null;
-  const startLabel = formatRecordedShowTime(new Date(show.startsAt).toISOString(), timezone);
+  const startLabel = show.startsAt
+    ? formatRecordedShowTime(new Date(show.startsAt).toISOString(), timezone)
+    : bandDayLabel(start.date);
   const doors = localParts(show.doorsAt, timezone);
   const end = localParts(show.endsAt, timezone);
   const ticketUrl = details.ticketUrl;
@@ -178,7 +186,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
         "Postal Code": null,
         "Start Date": start.date,
         "Start Time": start.time,
-        Timezone: timezone,
+        Timezone: venueZone,
         "Ticket Link": ticketUrl,
         "Ticket Type": details.ticketType,
         "On-Sale Date": null,
@@ -205,9 +213,9 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
         Title: title,
         Venue: location,
         Address: [address, locality?.city, locality?.region, locality?.country].filter(Boolean).join(", "),
-        Starts: `${start.date} ${start.time}`,
+        Starts: start.time ? `${start.date} ${start.time}` : start.date,
         Ends: end ? `${end.date} ${end.time}` : null,
-        Timezone: timezone,
+        Timezone: venueZone,
         Description: publicDetails,
         "Ticket link": ticketUrl
       }, ["Title", "Venue", "Address", "Starts"])
@@ -218,17 +226,18 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
 export type ShowPromotion = ReturnType<typeof buildShowPromotion>;
 
 // Keep the clock out of the approved content. Read and prepare use the same venue calendar.
-export function showPromotionWindow(kit: ShowPromotion, startsAt: Date, completed: boolean, now: Date) {
+export function showPromotionWindow(kit: ShowPromotion, startsAt: Date | null, completed: boolean, now: Date) {
   const today = bandToday(now, kit.timezone);
   const remaining: ShowPromotionStepKey[] = [];
-  if (startsAt <= now) {
+  const started = startsAt ? startsAt <= now : today > kit.showOn || (completed && today === kit.showOn);
+  if (started) {
     if (completed) remaining.push("thank");
   } else if (!completed) {
     if (today < showPromotionDeadline(kit.showOn, "remind")) remaining.push("announce");
     if (today < kit.showOn) remaining.push("remind");
     remaining.push("day-of", "thank");
   }
-  return { today, remaining, started: startsAt <= now };
+  return { today, remaining, started };
 }
 
 export const showPromotionPrepareSchema = z.object({
