@@ -209,7 +209,7 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   assert.equal(digest.weekly.counts.settlementsFinalized, 1);
   assert.equal(digest.weekly.counts.unpaidMemberShares, 1);
   const gapsOf = (id) => digest.weekly.lists.upcomingAdvance.find((row) => row.id === id)?.detail;
-  assert.equal(gapsOf(show.id), "No advance checklist yet; No venue yet; No set time yet", "an address alone does not name the venue");
+  assert.equal(gapsOf(show.id), "No advance checklist yet; No venue yet; No set time yet; 2 more", "an address alone does not name the venue");
   assert.equal(gapsOf(party.id), "No advance checklist yet; No set time yet; No show-day contact yet", "a named place and a soundcheck time count");
   assert.deepEqual(digest.weekly.stopDoing.map((row) => row.venueName), ["Example Silent Room"]);
   assert.match(digest.weekly.stopDoing[0].detail, /re-pitch on/);
