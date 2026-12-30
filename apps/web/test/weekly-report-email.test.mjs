@@ -57,3 +57,21 @@ test("the digest page still only reads; the email control lives in its own file"
   assert.doesNotMatch(email, /sendMessage/);
   assert.doesNotMatch(email, /outbound_email_send_batch/);
 });
+
+test("the weekly show list names missing details in plain language when empty", () => {
+  const { WeeklyReport } = loadWebModule("../src/app/(app)/digest/weekly-report.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "div" },
+      "next/link": { default: "a" },
+      "./weekly-report-email": { WeeklyReportEmail: "button" }
+    }
+  });
+  const upcomingAdvance = [];
+  const tree = WeeklyReport({ report: { counts: { replies: {} }, lists: { upcomingAdvance }, needsYou: [], stopDoing: [] } });
+  const list = elements(tree).find(({ props }) => props.rows === upcomingAdvance);
+  const section = list.type(list.props);
+  assert.deepEqual(elements(section).filter(({ type }) => type === "h3" || type === "p").map(text), [
+    "Upcoming shows with missing details",
+    "No upcoming shows need more details."
+  ]);
+});

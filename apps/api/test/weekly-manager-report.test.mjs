@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import digestModule from "../dist/manager-today/manager-digest.service.js";
+import weeklyReport from "@storyboard/shared/dist/weekly-manager-report.js";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const src = (path) => readFileSync(join(dir, "..", "src", path), "utf8");
@@ -42,4 +43,23 @@ test("the optional weekly report model receives counts without free-form band re
   assert.match(request, /counts: report.counts/);
   assert.match(request, /needsYou: report.needsYou.length/);
   assert.doesNotMatch(request, /artistName|venueName|\.title\b/);
+});
+
+test("a six-gap show previews three gaps and counts the other three", async (t) => {
+  const show = { id: "show", title: "Friday gig", tasks: [] };
+  const gaps = weeklyReport.weeklyAdvanceGaps({ ...show, openAdvanceTaskCount: 2 });
+  assert.equal(gaps.length, 6);
+  t.mock.method(weeklyReport, "weeklyAdvanceGaps", () => gaps);
+  const empty = { findMany: async () => [] };
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ id: "band", name: "Example Band" }) },
+    managerSettings: { findUnique: async () => null },
+    bandEvent: { findMany: async ({ where }) => where.startsAt ? [show] : [] },
+    bookingCampaignDelivery: empty, bookingReply: empty, auditEvent: empty, bookingOpportunity: empty,
+    approvalRequest: empty, dealOffer: empty, settlement: empty, memberSplit: empty, bookingCampaignRecipient: empty
+  };
+  const service = new digestModule.ManagerDigestService({ client }, {}, {});
+  const report = await service.weekly("band");
+  assert.equal(report.lists.upcomingAdvance[0].detail,
+    "No advance checklist yet; 2 advance jobs are still open; No venue yet; 3 more");
 });
