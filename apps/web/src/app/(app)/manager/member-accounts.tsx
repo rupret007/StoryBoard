@@ -14,9 +14,9 @@ export function MemberAccounts({ artistId, members, accounts, loadError }: { art
   return <SurfaceCard className="shadow-none">
     <h2 id="member-accounts" className="font-semibold">Member accounts</h2>
     {!loadError && !members.length ? (
-      <p className="mt-3 text-sm">
-        Open <a href={BAND_MEMBERS_HREF} className="inline-flex min-h-11 items-center text-[var(--accent)] underline">Band profile</a> and add each person who plays.
-      </p>
+      <a href={BAND_MEMBERS_HREF} className="mt-3 flex min-h-11 items-center text-sm">
+        <span className="text-balance"><span className="text-[var(--accent)] underline">Open Band profile</span> and add each person who plays.</span>
+      </a>
     ) : null}
     <p className="mt-2 text-sm text-[var(--text-muted)]">Link each performer to their accepted account so they can find My tasks and their availability. This does not invite anyone or change access.</p>
     {loadError ? <p role="alert" className="mt-3 text-sm">Member accounts could not be loaded. <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button></p> : <>
