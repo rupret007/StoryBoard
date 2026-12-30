@@ -219,6 +219,10 @@ test("Duder leads each venue with the pitch facts and the band's decision before
     venueName: "The Lantern Room", recordId: "new", href: "/prospects#new", bucket: "ready_for_review",
     evidenceKind: "qualified_prospect", reason: "Check the saved booking email before using it. Nothing has been sent.",
     action: "Prepare a pitch for human review."
+  }, {
+    venueName: "The Bluebird", recordId: "waiting", href: "/booking#waiting", bucket: "awaiting_reply",
+    evidenceKind: "manual_report", evidenceDate: "2026-12-28", followUpDueOn: "2027-01-05",
+    reason: "A person reported a send. That report is not provider delivery.", action: "Check the original mailbox."
   }];
   const html = await renderAnswer({}, "Who should we pitch in Tulsa?", {
     bandName: "River Crossing", answer: "This read did not call a model.", citations: [],
@@ -228,4 +232,5 @@ test("Duder leads each venue with the pitch facts and the band's decision before
   const next = text.search(/decide whether to draft a pitch/i);
   assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /did not|nothing has been|provider-confirmed|human review/i);
   assert.match(text, /Broadway Hall.*Dec 22, 2026.*check.*reply.*decide whether to follow up.*The Lantern Room.*booking email.*decide whether to draft/i);
+  assert.match(text, /The Bluebird.*reported.*Dec 28, 2026.*Jan 5, 2027.*original mailbox/i);
 });
