@@ -341,6 +341,7 @@ test("an old follow-up deadline cannot make a newer attempt due or select its si
     assert.equal(action.href, last.recipientHref);
     assert.equal(action.venueName, last.name);
     assert.equal(action.evidenceDate, last.providerSentOn);
+    assert.equal(action.followUpDueOn, last.followUpDueOn);
     assert.match(action.reason, /2026-06-21/);
   }
   const manual = { ...last, manualReportOn: "2026-06-15", providerSentOn: null, followUpDueOn: null };

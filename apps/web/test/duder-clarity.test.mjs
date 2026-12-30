@@ -171,3 +171,67 @@ test("Duder distinguishes a failed request, a closed decision and a test run", (
   assert.match(rejected, /was rejected.*new request/i);
   assert.match(simulated, /test.*not a real Calendar or Drive result/i);
 });
+
+test("Duder puts the checked result and next step before any warning about repeating the request", () => {
+  const request = "Add The Lantern Room to Google Calendar";
+  const opening = (status, href, remainingApprovalTitle) => renderOpening([{
+    recommendationId: "show", title: "Prepare The Lantern Room logistics", state: "blocked", stage: "reconciled",
+    target: { kind: "approval", id: "calendar", title: request, status, remainingApprovalTitle },
+    detail: `A band member found an outside effect for “${request}”. This does not prove the full batch succeeded.`,
+    nextAction: "Open the provider result and linked workflow. Record a task for any CRM correction.",
+    destination: { href, label: "View reconciliation" }
+  }]);
+  const checked = opening("reconciled_external_effect", "/approvals#reconciled");
+  const text = checked.replace(/<[^>]*>/g, " ");
+  const next = text.search(/add a task/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /does not prove|nothing (?:was|has)|did not|don[’']t run|do not run/i);
+  assert.ok(text.includes(request) && text.indexOf(request) < next);
+  assert.match(text.slice(next), /don’t run .* again/i);
+  assert.match(checked, /href="\/approvals#reconciled"/);
+  const mixed = opening("reconciled_external_effect", "/approvals#needs-reconciliation", "Create Drive folder for The Lantern Room");
+  assert.match(mixed, /Create Drive folder for The Lantern Room/);
+  assert.match(mixed, /check the other requests.*add a task.*don’t run .* again.*href="\/approvals#needs-reconciliation"/i);
+  const closed = opening("reconciled_no_external_effect", "/approvals#reconciled");
+  assert.match(closed, /found no change.*new request.*closed/i);
+  assert.doesNotMatch((checked + mixed + closed).replace(/<[^>]*>/g, " "), /outside effect|CRM|provider|reconciliation/i);
+});
+
+test("Duder counts each event once across availability updates, even when two shows have the same name", () => {
+  const event = (id, title) => ({
+    recommendationId: title + id, title, outcome: "completed", state: "in_motion", stage: "event_active",
+    target: { kind: "event", id, title: "West End Hall", status: "confirmed" },
+    detail: "West End Hall is the authoritative event created or advanced by this recommendation.",
+    destination: { href: "/operations/events/" + id, label: "Open event" }
+  });
+  const html = renderOpening([event("a", "Sam: available for West End Hall"), event("a", "Add event: West End Hall"), event("b", "Add event: West End Hall")]);
+  assert.match(html, /In progress \(2\)/);
+  assert.doesNotMatch(html, /authoritative event|Add event:/);
+  assert.equal(html.match(/href="\/operations\/events\/a"/g)?.length, 1);
+  assert.equal(html.match(/href="\/operations\/events\/b"/g)?.length, 1);
+});
+
+test("Duder leads each venue with the pitch facts and the band's decision before disclaimers", async () => {
+  const venues = [{
+    venueName: "Broadway Hall", recordId: "sent", href: "/booking#sent", bucket: "follow_up_due",
+    evidenceKind: "provider_send", evidenceDate: "2026-12-22",
+    reason: "A provider-confirmed send is recorded. This list did not prepare or send it.",
+    action: "Prepare a follow-up for human review."
+  }, {
+    venueName: "The Lantern Room", recordId: "new", href: "/prospects#new", bucket: "ready_for_review",
+    evidenceKind: "qualified_prospect", reason: "Check the saved booking email before using it. Nothing has been sent.",
+    action: "Prepare a pitch for human review."
+  }, {
+    venueName: "The Bluebird", recordId: "waiting", href: "/booking#waiting", bucket: "awaiting_reply",
+    evidenceKind: "manual_report", evidenceDate: "2026-12-28", followUpDueOn: "2027-01-05",
+    reason: "A person reported a send. That report is not provider delivery.", action: "Check the original mailbox."
+  }];
+  const html = await renderAnswer({}, "Who should we pitch in Tulsa?", {
+    bandName: "River Crossing", answer: "This read did not call a model.", citations: [],
+    marketPitch: { city: "Tulsa", state: "ready", venues }
+  });
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/decide whether to draft a pitch/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /did not|nothing has been|provider-confirmed|human review/i);
+  assert.match(text, /Broadway Hall.*Dec 22, 2026.*check.*reply.*decide whether to follow up.*The Lantern Room.*booking email.*decide whether to draft/i);
+  assert.match(text, /The Bluebird.*reported.*Dec 28, 2026.*Jan 5, 2027.*original mailbox/i);
+});
