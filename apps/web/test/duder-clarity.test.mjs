@@ -171,3 +171,12 @@ test("Duder distinguishes a failed request, a closed decision and a test run", (
   assert.match(rejected, /was rejected.*new request/i);
   assert.match(simulated, /test.*not a real Calendar or Drive result/i);
 });
+
+test("empty Member accounts leads with Band profile before the access disclaimer", () => {
+  const { MemberAccounts } = loadWebModule("../src/app/(app)/manager/member-accounts.tsx", {
+    imports: { "@storyboard/ui": { SurfaceCard: "section" }, "next/navigation": { useRouter: () => ({}) } }
+  });
+  const html = renderToStaticMarkup(MemberAccounts({ artistId: "river", members: [], accounts: [], loadError: false }));
+  const text = html.replace(/<[^>]*>/g, "");
+  assert.match(text, /^Member accountsOpen Band profile and add each person who plays\..*This does not invite anyone or change access\./);
+});
