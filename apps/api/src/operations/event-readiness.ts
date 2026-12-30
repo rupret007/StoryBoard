@@ -1,4 +1,4 @@
-import { formatSetlistDuration, isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
+import { describeTaskDueDate, formatSetlistDuration, isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -133,12 +133,13 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   else addGap({ code: "deposit_unpaid", category: "deal", severity: severity(daysUntil, daysUntil !== null && daysUntil <= 14 ? "high" : "med"), title: "Deposit still due", detail: `${event.currency ?? "USD"} ${((expectedDeposit - paid) / 100).toFixed(2)} is still due on the deposit.`, nextAction: "Check whether the deposit came in. Record it, or draft a reminder.", evidenceIds: unique([event.id, ...allInvoices.map((invoice) => invoice.id)]) });
   categories.push({ category: "deal", score: dealScore, maxScore: 20, detail: `${dealScore}/20 deal, agreement, and deposit points are satisfied.` });
 
-  const completedAdvance = advanceTasks.filter((task) => task.status === "done");
-  const overdueAdvance = advanceTasks.filter((task) => task.status !== "done" && isTaskOverdueByUtcDay(task.dueAt, now));
-  const advanceScore = advanceTasks.length ? Math.round((completedAdvance.length / advanceTasks.length) * 15) : 0;
+  const openJobs = advanceTasks.filter((task) => task.status !== "done");
+  const completedCount = advanceTasks.length - openJobs.length;
+  const overdueAdvance = openJobs.filter((task) => isTaskOverdueByUtcDay(task.dueAt, now));
+  const advanceScore = advanceTasks.length ? Math.round((completedCount / advanceTasks.length) * 15) : 0;
   if (titles.checklist) addGap({ code: "advance_missing", category: "advance", title: titles.checklist, detail: "There are no advance jobs for this show yet.", nextAction: "Make the advance checklist, then give each job a person and a date.", evidenceIds: [event.id] });
   if (overdueAdvance.length) addGap({ code: "advance_overdue", category: "advance", severity: "high", title: "Late advance jobs", detail: `${overdueAdvance.length} advance job${overdueAdvance.length === 1 ? " is" : "s are"} past due.`, nextAction: "Finish each overdue job, move its date, or say what is holding it up.", evidenceIds: unique([event.id, ...overdueAdvance.map((task) => task.id)]) });
-  categories.push({ category: "advance", score: advanceScore, maxScore: 15, detail: `${completedAdvance.length}/${advanceTasks.length} advance tasks are complete.` });
+  categories.push({ category: "advance", score: advanceScore, maxScore: 15, detail: `${completedCount}/${advanceTasks.length} advance tasks are complete.` });
 
   let performanceScore = 0;
   const setlistSummary = event.setlist ? summarizeSetlist(event.setlist.items) : null;
@@ -173,8 +174,16 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const confidenceLabel: ShowReadiness["confidenceLabel"] = confidence >= 0.78 ? "high" : confidence >= 0.45 ? "medium" : "low";
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
-  // No gaps but short of ready: only advance jobs that are not late can still be holding the score down.
-  const openAdvance = advanceTasks.length - completedAdvance.length;
+  const evidenceIds = [event.id, ...gaps.flatMap((gap) => gap.evidenceIds)];
+  let nextAction: string | null = gaps[0]?.nextAction ?? null;
+  if (!gaps.length && openJobs.length) {
+    const nextJob = openJobs.reduce((earliest, job) =>
+      job.dueAt && (!earliest.dueAt || job.dueAt < earliest.dueAt) ? job : earliest
+    );
+    const due = describeTaskDueDate(nextJob.dueAt, now);
+    nextAction = due ? `${nextJob.title} (due ${due.label}).` : nextJob.title;
+    evidenceIds.push(nextJob.id);
+  }
   const remaining = `${gaps.length} thing${gaps.length === 1 ? "" : "s"} left to sort out.`;
   const headline = status === "ready"
     ? `${event.title} is show-ready based on the records currently in BandDuder.`
@@ -183,9 +192,9 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
       : unavailable.length
         ? `${event.title} needs a lineup change or a new date.`
         : !gaps.length
-          ? `${event.title} is coming together. ${openAdvanceJobsLabel(openAdvance)}, and ${openAdvance === 1 ? "it is not late" : "none are late"}.`
+          ? `${event.title} is coming together. ${openAdvanceJobsLabel(openJobs.length)}, and ${openJobs.length === 1 ? "it is not late" : "none are late"}.`
           : status === "not_ready"
             ? `${event.title} is not show-ready yet. ${remaining}`
             : `${event.title} has ${remaining}`;
-  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction: gaps[0]?.nextAction ?? null, categories, gaps, evidenceIds: unique([event.id, ...gaps.flatMap((gap) => gap.evidenceIds)]) };
+  return { eventId: event.id, title: event.title, startsAt: event.startsAt?.toISOString() ?? null, daysUntil, score, status, confidence, confidenceLabel, observedAt: now.toISOString(), headline, nextAction, categories, gaps, evidenceIds: unique(evidenceIds) };
 }
