@@ -30,3 +30,21 @@ The day-of source and regression test at `7b9a71f7` match the fix merged in
 again passed both tests, including the case with a past load-in.
 The original tester used one signed-in viewer. A second account was unavailable,
 but the viewer could see all three states required for this check.
+
+## Review of the record, December 29, 2026
+
+The outside check of `fw-check-stopped-dayof-not-complete-day` stopped in
+`fw-check-stopped-dayof-not-complete-day-` without a recorded round or verdict.
+The PASS above belongs to the original day-of check only.
+
+No repeat is needed for `fw-check-stopped-fw-check-stopped-dayof`. The worker
+needed an explanation of the missing round. Commit `e3ddc68e` (#552) already
+preserves the original verdict, the evidence for each state and the gap in
+the ledger. The stopped review leaves that record intact.
+
+At `6b54a711`, the day-of source and headline test still matched `59ed8ada`.
+Both tests passed again. A separate call to `deterministicEventDayOf` for a
+4 PM Central show on December 26 with a 6 PM end and no checkpoints showed
+the start time at 10 AM, the curfew guidance at 4:20 PM and the post-show
+message at 7 PM. The original tester files were unavailable here, so this
+review could verify the headlines but could not recount the archived files.
