@@ -1,5 +1,5 @@
 import { festivalQuestion } from "./ask-booking-read";
-import { stripDuderGreeting, pitchWindowDays, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { bandWeekdays, stripDuderGreeting, pitchWindowDays, isBookingRequest, asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -13,6 +13,7 @@ type AskIntent =
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
   | { kind: "booking_request" }
+  | { kind: "show_campaign"; weekday: string }
   | { kind: "market_pitch" }
   | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "social_status" | "overview" };
 
@@ -54,6 +55,20 @@ function asksAboutMissingLyrics(value: string) {
   return /\b(?:lyrics|lyric docs?)\b/i.test(value) && /\b(?:missing|need|needs|needed|without|lacking)\b/i.test(value);
 }
 
+function campaignWeekday(value: string) {
+  const request = value.toLowerCase().replace(/\s+/g, " ").replace(/^(?:(?:can|could|would) you )?(?:please )?/, "");
+  const campaign = /^(?:draft|make|create|start|build|plan|prepare|write|put together|(?:i|we) need)(?: us| me)? (?:a |the |our )?(?:social(?: media)? |promo |promotion |marketing )?campaign (?:for|to promote) /;
+  const action = campaign.exec(request) ?? /^(?:help (?:me|us) )?promote /.exec(request);
+  if (!action) return null;
+
+  // Require the whole target to be a weekday show. Leave publishing and compound requests on their existing routes.
+  const target = request.slice(action[0].length).replace(/^(?:our|my|the) /, "");
+  const dayFirst = /^(?:this |next )?(\w+)(?:'s)?(?: (?:show|gig|concert))?$/.exec(target);
+  const showFirst = /^(?:show|gig|concert) (?:on )?(?:this |next )?(\w+)$/.exec(target);
+  const day = dayFirst?.[1] ?? showFirst?.[1];
+  return bandWeekdays.find(name => name.toLowerCase() === day);
+}
+
 export function askIntent(question: string): AskIntent {
   const value = stripDuderGreeting(question).replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
   // Match an explicit booking verb and its direct object before searching
@@ -65,6 +80,8 @@ export function askIntent(question: string): AskIntent {
   if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };
   const followUp = /^(?:please )?(?:prepare|draft|propose) (?:an? |the )?follow[- ]?up (?:for|with|to) (.+)$/i.exec(value);
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
+  const showDay = campaignWeekday(value);
+  if (showDay) return { kind: "show_campaign", weekday: showDay };
   if (asksToPublishOrSchedule(value)) return { kind: "social_status" };
 
   const contact = /\bwho (?:books|handles booking|is the (?:booking )?contact)\b(.*?)\bat\s+(.+)$/i.exec(value);

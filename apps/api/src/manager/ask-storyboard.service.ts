@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
   asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, outboundEmailBatchPayloadSchema,
-  readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
+  readMetricoolBandRecord, scrubClipboardText, showPromotionHref, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -359,6 +359,7 @@ export class AskStoryBoardService {
       case "booking_pipeline": read = await this.bookingPipeline(artistId, now); break;
       case "holds": read = await this.bandHolds(artistId, now); break;
       case "market_pitch": read = await this.marketPitchAnswer(artistId, operator, now); break;
+      case "show_campaign": read = await this.showCampaign(artistId, intent.weekday, now); break;
       case "social_status": read = await this.socialStatus(artistId, question, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
@@ -444,6 +445,30 @@ export class AskStoryBoardService {
         type: "booking", stage: row.stage, date, hold, holdExpiresOn: expiresOn, approvalWaiting: row.approvals.length > 0, hasReply: row.bookingReplies.length > 0
       });
     });
+  }
+
+  private async showCampaign(artistId: string, weekday: string, now: Date): Promise<Answer> {
+    const shows = await this.prisma.client.bandEvent.findMany({
+      where: { artistId, type: "gig", status: "confirmed", startsAt: { gt: now } },
+      select: { id: true, title: true, startsAt: true, timezone: true, locationName: true,
+        venue: { select: { artistId: true, name: true } } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+    });
+    const choices: AskEvidence[] = [];
+    for (const show of shows) {
+      const timeZone = usableTimeZone(show.timezone);
+      if (!show.startsAt || !timeZone) continue;
+      if (new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(show.startsAt) !== weekday) continue;
+      const place = show.locationName?.trim() || (show.venue?.artistId === artistId ? show.venue.name : null);
+      const when = formatRecordedShowTime(show.startsAt.toISOString(), timeZone);
+      const label = [show.title, place !== show.title && place, when].filter(Boolean).join(" · ");
+      choices.push(evidence(show.id, label, showPromotionHref(show.id), label, { type: "show" }));
+      if (choices.length === ASK_EVIDENCE_LIMIT) break;
+    }
+    const answer = choices.length > 1 ? `Which ${weekday} show should I promote? Choose one to review its drafts.`
+      : choices.length ? `Open this ${weekday} show to review its promotion drafts.`
+      : `I couldn’t find a confirmed ${weekday} show. Check the show date and time zone in Shows.`;
+    return { answer, evidence: choices };
   }
 
   private async socialStatus(artistId: string, question: string, now: Date): Promise<Answer> {
