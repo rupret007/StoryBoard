@@ -145,6 +145,8 @@ test("Social shows one plan decision and distinguishes the saved photos before u
   assert.match(html, /Maple Hall ticket giveaway.*Review.*This week’s plan.*Review plan/s);
   assert.equal(html.match(/needs approval/gi)?.length, 1);
   const section = elements(tree).find(node => node.props["data-testid"] === "social-plan-seeds");
+  const review = elements(section).find(node => node.props.children === "Review plan");
+  assert.equal(review.props.href, "/social?tab=week#social-weekly-plan-heading");
   const rows = elements(section).filter(node => node.type === "li");
   assert.match(renderToStaticMarkup(rows[0]), /Encore at Cedar Hall\.jpg/);
   assert.match(renderToStaticMarkup(rows[1]), /Backstage at Maple Hall\.jpg/);

@@ -1,12 +1,11 @@
 "use client";
 
-import { showPromotionHref, socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
-import { Badge, SurfaceCard } from "@storyboard/ui";
+import { bandDayLabel, bandShortDayLabel, showPromotionHref, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
+import { SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { CampaignGuide } from "../social/campaign-guide";
+import { savedMediaName, weeklyPlanStatus } from "../social/weekly-plan-copy";
 import { scopedApiFetch } from "@/lib/api";
-
-const ITEM_CAP = 6;
 
 const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
   ["reach", "Reach"],
@@ -172,6 +171,15 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
       controller.abort();
     };
   }, [artistId]);
+
+  // The weekly review link can arrive before the plan has loaded below the campaign.
+  const planLoaded = Boolean(plans || plansError);
+  useEffect(() => {
+    if (part !== "plan" || !planLoaded || window.location.hash !== "#social-weekly-plan-heading") return;
+    const heading = document.getElementById("social-weekly-plan-heading");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [part, planLoaded]);
 
   async function draft() {
     setSaving(true);
@@ -341,67 +349,81 @@ export function SocialWeeklyPlanView({
       <SurfaceCard className="space-y-4">
         {section === "analytics" ? <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Analytics</h2> : null}
         {section !== "analytics" ? <>
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              Monday draft from confirmed shows and saved media. Approving the week stays in BandDuder. Nothing is posted.
+        <div>
+          <h2 id="social-weekly-plan-heading" tabIndex={-1} className="text-lg font-semibold">Weekly plan</h2>
+          {plans ? (
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {bandShortDayLabel(plans.currentWeekStart)} – {bandShortDayLabel(plans.currentWeekEnd)}
             </p>
-          </div>
-          {canManage ? (
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <button type="button" className="sb-btn-secondary min-h-11 shrink-0" disabled={saving || approving || !plans || locked} onClick={onDraft}>
-                {saving ? "Saving draft" : "Draft this week"}
-              </button>
-              {canApprove ? (
-                <button type="button" className="sb-btn-primary min-h-11 shrink-0" data-testid="approve-social-week" disabled={approving || saving} onClick={onApprove}>
-                  {approving ? "Approving week" : "Approve week"}
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-sm text-[var(--text-secondary)]">You can read this week. A member drafts, approves, and records counts.</p>
-          )}
+          ) : null}
         </div>
-        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in BandDuder. Nothing is posted, scheduled, or sent."}</p>
         {plansError ? <p className="text-sm text-[var(--danger)]" role="alert">{plansError}</p> : null}
-        {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
-        {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!plans && !plansError ? <p className="text-sm text-[var(--text-secondary)]">Checking this week’s draft.</p> : null}
         {plans ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2" data-testid="social-weekly-voice">
-              <Badge variant={socialVoiceBadgeVariant(voice)}>{plans.voiceLabel}</Badge>
-              <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.voiceNote}</p>
-            </div>
-            <p className="text-sm text-[var(--text-primary)]">Week of {plans.currentWeekStart} through {plans.currentWeekEnd} ({plans.timeZone}).</p>
-            {plans.emptyDetail && !current ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{plans.emptyDetail}</p> : null}
-            {current ? (
+            {!current ? (
+              <p className="text-sm">No weekly plan is saved for these dates. A draft uses confirmed shows and saved media.</p>
+            ) : current.unreadable ? (
+              <p role="alert" className="text-sm text-[var(--danger)]">This saved plan could not be read. Reload to try again.</p>
+            ) : current.items.length === 0 ? (
+              <p className="text-sm">No items this week. Confirm a show or save media before drafting again.</p>
+            ) : (
               <div className="space-y-3" data-testid="social-weekly-items">
-                <p className="text-sm text-[var(--text-secondary)]">{`${current.statusLabel}. ${current.voiceLabel} voice.`}</p>
-                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder. Nothing was posted.</p> : null}
-                {current.unreadable ? <p className="text-sm text-[var(--text-primary)]">This saved plan could not be read.</p> : null}
-                {current.items.length === 0 && !current.unreadable ? <p className="text-sm text-[var(--text-primary)]">Nothing is due this week from confirmed shows, and no saved media is ready.</p> : null}
-                <ul className="space-y-3">
-                  {current.items.slice(0, ITEM_CAP).map((item) => (
-                    <li key={item.id} className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.title}</p>
-                      <p className="mt-1 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.idea}</p>
-                      <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{item.detail}</p>
-                      {locked && item.step === "day-of" && item.eventId ? (
-                        <p className="mt-1 text-sm text-[var(--text-secondary)]">After you mark the show completed, review the thank-you in the promotion kit. This week stays as saved.</p>
-                      ) : null}
-                      <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline"
-                        href={locked && item.step === "day-of" && item.eventId ? showPromotionHref(item.eventId) : item.href}>
-                        {item.kind === "filler" ? "Open social" : "Open promotion kit"}
-                      </a>
-                    </li>
-                  ))}
+                <p className="text-sm text-[var(--text-secondary)]">
+                  {current.status === "approved" ? "This week is approved in BandDuder." : weeklyPlanStatus(current.status)}
+                  {current.status === "approved" && canManage ? " Use Compose to draft each post." : null}
+                </p>
+                <ul className="divide-y divide-[var(--border-strong)]">
+                  {current.items.map((item) => {
+                    const filename = item.kind === "filler" && savedMediaName(item.idea);
+                    const followUpShow = locked && item.step === "day-of" ? item.eventId : null;
+                    return (
+                      <li key={item.id} className="min-w-0 pt-2 text-sm [overflow-wrap:anywhere]">
+                        <p className="font-semibold">{filename || item.title}</p>
+                        <p className="mt-1 text-[var(--text-secondary)]">{item.dueOn ? `Due ${bandDayLabel(item.dueOn)}` : "No date set"}</p>
+                        {!filename ? <p className="mt-1">{item.idea}</p> : null}
+                        {followUpShow ? (
+                          <p className="mt-1 text-[var(--text-secondary)]">After you mark the show completed, review the thank-you in the promotion kit.</p>
+                        ) : null}
+                        <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline"
+                          href={followUpShow ? showPromotionHref(followUpShow) : item.href}>
+                          {item.kind === "filler" ? "Open Compose" : "Open promotion kit"}
+                        </a>
+                      </li>
+                    );
+                  })}
                 </ul>
-                {current.items.length > ITEM_CAP ? (
-                  <p className="text-sm text-[var(--text-secondary)]">{`${current.items.length - ITEM_CAP} more on this draft.`}</p>
+              </div>
+            )}
+            {canManage && !locked ? (
+              <div className="space-y-2">
+                {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
+                {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
+                <div className="flex min-w-0 flex-wrap gap-2">
+                  <button type="button" className={canApprove ? "sb-btn-ghost" : "sb-btn-secondary"} disabled={saving || approving} onClick={onDraft}>
+                    {saving ? "Saving draft" : current ? "Draft this week again" : "Draft this week"}
+                  </button>
+                  {canApprove ? (
+                    <button type="button" className="sb-btn-primary min-h-11 shrink-0" data-testid="approve-social-week" disabled={approving || saving} onClick={onApprove}>
+                      {approving ? "Approving week" : "Approve week"}
+                    </button>
+                  ) : null}
+                </div>
+                {canApprove ? (
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    {section === "plan" ? "After approval, use Compose to draft each post." : plans.notice}
+                  </p>
                 ) : null}
               </div>
+            ) : !canManage ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {section === "plan" ? "A band member can draft and approve the plan." : "A member drafts, approves, and records counts."}
+              </p>
+            ) : null}
+            {voice !== "unknown" ? (
+              <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]" data-testid="social-weekly-voice">
+                {current?.voiceLabel ?? plans.voiceLabel} voice · {current?.voiceNote ?? plans.voiceNote}
+              </p>
             ) : null}
             {current && current.undatedConfirmedShows > 0 ? (
               <p className="text-sm text-[var(--text-secondary)]">
@@ -412,7 +434,7 @@ export function SocialWeeklyPlanView({
               <ul className="space-y-2">
                 {plans.plans.filter((plan) => plan.weekStart !== plans.currentWeekStart).slice(0, 4).map((plan) => (
                   <li key={plan.id} className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                    {`${plan.weekStart} · ${plan.statusLabel} · ${plan.items.length} ${plan.items.length === 1 ? "item" : "items"}`}
+                    {`${bandShortDayLabel(plan.weekStart)} · ${plan.statusLabel} · ${plan.items.length} ${plan.items.length === 1 ? "item" : "items"}`}
                   </li>
                 ))}
               </ul>

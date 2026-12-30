@@ -24,6 +24,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
+import { savedMediaName, weeklyPlanStatus } from "./weekly-plan-copy";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -483,6 +484,7 @@ export function SocialClient({
   const savedDrafts = workspace.posts.filter(isDraft);
   const recentPosts = workspace.posts.filter(post => !isDraft(post));
   const firstReview = savedDrafts.find(awaitingApproval);
+  const planStatus = Array.isArray(planSeeds) ? planSeeds[0]?.planStatus : undefined;
 
   const postList = (posts: SocialPost[]) => (
     <ul className="divide-y divide-[var(--border-strong)]">
@@ -547,7 +549,17 @@ export function SocialClient({
       </section>
 
       <section data-testid="social-plan-seeds">
-        <h2 className="text-lg font-semibold">This week’s plan</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">This week’s plan</h2>
+            {planStatus ? <p className="text-sm text-[var(--text-secondary)]">{weeklyPlanStatus(planStatus)}</p> : null}
+          </div>
+          {planStatus ? (
+            <a className="sb-btn-ghost shrink-0" href="/social?tab=week#social-weekly-plan-heading">
+              {canManage && planStatus === "drafted" ? "Review plan" : "View plan"}
+            </a>
+          ) : null}
+        </div>
         {planSeeds === "error" ? (
           <p role="alert" className="mt-1 text-sm text-[var(--danger)]">This week’s plan didn’t load. Reload to try again.</p>
         ) : !planSeeds?.length ? (
@@ -555,29 +567,28 @@ export function SocialClient({
             {planSeeds ? "No items planned for this week." : "Loading this week’s plan…"}
           </p>
         ) : (
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-2 divide-y divide-[var(--border-strong)]">
             {planSeeds.map(seed => {
-              const details = (
-                <span className="block min-w-0">
-                  <span className="block text-[var(--text-secondary)]">
-                    {seed.dueOn ? bandDayLabel(seed.dueOn) : "No date set"} · {seed.planStatus === "approved" ? "Plan approved" : "Plan needs approval"}
-                  </span>
-                  <span className="mt-1 block">{seed.title}</span>
-                  {canManage ? <span className="mt-2 block text-[var(--accent)]">Use in a new post</span> : null}
-                </span>
-              );
+              const title = savedMediaName(seed.note) ?? seed.title;
               return (
-                <li key={seed.itemId} className="text-sm">
+                <li key={seed.itemId} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{title}</p>
+                    <p className="mt-1 text-[var(--text-secondary)]">{seed.dueOn ? `Due ${bandDayLabel(seed.dueOn)}` : "No date set"}</p>
+                  </div>
                   {canManage ? (
-                    <button
-                      type="button"
-                      className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
-                      disabled={busy !== null}
-                      onClick={() => applySeed(seed)}
-                    >
-                      {details}
-                    </button>
-                  ) : details}
+                    <div className="shrink-0">
+                      <button
+                        type="button"
+                        className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
+                        aria-label={`Use note for ${title}`}
+                        disabled={busy !== null}
+                        onClick={() => applySeed(seed)}
+                      >
+                        Use note
+                      </button>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

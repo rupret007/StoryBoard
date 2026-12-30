@@ -41,6 +41,18 @@ export function SocialHub({
   const [workspace, setWorkspace] = useState(initial);
   const linkedTab = TABS.find(([id]) => id === requestedTab)?.[0];
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
+
+  function selectTab(id: Tab) {
+    // Leaving the weekly plan must let the same Review plan link navigate again.
+    if (id === "compose" && linkedTab === "week") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.hash = "";
+      window.history.replaceState(null, "", url);
+    }
+    setTab(id);
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap justify-between gap-x-1 sm:justify-start sm:gap-x-4" role="tablist" aria-label="Social">
@@ -53,7 +65,7 @@ export function SocialHub({
             aria-selected={tab === id}
             aria-controls={`social-panel-${id}`}
             className={`min-h-11 min-w-11 border-b-2 text-sm font-medium hover:text-[var(--accent-hover)] sm:px-3 ${tab === id ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--text-secondary)]"}`}
-            onClick={() => setTab(id)}
+            onClick={() => selectTab(id)}
           >
             {label}
           </button>
