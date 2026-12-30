@@ -143,12 +143,13 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
   const hasAnswer = !home && result && !result.bookingPlan;
+  const compactHeading = Boolean(result?.bookingPlan || (!result && priorities));
   return (<>
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "@container flex min-w-0 flex-col gap-4 wrap-anywhere"} aria-labelledby="ask-storyboard-heading">
       <div className="order-first flex items-center gap-3">
-        {!home && !result?.bookingPlan && <DuderAvatar size="md" />}
+        {!home && !compactHeading && <DuderAvatar size="md" />}
         {home ? <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2> :
-          <h1 id="ask-storyboard-heading" className={result?.bookingPlan ? "text-sm font-medium text-[var(--text-secondary)]" : "text-xl font-semibold"}>Hey Duder</h1>}
+          <h1 id="ask-storyboard-heading" className={compactHeading ? "text-sm font-medium text-[var(--text-secondary)]" : "text-xl font-semibold"}>Hey Duder</h1>}
         {home && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--accent)]" href="/duder">More tools</Link>}
       </div>
       {!result && priorities}
