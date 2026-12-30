@@ -1,3 +1,4 @@
+import { showPromotionWindow } from "@storyboard/shared";
 import { expect, test } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -159,4 +160,42 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await expect(plan.getByText("Instagram draft")).toBeInViewport();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
+});
+
+test("Friday countdown skips drafts dated before Wednesday at the venue", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const wednesday = new Date("2030-06-13T03:00:00Z"); // Wednesday evening in Chicago, Thursday in Tokyo.
+  const friday = new Date("2030-06-15T01:00:00Z");
+  await page.clock.setFixedTime(wednesday);
+  await page.request.get(api + "/auth/dev/login", { maxRedirects: 0 });
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId, name: "Friday Lights " + Date.now() }
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { artistId } = await created.json();
+  const headers = { origin, "x-artist-id": artistId };
+  const post = (url: string, data: object) => page.request.post(api + url, { headers, data });
+  expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
+  const show = await post("/events", { title: "Friday Lights", locationName: "Lake Hall",
+    type: "gig", status: "confirmed", startsAt: friday.toISOString(), timezone: "America/Chicago" });
+  expect(show.ok(), await show.text()).toBeTruthy();
+  const { id } = await show.json();
+  const path = "/events/" + id + "/promotion";
+  // The API has its own clock. Keep the saved task dates and advance its window to Wednesday.
+  await page.route(api + path + "/prepare", async route => {
+    const response = await route.fetch();
+    const workspace = await response.json();
+    workspace.timing = showPromotionWindow(workspace.kit, friday, false, wednesday);
+    await route.fulfill({ response, json: workspace });
+  });
+  await page.goto("/operations" + path + "?step=announce");
+  await page.getByText(/Customize ·/).click();
+  await page.getByLabel("Venue handle").fill("@lakehall");
+  await page.getByRole("button", { name: "Request a new approval" }).click();
+  await expect(page.getByText(/Drafts saved/)).toBeVisible();
+  const summaries = page.locator("[data-promotion-preview] details[id] > summary");
+  await expect(summaries).toHaveText([/Jun 14, 2030/, /Jun 15, 2030/]);
+  await expect(page.locator("#day-of[open]")).toContainText("Lake Hall");
 });
