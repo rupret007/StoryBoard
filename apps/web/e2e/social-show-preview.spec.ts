@@ -73,6 +73,23 @@ test("show morning opens tonight's captions for the evening gig", async ({ page 
   }
 });
 
+test("Compose keeps the venue's local show time in saved countdown captions", async ({ page }) => {
+  await confirmedGig(page, "2035-01-16T02:00:00Z");
+  await page.goto("/social");
+  const note = "Counting down to our brass trio debut";
+  await page.getByLabel("Note", { exact: true }).fill(note);
+  await page.getByLabel("Show for caption facts").selectOption({ label: "Summer session" });
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await expect(page.getByRole("button", { name: note })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: note }).click();
+  for (const channel of ["Facebook", "Instagram", "YouTube"]) {
+    const caption = page.getByRole("textbox", { name: channel + " caption", exact: true });
+    await expect(caption).toHaveValue(/Maple Hall/);
+    expect.soft(await caption.inputValue(), channel).toContain("Jan 15, 2035, 8:00 PM CST");
+  }
+});
+
 test("a confirmed gig prepares one no-account draft and opening the kit does not write again", async ({ page }) => {
   const on = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   const { headers, event, show } = await confirmedGig(page, on(3));
