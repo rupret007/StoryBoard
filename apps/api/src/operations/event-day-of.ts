@@ -137,19 +137,19 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
   const openInvoiceBalanceMinor = compatibleInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - invoice.paidMinor), 0);
   const depositRemainingMinor = Math.max(0, expectedDepositMinor - recordedPaidMinor);
   const nextAction = mode === "closed"
-    ? event.status === "cancelled" ? "Record the cancellation outcome and any buyer, payment, or rescheduling follow-up." : "Record the settlement, attendance, notes, and relationship follow-up."
+    ? event.status === "cancelled" ? "Check with the buyer about payment or a new date." : "Record the final payment, attendance and show notes."
     : readiness.gaps.find((gap) => gap.severity === "high")?.nextAction
       ?? overdueTasks[0]?.title
-      ?? (nextCheckpoint ? `Confirm ${nextCheckpoint.label.toLowerCase()} readiness before the next checkpoint.` : mode === "post_show" ? "Record the settlement, attendance, notes, and relationship follow-up." : readiness.nextAction)
+      ?? (nextCheckpoint ? `Check that everyone is ready for ${nextCheckpoint.label.toLowerCase()}.` : mode === "post_show" ? "Record the settlement, attendance, notes, and relationship follow-up." : readiness.nextAction)
       ?? "Keep the event record current as details change.";
   const headline = mode === "closed"
-    ? `This event is ${event.status}; no live checkpoint is active.`
+    ? event.status === "cancelled" ? "The show was cancelled." : "The show is finished."
     : mode === "date_missing"
       ? "The show date is missing, so a reliable day-of sequence cannot be built."
       : upcomingStart
         ? `Show starts ${formatRecordedShowTime(upcomingStart.toISOString(), event.timezone)}.`
         : nextCheckpoint
-          ? `Next checkpoint: ${nextCheckpoint.label} in ${nextCheckpoint.minutesUntil} minute${Math.abs(nextCheckpoint.minutesUntil) === 1 ? "" : "s"}.`
+          ? `${nextCheckpoint.label}: ${formatRecordedShowTime(nextCheckpoint.at, event.timezone)}.`
           : mode === "in_progress"
             ? "The recorded checkpoints have passed; stay on the event until curfew."
             : !recordedEnd && event.startsAt && now >= event.startsAt
