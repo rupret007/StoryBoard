@@ -37,3 +37,16 @@ test("no mix of finished, open and late jobs makes the headline count 0", () => 
     if (late) assert.doesNotMatch(result.headline, /not late|none are late/);
   }
 });
+
+test("a show without gaps names the earliest open advance job and its recorded due day", () => {
+  const result = read({
+    soundcheckAt: later, doorsAt: later,
+    tasks: [
+      job("parking"),
+      job("load-in", { status: "done", dueAt: now }),
+      job("guest list", { dueAt: new Date("2027-02-05T01:00:00Z") })
+    ]
+  });
+  assert.equal(result.gaps.length, 0);
+  assert.equal(result.nextAction, "Confirm guest list (due Fri, Feb 5).");
+});
