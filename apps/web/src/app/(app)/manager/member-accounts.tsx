@@ -13,18 +13,22 @@ export function MemberAccounts({ artistId, members, accounts, loadError }: { art
   const router = useRouter();
   return <SurfaceCard className="shadow-none">
     <h2 id="member-accounts" className="font-semibold">Member accounts</h2>
-    {!loadError && !members.length ? (
+    {loadError ? (
+      <p role="alert" className="mt-3 text-sm">
+        Member accounts could not be loaded.{" "}
+        <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button>
+      </p>
+    ) : members.length ? (
+      <div className="mt-4 space-y-3">{members.map((member) => <MemberAccountRow key={`${artistId}:${member.id}:${member.linkedOperatorId ?? "none"}`} artistId={artistId} member={member} members={members} accounts={accounts} onSaved={() => router.refresh()} />)}</div>
+    ) : (
       <a href={BAND_MEMBERS_HREF} className="mt-3 flex min-h-11 items-center text-sm">
         <span className="text-balance"><span className="text-[var(--accent)] underline">Open Band profile</span> and add each person who plays.</span>
       </a>
-    ) : null}
+    )}
     <p className="mt-2 text-sm text-[var(--text-muted)]">Link each performer to their accepted account so they can find My tasks and their availability. This does not invite anyone or change access.</p>
-    {loadError ? <p role="alert" className="mt-3 text-sm">Member accounts could not be loaded. <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button></p> : <>
-      {members.length > 0 ? (
-        <div className="mt-4 space-y-3">{members.map((member) => <MemberAccountRow key={`${artistId}:${member.id}:${member.linkedOperatorId ?? "none"}`} artistId={artistId} member={member} members={members} accounts={accounts} onSaved={() => router.refresh()} />)}</div>
-      ) : null}
+    {!loadError ? (
       <a href="/team" className="mt-4 inline-flex min-h-11 items-center text-sm text-[var(--accent)]">Open Team to invite bandmates</a>
-    </>}
+    ) : null}
   </SurfaceCard>;
 }
 
