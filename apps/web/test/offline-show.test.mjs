@@ -7,7 +7,13 @@ function browser() {
   const location = new URL("https://example.test/show-day?event=tonight");
   const storage = new Map();
   const entries = new Map();
-  const reader = { available: true };
+  const reader = { available: true, v1: false };
+  const registration = {
+    active: { state: "activated" },
+    installing: null,
+    waiting: null,
+    update: async () => registration
+  };
   const cache = {
     match: async (path) => entries.get(path)?.clone(),
     put: async (path, response) => entries.set(path, response),
@@ -24,19 +30,54 @@ function browser() {
       get length() { return storage.size; }
     },
     caches: {
-      match: async () => reader.available ? new Response("reader") : undefined,
+      match: async (path, { cacheName }) => {
+        if (path !== "/offline-show") return;
+        if (cacheName === "bandduder-reader-v1" && reader.v1) return new Response("v1");
+        if (cacheName === "bandduder-reader-v2" && reader.available) return new Response("v2");
+      },
       open: async () => cache,
       delete: async () => entries.clear()
     },
     window: { isSecureContext: true, dispatchEvent() {} },
-    navigator: { serviceWorker: { register: async () => {}, ready: Promise.resolve() } }
+    navigator: { serviceWorker: { register: async () => registration, ready: Promise.resolve(registration) } }
   };
   const offline = loadWebModule("../src/lib/offline-show.ts", { globals });
   offline.setOfflineScope("user:band");
-  return { offline, location, entries, reader, globals };
+  return { offline, location, entries, reader, globals, registration };
 }
 
 const packet = { kind: "packet", model: { eventId: "tonight", title: "Hall" } };
+
+for (const alreadyInstalling of [true, false]) {
+  test(`a ready v1 reader saves the latest packet when v2 ${alreadyInstalling ? "is installing" : "needs an update"}`, async () => {
+    const { offline, reader, registration, entries } = browser();
+    const path = offline.showPath();
+    reader.v1 = true;
+    reader.available = false;
+    const worker = Object.assign(new EventTarget(), { state: "installing" });
+    if (alreadyInstalling) registration.installing = worker;
+    registration.update = async () => {
+      registration.installing = worker;
+      return registration;
+    };
+
+    const saved = offline.saveShow("user:band", path, packet);
+    await new Promise(setImmediate);
+    assert.equal(entries.size, 0);
+    assert.equal(registration.installing, worker);
+    reader.available = true;
+    worker.state = "installed";
+    worker.dispatchEvent(new Event("statechange"));
+    await new Promise(setImmediate);
+    assert.equal(entries.size, 0, "v1 still handles offline reloads");
+    registration.installing = null;
+    registration.active = worker;
+    worker.state = "activated";
+    worker.dispatchEvent(new Event("statechange"));
+    assert.equal(await saved, true);
+    assert.equal((await offline.readOfflineShow()).model.title, "Hall");
+  });
+}
 
 test("offline packets require the same account, band and event, and expire after a day", async () => {
   const { offline, location, entries } = browser();
