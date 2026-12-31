@@ -107,13 +107,18 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
       facts.teamLoad = deterministicManagerTeamLoad({ members: [], tasks: [], inactivePeople });
       const first = await service.chat("fixture", { message: "Who is available?" }, "offline@example.com", "operator");
       assert.match(first.message.content, step);
-      const followUp = await service.chat("fixture", {
-        conversationId: first.conversationId,
-        message: "Can you tell me who is available this weekend?"
-      }, "offline@example.com", "operator");
-      assert.match(followUp.message.content, step);
-      assert.equal(runs.at(-1).trace.recordedDesk.providerBypassed, true);
-      assert.equal(runs.at(-1).trace.providerContext.attempted, false);
+      for (const message of [
+        "Can you tell me who is available this weekend?",
+        "Hey Duder, can you tell me who is available this weekend?",
+        "Please tell me who’s available for the show."
+      ]) {
+        const followUp = await service.chat("fixture", {
+          conversationId: first.conversationId, message
+        }, "offline@example.com", "operator");
+        assert.match(followUp.message.content, step, `${message} — ${followUp.message.content}`);
+        assert.equal(runs.at(-1).trace.recordedDesk.providerBypassed, true);
+        assert.equal(runs.at(-1).trace.providerContext.attempted, false);
+      }
     });
   }
 });
