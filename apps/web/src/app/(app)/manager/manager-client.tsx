@@ -507,17 +507,18 @@ function ManagerFollowThroughCard({ projection, busy, canManage, onMarkHandled, 
     { state: "in_motion", label: "In progress" },
     { state: "completed", label: "Handled" }
   ] as const;
-  // Creating, assigning and updating a task can each leave a recommendation for the same work.
-  const seenTasks = new Set<string>();
+  // Task edits and availability updates each point back to the same current record.
+  const seen = new Set<string>();
   const work = projection.items.filter(({ target }) => {
-    if (target.kind !== "task") return true;
-    if (seenTasks.has(target.id)) return false;
-    seenTasks.add(target.id);
+    if (target.kind !== "task" && target.kind !== "event") return true;
+    const key = `${target.kind}:${target.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
   const lead = work.find(item => item.state === "needs_action" || item.state === "blocked");
   const controls = { busy, canManage, onMarkHandled, onReconcile };
-  return <div data-testid="manager-follow-through" aria-live="polite" className="divide-y divide-[var(--border)] border-b border-[var(--border)]">
+  return <div data-testid="manager-follow-through" aria-live="polite" className="divide-y divide-[var(--border)]">
     {lead && <FollowThroughRow key={lead.recommendationId} item={lead} primary {...controls} />}
     {groups.map(({ state, label }) => {
       const items = work.filter(item => item.state === state && item !== lead);
@@ -549,6 +550,29 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
         link: "Check in Approvals"
       };
     }
+    case "reconciled":
+      if (item.target.status === "reconciled_external_effect") {
+        const remaining = item.target.remainingApprovalTitle;
+        const moreToCheck = remaining || item.destination?.href === "/approvals#needs-reconciliation";
+        const next = moreToCheck
+          ? "Record what happened with each request in Approvals. Add a task for any fixes. Don’t run the requests again."
+          : "Compare the result with what the band saved. Add a task for anything that still needs fixing. Don’t run the request again.";
+        return {
+          title: moreToCheck ? "Check the other requests" : "Check the band’s records",
+          detail: `A bandmate checked “${item.target.title}” and saw a change.${remaining ? ` “${remaining}” still needs a check.` : ""}`,
+          next: canManage ? next : "Ask a band member to check the results in Approvals. Don’t repeat the request.",
+          link: moreToCheck ? "Check remaining results" : "View checked results"
+        };
+      }
+      if (item.target.status === "reconciled_no_external_effect") {
+        return {
+          title: "Do you still need this change?",
+          detail: `A bandmate checked “${item.target.title}” and found no change.`,
+          next: canManage ? "If you do, start a new request for review. The original is closed." : "Ask a band member to start a new request if needed. The original is closed.",
+          link: "View checked results"
+        };
+      }
+      break;
     case "approval_rejected":
       return {
         detail: `“${item.target.title}” ${item.target.status === "expired" ? "expired" : "was rejected"}.`,
@@ -576,6 +600,12 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
       };
     case "awaiting_execution":
       return { detail: `The band approved ${subject}. It hasn’t run yet.`, next: "Review the approved request before going ahead." };
+    case "event_active":
+      return {
+        title: item.target.title,
+        detail: item.target.status === "cancelled" ? "This event was cancelled." : null,
+        next: item.target.status === "cancelled" ? "Check who still needs to know." : "Check who can make it and what’s left to arrange."
+      };
     case "task_ready":
       return { title: item.target.title, detail: null, next: "Check who’s taking this on and when it’s due." };
     case "task_in_progress":
@@ -586,7 +616,7 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
       }
       break;
     case "internal_change_complete":
-      if (item.target.kind === "task") return { title: item.target.title, detail: null, next: null };
+      if (item.target.kind === "task" || item.target.kind === "event") return { title: item.target.title, detail: null, next: null };
       if (item.target.kind === "approval") {
         return {
           title: item.target.title,

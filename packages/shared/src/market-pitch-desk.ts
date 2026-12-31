@@ -110,6 +110,7 @@ export type MarketPitchAction = {
   reason: string;
   evidenceDate: string | null;
   evidenceKind: MarketPitchEvidenceKind;
+  followUpDueOn?: string | null;
   /** Every evidence kind present. A draft is never rewritten into a send. */
   states: MarketPitchEvidenceKind[];
   /** Sender label when this role may see it. Disconnected is always named. */
@@ -562,6 +563,7 @@ export function buildMarketPitchDesk(input: MarketPitchDeskInput): MarketPitchDe
     const evidenceDate = decision.evidenceDate;
     const action: MarketPitchAction = {
       ...decision,
+      ...(decision.bucket === "awaiting_reply" ? { followUpDueOn: source.followUpDueOn } : {}),
       venueName: source.name,
       states: evidenceStates(records),
       sender: source.originalMailboxRequired ? null : senderText(scope),
