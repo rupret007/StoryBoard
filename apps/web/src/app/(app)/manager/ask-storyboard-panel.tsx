@@ -143,12 +143,12 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
 
   const pitch = result?.marketPitch;
   const promotionChoices = result && !result.bookingPlan && !pitch &&
-    result.citations.every(row => row.href === showPromotionHref(row.id));
+    result.citations.length > 0 && result.citations.every(row => row.href === showPromotionHref(row.id));
   const windowLabel = result?.unansweredDays
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
   const hasAnswer = !home && result && !result.bookingPlan;
-  const compactHeading = Boolean(result?.bookingPlan || pitch || (!result && priorities));
+  const compactHeading = Boolean(result?.bookingPlan || pitch || promotionChoices || (!result && priorities));
   return (<>
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "@container flex min-w-0 flex-col gap-4 wrap-anywhere"} aria-labelledby="ask-storyboard-heading">
       <div className="order-first flex items-center gap-3">
