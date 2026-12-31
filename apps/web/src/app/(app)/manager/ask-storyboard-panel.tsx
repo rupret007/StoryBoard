@@ -163,7 +163,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
         <div className={home ? "mt-3 space-y-3 border-t border-[var(--border)] pt-4" : "space-y-3"}>
           {!home && <p className="text-sm text-[var(--text-secondary)]">{asked}</p>}
           <div ref={status} tabIndex={-1} role="status" className={home ? undefined : pitch ? "scroll-mt-16" : "scroll-mt-20"}>
-            {pitch ? <MarketPitchDeskCard key={asked} artistId={artistId} home={home} answer={{ ...pitch, brief: result.answer }} /> : <>
+            {pitch ? <MarketPitchDeskCard key={asked} artistId={artistId} home={home} answer={pitch} /> : <>
               {home && <p className="text-sm font-medium">{result.bandName}</p>}
               {home && windowLabel && <p className="text-sm">{windowLabel}</p>}
               <p className={home ? "mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]" : "whitespace-pre-line text-base leading-relaxed"}>{result.answer}</p>
