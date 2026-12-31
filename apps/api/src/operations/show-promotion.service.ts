@@ -12,6 +12,7 @@ import {
   type ShowPromotionPrepare,
   type ShowPromotionWorkspace
 } from "@storyboard/shared";
+import { publicShowTiming } from "./booking-date-start";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -43,7 +44,7 @@ export class ShowPromotionService {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId, type: "gig", status: { in: ["confirmed", "completed"] } },
       select: {
-        id: true, type: true, status: true, title: true, timezone: true, startsAt: true, endsAt: true,
+        id: true, type: true, status: true, title: true, timezone: true, startsAt: true, startIsBookingDate: true, endsAt: true,
         doorsAt: true, setAt: true, locationName: true, address: true,
         opportunity: { where: { artistId }, select: { targetDate: true } },
         venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
@@ -59,14 +60,9 @@ export class ShowPromotionService {
       }
     });
     if (!event) throw new NotFoundException("Confirmed show not found");
-    // Older confirmations copied the booking's midnight/noon UTC date marker into startsAt.
-    const target = event.opportunity?.targetDate;
-    const copiedDate = target && !event.endsAt && event.startsAt?.getTime() === target.getTime()
-      && /T(?:00|12):00:00\.000Z$/.test(target.toISOString());
     const facts = {
       ...event,
-      startsAt: copiedDate ? null : event.startsAt,
-      bookingDate: target?.toISOString().slice(0, 10) ?? null,
+      ...publicShowTiming(event),
       bandTimezone: event.artist.managerSettings?.timezone ?? null,
       bandName: event.artist.name,
       voice: resolveBandSocialVoice({
@@ -128,12 +124,12 @@ export class ShowPromotionService {
     const event = await this.prisma.client.bandEvent.findFirst({
       where: { id: eventId, artistId },
       select: {
-        type: true, status: true, startsAt: true, timezone: true, locationName: true,
+        type: true, status: true, startsAt: true, startIsBookingDate: true, timezone: true, locationName: true,
         venue: { where: { artistId }, select: { name: true } }
       }
     });
     if (!event || event.type !== "gig" || event.status !== "confirmed") return;
-    if (!event.startsAt || !event.timezone?.trim()) return;
+    if (event.startIsBookingDate || !event.startsAt || !event.timezone?.trim()) return;
     if (!(event.locationName?.trim() || event.venue?.name.trim())) return;
     const existing = await this.prisma.client.approvalRequest.findFirst({
       where: { artistId, eventId, actionType: SHOW_PROMOTION_APPROVAL },

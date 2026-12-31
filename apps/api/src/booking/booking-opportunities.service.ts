@@ -1,3 +1,4 @@
+import { bookingTargetTiming } from "../operations/booking-date-start";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
@@ -257,7 +258,7 @@ export class BookingOpportunitiesService {
       if (linkedDay && linkedDay !== day) {
         throw new ConflictException("Update the linked show's date and time before confirming a different day");
       }
-      const recordedStart = dateOnlyInput ? linked?.startsAt ?? null : null;
+      const recordedStart = dateOnlyInput && !linked?.startIsBookingDate ? linked?.startsAt ?? null : null;
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
       }
@@ -273,6 +274,7 @@ export class BookingOpportunitiesService {
       const eventInput = {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
         startsAt: dateOnlyInput ? recordedStart : targetDate,
+        startIsBookingDate: false,
         ...(timezone && {
           endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? (pitch ? null : new Date(+targetDate + DEFAULT_SHOW_DURATION_MS)),
           timezone
@@ -364,7 +366,7 @@ export class BookingOpportunitiesService {
       ? (linked === undefined ? await this.linkedEvent(tx, artistId, id) : linked) : null;
     if (stage === BookingStage.confirmed && !existingEvent) {
       event = await tx.bandEvent.create({ data: {
-        startsAt: existing.targetDate, ...booked?.event,
+        ...(booked ? booked.event : bookingTargetTiming(existing.targetDate)),
         artistId, opportunityId: id, venueId: existing.venueId, type: "gig", status: "confirmed",
         title: existing.title, locationName: existing.venue?.name ?? null
       } });

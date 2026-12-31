@@ -1,3 +1,4 @@
+import { bookingTargetTiming } from "../operations/booking-date-start";
 import { assertReplyDraftCurrent } from "../booking/reply-evidence";
 import { assertQuietDraftCurrent } from "../booking/quiet-evidence";
 import { canActOnApproval } from "@storyboard/shared";
@@ -1330,7 +1331,7 @@ export class ApprovalsService {
           type: "gig",
           status: "confirmed",
           title: updatedOpportunity.title,
-          startsAt: updatedOpportunity.targetDate,
+          ...bookingTargetTiming(updatedOpportunity.targetDate),
           locationName: updatedOpportunity.venue?.name ?? null
         },
         // Operations may have recorded a precise show time after the booking was confirmed.
@@ -1338,7 +1339,7 @@ export class ApprovalsService {
           status: "confirmed",
           venueId: updatedOpportunity.venueId,
           title: updatedOpportunity.title,
-          startsAt: existingEvent?.startsAt ?? updatedOpportunity.targetDate,
+          ...(!existingEvent?.startsAt && bookingTargetTiming(updatedOpportunity.targetDate)),
           locationName: updatedOpportunity.venue?.name ?? null
         }
       });

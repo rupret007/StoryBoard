@@ -1925,6 +1925,7 @@ model BandEvent {
   status                 BandEventStatus         @default(draft)
   title                  String
   startsAt               DateTime?
+  startIsBookingDate     Boolean                 @default(false)
   endsAt                 DateTime?
   timezone               String?
   locationName           String?
