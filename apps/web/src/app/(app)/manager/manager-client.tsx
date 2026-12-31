@@ -215,15 +215,15 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
   }
   async function reconcileFollowThrough(recommendationId: string) {
-    const note = window.prompt("Describe what you verified or replaced before closing this receipt. This does not claim that an outside action succeeded.");
+    const note = window.prompt("What did you check or replace? Add a note of at least 10 characters. Closing this records your review only.");
     if (note === null) return;
-    if (note.trim().length < 10) { setError("Add at least 10 characters describing the reconciliation."); return; }
+    if (note.trim().length < 10) { setError("Describe what you checked in at least 10 characters."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const recommendation = await apiFetch<ManagerRecommendation>(`/manager/recommendations/${recommendationId}/complete`, { method: "POST", json: { reason: "reconciled", note: note.trim() } });
       updateRecommendationReceipt(recommendation);
       await refreshFollowThrough().catch(() => null);
-      setNotice("Receipt closed after human review. No provider success was inferred.");
+      setNotice("Review saved. You closed this item with a note.");
       router.refresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
   }
@@ -507,10 +507,10 @@ function ManagerFollowThroughCard({ projection, busy, canManage, onMarkHandled, 
     { state: "in_motion", label: "In progress" },
     { state: "completed", label: "Handled" }
   ] as const;
-  // Task edits and availability updates each point back to the same current record.
+  // A project and its plan, like a task and its edits, share one current record.
   const seen = new Set<string>();
   const work = projection.items.filter(({ target }) => {
-    if (target.kind !== "task" && target.kind !== "event") return true;
+    if (target.kind !== "task" && target.kind !== "event" && target.kind !== "project") return true;
     const key = `${target.kind}:${target.id}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -600,6 +600,20 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
       };
     case "awaiting_execution":
       return { detail: `The band approved ${subject}. It hasn’t run yet.`, next: "Review the approved request before going ahead." };
+    case "project_active": {
+      const title = item.target.title;
+      if (item.target.status === "paused") {
+        return { title, detail: "This project is paused.", next: "Check the milestones, then decide whether to resume the project or leave it on hold." };
+      }
+      if (item.target.status === "cancelled") {
+        return { title, detail: "This project was cancelled.", next: "Check who still needs to know and which tasks to close." };
+      }
+      return {
+        title,
+        detail: item.target.status === "draft" ? "The project is still a draft." : null,
+        next: "Check the next milestone. Agree on who’s responsible and when it’s due."
+      };
+    }
     case "event_active":
       return {
         title: item.target.title,
@@ -611,12 +625,20 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
     case "task_in_progress":
       return { title: item.target.title, detail: null, next: "Update the task if you’re stuck or finished." };
     case "needs_tracking":
+      if (item.outcome === "accepted" && item.actionType) {
+        return {
+          detail: "The band agreed to this. I don’t see a result yet.",
+          next: canManage && item.canReconcile
+            ? "Check with the band. If it’s done, close it with a note. Otherwise, leave it open."
+            : "Check with the band to find out what’s left."
+        };
+      }
       if (item.outcome === "accepted" && !item.actionType) {
         return { detail: "The band agreed to this, but there’s no linked task.", next: canManage ? "Add a task or mark it handled if it’s done." : null };
       }
       break;
     case "internal_change_complete":
-      if (item.target.kind === "task" || item.target.kind === "event") return { title: item.target.title, detail: null, next: null };
+      if (item.target.kind === "task" || item.target.kind === "event" || item.target.kind === "project") return { title: item.target.title, detail: null, next: null };
       if (item.target.kind === "approval") {
         return {
           title: item.target.title,
@@ -629,9 +651,14 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
 }
 
 function FollowThroughRow({ item, primary, busy, canManage, onMarkHandled, onReconcile }: { item: ManagerFollowThroughItem; primary?: boolean; busy: boolean; canManage: boolean; onMarkHandled: (recommendationId: string) => Promise<void>; onReconcile: (recommendationId: string) => Promise<void> }) {
-  const destination = safeManagerDestination(item.destination);
+  // The legacy /manager link redirects straight back to this page.
+  const selfLink = item.stage === "needs_tracking" && item.outcome === "accepted" && item.destination?.href === "/manager";
+  const destination = selfLink ? null : safeManagerDestination(item.destination);
   const canMarkHandled = item.canMutate && item.state === "needs_action" && item.stage === "needs_tracking" && item.outcome === "accepted" && !item.actionType;
   const reconciled = item.stage === "reconciled";
+  // A project’s outcomeAt dates the recommendation, not the end of the project.
+  const showDate = item.state === "completed" && item.target.kind !== "project";
+  const quiet = item.state === "in_motion" || item.state === "completed";
   const presentation = managerActionOutcomePresentation(item.outcome, item);
   const { title = item.title, detail, next, link } = followThroughCopy(item, canManage);
   const needsCheck = item.stage === "execution_unknown" || item.stage === "approval_failed";
@@ -642,12 +669,14 @@ function FollowThroughRow({ item, primary, busy, canManage, onMarkHandled, onRec
     {detail && <p className="text-sm text-[var(--text-secondary)]">{detail}</p>}
     {next && <p className={primary ? "text-base" : "text-sm font-medium"}>{next}</p>}
     <div className="flex flex-wrap items-center gap-2">
-      {destination && <a className={primary && canManage && !canMarkHandled ? "sb-btn-primary" : "sb-btn-secondary"} href={href} data-testid="manager-follow-through-destination">
+      {destination && <a className={quiet
+        ? "inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
+        : primary && canManage && !canMarkHandled ? "sb-btn-primary" : "sb-btn-secondary"} href={href} data-testid="manager-follow-through-destination">
         {link ?? destination.label}
       </a>}
       {canManage && canMarkHandled && <button className={primary ? "sb-btn-primary" : "sb-btn-secondary"} disabled={busy} onClick={() => void onMarkHandled(item.recommendationId)}>Mark handled</button>}
-      {canManage && item.canReconcile && <button className="sb-btn-ghost" disabled={busy} onClick={() => void onReconcile(item.recommendationId)} data-testid="manager-follow-through-reconcile">Close after review</button>}
-      {item.state === "completed" && item.outcomeAt && <span className="text-sm text-[var(--text-muted)]">{reconciled ? "Closed" : "Completed"} {briefDate(item.outcomeAt)}</span>}
+      {canManage && item.canReconcile && <button className={primary && !destination ? "sb-btn-primary" : "sb-btn-ghost"} disabled={busy} onClick={() => void onReconcile(item.recommendationId)} data-testid="manager-follow-through-reconcile">Close after review</button>}
+      {showDate && item.outcomeAt && <span className="text-sm text-[var(--text-muted)]">{reconciled ? "Closed" : "Completed"} {briefDate(item.outcomeAt)}</span>}
     </div>
   </article>;
 }

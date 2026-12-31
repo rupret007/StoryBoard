@@ -260,6 +260,7 @@ test("Duder puts the agreed work and the check to make before any disclaimer or 
 test("Duder shows the current project once, with its status and the decision still up to the band", () => {
   const project = (id, status, verb) => ({
     recommendationId: verb + id, title: verb + " Winter EP release", outcome: "completed",
+    outcomeAt: "2026-09-14T17:00:00Z", // When the band created the project or generated its plan.
     state: status === "completed" ? "completed" : status === "active" ? "in_motion" : "blocked",
     stage: status === "completed" ? "internal_change_complete" : "project_active",
     target: { kind: "project", id, title: "Winter EP release", status },
@@ -272,6 +273,7 @@ test("Duder shows the current project once, with its status and the decision sti
   assert.match(text, /Winter EP release.*paused.*decide whether to resume.*Open project.*Handled \(1\)/i);
   assert.doesNotMatch(text, /authoritative project|Create project:|Build the plan|More to review/i);
   assert.equal(text.match(/Winter EP release/g)?.length, 2);
+  assert.doesNotMatch(text, /Completed Sep/);
   for (const id of ["ep", "previous"]) assert.equal(html.split('href="/operations/projects/' + id + '"').length - 1, 1);
   assert.match(renderOpening(updates("ep", "active")), /In progress \(1\).*next milestone/i);
   assert.match(renderOpening(updates("ep", "cancelled")), /cancelled.*check who/i);
