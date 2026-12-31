@@ -331,3 +331,12 @@ test("a suggestion the band marked handled has a date and no further work", () =
   assert.match(html, /Handled \(1\).*Pick a trailer driver.*band marked this suggestion handled.*Dec 30, 2026/i);
   assert.doesNotMatch(html, /internal change|observed result|Mark handled|Review recommendation/i);
 });
+
+test("a different-city answer points to the booking controls without a second pitch list", async () => {
+  const html = await renderAnswer({}, "Who should we pitch in Milwaukee?", {
+    bandName: "River Crossing", answer: "The active booking push is in Madison. Start a Milwaukee sprint.",
+    citations: [{ id: "markets", label: "Open Market sprints", href: "/booking?tab=venues#market-sprints" }]
+  });
+  assert.match(html, /Madison.*Milwaukee.*href="\/booking\?tab=venues#market-sprints"/);
+  assert.doesNotMatch(html, /market-pitch-desk|Copy brief/);
+});

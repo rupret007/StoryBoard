@@ -205,6 +205,6 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
         {priorities}
       </details>}
     </section>
-    {!home && !pitch && <MarketPitchDeskCard artistId={artistId} />}
+    {!home && !result && <MarketPitchDeskCard artistId={artistId} />}
   </>);
 }

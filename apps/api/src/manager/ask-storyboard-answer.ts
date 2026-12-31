@@ -13,7 +13,7 @@ type AskIntent =
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
   | { kind: "booking_request" }
-  | { kind: "market_pitch" }
+  | { kind: "market_pitch"; city: string | null }
   | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "social_status" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
@@ -94,7 +94,11 @@ export function askIntent(question: string): AskIntent {
   if (asksAboutNextRehearsal(value)) return { kind: "next_rehearsal" };
   if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
   // Booking and hold reads stay after every write guard inside their matchers.
-  if (asksAboutMarketPitch(value)) return { kind: "market_pitch" };
+  if (asksAboutMarketPitch(value)) {
+    const place = /\bpitch(?: today)?\s+(?:in|near|around)\s+(.+)/i.exec(value)?.[1];
+    const city = place?.split(/\s+(?:today|tonight|tomorrow|this week|next week)\b|,\s+(?:who|what|and)\b/i)[0]?.trim();
+    return { kind: "market_pitch", city: city && !/^(?:this|our|the current) (?:market|city|area)$/i.test(city) ? unquote(city) : null };
+  }
   if (asksAboutHolds(value)) return { kind: "holds" };
   if (asksAboutBookingPipeline(value)) return { kind: "booking_pipeline" };
   if (asksAboutSocialStatus(value)) return { kind: "social_status" };

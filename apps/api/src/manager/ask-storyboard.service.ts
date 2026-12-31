@@ -358,7 +358,7 @@ export class AskStoryBoardService {
       case "open_tasks": read = await this.openTasks(artistId, now); break;
       case "booking_pipeline": read = await this.bookingPipeline(artistId, now); break;
       case "holds": read = await this.bandHolds(artistId, now); break;
-      case "market_pitch": read = await this.marketPitchAnswer(artistId, operator, now); break;
+      case "market_pitch": read = await this.marketPitchAnswer(artistId, operator, now, intent.city); break;
       case "social_status": read = await this.socialStatus(artistId, question, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
@@ -461,12 +461,22 @@ export class AskStoryBoardService {
     return { answer: read.answer, evidence: read.evidence };
   }
 
-  private async marketPitchAnswer(artistId: string, operator: RequestOperator, now: Date): Promise<Answer> {
+  private async marketPitchAnswer(artistId: string, operator: RequestOperator, now: Date, requestedCity: string | null): Promise<Answer> {
     if (!this.marketPitchDesk) throw new BadRequestException("The market pitch list is unavailable.");
     const desk = await this.marketPitchDesk.read(artistId, operator.id, now);
+    const { city, region, sprintId } = desk.scope.market;
+    const matches = [city, region && `${city}, ${region}`].some(place =>
+      place && place.localeCompare(requestedCity ?? "", "en", { sensitivity: "base" }) === 0);
+    if (requestedCity && city && !matches) {
+      const scope = sprintId ? "the active booking push in" : "the band’s home city of";
+      return {
+        answer: `I only checked ${scope} ${city}. To check ${requestedCity}, start a market sprint there or set an existing one to active, then ask again.`,
+        evidence: [evidence("market-sprints", "Open Market sprints", "/booking?tab=venues#market-sprints", city, { type: "market" })]
+      };
+    }
     return {
       answer: desk.brief,
-      marketPitch: { city: desk.scope.market.city, state: desk.state, stateDetail: desk.stateDetail, venues: desk.venues, incomplete: desk.incomplete },
+      marketPitch: { city, state: desk.state, stateDetail: desk.stateDetail, venues: desk.venues, incomplete: desk.incomplete },
       evidence: desk.venues.slice(0, ASK_EVIDENCE_LIMIT).map((row) => evidence(
         row.recordId, row.venueName, row.href, `${row.venueName} - ${row.action}`,
         { type: "market_pitch", bucket: row.bucket, evidence: row.evidenceKind }

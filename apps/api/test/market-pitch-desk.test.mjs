@@ -506,3 +506,28 @@ test("both scheduled drafts leave all eight sent receipts available for campaign
   }
   assert.equal(reads.length, 4);
 });
+
+test("a named pitch city never gets another market’s venue list, even on repeat", async () => {
+  const desk = {
+    scope: { market: { city: "Madison", region: "WI", sprintId: "push" } },
+    state: "ready", stateDetail: "Madison weekend", brief: "Call Blue Sparrow.",
+    venues: [{ recordId: "blue", venueName: "Blue Sparrow", href: "/booking#blue" }]
+  };
+  const service = new AskStoryBoardService(
+    { client: { artist: { findUniqueOrThrow: async () => ({ name: "River Crossing" }) } } },
+    { log: async () => {} }, {}, {}, {}, { read: async () => desk }
+  );
+  const ask = city => service.ask("band", { id: "member" }, "Who should we pitch in " + city + "?");
+  for (const city of ["Madison", "MADISON, WI today", "this market"]) {
+    assert.equal((await ask(city)).marketPitch.venues[0].venueName, "Blue Sparrow");
+  }
+  for (const city of ["Milwaukee", "Milwaukee", "Green Bay"]) {
+    const result = await ask(city);
+    assert.equal(result.marketPitch, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /Blue Sparrow|#blue/);
+    assert.match(result.answer, /active booking push.*Madison/i);
+    assert.ok(result.answer.includes(city));
+    assert.match(result.answer, /start.*active.*ask again/i);
+    assert.equal(result.citations[0].href, "/booking?tab=venues#market-sprints");
+  }
+});
