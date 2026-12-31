@@ -51,6 +51,17 @@ test("Rad Dad drafts stay crowd-first and do not inherit Stalemate dryness", () 
   assert.equal(shared.instagramUsesReel("photo"), false);
 });
 
+test("neutral YouTube drafts use the first line of an ordinary post as the title and keep the full caption", () => {
+  const note = "Rehearsal highlights\nOur first run through the new set.";
+  const drafts = shared.draftPlatformCaptions({ voice: "unknown", note, mediaKind: "video" });
+  const youtube = drafts.find((row) => row.platform === "youtube");
+  assert.equal(youtube.title, "Rehearsal highlights");
+  for (const variant of youtube.variants) {
+    assert.equal(variant.title, "Rehearsal highlights");
+    assert.equal(variant.caption, note);
+  }
+});
+
 test("Chicago hashtags appear only when Chicago is in the confirmed facts", () => {
   const withCity = shared.draftPlatformCaptions({
     voice: "rad_dad",
