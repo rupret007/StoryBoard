@@ -235,3 +235,44 @@ test("Duder leads each venue with the pitch facts and the band's decision before
   assert.match(text, /Broadway Hall.*Dec 22, 2026.*check.*reply.*decide whether to follow up.*The Lantern Room.*booking email.*decide whether to draft/i);
   assert.match(text, /The Bluebird.*reported.*Dec 28, 2026.*Jan 5, 2027.*original mailbox/i);
 });
+
+test("Duder puts the agreed work and the check to make before any disclaimer or close action", () => {
+  const title = "Confirm load-in at The Lantern Room";
+  const request = {
+    recommendationId: "load-in", title, outcome: "accepted", actionType: "create_task",
+    state: "needs_action", stage: "needs_tracking", canMutate: true, canReconcile: true,
+    target: { kind: "recommendation", id: "load-in", title, status: "accepted" },
+    detail: "This legacy recommendation was accepted without a linked task, decision, project, event, or approval. Acceptance alone is not evidence that work happened.",
+    nextAction: "Create or link the real work record, or mark the recommendation complete if the band already handled it.",
+    destination: { href: "/manager", label: "Review recommendation" }
+  };
+  const html = renderOpening([request]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/check with the band/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /not evidence|nothing (?:has|was|is)|does not prove|did not|no action|haven[’']t/i);
+  assert.ok(text.indexOf(title) >= 0 && text.indexOf(title) < next);
+  assert.match(text, /band agreed.*check with the band.*done.*note.*Close after review/i);
+  assert.doesNotMatch(html, /legacy recommendation|real work record|href="\/manager"/);
+  assert.match(html, /<button class="sb-btn-primary"[^>]*>Close after review/);
+  assert.doesNotMatch(renderOpening([{ ...request, canReconcile: false }]), /Close after review|close it with a note/i);
+});
+
+test("Duder shows the current project once, with its status and the decision still up to the band", () => {
+  const project = (id, status, verb) => ({
+    recommendationId: verb + id, title: verb + " Winter EP release", outcome: "completed",
+    state: status === "completed" ? "completed" : status === "active" ? "in_motion" : "blocked",
+    stage: status === "completed" ? "internal_change_complete" : "project_active",
+    target: { kind: "project", id, title: "Winter EP release", status },
+    detail: "“Winter EP release” is the authoritative project created or advanced by this recommendation.",
+    destination: { href: "/operations/projects/" + id, label: "Open project" }
+  });
+  const updates = (id, status) => [project(id, status, "Create project:"), project(id, status, "Build the plan for")];
+  const html = renderOpening([...updates("ep", "paused"), ...updates("previous", "completed")]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.match(text, /Winter EP release.*paused.*decide whether to resume.*Open project.*Handled \(1\)/i);
+  assert.doesNotMatch(text, /authoritative project|Create project:|Build the plan|More to review/i);
+  assert.equal(text.match(/Winter EP release/g)?.length, 2);
+  for (const id of ["ep", "previous"]) assert.equal(html.split('href="/operations/projects/' + id + '"').length - 1, 1);
+  assert.match(renderOpening(updates("ep", "active")), /In progress \(1\).*next milestone/i);
+  assert.match(renderOpening(updates("ep", "cancelled")), /cancelled.*check who/i);
+});
