@@ -296,7 +296,47 @@ jobs:
             echo "POSTGRES_PORT=$POSTGRES_PORT REDIS_PORT=$REDIS_PORT API_PORT=$API_PORT WEB_PORT=$WEB_PORT"
             printf "POSTGRES_PORT=%s\nREDIS_PORT=%s\nAPI_PORT=%s\nWEB_PORT=%s\n" "$POSTGRES_PORT" "$REDIS_PORT" "$API_PORT" "$WEB_PORT" >> "$GITHUB_ENV"
           fi
-          docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml up --no-build --wait
+          COMPOSE_FILES="-f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml"
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            cat > /tmp/storyboard-compose-host.yml <<EOF
+          services:
+            postgres:
+              network_mode: host
+              environment:
+                PGPORT: ${POSTGRES_PORT}
+              healthcheck:
+                test: ["CMD-SHELL", "pg_isready -U storyboard -d storyboard -p ${POSTGRES_PORT}"]
+            redis:
+              network_mode: host
+              command: ["redis-server", "--appendonly", "yes", "--port", "${REDIS_PORT}"]
+              healthcheck:
+                test: ["CMD", "redis-cli", "-p", "${REDIS_PORT}", "ping"]
+            migrate:
+              network_mode: host
+              environment:
+                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
+            seed:
+              network_mode: host
+              environment:
+                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
+            api:
+              network_mode: host
+              environment:
+                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
+                API_PORT: ${API_PORT}
+            web:
+              network_mode: host
+              environment:
+                PORT: ${WEB_PORT}
+                INTERNAL_API_URL: http://127.0.0.1:${API_PORT}
+          EOF
+            COMPOSE_FILES="$COMPOSE_FILES -f /tmp/storyboard-compose-host.yml"
+            echo "COMPOSE_HOST_FILE=-f /tmp/storyboard-compose-host.yml" >> "$GITHUB_ENV"
+          fi
+          docker compose $COMPOSE_FILES up --no-build --wait
       - name: Verify API readiness and local development login
         run: |
           curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:${API_PORT:-4000}/ready |
@@ -310,7 +350,7 @@ jobs:
           grep -q 'sb_session' cookies.txt
       - name: Show service logs on failure
         if: failure()
-        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml logs --no-color
+        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml ${COMPOSE_HOST_FILE:-} logs --no-color
       - name: Stop local container bundle
         if: always()
-        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml down -v
+        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml ${COMPOSE_HOST_FILE:-} down -v
