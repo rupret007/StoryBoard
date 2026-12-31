@@ -25,6 +25,7 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [intakeError, setIntakeError] = useState("");
   const [notice, setNotice] = useState("");
   const [question, setQuestion] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(initialConversation?.id ?? null);
@@ -111,7 +112,19 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
       return [...merged.values()].sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()).slice(0, 10);
     });
   }, [activeArtistId, initialConversation, initialConversations]);
-  async function act(path: string, json?: unknown) { setBusy(true); setError(""); try { await apiFetch(path, { method: "POST", ...(json === undefined ? {} : { json }) }); router.refresh(); } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); } }
+  async function completeIntake(payload: unknown) {
+    setBusy(true);
+    setError("");
+    setIntakeError("");
+    try {
+      await apiFetch("/manager/intake/complete", { method: "POST", json: payload });
+      router.refresh();
+    } catch (err) {
+      setIntakeError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function chat(event: React.FormEvent) {
     event.preventDefault();
     const asked = question.trim();
@@ -433,7 +446,7 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
       </SurfaceCard>
       <section id="band-context" className="scroll-mt-20">
         {canManage
-          ? <details open className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Band setup</summary><div className="mt-4"><Intake busy={busy} error={error} onSubmit={async (payload) => act("/manager/intake/complete", payload)} /></div></details>
+          ? <details open className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Band setup</summary><div className="mt-4"><Intake busy={busy} error={intakeError} onSubmit={completeIntake} /></div></details>
           : <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile has not been completed</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">You have read-only access. An owner or member can complete the guided setup; the Manager workspace will become readable here afterward.</p><Badge variant="neutral" className="mt-4">Read only</Badge></SurfaceCard>}
       </section>
     </div>
@@ -1164,5 +1177,11 @@ function MemoryFactEditor({ fact, assessment, busy, canManage, onSave, onConfirm
 function Intake({ busy, error, onSubmit }: { busy: boolean; error: string; onSubmit: (payload: unknown) => Promise<void> }) {
   const [hydrated, setHydrated] = useState(false); useEffect(() => { setHydrated(true); }, []);
   const [mode, setMode] = useState<"original"|"cover_event"|"hybrid">("original"); const [stage, setStage] = useState(""); const [market, setMarket] = useState(""); const [genres, setGenres] = useState(""); const [ambition, setAmbition] = useState(""); const [constraints, setConstraints] = useState(""); const [memberNames, setMemberNames] = useState("");
-  return <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Guided setup</p><h2 className="mt-2 text-2xl font-semibold">Tell Duder what matters to your band</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">No music-business vocabulary required. Draft details can change later; unknowns stay unknown.</p>{error ? <p className="mt-4 text-sm text-red-300">{error}</p> : null}<form className="mt-6 grid gap-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); const [homeCity, homeRegion, homeCountry] = market.split(",").map((value) => value.trim()); void onSubmit({ profile: { bandMode: mode, careerStage: stage || null, homeCity: homeCity || null, homeRegion: homeRegion || null, homeCountry: homeCountry || null, genres: genres.split(",").map((v) => v.trim()).filter(Boolean), businessName: null, currentAssets: [], revenueSources: [], constraints: constraints.split("\n").map((v) => v.trim()).filter(Boolean), budgetToleranceMinor: null, twelveMonthAmbition: ambition || null, communicationCadence: "weekly", decisionStyle: "guided", educationTopics: [], availabilityExpectations: null, currency: "USD" }, members: memberNames.split("\n").map((name) => name.trim()).filter(Boolean).map((name) => ({ name, roles: [], instruments: [], active: true })) }); }}><label><span className="sb-label">What kind of band?</span><select className="sb-select mt-1.5" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="original">Original music</option><option value="cover_event">Cover / event band</option><option value="hybrid">Both</option></select></label><label><span className="sb-label">Career stage</span><input className="sb-input mt-1.5" value={stage} onChange={(event) => setStage(event.target.value)} placeholder="New, local draw, regional..." /></label><label><span className="sb-label">Home market</span><input required className="sb-input mt-1.5" value={market} onChange={(event) => setMarket(event.target.value)} placeholder="City, region, country" /></label><label><span className="sb-label">Genres</span><input className="sb-input mt-1.5" value={genres} onChange={(event) => setGenres(event.target.value)} placeholder="Genres, separated by commas" /></label><label className="sm:col-span-2"><span className="sb-label">What would a great next 12 months look like?</span><textarea required className="sb-input mt-1.5 min-h-24" value={ambition} onChange={(event) => setAmbition(event.target.value)} /></label><label><span className="sb-label">Band member names</span><textarea className="sb-input mt-1.5 min-h-28" value={memberNames} onChange={(event) => setMemberNames(event.target.value)} placeholder={"One name per line"} /></label><label><span className="sb-label">Constraints</span><textarea className="sb-input mt-1.5 min-h-28" value={constraints} onChange={(event) => setConstraints(event.target.value)} placeholder={"Work schedules\nLimited budget"} /></label><div className="sm:col-span-2"><button className="sb-btn-primary" disabled={!hydrated || busy}>{busy ? "Building plan..." : "Build my 90-day operating plan"}</button></div></form></SurfaceCard>;
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) alert.current?.scrollIntoView({ block: "center" });
+  }, [error]);
+  return <SurfaceCard className="mx-auto max-w-3xl"><h2 className="text-2xl font-semibold">Tell Duder what matters to your band</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">No music-business vocabulary required. Draft details can change later; unknowns stay unknown.</p><form className="mt-6 grid gap-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); const [homeCity, homeRegion, homeCountry] = market.split(",").map((value) => value.trim()); void onSubmit({ profile: { bandMode: mode, careerStage: stage || null, homeCity: homeCity || null, homeRegion: homeRegion || null, homeCountry: homeCountry || null, genres: genres.split(",").map((v) => v.trim()).filter(Boolean), businessName: null, currentAssets: [], revenueSources: [], constraints: constraints.split("\n").map((v) => v.trim()).filter(Boolean), budgetToleranceMinor: null, twelveMonthAmbition: ambition || null, communicationCadence: "weekly", decisionStyle: "guided", educationTopics: [], availabilityExpectations: null, currency: "USD" }, members: memberNames.split("\n").map((name) => name.trim()).filter(Boolean).map((name) => ({ name, roles: [], instruments: [], active: true })) }); }}><label><span className="sb-label">What kind of band?</span><select className="sb-select mt-1.5" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="original">Original music</option><option value="cover_event">Cover / event band</option><option value="hybrid">Both</option></select></label><label><span className="sb-label">Career stage</span><input className="sb-input mt-1.5" value={stage} onChange={(event) => setStage(event.target.value)} placeholder="New, local draw, regional..." /></label><label><span className="sb-label">Home market</span><input required className="sb-input mt-1.5" value={market} onChange={(event) => setMarket(event.target.value)} placeholder="City, region, country" /></label><label><span className="sb-label">Genres</span><input className="sb-input mt-1.5" value={genres} onChange={(event) => setGenres(event.target.value)} placeholder="Genres, separated by commas" /></label><label className="sm:col-span-2"><span className="sb-label">What would a great next 12 months look like?</span><textarea required className="sb-input mt-1.5 min-h-24" value={ambition} onChange={(event) => setAmbition(event.target.value)} /></label><label><span className="sb-label">Band member names</span><textarea className="sb-input mt-1.5 min-h-28" value={memberNames} onChange={(event) => setMemberNames(event.target.value)} placeholder={"One name per line"} /></label><label><span className="sb-label">Constraints</span><textarea className="sb-input mt-1.5 min-h-28" value={constraints} onChange={(event) => setConstraints(event.target.value)} placeholder={"Work schedules\nLimited budget"} /></label><div className="sm:col-span-2">
+    {error ? <p ref={alert} role="alert" className="mb-4 text-sm text-red-300">{error}</p> : null}
+    <button className="sb-btn-primary" disabled={!hydrated || busy}>{busy ? "Building plan..." : "Build my 90-day operating plan"}</button></div></form></SurfaceCard>;
 }

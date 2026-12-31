@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+
+test("a second setup submission shows the saved-plan instruction in the phone viewport", async ({ page, context }) => {
+  await page.request.get(`${api}/auth/dev/login`, { maxRedirects: 0 });
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const created = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Intake ${Date.now()}` }
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  for (const tab of [page, phone]) {
+    await tab.goto("/duder");
+    await tab.getByLabel("Home market").fill("Duluth, MN");
+    await tab.getByLabel("Band member names").fill("Lila Dune\nOren Moss");
+    await tab.getByLabel("What would a great next 12 months look like?").fill(
+      tab === page ? "Play six outdoor festivals" : "Record a live EP"
+    );
+  }
+  const name = "Build my 90-day operating plan";
+  const build = phone.getByRole("button", { name });
+  await build.evaluate((button) => button.scrollIntoView({ block: "center" }));
+  for (const tab of [page, phone]) {
+    const saved = tab.waitForResponse((res) =>
+      res.url() === `${api}/manager/intake/complete` && res.request().method() === "POST");
+    await tab.getByRole("button", { name }).click();
+    expect((await saved).status()).toBe(tab === page ? 201 : 409);
+  }
+  await expect(phone.getByText(/setup is already saved.*refresh/i).last()).toBeInViewport({ ratio: 1 });
+});
