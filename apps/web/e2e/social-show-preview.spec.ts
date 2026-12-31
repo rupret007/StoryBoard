@@ -37,6 +37,7 @@ test("venue-free completed show previews a clean thank-you in every channel", as
   const recap = page.locator("#thank[open]");
   await expect(recap).toBeVisible();
   const thanks = "Thank you for supporting live music!";
+  await expect(recap.locator("p").first()).toHaveText(thanks);
   for (const channel of ["Instagram", "Facebook", "X", "Fan newsletter"]) {
     await page.getByLabel("Draft channel").selectOption({ label: channel });
     await expect(recap.getByRole("heading")).toHaveText(channel + " draft");
