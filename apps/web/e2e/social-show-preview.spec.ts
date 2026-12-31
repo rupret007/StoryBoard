@@ -214,7 +214,7 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   expect(mutations).toEqual([]);
 });
 
-test("campaign drafts keep posting order and readable venue dates on a phone", async ({ page }) => {
+test("campaign drafts keep posting order and readable venue dates on a phone", async ({ page }, testInfo) => {
   const { headers, event, show } = await confirmedGig(page, "2041-01-04T02:30:00Z");
   const workspace = await (await page.request.get(api + event + "/promotion", { headers })).json();
   const [announce, remind, dayOf] = workspace.kit.steps;
@@ -227,6 +227,17 @@ test("campaign drafts keep posting order and readable venue dates on a phone", a
     }
   }));
   await page.goto(show + "/promotion?step=remind");
+  const plan = page.getByRole("region", { name: "Show promotion plan" });
+  const status = plan.getByText("Waiting for approval");
+  const review = plan.getByRole("link", { name: "Review in Approvals" });
+  const heading = plan.getByRole("heading", { name: "Campaign drafts" });
+  await expect(heading).toBeVisible();
+  for (const item of [status, review]) {
+    await expect(item).toBeInViewport({ ratio: 1 });
+    const box = (await item.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual((await heading.boundingBox())!.y);
+  }
+  await expect(plan.getByText(/Confirm the venue allows/)).toBeHidden();
   await page.getByText(/Customize ·/).click();
   await page.getByLabel("Venue handle").fill("@maplehall");
   await page.getByRole("button", { name: "Request a new approval" }).click();
@@ -251,5 +262,8 @@ test("campaign drafts keep posting order and readable venue dates on a phone", a
   await page.locator("#remind summary").click();
   await summaries.first().evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   for (const summary of await summaries.all()) await expect(summary).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/campaign-order.png", scale: "css" });
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const png = await page.screenshot({ path: "e2e-artifacts/mobile-390/campaign-order.png", scale: "css" });
+  await testInfo.attach("campaign-order.png", { body: png, contentType: "image/png" });
 });
