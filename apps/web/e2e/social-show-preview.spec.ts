@@ -86,6 +86,7 @@ test("show morning opens tonight's captions for the evening gig", async ({ page 
   await page.goto(show + "/promotion");
   const step = page.locator("#day-of[open]");
   await expect(step).toBeVisible();
+  await step.locator("h3 + p").scrollIntoViewIfNeeded();
   await page.screenshot({ path: "e2e-artifacts/mobile-390/show-morning.png", scale: "css" });
   for (const channel of ["Instagram", "Facebook", "X"]) {
     await page.getByLabel("Draft channel").selectOption({ label: channel });
@@ -110,6 +111,10 @@ test("Compose keeps the venue's local show time in saved countdown captions", as
     const caption = page.getByRole("textbox", { name: channel + " caption", exact: true });
     await expect(caption).toHaveValue(/Maple Hall/);
     expect.soft(await caption.inputValue(), channel).toContain("Jan 15, 2035, 8:00 PM CST");
+    if (channel === "Facebook") {
+      await caption.press("Control+End");
+      await page.screenshot({ path: "e2e-artifacts/mobile-390/show-compose.png", scale: "css" });
+    }
   }
 });
 
