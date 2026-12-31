@@ -23,7 +23,7 @@ async function createMoneyBand(page: Page, offset = 20) {
   await post("/manager/members", { name: "Avery Example" });
   await post("/manager/members", { name: "Blake Example" });
   const event = await post("/events", { type: "gig", status: "confirmed", title: "Money Loop Hall", startsAt: `${day(offset)}T20:00:00.000Z` });
-  return { event, bandName };
+  return { event, bandName, post };
 }
 
 async function openToday(page: Page, bandName: string) {
@@ -342,4 +342,36 @@ test("the tab bar and mobile header clear the safe-area insets on a notched phon
   }
   const header = page.locator("header.sticky").first();
   await expectClearOfInsets(header.getByRole("button", { name: "Menu" }), viewport, insets, "header menu button");
+});
+
+test("Money checkpoint follows a two-deal deposit receipt and undo without a reload", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { event, post } = await createMoneyBand(page, 47);
+  await post("/deals", { eventId: event.id, title: "First set", status: "accepted", currency: "USD",
+    offerAmountMinor: 62500, depositMinor: 10000, depositDueAt: `${day(-4)}T12:00:00.000Z` });
+  await post("/deals", { eventId: event.id, title: "Second set", status: "accepted", currency: "USD",
+    offerAmountMinor: 30000, depositMinor: 5000, depositDueAt: `${day(-2)}T12:00:00.000Z` });
+
+  await page.goto(`/operations/events/${event.id}#money`);
+  const deposit = page.getByTestId("show-money-deposit");
+  const paid = page.getByText("Recorded paid", { exact: true }).locator("..");
+  const warning = page.getByText("Deposit still unrecorded: USD 150.00");
+  await expect(warning).toBeVisible();
+  await expect(deposit).toContainText("$150.00 overdue");
+  await page.getByRole("button", { name: "Open settlement sheet" }).click();
+  const sheet = page.getByTestId("settlement-sheet-preview");
+  await expect(sheet).toContainText("$925.00");
+  await deposit.getByRole("button", { name: "Record deposit received" }).click();
+  await expect(sheet).toContainText("$775.00");
+  await expect(paid).toContainText("USD 150.00");
+  await expect(warning).toHaveCount(0);
+
+  await deposit.getByRole("button", { name: "Undo deposit receipt" }).click();
+  await expect(paid).toContainText("USD 0.00");
+  await expect(warning).toBeVisible();
+  await expect(sheet).not.toContainText("$775.00");
+  await deposit.getByLabel("Deposit received (USD)").fill("40");
+  await deposit.getByRole("button", { name: "Record deposit received" }).click();
+  await expect(paid).toContainText("USD 40.00");
+  await expect(page.getByText("Deposit still unrecorded: USD 110.00")).toBeVisible();
 });

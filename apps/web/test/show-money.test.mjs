@@ -73,6 +73,7 @@ test("a failed money load is stated, never drawn as zeros", () => {
 function renderDeposit(deposit, currencyReviewMessage = null) {
   const { ShowMoneyCard } = loadWebModule("../src/app/(app)/operations/events/[id]/show-money-card.tsx", {
     imports: {
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
       "../../merch-cards": { MerchSales: () => null },
       "../../payouts-card": {},

@@ -12,6 +12,7 @@ import {
   type SettlementDealType
 } from "@storyboard/shared";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { MerchSales, type ShowMerch } from "../../merch-cards";
 import { PayoutsCard } from "../../payouts-card";
@@ -60,6 +61,7 @@ function Figure({ label, value }: { label: string; value: string }) {
 export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, loadOut }: {
   artistId: string; canManage: boolean; isOwner: boolean; initial: ShowMoneyResponse; merch: ShowMerch | null; loadOut: boolean;
 }) {
+  const router = useRouter();
   const [view, setView] = useState(initial);
   // Merch records and wrap-up changes refresh the server page in place.
   useEffect(() => { setView(initial); }, [initial]);
@@ -94,7 +96,12 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
   }
 
   const patch = (done: string, fields: Record<string, unknown>) =>
-    run(done, () => api<ShowMoneyResponse>(eventPath, { method: "PATCH", json: { expectedUpdatedAt: view.event.updatedAt, ...fields } }));
+    run(done, async () => {
+      const next = await api<ShowMoneyResponse>(eventPath, { method: "PATCH", json: { expectedUpdatedAt: view.event.updatedAt, ...fields } });
+      // The day-of checkpoint also reads the show's terms and receipts.
+      router.refresh();
+      return next;
+    });
 
   function saveDetails(submit: FormEvent<HTMLFormElement>) {
     submit.preventDefault();
