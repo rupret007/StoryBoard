@@ -111,7 +111,7 @@ jobs:
           POSTGRES_USER: storyboard
           POSTGRES_PASSWORD: storyboard
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U storyboard -d storyboard_test"
           --health-interval 5s
@@ -135,11 +135,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
         env:
-          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
         run: pnpm db:generate
       - name: Database integration tests
         env:
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
         run: pnpm test:integration
 
   e2e:
@@ -154,7 +154,7 @@ jobs:
           POSTGRES_USER: storyboard
           POSTGRES_PASSWORD: storyboard
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U storyboard -d storyboard_test"
           --health-interval 5s
@@ -163,7 +163,7 @@ jobs:
       redis:
         image: mirror.gcr.io/library/redis:7
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -187,7 +187,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
         env:
-          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
         run: pnpm db:generate
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -196,25 +196,36 @@ jobs:
           key: ${{ runner.os }}-ms-playwright-1.57.0-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-ms-playwright-1.57.0-
       - name: Install Chromium for browser tests
-        run: pnpm --filter @storyboard/web exec playwright install --with-deps chromium
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            pnpm --filter @storyboard/web exec playwright install chromium
+          else
+            pnpm --filter @storyboard/web exec playwright install --with-deps chromium
+          fi
       # test:e2e makes the production build that the smoke step below reuses.
       - name: Browser booking workflow
         env:
           TZ: UTC
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
-          REDIS_URL: redis://localhost:6379
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
+          REDIS_URL: redis://localhost:${{ job.services.redis.ports[6379] }}
           SESSION_SECRET: browser-test-session-secret
         run: pnpm test:e2e
       - name: Post-deploy smoke against the local stack
         env:
           TZ: UTC
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
-          REDIS_URL: redis://localhost:6379
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
+          REDIS_URL: redis://localhost:${{ job.services.redis.ports[6379] }}
           SESSION_SECRET: browser-test-session-secret
-          E2E_WEB_URL: http://127.0.0.1:3000
-          E2E_API_URL: http://127.0.0.1:4000
+          E2E_WEB_URL: http://127.0.0.1:${{ env.WEB_PORT || '3000' }}
+          E2E_API_URL: http://127.0.0.1:${{ env.API_PORT || '4000' }}
           SMOKE_OUT_DIR: ${{ runner.temp }}/smoke
-        run: pnpm smoke:local
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+            export E2E_WEB_URL="http://127.0.0.1:$(free_port)"
+            export E2E_API_URL="http://127.0.0.1:$(free_port)"
+          fi
+          pnpm smoke:local
 
   # The required check. It fails unless every job above succeeded.
   verify:
@@ -247,19 +258,20 @@ jobs:
       # The public Google cache avoids Docker Hub pull failures on shared runners.
       - uses: docker/setup-buildx-action@v3
         with:
+          driver: ${{ runner.environment == 'self-hosted' && 'docker' || 'docker-container' }}
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Build images with GitHub Actions layer cache
         run: |
-          docker buildx build --file Dockerfile.api --target build --tag storyboard-ci-api-build:local --load \
+          docker buildx build --network=host --file Dockerfile.api --target build --tag storyboard-ci-api-build:local --load \
             --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22.22.0-bookworm-slim \
             --cache-from type=gha,scope=storyboard-api \
             .
-          docker buildx build --file Dockerfile.api --target runtime --tag storyboard-ci-api:local --load \
+          docker buildx build --network=host --file Dockerfile.api --target runtime --tag storyboard-ci-api:local --load \
             --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22.22.0-bookworm-slim \
             --cache-from type=gha,scope=storyboard-api \
             --cache-to type=gha,mode=max,scope=storyboard-api \
             .
-          docker buildx build --file Dockerfile.web --target runtime --tag storyboard-ci-web:local --load \
+          docker buildx build --network=host --file Dockerfile.web --target runtime --tag storyboard-ci-web:local --load \
             --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22.22.0-bookworm-slim \
             --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 \
             --cache-from type=gha,scope=storyboard-web \
@@ -282,17 +294,23 @@ jobs:
             web:
               image: storyboard-ci-web:local
           EOF
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+            export POSTGRES_PORT="$(free_port)" REDIS_PORT="$(free_port)" API_PORT="$(free_port)" WEB_PORT="$(free_port)"
+            echo "POSTGRES_PORT=$POSTGRES_PORT REDIS_PORT=$REDIS_PORT API_PORT=$API_PORT WEB_PORT=$WEB_PORT"
+            printf "POSTGRES_PORT=%s\nREDIS_PORT=%s\nAPI_PORT=%s\nWEB_PORT=%s\n" "$POSTGRES_PORT" "$REDIS_PORT" "$API_PORT" "$WEB_PORT" >> "$GITHUB_ENV"
+          fi
           docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml up --no-build --wait
       - name: Verify API readiness and local development login
         run: |
-          curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:4000/ready |
+          curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:${API_PORT:-4000}/ready |
             jq -e '.queueCounts | [.waiting, .active, .delayed, .failed, .completed] | all(type == "number" and . >= 0)'
-          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/ --output landing.html
+          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:${WEB_PORT:-3000}/ --output landing.html
           grep -q 'Every band needs a Duder.' landing.html
-          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/login --output login.html
+          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:${WEB_PORT:-3000}/login --output login.html
           grep -q 'href="http://localhost:4000/auth/dev/login"' login.html
           ! grep -q 'href="http://api:4000/auth/' login.html
-          curl --fail --cookie-jar cookies.txt --output /dev/null http://127.0.0.1:4000/auth/dev/login
+          curl --fail --cookie-jar cookies.txt --output /dev/null http://127.0.0.1:${API_PORT:-4000}/auth/dev/login
           grep -q 'sb_session' cookies.txt
       - name: Show service logs on failure
         if: failure()
