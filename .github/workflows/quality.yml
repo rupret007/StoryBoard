@@ -15,6 +15,9 @@ permissions:
   # setup-node, Playwright, and Buildx write the GitHub Actions cache. Nothing else is writable.
   actions: write
 
+env:
+  PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
+
 jobs:
   static:
     name: static
