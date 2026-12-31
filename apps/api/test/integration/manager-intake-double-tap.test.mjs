@@ -52,6 +52,18 @@ test("four setup completions across instances see the winner when Postgres defau
   }
 });
 
+test("four setup completions across instances with a short Postgres lock timeout still save once", async (t) => {
+  const original = process.env.DATABASE_URL;
+  const url = new URL(original);
+  url.searchParams.set("options", "-c lock_timeout=50ms");
+  process.env.DATABASE_URL = url.href;
+  try {
+    await checkIntake(t, 2);
+  } finally {
+    process.env.DATABASE_URL = original;
+  }
+});
+
 async function intakeFixture(t, instanceCount) {
   const client = createPrismaClient();
   const artistId = `test-intake-double-tap-${randomUUID()}`;
