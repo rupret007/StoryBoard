@@ -97,8 +97,12 @@ test.describe("Touch preview", () => {
         await expect.soft(live).not.toContainText("not a live gig");
         await expect.soft(live).toContainText(/confirmed gig/i);
         await expect.soft(live).toContainText(/start and end times/i);
-        await live.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 150, behavior: "instant" }));
-        await captureUntimed(page, "show");
+        // The initial route can restore scroll while the day-of view hydrates.
+        await expect(async () => {
+          await live.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 150, behavior: "instant" }));
+          await captureUntimed(page, "show");
+          await expect(live).toBeInViewport({ ratio: 1, timeout: 500 });
+        }).toPass({ timeout: 5_000 });
       }
       await page.getByRole("link", { name: "Promote this show", exact: true }).tap();
       const draft = page.locator("#announce[open]").getByRole("paragraph").filter({ hasText: "Maple Hall" });
@@ -135,6 +139,18 @@ test.describe("Touch preview", () => {
         await expect(today).toContainText(`Jun 15, ${year}`);
         await today.getByText(/Start time not set/).first().evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
         await captureUntimed(page, "home");
+
+        // The booking day is stored at noon UTC. A member can explicitly choose
+        // that same instant (7am Chicago time) without supplying an end time.
+        await today.getByRole("link", { name: "Open show" }).tap();
+        await expect(form.getByLabel("Starts for Summer session")).toHaveValue("");
+        await form.getByLabel("Timezone for Summer session").selectOption("America/Chicago");
+        await form.getByLabel("Starts for Summer session").fill(`${date}T07:00`);
+        await form.getByRole("button", { name: "Save show details" }).tap();
+        await expect(card.locator("p").nth(1)).toContainText("7:00 AM CDT");
+        await card.getByRole("link", { name: "Promote this show" }).tap();
+        await expect(draft).toContainText(`Jun 15, ${year}, 7:00 AM CDT`);
+        await captureUntimed(page, "recorded-start");
       }
     });
   }
