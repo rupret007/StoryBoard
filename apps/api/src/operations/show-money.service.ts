@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import {
   SETTLEMENT_SPLIT_BASIS_POINTS,
   buildShowInvoiceDraft,
-  dealTaskKey,
   profitRollup,
   showMemberPayouts,
   showMoneySummary,
@@ -104,8 +103,7 @@ export class ShowMoneyService {
       await this.prisma.client.$transaction(async (tx) => {
         const db = tx as unknown as Db;
         const expected = new Date(expectedUpdatedAt);
-        const receiptRemoved = fields.depositReceivedAt === null
-          && (await this.show(db, artistId, eventId)).depositReceivedAt != null;
+        const beforeRemoval = fields.depositReceivedAt === null ? await this.show(db, artistId, eventId) : null;
         const updated = await db.bandEvent.updateMany({
           where: { id: eventId, artistId, type: BandEventType.gig, updatedAt: expected },
           data: { ...data, updatedAt: new Date(Math.max(Date.now(), +expected + 1)) }
@@ -114,24 +112,18 @@ export class ShowMoneyService {
           await this.show(db, artistId, eventId);
           throw new ConflictException(STALE);
         }
-        if (receiptRemoved) {
-          const deal = (await this.show(db, artistId, eventId)).deals[0];
-          // Taking the receipt back means the deposit is unchecked again, so overdue can show.
-          if (deal) {
+        // Use the paid version of the show in both directions. A partial receipt never closed tasks.
+        const paidRow = typeof fields.depositReceivedAt === "string" ? await this.show(db, artistId, eventId) : beforeRemoval;
+        if (paidRow?.depositReceivedAt) {
+          const money = showMoneyInput(paidRow);
+          const keys = money.depositTaskKeys;
+          if (keys.length && showMoneySummary(money, now).deposit.status === "paid") {
             await db.task.updateMany({
-              where: { artistId, sourceKey: dealTaskKey(deal.id, "deposit"), status: TaskStatus.done },
-              data: { status: TaskStatus.todo }
-            });
-          }
-        }
-        if (typeof fields.depositReceivedAt === "string") {
-          const row = await this.show(db, artistId, eventId);
-          const deal = row.deals[0];
-          // A received deposit answers the deal's "check the deposit arrived" task.
-          if (deal && showMoneySummary(showMoneyInput(row), now).deposit.status === "paid") {
-            await db.task.updateMany({
-              where: { artistId, sourceKey: dealTaskKey(deal.id, "deposit"), status: { not: TaskStatus.done } },
-              data: { status: TaskStatus.done }
+              where: {
+                artistId, sourceKey: keys.length === 1 ? keys[0] : { in: keys },
+                status: beforeRemoval ? TaskStatus.done : { not: TaskStatus.done }
+              },
+              data: { status: beforeRemoval ? TaskStatus.todo : TaskStatus.done }
             });
           }
         }

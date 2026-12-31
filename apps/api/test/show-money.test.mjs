@@ -321,3 +321,14 @@ test("Settle up projects the USD fee and identifies the excluded EUR deal in eit
     assert.match(view.currencyReviewMessage, /USD totals exclude deals in EUR/);
   }
 });
+
+test("recording and undoing the full deposit updates both contributing tasks only", async () => {
+  const foreign = { ...twoDeals[0], id: "foreign", currency: "EUR" };
+  const { service, calls } = harness({ row: fromDeals([foreign, ...twoDeals]) });
+  await service.patch("band-a", "event-1", patchInput({ depositReceivedMinor: 15000, depositReceivedAt: NOW.toISOString() }), actor, NOW);
+  await service.patch("band-a", "event-1", patchInput({ depositReceivedMinor: null, depositReceivedAt: null }), actor, NOW);
+  const updates = calls.filter((call) => call.model === "task").flatMap(({ args }) =>
+    [args.where.sourceKey].flatMap((key) => key.in ?? key).map((key) => [args.where.artistId, key, args.data.status]));
+  assert.deepEqual(updates, ["done", "todo"].flatMap((status) =>
+    twoDeals.map(({ id }) => ["band-a", `deal-flow:${id}:deposit`, status])));
+});

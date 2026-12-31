@@ -59,7 +59,7 @@ export function showMoneySelect(artistId: string) {
 export type ShowMoneyRow = Prisma.BandEventGetPayload<{ select: ReturnType<typeof showMoneySelect> }>;
 
 /** The show's money terms: the show record first, accepted deals in its currency where the show is blank. */
-export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput & { currencyReviewMessage: string | null } {
+export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput & { currencyReviewMessage: string | null; depositTaskKeys: string[] } {
   const settlement = row.settlement && row.settlement.artistId === row.artistId && row.settlement.status !== SettlementStatus.voided
     ? row.settlement : null;
   // A blank draft does not get to change the show's currency either.
@@ -72,7 +72,8 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput & { currencyRe
   const dueMinor = row.depositMinor ?? depositMinor;
   const finished = new Set(row.tasks.map((task) => task.sourceKey));
   const deposits = deals.filter((deal) => deal.depositMinor || deal.depositDueAt);
-  const parts = (deposits.length ? deposits : deals).map((deal) => ({
+  const contributing = deposits.length ? deposits : deals;
+  const parts = contributing.map((deal) => ({
     minor: deal.depositMinor,
     dueAt: row.depositDueAt ?? deal.depositDueAt,
     checkedOff: finished.has(dealTaskKey(deal.id, DEAL_DEPOSIT_TASK[0]))
@@ -84,6 +85,7 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput & { currencyRe
   return {
     currency,
     currencyReviewMessage,
+    depositTaskKeys: contributing.map((deal) => dealTaskKey(deal.id, DEAL_DEPOSIT_TASK[0])),
     settled: settlement,
     plan: {
       dealType: row.dealType ?? (feesOnly ? "guarantee" : null),
