@@ -4,7 +4,7 @@ const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, 
 
 test.use({ viewport: { width: 375, height: 812 } });
 
-test("campaign previews flag captions only above the selected platform's limit", async ({ page }) => {
+test("campaign previews flag captions only above the selected platform's limit", async ({ page }, testInfo) => {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const artistId = me.currentArtistId ?? me.memberships[0].artistId;
@@ -44,4 +44,36 @@ test("campaign previews flag captions only above the selected platform's limit",
   await field.fill(caption);
   await expect(warning).toBeHidden();
   await expect(save).toBeEnabled();
+
+  await field.fill(caption + " ");
+  await expect(save).toBeEnabled();
+  await expect(field).toHaveAccessibleDescription(`${caption.length} of ${caption.length}`);
+  await expect(field).toHaveAttribute("aria-invalid", "false");
+  await expect(warning).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = guide.getByRole("tabpanel");
+  await expect(panel.locator("p").first()).toHaveText(`${show.title} · ${show.date}`);
+  const reminder = panel.getByText(/Confirm the venue allows/);
+  const copy = panel.getByRole("button", { name: "Copy caption" });
+  async function capture(state: string) {
+    await panel.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const path = `e2e-artifacts/mobile-390/social-campaign-caption-${state}.png`;
+    await page.screenshot({ path, scale: "css" });
+    await testInfo.attach(state, { path, contentType: "image/png" });
+  }
+  await field.fill(caption);
+  await expect(warning).toBeHidden();
+  await expect(save).toBeEnabled();
+  await expect(reminder).toBeVisible();
+  expect((await reminder.boundingBox())!.y).toBeGreaterThan((await field.boundingBox())!.y);
+  expect((await reminder.boundingBox())!.y).toBeLessThan((await copy.boundingBox())!.y);
+  await capture("at-limit");
+  await field.fill(caption + "!");
+  await expect(warning).toContainText("1 character over the limit");
+  await expect(save).toBeDisabled();
+  await capture("over-limit");
 });
