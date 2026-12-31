@@ -82,6 +82,7 @@ export type ManagerFollowThroughSource = {
   priority: string;
   outcome: string;
   outcomeReason: string | null;
+  reason?: string;
   nextAction: string;
   proposedAction: unknown;
   createdAt: Date;
@@ -230,6 +231,7 @@ export function projectManagerFollowThroughSource(
     workstream: "band_operations",
     priority: "med",
     outcomeReason: null,
+    reason: "",
     nextAction: "Open the linked record and continue from its current shared state.",
     proposedAction: null,
     mutationAllowed: false
@@ -531,6 +533,12 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
 
   if (source.outcome === "suggested" && actionType) {
     return base(source, "needs_action", "ready_for_review", "Ready for review", "This proposed internal action has not been accepted. Nothing has been changed yet.", source.nextAction, null, recommendationTarget(source));
+  }
+
+  if (source.outcome === "accepted" && !actionType) {
+    return base(source, "needs_action", "needs_tracking", "Agreed by the band",
+      source.reason?.trim() || "There’s no task for this suggestion yet.", source.nextAction,
+      null, recommendationTarget(source));
   }
 
   return base(source, "needs_action", "needs_tracking", source.outcome === "accepted" ? "Accepted advice needs tracking" : "Advice has no trackable action", source.outcome === "accepted" ? "This legacy recommendation was accepted without a linked task, decision, project, event, or approval. Acceptance alone is not evidence that work happened." : "This advice explains a next step but does not contain a safe typed action to accept.", source.outcome === "accepted" ? "Create or link the real work record, or mark the recommendation complete if the band already handled it." : source.nextAction, { href: "/manager", label: "Review recommendation" }, recommendationTarget(source));

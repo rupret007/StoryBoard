@@ -91,7 +91,7 @@ async function renderAnswer(props, question, result, globals = {}) {
 const { ManagerClient } = loadWebModule("../src/app/(app)/manager/manager-client.tsx", {
   imports: {
     "next/navigation": { useRouter: () => ({}) },
-    "@storyboard/ui": { SurfaceCard: () => null },
+    "@storyboard/ui": { SurfaceCard: ({ children }) => children, Badge: ({ children }) => children },
     "@/lib/observability/analytics": {},
     "./manager-cadence-card": {},
     "./ask-storyboard-panel": loadWebModule("../src/app/(app)/manager/ask-storyboard-panel.tsx", {
@@ -234,4 +234,129 @@ test("Duder leads each venue with the pitch facts and the band's decision before
   assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /did not|nothing has been|provider-confirmed|human review/i);
   assert.match(text, /Broadway Hall.*Dec 22, 2026.*check.*reply.*decide whether to follow up.*The Lantern Room.*booking email.*decide whether to draft/i);
   assert.match(text, /The Bluebird.*reported.*Dec 28, 2026.*Jan 5, 2027.*original mailbox/i);
+});
+
+test("Duder puts the agreed work and the check to make before any disclaimer or close action", () => {
+  const title = "Confirm load-in at The Lantern Room";
+  const request = {
+    recommendationId: "load-in", title, outcome: "accepted", actionType: "create_task",
+    state: "needs_action", stage: "needs_tracking", canMutate: true, canReconcile: true,
+    target: { kind: "recommendation", id: "load-in", title, status: "accepted" },
+    detail: "This legacy recommendation was accepted without a linked task, decision, project, event, or approval. Acceptance alone is not evidence that work happened.",
+    nextAction: "Create or link the real work record, or mark the recommendation complete if the band already handled it.",
+    destination: { href: "/manager", label: "Review recommendation" }
+  };
+  const html = renderOpening([request]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  const next = text.search(/check with the band/i);
+  assert.doesNotMatch(next < 0 ? text : text.slice(0, next), /not evidence|nothing (?:has|was|is)|does not prove|did not|no action|haven[’']t/i);
+  assert.ok(text.indexOf(title) >= 0 && text.indexOf(title) < next);
+  assert.match(text, /band agreed.*check with the band.*done.*note.*Close after review/i);
+  assert.doesNotMatch(html, /legacy recommendation|real work record|href="\/manager"/);
+  assert.match(html, /<button class="sb-btn-primary"[^>]*>Close after review/);
+  assert.doesNotMatch(renderOpening([{ ...request, canReconcile: false }]), /Close after review|close it with a note/i);
+});
+
+test("Duder shows the current project once, with its status and the decision still up to the band", () => {
+  const project = (id, status, verb) => ({
+    recommendationId: verb + id, title: verb + " Winter EP release", outcome: "completed",
+    outcomeAt: "2026-09-14T17:00:00Z", // When the band created the project or generated its plan.
+    state: status === "completed" ? "completed" : status === "active" ? "in_motion" : "blocked",
+    stage: status === "completed" ? "internal_change_complete" : "project_active",
+    target: { kind: "project", id, title: "Winter EP release", status },
+    detail: "“Winter EP release” is the authoritative project created or advanced by this recommendation.",
+    destination: { href: "/operations/projects/" + id, label: "Open project" }
+  });
+  const updates = (id, status) => [project(id, status, "Create project:"), project(id, status, "Build the plan for")];
+  const html = renderOpening([...updates("ep", "paused"), ...updates("previous", "completed")]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.match(text, /Winter EP release.*paused.*decide whether to resume.*Open project.*Handled \(1\)/i);
+  assert.doesNotMatch(text, /authoritative project|Create project:|Build the plan|More to review/i);
+  assert.equal(text.match(/Winter EP release/g)?.length, 2);
+  assert.doesNotMatch(text, /Completed Sep/);
+  for (const id of ["ep", "previous"]) assert.equal(html.split('href="/operations/projects/' + id + '"').length - 1, 1);
+  assert.match(renderOpening(updates("ep", "active")), /In progress \(1\).*next milestone/i);
+  assert.match(renderOpening(updates("ep", "cancelled")), /cancelled.*check who/i);
+});
+
+test("Handled distinguishes closing a task review from completing the task", () => {
+  const title = "Confirm load-in at The Lantern Room";
+  const html = renderOpening([{
+    recommendationId: "load-in", title, outcome: "completed", actionType: "create_task",
+    state: "completed", stage: "reconciled", outcomeAt: "2026-12-30T17:00:00Z",
+    target: { kind: "recommendation", id: "load-in", title, status: "completed" },
+    detail: "A band member reviewed and closed this receipt. This records reconciliation only; it is not evidence that a provider action ran or succeeded.",
+    nextAction: "No automatic retry or execution will occur. Use the authoritative linked record if new work is needed."
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|authoritative|Close after review/i);
+  assert.match(text, /Handled \(1\).*Confirm load-in.*closed the review.*doesn’t mark the task done.*Closed/i);
+});
+
+test("Handled explains a closed review without claiming the requested change happened", () => {
+  for (const actionType of ["prepare_event_logistics_approvals", "generate_project_plan", "create_decision"]) {
+    const title = "Set up Friday’s show";
+    const html = renderOpening([{
+      recommendationId: "show", title, outcome: "completed", outcomeReason: "reconciled", actionType,
+      state: "completed", stage: "reconciled", outcomeAt: "2026-12-30T17:00:00Z",
+      target: { kind: "recommendation", id: "show", title, status: "completed" },
+      detail: "A band member reviewed and closed this receipt. This records reconciliation only; it is not evidence that a provider action ran or succeeded.",
+      nextAction: "No automatic retry or execution will occur."
+    }]);
+    const text = html.replace(/<[^>]*>/g, " ");
+    assert.match(text, /Handled \(1\).*Friday’s show.*closed the review.*doesn’t confirm.*change.*Closed Dec 30/i);
+    assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|task done|Close after review/i);
+  }
+});
+
+test("Duder shows the driver choice inline before Mark handled, even before band setup", () => {
+  const html = renderOpening([{
+    recommendationId: "driver", title: "Pick a trailer driver", outcome: "accepted", actionType: null,
+    state: "needs_action", stage: "needs_tracking", canMutate: true, target: { kind: "recommendation" },
+    detail: "Remy can’t drive on Friday.", nextAction: "Ask Nova or Len to take the trailer.",
+    destination: null
+  }]);
+  assert.match(html, /Pick a trailer driver.*Remy.*Friday.*Ask Nova or Len.*Mark handled/);
+  assert.doesNotMatch(html, /Review recommendation|href="\/manager"|Add a task/);
+});
+
+test("a suggestion the band marked handled has a date and no further work", () => {
+  const html = renderOpening([{
+    recommendationId: "driver", title: "Pick a trailer driver", outcome: "completed", outcomeReason: "already_handled",
+    state: "completed", stage: "internal_change_complete", outcomeAt: "2026-12-30T17:00:00Z",
+    target: { kind: "recommendation", id: "driver", status: "completed" },
+    detail: "The accepted internal change is recorded as complete and has no ongoing linked work.",
+    nextAction: "Review the observed result when deciding what should happen next."
+  }]);
+  assert.match(html, /Handled \(1\).*Pick a trailer driver.*band marked this suggestion handled.*Dec 30, 2026/i);
+  assert.doesNotMatch(html, /internal change|observed result|Mark handled|Review recommendation/i);
+});
+
+test("a different-city answer points to the booking controls without a second pitch list", async () => {
+  const html = await renderAnswer({}, "Who should we pitch in Milwaukee?", {
+    bandName: "River Crossing", answer: "The active booking push is in Madison. Start a Milwaukee sprint.",
+    citations: [{ id: "markets", label: "Open Market sprints", href: "/booking?tab=venues#market-sprints" }]
+  });
+  assert.match(html, /Madison.*Milwaukee.*href="\/booking\?tab=venues#market-sprints"/);
+  assert.doesNotMatch(html, /market-pitch-desk|Copy brief/);
+});
+
+test("saved Duder chat also replaces the closed review warning for members and viewers", () => {
+  const item = {
+    recommendationId: "show", title: "Prepare Friday’s show", outcome: "completed",
+    state: "completed", stage: "reconciled", actionType: "prepare_event_logistics_approvals",
+    target: { kind: "recommendation", status: "completed" },
+    statusLabel: "Closed after human reconciliation", detail: "A band member reviewed and closed this receipt.",
+    nextAction: "No automatic retry or execution will occur."
+  };
+  const message = { id: "chat", role: "assistant", content: "Friday’s plan", citations: [],
+    proposedActions: [{ ...item, followThrough: item }] };
+  for (const canManage of [true, false]) {
+    const html = renderToStaticMarkup(ManagerClient({
+      activeArtistId: "band", canManage, initialConversation: { id: "chat", messages: [message] }
+    }));
+    const text = html.replace(/<[^>]*>/g, " ");
+    assert.match(text, /closed the review.*doesn’t confirm the change happened/i);
+    assert.doesNotMatch(text, /receipt|reconcil|automatic retry|execution/i);
+  }
 });

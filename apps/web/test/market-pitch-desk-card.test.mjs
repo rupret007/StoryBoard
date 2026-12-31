@@ -44,6 +44,7 @@ const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].f
 test("the next action opens the scoped prospect and the brief can be copied", () => {
   let copied = 0;
   const tree = view({ desk, error: null, copied: false, onCopy: () => { copied += 1; } });
+  assert.equal(text(elements(tree).find(node => node.type === "h2")), "Market pitch");
   const link = elements(tree).find((node) => node.type === "a");
   assert.equal(link.props.href, "/prospects#prospect-room-1");
   assert.match(text(link), /Example Room/);
@@ -65,4 +66,28 @@ test("loading, error, and empty states stay explicit", () => {
   });
   assert.match(text(empty), /not a green light/);
   assert.equal(elements(empty).find((node) => node.type === "a"), undefined);
+});
+
+test("Copy brief shares the city, venues and next steps without the internal record dump", async () => {
+  let copied;
+  const { MarketPitchDeskCard } = loadWebModule("../src/app/(app)/manager/market-pitch-desk-card.tsx", {
+    imports: { react: { useState: value => [value, () => {}], useEffect() {} } },
+    globals: { navigator: { clipboard: { async writeText(text) { copied = text; } } } }
+  });
+  const answer = {
+    city: "Madison", state: "ready", incomplete: true,
+    brief: "This read did not call a model. Evidence: qualified_prospect. Record: /booking#blue",
+    venues: [{
+      ...desk.venues[0], venueName: "Blue Sparrow", bucket: "needs_research", sender: "Disconnected",
+      reason: "No booking email is recorded. Missing contact is not a green light to pitch.",
+      action: "Find a booking contact before any pitch."
+    }, { ...desk.venues[0], venueName: "Gable House", recordId: "room-2", stale: true }]
+  };
+  const card = MarketPitchDeskCard({ artistId: "band-a", answer });
+  const tree = card.type(card.props);
+  elements(tree).find(node => node.type === "button").props.onClick();
+  assert.match(copied, /^Venues in Madison\n.*Blue Sparrow.*Find a booking contact.*Gmail is disconnected/i);
+  assert.match(copied, /Gable House.*decide whether to draft.*out of date/i);
+  assert.match(copied, /only part of the venue list/i);
+  assert.doesNotMatch(copied + text(tree), /model|Evidence:|qualified_prospect|Record:|\/booking|\/prospects|green light|human review/i);
 });

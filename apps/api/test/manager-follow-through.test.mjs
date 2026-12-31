@@ -250,3 +250,21 @@ test("an approved non-provider record is complete and is never offered for execu
   assert.match(item.status, /no execution step/i);
   assert.doesNotMatch(item.nextAction, /execute/i);
 });
+
+test("an agreed suggestion without a task keeps its reason and options in Duder", async () => {
+  const { ManagerService } = await import("../dist/manager/manager.service.js");
+  const advice = source([], {
+    title: "Pick a trailer driver", outcome: "accepted", outcomeReason: "accepted", proposedAction: null,
+    reason: "Remy can’t drive on Friday.", nextAction: "Ask Nova or Len to take the trailer."
+  });
+  const manager = new ManagerService({ client: { managerRecommendation: {
+    findMany: async ({ select }) => [Object.fromEntries(Object.entries(advice).filter(([key]) => select[key]))]
+  } } });
+  const { items: [item] } = await manager.followThrough("band", now);
+  assert.equal(item.detail, advice.reason);
+  assert.equal(item.nextAction, advice.nextAction);
+  assert.equal(item.destination, null);
+  assert.equal(item.canAccept, false);
+  const privateAdvice = { ...advice, managerRun: { message: { visibility: "owner_only" } } };
+  assert.deepEqual(followThrough.summarizeManagerFollowThrough([privateAdvice], now).items, []);
+});
