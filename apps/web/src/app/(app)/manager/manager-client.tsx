@@ -551,6 +551,9 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
       };
     }
     case "reconciled":
+      if (item.state === "completed" && (item.actionType === "create_task" || item.actionType === "create_conversation_task")) {
+        return { detail: "A bandmate closed the review. That doesn’t mark the task done.", next: null };
+      }
       if (item.target.status === "reconciled_external_effect") {
         const remaining = item.target.remainingApprovalTitle;
         const moreToCheck = remaining || item.destination?.href === "/approvals#needs-reconciliation";

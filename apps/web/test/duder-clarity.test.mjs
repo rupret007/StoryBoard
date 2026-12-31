@@ -278,3 +278,17 @@ test("Duder shows the current project once, with its status and the decision sti
   assert.match(renderOpening(updates("ep", "active")), /In progress \(1\).*next milestone/i);
   assert.match(renderOpening(updates("ep", "cancelled")), /cancelled.*check who/i);
 });
+
+test("Handled distinguishes closing a task review from completing the task", () => {
+  const title = "Confirm load-in at The Lantern Room";
+  const html = renderOpening([{
+    recommendationId: "load-in", title, outcome: "completed", actionType: "create_task",
+    state: "completed", stage: "reconciled", outcomeAt: "2026-12-30T17:00:00Z",
+    target: { kind: "recommendation", id: "load-in", title, status: "completed" },
+    detail: "A band member reviewed and closed this receipt. This records reconciliation only; it is not evidence that a provider action ran or succeeded.",
+    nextAction: "No automatic retry or execution will occur. Use the authoritative linked record if new work is needed."
+  }]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|authoritative|Close after review/i);
+  assert.match(text, /Handled \(1\).*Confirm load-in.*closed the review.*doesn’t mark the task done.*Closed/i);
+});
