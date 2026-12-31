@@ -218,11 +218,11 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 ))}
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
-                <p className="font-semibold">{active.account} · {active.mode}</p>
-                <p>Confirm the venue allows a public announcement before sharing.</p>
+                <p>{active.account} · {active.mode}</p>
                 <p>Week of {active.weekStart}</p>
                 <p>{active.title} · {active.date}</p>
                 <p>Doors · {active.doors ?? "Unverified"}</p>
+                <p>Confirm the venue allows a public announcement before sharing.</p>
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
