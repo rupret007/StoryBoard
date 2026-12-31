@@ -2,7 +2,7 @@
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { HOLD_CONFLICT_PREFIX, SHOW_STALE_WRITE_MESSAGE, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
-import { BAND_MEMBERS_HREF, missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
+import { bandDayLabel, BAND_MEMBERS_HREF, missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
@@ -416,7 +416,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
   const next = readiness ? eventReadinessNextAction(event.id, readiness.gaps) : null;
   const nextStep = next ? lineupStepForAccess(next.code, accessState) ?? next.nextAction : readiness?.nextAction;
   return <article id={`event-${event.id}`} className="rounded-xl border border-[var(--border)] p-4">
-    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)] [overflow-wrap:anywhere]">{event.type} · {formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
+    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"><span className="capitalize">{event.type}</span> · {event.bookingDate ? `${bandDayLabel(event.bookingDate)} · Start time not set` : formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
     {children}
     {showConflict ? (
       <div id={`show-conflict-${event.id}`} role="alert" tabIndex={-1} className="mt-3 space-y-1 text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[var(--accent)]">
@@ -474,6 +474,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
   const hold = useHoldWarning(startsAt, endsAt, timezone);
   const ready = event.status === "confirmed" && Boolean(event.startsAt && event.timezone && gigVenueLabel(event));
   if (ready) return null;
+  const confirmedVenue = event.status === "confirmed" && gigVenueLabel(event);
   async function saveNextStep(submit: FormEvent<HTMLFormElement>) {
     submit.preventDefault();
     // Moving the show to another zone keeps the hours of the whole day, as Manage readiness details does.
@@ -504,7 +505,9 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
     }
   }
   return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} onChange={() => { onEdit(); hold.clear(); }} data-testid={`show-promotion-next-${event.id}`}>
-    <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
+    <p className="text-sm font-medium">{confirmedVenue
+      ? event.startsAt ? "Save the venue timezone to prepare promotion drafts." : "Add the start time and check the venue timezone."
+      : "Confirm this show and add the venue to prepare promotion drafts."}</p>
     <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
     <label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label>
@@ -514,7 +517,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
     <label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault, zones.choices)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
     {hold.message ? <p role="alert" className="text-sm text-[var(--warning)]">{hold.message}</p> : null}
-    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{hold.canOverride ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
+    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{hold.canOverride ? "Save despite conflicts" : confirmedVenue ? "Save show details" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
   </form>;
 }
 

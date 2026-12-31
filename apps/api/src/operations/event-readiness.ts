@@ -1,3 +1,4 @@
+import { publicShowTiming } from "./booking-date-start";
 import { bandDayLabel, describeTaskDueDate, formatSetlistDuration, isShowAdvanceTask, isTaskOverdueByUtcDay, openAdvanceJobsLabel, showAdvanceGapTitles, summarizeSetlist } from "@storyboard/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,6 +35,7 @@ export type ShowReadinessInput = {
   id: string;
   title: string;
   startsAt: Date | null;
+  startIsBookingDate?: boolean;
   opportunity?: { targetDate: Date | null } | null;
   venueId?: string | null;
   locationName?: string | null;
@@ -74,8 +76,9 @@ function severity(daysUntil: number | null, base: "low" | "med" | "high" = "med"
   return "low";
 }
 
-export function deterministicShowReadiness(event: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
-  const bookedOn = !event.startsAt ? event.opportunity?.targetDate?.toISOString().slice(0, 10) : undefined;
+export function deterministicShowReadiness(input: ShowReadinessInput, activeMembers: { id: string; name?: string }[], now = new Date(), inactivePeople = 0): ShowReadiness {
+  const { startsAt, bookingDate: bookedOn } = publicShowTiming(input);
+  const event = { ...input, startsAt };
   const daysUntil = event.startsAt ? Math.ceil((event.startsAt.getTime() - now.getTime()) / DAY_MS) : null;
   const gaps: ShowReadinessGap[] = [];
   const addGap = (gap: Omit<ShowReadinessGap, "severity"> & { severity?: "low" | "med" | "high" }) => gaps.push({ ...gap, severity: gap.severity ?? severity(daysUntil) });

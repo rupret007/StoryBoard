@@ -115,7 +115,7 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
       <a className="sb-btn-secondary inline-flex min-h-11 items-center" href={showPromotionHref(event.id)}>{event.status === "completed" ? "Review show promotion" : "Promote this show"}</a>
     ) : null}
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
-    <LiveRunHeader liveRun={liveRun} />
+    <LiveRunHeader liveRun={liveRun} confirmedGig={event.type === "gig" && event.status === "confirmed"} />
     <LiveSetPanel liveRun={liveRun} eventId={event.id} busy={busy !== null} onMutate={mutate} />
     {liveRun.wrapUp.available ? <LiveWrapPanel data={data} merchGross={merchGross} busy={busy !== null} onMutate={mutate} onError={setError} /> : null}
 
@@ -139,12 +139,13 @@ export function DayOfClient({ artistId, initialData, accessState, merch, showMer
   </div>;
 }
 
-function LiveRunHeader({ liveRun }: { liveRun: OpsLiveRun }) {
+function LiveRunHeader({ liveRun, confirmedGig }: { liveRun: OpsLiveRun; confirmedGig: boolean }) {
+  const untimed = confirmedGig && !liveRun.startsAt;
   return <section data-testid="ops-live-run" aria-labelledby="ops-live-run-heading">
-    <SurfaceCard className="border-[var(--accent)]/40">
+    <SurfaceCard>
       <p className="sb-kicker">Live run</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Badge variant={phaseVariant(liveRun.phase)}>{phaseLabel(liveRun.phase)}</Badge>
+        <Badge variant={phaseVariant(liveRun.phase)}>{untimed ? "Confirmed gig" : phaseLabel(liveRun.phase)}</Badge>
         <p id="ops-live-run-heading" data-testid="ops-live-run-title" className="font-medium">{liveRun.title}</p>
       </div>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
@@ -152,7 +153,9 @@ function LiveRunHeader({ liveRun }: { liveRun: OpsLiveRun }) {
       </p>
       <p className="mt-1 text-sm text-[var(--text-muted)]">{liveRun.location ?? "Location not recorded"}{liveRun.timezone ? ` · ${liveRun.timezone}` : " · timezone not recorded"}</p>
       {liveRun.phase === "overdue" ? <p className="mt-3 text-xs text-amber-200">This gig started without a recorded end, so it is still open rather than assumed live.</p> : null}
-      {liveRun.phase === "none" ? <p className="mt-3 text-xs text-[var(--text-muted)]">This record is not a live gig. BandDuder will not invent a show from a rehearsal or closed date.</p> : null}
+      {liveRun.phase === "none" ? <p className="mt-3 text-xs text-[var(--text-muted)]">{untimed
+        ? liveRun.endsAt ? "Add the start time to use Live Run." : "Add the start and end times so Live Run can show when the gig is live."
+        : "This record is not a live gig. BandDuder will not invent a show from a rehearsal or closed date."}</p> : null}
     </SurfaceCard>
   </section>;
 }

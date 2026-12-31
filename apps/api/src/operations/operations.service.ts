@@ -1,4 +1,4 @@
-import { bookingTargetTiming } from "./booking-date-start";
+import { bookingTargetTiming, publicShowTiming } from "./booking-date-start";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
@@ -348,10 +348,10 @@ export class OperationsService {
   }
 
   async events(artistId: string) {
-    const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { venue: eventDetailInclude(artistId).venue, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
+    const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { opportunity: { where: { artistId }, select: { targetDate: true } }, venue: eventDetailInclude(artistId).venue, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
     const conflicts = await this.conflictsForEvents(artistId, rows);
-    return rows.map(({ approvals, ...event }, index) => ({
-      ...event, conflicts: conflicts[index] ?? [],
+    return rows.map(({ approvals, opportunity, ...event }, index) => ({
+      ...event, ...publicShowTiming({ ...event, opportunity }), conflicts: conflicts[index] ?? [],
       ...(event.type === "gig" ? { logisticsAssessment: assessEventLogistics(event, approvals) } : {})
     }));
   }
@@ -387,12 +387,13 @@ export class OperationsService {
     return deterministicShowReadiness(event, members, now, await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length));
   }
   async eventDayOf(artistId: string, id: string, now = new Date()) {
-    const [event, members] = await Promise.all([
+    const [row, members] = await Promise.all([
       this.prisma.client.bandEvent.findFirst({ where: { id, artistId }, include: eventDetailInclude(artistId) }),
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true, email: true, roles: true, instruments: true, active: true } })
     ]);
-    if (!event) throw new NotFoundException("Event not found");
-    const readiness = deterministicShowReadiness(event, members, now, await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length));
+    if (!row) throw new NotFoundException("Event not found");
+    const event = { ...row, ...publicShowTiming(row) };
+    const readiness = deterministicShowReadiness(row, members, now, await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length));
     const { approvals, ...eventView } = event;
     const [conflicts] = await this.conflictsForEvents(artistId, [event]);
     return {
@@ -411,7 +412,7 @@ export class OperationsService {
   async eventReadinessList(artistId: string, days = 90, now = new Date(), statuses: BandEventStatus[] = ["draft", "hold", "confirmed"]) {
     const through = new Date(now.getTime() + days * 86400000);
     const [events, members] = await Promise.all([
-      this.prisma.client.bandEvent.findMany({ where: { artistId, type: "gig", status: { in: statuses }, OR: [{ startsAt: { gte: now, lte: through } }, { status: "confirmed", startsAt: null }] }, include: eventDetailInclude(artistId), orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }], take: 50 }),
+      this.prisma.client.bandEvent.findMany({ where: { artistId, type: "gig", status: { in: statuses }, OR: [{ startsAt: { gte: now, lte: through } }, { status: "confirmed", startsAt: null }, { status: "confirmed", startIsBookingDate: true }] }, include: eventDetailInclude(artistId), orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }], take: 50 }),
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true } })
     ]);
     const inactive = await inactivePeopleWhenNoneActive(this.prisma.client, artistId, members.length);

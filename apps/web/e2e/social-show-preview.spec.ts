@@ -11,12 +11,12 @@ async function captureUntimed(page: Page, name: string) {
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
 }
 
-async function promotionBand(page: Page) {
+async function promotionBand(page: Page, name = "Lantern Parade " + Date.now()) {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
   const created = await page.request.post(api + "/onboarding/additional-artist", {
-    headers: { origin }, data: { sourceArtistId, name: "Lantern Parade " + Date.now() }
+    headers: { origin }, data: { sourceArtistId, name }
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const { artistId } = await created.json();
@@ -65,7 +65,7 @@ test.describe("Touch preview", () => {
 
   for (const fixture of ["date-only booking", "booking with a midnight date marker"]) {
     test(`a ${fixture} previews the announcement without a start time`, async ({ page }) => {
-      const { headers, post } = await promotionBand(page);
+      const { headers, post } = await promotionBand(page, "Lantern Parade");
       const year = new Date().getUTCFullYear() + 1;
       const date = `${year}-06-15`;
       const marker = fixture === "booking with a midnight date marker";
@@ -97,6 +97,7 @@ test.describe("Touch preview", () => {
         await expect.soft(live).not.toContainText("not a live gig");
         await expect.soft(live).toContainText(/confirmed gig/i);
         await expect.soft(live).toContainText(/start and end times/i);
+        await live.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 150, behavior: "instant" }));
         await captureUntimed(page, "show");
       }
       await page.getByRole("link", { name: "Promote this show", exact: true }).tap();
@@ -124,7 +125,7 @@ test.describe("Touch preview", () => {
         await expect.soft(form).toContainText(/start time/i);
         await expect(form.getByRole("checkbox")).toBeChecked();
         await expect(form.getByLabel("Venue for Summer session")).toHaveValue(event.venueId);
-        await card.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 88, behavior: "instant" }));
+        await card.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 119, behavior: "instant" }));
         await captureUntimed(page, "shows");
         await card.getByRole("link", { name: "Promote this show" }).tap();
         await expect(draft).toContainText(`Jun 15, ${year}`);
