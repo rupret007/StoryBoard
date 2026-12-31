@@ -142,7 +142,8 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
   </form>;
 
   const pitch = result?.marketPitch;
-  const promotionChoices = result?.citations.every(row => row.href === showPromotionHref(row.id));
+  const promotionChoices = result && !result.bookingPlan && !pitch &&
+    result.citations.every(row => row.href === showPromotionHref(row.id));
   const windowLabel = result?.unansweredDays
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
