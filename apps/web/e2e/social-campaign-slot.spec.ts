@@ -12,6 +12,9 @@ test("campaign preview warns once for two Facebook drafts in the same minute", a
     { platform: "facebook", startsAt: new Date("2099-05-10T20:00:59Z"), locationName: "West Hall" }
   ];
   const { show, call } = fixture(slots);
+  show.title = slots[0]!.locationName;
+  show.locationName = show.title;
+  show.doorsAt = new Date("2099-05-10T19:00:00Z");
   await page.route("**/manager/social-weekly-plans/campaign", async route => {
     const result = await call(route.request().postDataJSON());
     await route.fulfill({ json: { ...result, artistId: route.request().headers()["x-artist-id"] } });
@@ -31,6 +34,12 @@ test("campaign preview warns once for two Facebook drafts in the same minute", a
   await expect(warning).toBeVisible();
   await expect(warning).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await guide.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(guide.getByRole("tabpanel").locator("p")).toContainText([
+    "East Hall · May 10, 2099, 3:00 PM",
+    "Doors · May 10, 2099, 2:00 PM",
+    "Confirm the venue allows a public announcement before sharing."
+  ]);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/social-campaign-slot.png" });
 
   slots[1]!.platform = "instagram";
