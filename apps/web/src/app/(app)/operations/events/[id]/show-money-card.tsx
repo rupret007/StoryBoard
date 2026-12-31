@@ -246,7 +246,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
               : separateOverdue ? summary.deposit.overdueMinor
               : summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null;
             return (
-              <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2 border-t border-[var(--border)] pt-4">
+              <div key={part} data-testid={`show-money-${part}`} className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold">{label}</h3>
                   <Badge variant={badge.variant}>{part === "balance" && summary.balance.status === "none" ? "Not known yet" : badge.label}</Badge>
