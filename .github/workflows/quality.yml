@@ -103,22 +103,20 @@ jobs:
     name: integration
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:16
-        env:
-          POSTGRES_DB: storyboard_test
-          POSTGRES_USER: storyboard
-          POSTGRES_PASSWORD: storyboard
-        ports:
-          - 5432
-        options: >-
-          --health-cmd "pg_isready -U storyboard -d storyboard_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-
     steps:
+      - name: Start test databases
+        run: |
+          free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+          PGPORT_HOST="$(free_port)"
+          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          docker rm -f "$name" >/dev/null 2>&1 || true
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16
+          else
+            docker run -d --name "$name" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard -p "127.0.0.1:${PGPORT_HOST}:5432" mirror.gcr.io/library/postgres:16
+          fi
+          for i in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          echo "PGPORT_HOST=$PGPORT_HOST" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -135,42 +133,40 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
         env:
-          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
         run: pnpm db:generate
       - name: Database integration tests
         env:
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
         run: pnpm test:integration
 
   e2e:
     name: e2e
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:16
-        env:
-          POSTGRES_DB: storyboard_test
-          POSTGRES_USER: storyboard
-          POSTGRES_PASSWORD: storyboard
-        ports:
-          - 5432
-        options: >-
-          --health-cmd "pg_isready -U storyboard -d storyboard_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      redis:
-        image: mirror.gcr.io/library/redis:7
-        ports:
-          - 6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-
     steps:
+      - name: Start test databases
+        run: |
+          free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+          PGPORT_HOST="$(free_port)"
+          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          docker rm -f "$name" >/dev/null 2>&1 || true
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16
+          else
+            docker run -d --name "$name" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard -p "127.0.0.1:${PGPORT_HOST}:5432" mirror.gcr.io/library/postgres:16
+          fi
+          for i in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          echo "PGPORT_HOST=$PGPORT_HOST" >> "$GITHUB_ENV"
+          REDIS_PORT_HOST="$(free_port)"
+          rname="storyci-redis-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          docker rm -f "$rname" >/dev/null 2>&1 || true
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            docker run -d --name "$rname" --network host mirror.gcr.io/library/redis:7 redis-server --port "$REDIS_PORT_HOST"
+          else
+            docker run -d --name "$rname" -p "127.0.0.1:${REDIS_PORT_HOST}:6379" mirror.gcr.io/library/redis:7
+          fi
+          echo "REDIS_PORT_HOST=$REDIS_PORT_HOST" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -187,7 +183,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
         env:
-          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
         run: pnpm db:generate
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -206,15 +202,15 @@ jobs:
       - name: Browser booking workflow
         env:
           TZ: UTC
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
-          REDIS_URL: redis://localhost:${{ job.services.redis.ports[6379] }}
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
+          REDIS_URL: redis://localhost:${{ env.REDIS_PORT_HOST }}
           SESSION_SECRET: browser-test-session-secret
         run: pnpm test:e2e
       - name: Post-deploy smoke against the local stack
         env:
           TZ: UTC
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ job.services.postgres.ports[5432] }}/storyboard_test?schema=public
-          REDIS_URL: redis://localhost:${{ job.services.redis.ports[6379] }}
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
+          REDIS_URL: redis://localhost:${{ env.REDIS_PORT_HOST }}
           SESSION_SECRET: browser-test-session-secret
           E2E_WEB_URL: http://127.0.0.1:${{ env.WEB_PORT || '3000' }}
           E2E_API_URL: http://127.0.0.1:${{ env.API_PORT || '4000' }}
