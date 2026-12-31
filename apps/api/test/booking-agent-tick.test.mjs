@@ -847,6 +847,28 @@ async function negotiationFixture(settings = {}, fee = 50_000) {
   } };
 }
 
+test("a confirmed date-only hold keeps the offered day without announcing the calendar's noon placeholder", async () => {
+  const f = await negotiationFixture();
+  await f.ingest("offered_date", datedOffer);
+  await f.ingest("yes", `Yes, confirmed for ${offeredDay}.`, later);
+  const [event] = f.events;
+  assert.equal(event.status, "confirmed");
+  const { ShowPromotionService } = load("operations/show-promotion.service");
+  const promotion = new ShowPromotionService({ client: {
+    bandEvent: { findFirst: async () => ({
+      ...event, opportunity: { targetDate: f.opportunity.targetDate }, venue: { name: "Example Hall" },
+      artist: { name: "Lantern Parade", socialVoiceProfile: null }, tasks: [], approvals: []
+    }) }
+  } }, {}, {});
+  const { kit } = await promotion.get(artistId, event.id, later);
+  assert.equal(kit.showOn, offeredDay);
+  for (const draft of Object.values(kit.steps[0].drafts)) {
+    assert.match(draft, /Jun 21, 2031/);
+    assert.doesNotMatch(draft, /\d+:\d+|noon|midnight/i);
+  }
+  f.assertMockOnly();
+});
+
 test("mock pitch, date offer, tentative hold and explicit venue confirmation", async () => {
   const f = await negotiationFixture();
   const offer = await f.ingest("offered_date", datedOffer);
