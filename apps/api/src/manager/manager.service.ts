@@ -75,6 +75,12 @@ import { managerConversationAssistantMessageIsVisible, managerConversationReason
 
 const PROMPT_VERSION = MANAGER_PROMPT_VERSION;
 const MANAGER_PLAN_MAX_ATTEMPTS = 3;
+const intakeLockTimeout = z.object({
+  code: z.literal("P2010"),
+  meta: z.object({
+    driverAdapterError: z.object({ cause: z.object({ originalCode: z.literal("55P03") }) })
+  })
+});
 const MANAGER_FACT_AGGREGATES = [
   "ArtistOperatingProfile", "BandMember", "BandMemberCheckIn", "ManagerGoal", "ManagerInitiative",
   "Task", "TaskDependency", "BookingOpportunity", "BandEvent", "ArtistProject", "DealOffer",
@@ -1202,7 +1208,7 @@ export class ManagerService {
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
-    await this.prisma.client.$transaction(async (tx) => {
+    const save = () => this.prisma.client.$transaction(async (tx) => {
       await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, tx);
       // Guided setup submits names only. Keep the IDs that already own show responses.
       const roster = await tx.bandMember.findMany({ where: { artistId, active: true }, select: { name: true } });
@@ -1217,6 +1223,19 @@ export class ManagerService {
       }
       await this.ensurePlan(artistId, actorLabel, actorOperatorId, tx);
     }, { isolationLevel: "ReadCommitted" });
+    // A short Postgres lock_timeout can abort the wait for the other instance.
+    // Retry in a fresh transaction so we see its commit or can take over on rollback.
+    const deadline = Date.now() + 5_000;
+    for (let delay = 25; ; delay = Math.min(delay * 2, 250)) {
+      try {
+        await save();
+        break;
+      } catch (error) {
+        if (!intakeLockTimeout.safeParse(error).success) throw error;
+        if (Date.now() >= deadline) throw new ConflictException("Band setup is still being saved. Please try again.");
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
     const cadence = input.profile.communicationCadence === "weekly" ? "weekly" : "daily";
     return this.generateBrief(artistId, cadence, actorLabel, actorOperatorId);
   }
