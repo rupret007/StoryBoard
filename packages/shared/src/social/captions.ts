@@ -43,6 +43,7 @@ export function formatShowLine(show?: SocialShowHint | null): string {
   if (!show?.name) return "";
   const bits = [show.name];
   if (show.place) bits.push(show.place);
+  if (show.startsAt?.includes("\n")) return `${bits.join(" · ")}\n${show.startsAt}`;
   if (show.startsAt) bits.push(show.startsAt);
   return bits.join(" · ");
 }
