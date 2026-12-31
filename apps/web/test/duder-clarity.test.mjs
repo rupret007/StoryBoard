@@ -308,3 +308,26 @@ test("Handled explains a closed review without claiming the requested change hap
     assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|task done|Close after review/i);
   }
 });
+
+test("Duder shows the driver choice inline before Mark handled, even before band setup", () => {
+  const html = renderOpening([{
+    recommendationId: "driver", title: "Pick a trailer driver", outcome: "accepted", actionType: null,
+    state: "needs_action", stage: "needs_tracking", canMutate: true, target: { kind: "recommendation" },
+    detail: "Remy can’t drive on Friday.", nextAction: "Ask Nova or Len to take the trailer.",
+    destination: null
+  }]);
+  assert.match(html, /Pick a trailer driver.*Remy.*Friday.*Ask Nova or Len.*Mark handled/);
+  assert.doesNotMatch(html, /Review recommendation|href="\/manager"|Add a task/);
+});
+
+test("a suggestion the band marked handled has a date and no further work", () => {
+  const html = renderOpening([{
+    recommendationId: "driver", title: "Pick a trailer driver", outcome: "completed", outcomeReason: "already_handled",
+    state: "completed", stage: "internal_change_complete", outcomeAt: "2026-12-30T17:00:00Z",
+    target: { kind: "recommendation", id: "driver", status: "completed" },
+    detail: "The accepted internal change is recorded as complete and has no ongoing linked work.",
+    nextAction: "Review the observed result when deciding what should happen next."
+  }]);
+  assert.match(html, /Handled \(1\).*Pick a trailer driver.*band marked this suggestion handled.*Dec 30, 2026/i);
+  assert.doesNotMatch(html, /internal change|observed result|Mark handled|Review recommendation/i);
+});

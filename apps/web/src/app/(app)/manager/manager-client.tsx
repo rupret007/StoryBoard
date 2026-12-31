@@ -209,8 +209,8 @@ function BandManager({ artistName, children, activeArtistId, initialProfile, pro
   async function markFollowThroughHandled(recommendationId: string) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const recommendation = await settleRecommendation(recommendationId, null);
-      setNotice(recommendation.followThrough?.detail ?? "Guidance marked as handled.");
+      await settleRecommendation(recommendationId, null);
+      setNotice("Marked as handled.");
       router.refresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
   }
@@ -642,11 +642,16 @@ function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
             : "Check with the band to find out what’s left."
         };
       }
-      if (item.outcome === "accepted" && !item.actionType) {
-        return { detail: "The band agreed to this, but there’s no linked task.", next: canManage ? "Add a task or mark it handled if it’s done." : null };
-      }
       break;
     case "internal_change_complete":
+      if (item.target.kind === "recommendation" && item.outcome === "completed") {
+        return {
+          detail: item.outcomeReason === "already_handled" || !item.actionType
+            ? "The band marked this suggestion handled."
+            : "The band saved this change.",
+          next: null
+        };
+      }
       if (item.target.kind === "task" || item.target.kind === "event" || item.target.kind === "project") return { title: item.target.title, detail: null, next: null };
       if (item.target.kind === "approval") {
         return {

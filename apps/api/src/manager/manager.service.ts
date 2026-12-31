@@ -202,6 +202,7 @@ const chatOutputSchema = z.object({
 const managerFollowThroughRecommendationSelect = (artistId: string) => ({
   id: true,
   title: true,
+  reason: true,
   workstream: true,
   priority: true,
   outcome: true,
