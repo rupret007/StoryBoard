@@ -58,7 +58,28 @@ test("four setup completions across instances with a short Postgres lock timeout
   url.searchParams.set("options", "-c lock_timeout=50ms");
   process.env.DATABASE_URL = url.href;
   try {
-    await checkIntake(t, 2);
+    const timedOut = Promise.withResolvers();
+    await checkIntake(t, 2, (apps) => {
+      // Hold the winning transaction open until the contender actually times out.
+      for (const app of apps) {
+        const service = app.get(ManagerService);
+        const ensurePlan = service.ensurePlan.bind(service);
+        const putProfile = service.putProfile.bind(service);
+        t.mock.method(service, "ensurePlan", async (...args) => {
+          await timedOut.promise;
+          return ensurePlan(...args);
+        });
+        t.mock.method(service, "putProfile", async (...args) => {
+          try {
+            return await putProfile(...args);
+          } catch (error) {
+            timedOut.resolve(error);
+            throw error;
+          }
+        });
+      }
+    });
+    assert.equal((await timedOut.promise).meta.driverAdapterError.cause.originalCode, "55P03");
   } finally {
     process.env.DATABASE_URL = original;
   }
@@ -166,8 +187,9 @@ test("another instance only reports setup saved once the plan is visible", async
   assert.equal(visibleDuringSave, null);
 });
 
-async function checkIntake(t, instanceCount) {
+async function checkIntake(t, instanceCount, beforeSubmit) {
   const { client, artistId, apps, complete, ownerCookie, memberCookie } = await intakeFixture(t, instanceCount);
+  beforeSubmit?.(apps);
   // One member double-tapping and a second member pressing at the same moment.
   const responses = await Promise.all([complete(ownerCookie), complete(ownerCookie), complete(memberCookie, apps.at(-1)), complete(ownerCookie, apps.at(-1))]);
 
