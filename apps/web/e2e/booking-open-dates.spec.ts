@@ -70,8 +70,9 @@ test.describe("Booking Push", () => {
     const draft = dates.getByRole("region", { name: "Unsent draft" });
     await expect(nights).toHaveCount(6);
     const [first, middle, last] = await dates.locator("time").allTextContents();
+    if (!first || !middle || !last) throw new Error("Expected three labeled Booking Push dates");
     for (const index of [0, 1, 2]) await nights.nth(index).tap();
-    for (const night of [first, middle, last]) await expect(draft).toContainText(night!);
+    for (const night of [first, middle, last]) await expect(draft).toContainText(night);
 
     // A Chicago evening show falls on the following UTC day.
     const day = await dates.locator("time").nth(1).getAttribute("datetime");
@@ -89,7 +90,7 @@ test.describe("Booking Push", () => {
     await expect(dates.getByRole("checkbox", { name: middle, exact: true })).toHaveCount(0);
     for (const name of [first, last]) await dates.getByRole("checkbox", { name, exact: true }).tap();
     await expect(draft).toContainText(`We’re available on ${first} or ${last}.`);
-    await expect(draft).not.toContainText(middle!);
+    await expect(draft).not.toContainText(middle);
     await dates.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
     await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-confirmed.png" });
   });
