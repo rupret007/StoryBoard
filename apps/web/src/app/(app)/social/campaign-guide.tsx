@@ -75,7 +75,8 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = items[index];
-  const overBy = active ? active.text.length - active.limit : 0;
+  const caption = active?.text.trim() ?? "";
+  const overBy = active ? caption.length - active.limit : 0;
   const selectedShow = options?.shows.find(show => show.id === eventId) ??
     (!linkedShow && options?.shows.length === 1 ? options.shows[0] : undefined);
 
@@ -240,19 +241,19 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                       onChange={e => update({ ...active, text: e.target.value, saved: false })} />
                   </label>
                   <p id="campaign-caption-length" className={overBy > 0 ? "text-[var(--danger)]" : undefined}>
-                    {active.text.length} of {active.limit}
+                    {caption.length} of {active.limit}
                     <span role="status">{overBy > 0 && `. ${overBy} character${overBy === 1 ? "" : "s"} over the limit.`}</span>
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="sb-btn-ghost" disabled={!active.text.trim()} onClick={() => {
+                    <button type="button" className="sb-btn-ghost" disabled={!caption} onClick={() => {
                       if (!navigator.clipboard) return setError("Select the caption and copy it manually.");
                       void navigator.clipboard.writeText(active.text).catch(() => setError("Select the caption and copy it manually."));
                     }}>Copy caption</button>
-                    <button type="button" className="sb-btn-secondary" disabled={!active.text.trim() || !!active.before || active.text.length + energy.length > active.limit}
+                    <button type="button" className="sb-btn-secondary" disabled={!caption || !!active.before || active.text.length + energy.length > active.limit}
                       onClick={() => update({ ...active, before: active.text, text: energy + active.text, saved: false })}>More energy</button>
                     {active.before && <button type="button" className="sb-btn-ghost" onClick={() => update({ ...editor(active), text: active.before! })}>Restore</button>}
-                    <button type="button" className="sb-btn-primary" disabled={!active.text.trim() || active.text.trim().length > active.limit ||
-                      (active.currentRevision && active.text.trim() === active.history.at(-1))}
+                    <button type="button" className="sb-btn-primary" disabled={!caption || overBy > 0 ||
+                      (active.currentRevision && caption === active.history.at(-1))}
                       onClick={() => void request("save")}>Save draft</button>
                   </div>
                   {error && <p role="alert">{error}</p>}
