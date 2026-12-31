@@ -310,7 +310,7 @@ export class SocialWeeklyPlanService {
           const preview = {
             accountId: account.id, account: account.accountLabel, platform, mode: account.adapterMode,
             blogId, date, weekStart: week.weekStart, eventId: show.id, title: show.title, cta,
-            doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
+            locationName: place ?? null, doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
             soldOut: ticket?.type === "Sold Out", ticketUrl: ticket?.url ?? null,
             mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
             asset: asset?.filename ?? null, limit, blocked: locked || duplicate,

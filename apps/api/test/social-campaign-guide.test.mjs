@@ -193,22 +193,26 @@ test("a generated caption uses a recorded place and does not treat the show titl
   const titled = fixture();
   titled.show.title = "Friday Night";
   const { previews: [plain] } = await titled.call(titled.preview);
+  assert.equal(plain.locationName, null);
   assert.doesNotMatch(plain.caption, /Friday Night/);
   const located = fixture();
   located.show.title = "Friday Night";
   located.show.locationName = "Example Hall";
   const { previews: [named] } = await located.call(located.preview);
+  assert.equal(named.locationName, "Example Hall");
   assert.match(named.caption, /Example Hall/);
   const venued = fixture();
   venued.show.title = "Friday Night";
   venued.show.venue = { artistId: "band", name: "Saved Hall" };
   const { previews: [venue] } = await venued.call(venued.preview);
+  assert.equal(venue.locationName, "Saved Hall");
   assert.match(venue.caption, /Saved Hall/);
   assert.doesNotMatch(venue.caption, /Friday Night/);
   const foreign = fixture();
   foreign.show.title = "Friday Night";
   foreign.show.venue = { artistId: "other", name: "Private Room" };
   const { previews: [borrowed] } = await foreign.call(foreign.preview);
+  assert.equal(borrowed.locationName, null);
   assert.doesNotMatch(borrowed.caption, /Private Room|Friday Night/);
 });
 
