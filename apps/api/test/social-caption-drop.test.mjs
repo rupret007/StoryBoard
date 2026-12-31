@@ -26,6 +26,24 @@ const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
 const { signSessionPayload } = await load("auth/session-cookie.js");
 const { PrismaService } = await load("prisma/prisma.service.js");
 
+test("linked show captions keep venue time and signed GMT offsets under the default dash preference", async () => {
+  const service = new SocialCaptionService(new ConfigService({ OPENAI_ENABLED: false }), null, { client: {} });
+  for (const [showTimezone, expected] of [
+    ["America/Chicago", "Jan 15, 2035, 8:00 PM CST"],
+    ["America/Sao_Paulo", "Jan 15, 2035, 11:00 PM GMT-3"]
+  ]) {
+    const { drafts } = await service.draft({
+      artistId: "artist-caption", voice: "stalemate", mediaKind: "photo", note: "Tonight — live",
+      show: { name: "Maple Hall", startsAt: "2035-01-16T02:00:00Z" }, showTimezone
+    });
+    const facebook = drafts.find(draft => draft.platform === "facebook");
+    for (const { caption } of [facebook, ...facebook.variants]) {
+      assert.ok(caption.includes(expected), caption);
+      assert.match(caption, /Tonight live/);
+    }
+  }
+});
+
 test("failed configured caption generation creates no post, target, media, approval, or send", async () => {
   const [voiceKey] = SOCIAL_VOICE_KEYS;
   const writes = [];
