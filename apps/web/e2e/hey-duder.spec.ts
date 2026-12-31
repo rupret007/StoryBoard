@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { bandAddDays, bandDay, dateTimeLocalToIso, socialWeekContaining } from "@storyboard/shared";
 import { createRequire } from "node:module";
 
 const local = createRequire(__filename);
@@ -194,4 +195,59 @@ test("Home clears a stale answer if the next question fails", async ({page}) => 
   await input.press("Enter");
   await expect(panel.getByRole("alert")).toBeVisible();
   await expect(panel).not.toContainText("Pitches sent at least 9 days ago");
+});
+
+test("weekend promotion lets the band open either show’s promotion kit", async ({ page }) => {
+  const api = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
+  const origin = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const added = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin }, data: { sourceArtistId, name: "Weekend Lights " + Date.now() }
+  });
+  expect(added.ok()).toBe(true);
+  const { artistId } = await added.json();
+  const headers = { origin, "x-artist-id": artistId };
+  expect((await page.request.post(api + "/auth/session/artist", { headers, data: { artistId } })).ok()).toBe(true);
+  const timezone = "America/Chicago";
+  const today = bandDay(new Date(), timezone);
+  const { weekEnd } = socialWeekContaining(today);
+  // On Saturday or Sunday, ask for next weekend so both starts are still ahead.
+  const next = today >= bandAddDays(weekEnd, -1);
+  const sunday = bandAddDays(weekEnd, next ? 7 : 0);
+  async function show(title: string, offset: number) {
+    const start = dateTimeLocalToIso(bandAddDays(sunday, offset) + "T20:00", timezone);
+    if (!start.ok) throw new Error(start.message);
+    const response = await page.request.post(api + "/events", { headers, data: {
+      title, locationName: title, type: "gig", status: "confirmed", startsAt: start.value, timezone
+    } });
+    expect(response.ok(), await response.text()).toBe(true);
+    return { title, id: (await response.json()).id };
+  }
+  const shows = [await show("Copper Hall", -1), await show("River Room", 0)];
+  await show("Monday Club", 1);
+  await page.goto("/duder");
+  const panel = page.locator('section[aria-labelledby="ask-storyboard-heading"]');
+  async function ask() {
+    await panel.locator("#storyboard-question").fill(`Help us promote our shows ${next ? "next" : "this"} weekend`);
+    await panel.getByRole("button", { name: "Ask", exact: true }).click();
+  }
+  await ask();
+  for (const [index, show] of shows.entries()) {
+    const link = panel.getByRole("link", { name: new RegExp(show.title) });
+    await expect(link).toHaveAttribute("href", "/operations/events/" + show.id + "/promotion");
+    await expect(link).toContainText(index === 0 ? "Sat" : "Sun");
+  }
+  await expect(panel).not.toContainText("Monday Club");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/hey-weekend-promotion.png" });
+  for (const show of shows) {
+    if (show !== shows[0]) {
+      await page.goto("/duder");
+      await ask();
+    }
+    await panel.getByRole("link", { name: new RegExp(show.title) }).click();
+    await expect(page.locator("[data-promotion-preview] header")).toContainText(show.title);
+  }
 });
