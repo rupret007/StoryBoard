@@ -324,7 +324,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
           </div>
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
             {sheet.currencyReviewMessage ? <p role="status" className="text-xs text-[var(--warning)]">{sheet.currencyReviewMessage}</p> : null}
-            {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
+            {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal terms. Check them against the night.</p> : null}
             {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show. Check it against the night.</p> : null}
             {sheet.dealNeedsReview && !locked ? <p role="status" className="text-xs text-amber-100">The owner needs to review the deal’s door or bonus terms.</p> : null}
             {sheet.termsSource === null && !locked ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}

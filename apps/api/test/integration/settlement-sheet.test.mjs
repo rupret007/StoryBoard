@@ -397,6 +397,7 @@ test("the open settlement sheet keeps both fees and one receipt in the show curr
       ["USD", 15000, 92500, 77500]);
   }
   const mixed = await sheets.sheet(artistId, eventId);
+  assert.equal(mixed.termsSource, "deal");
   assert.match(mixed.currencyReviewMessage, /EUR/);
 
   await client.bandEvent.update({ where: { id: eventId }, data: { dealType: null, guaranteeMinor: 80000 } });

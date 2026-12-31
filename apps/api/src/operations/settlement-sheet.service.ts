@@ -167,7 +167,7 @@ export class SettlementSheetService {
         bonusMinor: event.bonusMinor,
         doorSplitBasisPoints: event.doorSplitBasisPoints
       };
-      termsSource = "show";
+      termsSource = event.guaranteeMinor == null && feeMinor != null && event.dealType === "guarantee" ? "deal" : "show";
     } else if (!finalized && !grossNeedsReview) {
       if (reviewedTerms) {
         terms = { ...reviewedTerms, guaranteeMinor: reviewedTerms.type === "door_split" ? null : guaranteeMinor, depositReceivedMinor: null };
