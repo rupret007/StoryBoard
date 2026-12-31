@@ -34,6 +34,19 @@ async function checkPitchAnswer(props) {
   assert.equal(html.split('href="' + venue.href + '"').length - 1, 1);
 }
 
+test("Duder keeps the weekend choice focused on the two promotion links", async () => {
+  const html = await renderAnswer({}, "Promote our shows this weekend", {
+    answer: "Which show would you like to promote?",
+    citations: [
+      { id: "sat", label: "Copper Hall · Sat", href: "/operations/events/sat/promotion" },
+      { id: "sun", label: "River Room · Sun", href: "/operations/events/sun/promotion" }
+    ]
+  });
+  assert.match(html, /Copper Hall · Sat/);
+  assert.match(html, /River Room · Sun/);
+  assert.doesNotMatch(html, /Where to look|duder-avatar\.svg/);
+});
+
 const draftDisclaimer = /private draft|nothing (?:booked|sent|has|was|is)|did not (?:book|send)|haven[’']t (?:booked|sent)|this draft stays/i;
 const plan = {
   today: "2027-03-25", signOff: "",
