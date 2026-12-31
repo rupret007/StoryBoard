@@ -120,7 +120,7 @@ export class ShowMoneyService {
           if (keys.length && showMoneySummary(money, now).deposit.status === "paid") {
             await db.task.updateMany({
               where: {
-                artistId, sourceKey: keys.length === 1 ? keys[0] : { in: keys },
+                artistId, sourceKey: keys.length === 1 ? keys[0]! : { in: keys },
                 status: beforeRemoval ? TaskStatus.done : { not: TaskStatus.done }
               },
               data: { status: beforeRemoval ? TaskStatus.todo : TaskStatus.done }
