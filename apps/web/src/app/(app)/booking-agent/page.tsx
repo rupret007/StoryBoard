@@ -107,7 +107,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
     {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3 shadow-none!">
       <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
       {!Array.isArray(openDates?.dates) ? <p>Open dates could not be loaded. Reload to try again.</p> :
-        openDates.dates.length ? <BookingPush key={access.artistId} dates={openDates.dates} artistName={access.artistName} /> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
+        openDates.dates.length ? <BookingPush key={access.artistId} artistId={access.artistId} dates={openDates.dates} artistName={access.artistName} /> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
       <Link href="/calendar" className="underline inline-flex min-h-11 items-center">View calendar</Link>
     </SurfaceCard>}
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline inline-flex min-h-11 items-center">Run history</Link></p>}
