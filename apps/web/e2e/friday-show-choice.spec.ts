@@ -54,7 +54,9 @@ test("Duder asks which Friday show to promote before opening any campaign drafts
   await expect(page.getByRole("region", { name: "Show promotion plan" })).toHaveCount(0);
   expect(requests).toEqual(["/manager/ask"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/friday-show-choice.png" });
+  const path = "e2e-artifacts/mobile-390/friday-show-choice.png";
+  await page.screenshot({ path });
+  await test.info().attach("Friday shows before selection (390×844)", { path, contentType: "image/png" });
 
   await choices.last().click();
   await expect(page).toHaveURL(origin + "/operations/events/" + late + "/promotion");
