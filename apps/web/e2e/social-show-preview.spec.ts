@@ -20,16 +20,39 @@ async function promotionBand(page: Page) {
   return { headers, post };
 }
 
-async function confirmedGig(page: Page, startsAt: string) {
+async function confirmedGig(page: Page, startsAt: string, times: { doorsAt?: string; setAt?: string } = {}) {
   const { headers, post } = await promotionBand(page);
   const result = await post("/events", { title: "Summer session", locationName: "Maple Hall",
-    type: "gig", status: "confirmed", startsAt, timezone: "America/Chicago" });
+    type: "gig", status: "confirmed", startsAt, ...times, timezone: "America/Chicago" });
   expect(result.ok(), await result.text()).toBeTruthy();
   const { id } = await result.json();
   const event = "/events/" + id;
   const show = "/operations" + event;
   return { headers, event, show };
 }
+
+test("promotion drafts distinguish doors at 7 from music at 8 in the venue timezone", async ({ page }) => {
+  const year = new Date().getUTCFullYear() + 2;
+  const { show } = await confirmedGig(page, `${year}-01-16T01:30:00Z`, {
+    doorsAt: `${year}-01-16T01:00:00Z`, setAt: `${year}-01-16T02:00:00Z`
+  });
+  await page.goto(show);
+  await page.getByRole("link", { name: "Promote this show", exact: true }).click();
+  const draft = page.locator("#announce[open] h3 + p");
+  for (const label of ["Instagram", "Facebook", "X", "Fan newsletter"]) {
+    await page.getByLabel("Draft channel").selectOption({ label });
+    await expect(page.locator("#announce h3")).toHaveText(`${label} draft`);
+    await expect(draft).toBeVisible();
+    await expect(draft).toContainText("Doors at 7:00 PM");
+    await expect(draft).toContainText("Music at 8:00 PM CST");
+    await expect(draft).not.toContainText("7:30 PM");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (label === "Instagram") {
+      await expect(draft).toHaveText(/Maple Hall\n\w+, January 15,/);
+      await page.screenshot({ path: "e2e-artifacts/mobile-390/show-doors.png", scale: "css" });
+    }
+  }
+});
 
 test.describe("Touch preview", () => {
   test.use({ hasTouch: true });
