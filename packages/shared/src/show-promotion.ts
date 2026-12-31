@@ -46,6 +46,7 @@ type PromotionShow = {
   startsAt?: Date | string | null;
   endsAt?: Date | string | null;
   doorsAt?: Date | string | null;
+  setAt?: Date | string | null;
   timezone?: string | null;
   bandName: string;
   voice: SocialVoiceKey;
@@ -68,6 +69,27 @@ function localParts(instant: string | Date | null | undefined, timeZone: string)
   if (!local.ok) return null;
   const [date, time] = local.value.split("T");
   return { date: date!, time: time! };
+}
+
+export function showCaptionTime(
+  show: Pick<PromotionShow, "startsAt" | "doorsAt" | "setAt" | "timezone">,
+  fallback: string
+) {
+  const timeZone = show.timezone?.trim();
+  if (!timeZone || !isValidIanaTimeZone(timeZone) || (!show.doorsAt && !show.setAt)) return fallback;
+  const doors = show.doorsAt ? new Date(show.doorsAt) : null;
+  const start = new Date(show.setAt ?? show.startsAt ?? "");
+  if (!Number.isFinite(start.getTime()) || (doors && !Number.isFinite(doors.getTime()))) return fallback;
+
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "full" });
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  const lines = [day.format(doors ?? start)];
+  if (doors) {
+    lines.push(`Doors at ${clock.format(doors)}`);
+    if (day.format(doors) !== day.format(start)) lines.push(day.format(start));
+  }
+  lines.push(`Music at ${clock.format(start)}`);
+  return lines.join("\n");
 }
 
 function shiftDate(day: string, offset: number) {
@@ -121,6 +143,8 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const ticketUrl = details.ticketUrl;
   const soldOut = details.ticketType === "Sold Out";
   const eventLine = `${band} at ${location}`;
+  const captionTime = showCaptionTime(show, startLabel);
+  const emailDetails = [eventLine, captionTime, address].filter(Boolean).join("\n");
   const publicDetails = [eventLine, startLabel, address, doors && `Doors ${doors.date === start.date ? "" : `${doors.date} `}${doors.time}`]
     .filter(Boolean).join("\n");
   const tagNote = details.venueHandle
@@ -143,7 +167,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
       voice: show.voice,
       note: hooks[step.key],
       mediaKind: "photo",
-      show: after ? null : { name: eventLine, place: locality?.city ?? null, startsAt: startLabel, ticketUrl: link }
+      show: after ? null : { name: eventLine, place: locality?.city ?? null, startsAt: captionTime, ticketUrl: link }
     });
     const instagram = social.find((row) => row.platform === "instagram")!.caption;
     const facebook = social.find((row) => row.platform === "facebook")!.caption;
@@ -153,9 +177,9 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
       drafts: {
         instagram,
         facebook,
-        x: xDraft(after ? hooks.thank : `${headline}${startLabel} · ${eventLine}`, link),
+        x: xDraft(after ? hooks.thank : `${headline}${captionTime} · ${eventLine}`, link),
         email: `Subject: ${subjects[step.key]} - ${band}\n\n${[
-          hooks[step.key], !after && publicDetails, link, band
+          hooks[step.key], !after && emailDetails, link, band
         ].filter(Boolean).join("\n\n")}`
       }
     };
