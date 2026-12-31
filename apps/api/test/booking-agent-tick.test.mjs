@@ -848,7 +848,8 @@ async function negotiationFixture(settings = {}, fee = 50_000) {
 }
 
 test("a confirmed date-only hold keeps the offered day without announcing the calendar's noon placeholder", async () => {
-  const f = await negotiationFixture();
+  // Local noon is still the previous day in UTC.
+  const f = await negotiationFixture({ timeZone: "Pacific/Kiritimati", quietHoursStart: 0, quietHoursEnd: 24 });
   await f.ingest("offered_date", datedOffer);
   await f.ingest("yes", `Yes, confirmed for ${offeredDay}.`, later);
   const [event] = f.events;

@@ -803,7 +803,9 @@ export class BookingAgentService {
         });
         const event = await tx.bandEvent.create({ data: {
           artistId, opportunityId: opportunity.id, venueId: opportunity.venueId, title: opportunity.title, type: "gig",
-          status: "hold", startsAt: new Date(startsAt), timezone: settings.timeZone, bookingAgentHoldReplyId: reply.id, createdAt: at
+          // The reply offers a day. Local noon only anchors the all-day hold on the calendar.
+          status: "hold", startsAt: new Date(startsAt), startIsBookingDate: true, timezone: settings.timeZone,
+          bookingAgentHoldReplyId: reply.id, createdAt: at
         } });
         const calendar = this.sendGate.calendar(mockAdapters);
         if (calendar.mode !== "mock") throw new Error("Booking agent hold requires mock Calendar");

@@ -10,9 +10,12 @@ export function bookingTargetTiming(targetDate: Date | null) {
 export function publicShowTiming(event: {
   startsAt: Date | null;
   startIsBookingDate?: boolean;
+  bookingAgentHoldReplyId?: string | null;
   opportunity?: { targetDate: Date | null } | null;
 }) {
   const startsAt = event.startIsBookingDate ? null : event.startsAt;
-  const day = event.startIsBookingDate ? event.startsAt : event.opportunity?.targetDate;
+  // Agent holds use local noon, which can fall on a different UTC day.
+  // The linked opportunity records the actual day offered by the venue.
+  const day = event.startIsBookingDate && !event.bookingAgentHoldReplyId ? event.startsAt : event.opportunity?.targetDate;
   return { startsAt, bookingDate: startsAt ? null : day?.toISOString().slice(0, 10) ?? null };
 }

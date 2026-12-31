@@ -45,7 +45,7 @@ export class ShowPromotionService {
       where: { id: eventId, artistId, type: "gig", status: { in: ["confirmed", "completed"] } },
       select: {
         id: true, type: true, status: true, title: true, timezone: true, startsAt: true, startIsBookingDate: true, endsAt: true,
-        doorsAt: true, setAt: true, locationName: true, address: true,
+        bookingAgentHoldReplyId: true, doorsAt: true, setAt: true, locationName: true, address: true,
         opportunity: { where: { artistId }, select: { targetDate: true } },
         venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
         artist: { select: { name: true, managerSettings: { select: { timezone: true } }, socialVoiceProfile: { select: { voiceKey: true } } } },
