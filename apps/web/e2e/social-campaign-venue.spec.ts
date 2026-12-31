@@ -11,7 +11,7 @@ test("a venue change flags the saved show captions without replacing them", asyn
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((m: { role: string }) => m.role === "owner").artistId;
   const created = await page.request.post(api + "/onboarding/additional-artist", {
-    headers: { origin }, data: { sourceArtistId, name: "West River " + Date.now() }
+    headers: { origin }, data: { sourceArtistId, name: "West River" }
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const { artistId } = await created.json();
@@ -64,7 +64,9 @@ test("a venue change flags the saved show captions without replacing them", asyn
   await article.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   await expect(article).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: "e2e-artifacts/mobile-390/social-campaign-venue.png", scale: "css" });
+  const path = "e2e-artifacts/mobile-390/social-campaign-venue.png";
+  await page.screenshot({ path, scale: "css" });
+  await test.info().attach("Venue change beside the saved caption (390×844)", { path, contentType: "image/png" });
 
   await page.getByRole("button", { name: "Show reminder", exact: true }).click();
   const instagram = page.getByLabel("Instagram caption", { exact: true });
