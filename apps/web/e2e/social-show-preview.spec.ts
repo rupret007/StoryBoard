@@ -29,7 +29,7 @@ async function createGig(page: Page, startsAt: string,
   return { headers, event, show, band };
 }
 
-test("venue-free completed show previews a clean thank-you in every channel", async ({ page }) => {
+test("venue-free completed show previews a clean thank-you in every channel", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { show, band } = await createGig(page, new Date(Date.now() - 86_400_000).toISOString(), { status: "completed" });
   await page.goto(show);
@@ -43,6 +43,15 @@ test("venue-free completed show previews a clean thank-you in every channel", as
     const expected = channel === "Fan newsletter" ? `Subject: Thank you - ${band}\n\n${thanks}\n\n${band}` : thanks;
     await expect(recap.locator("h3 + p")).toHaveText(expected);
   }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Draft channel").selectOption({ label: "Instagram" });
+  await expect(recap.locator("h3 + p")).toHaveText(thanks);
+  await expect(page.getByText("Confirm the venue allows a public announcement before sharing.")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const path = "e2e-artifacts/mobile-390/venue-free-recap.png";
+  await page.screenshot({ path, scale: "css" });
+  await testInfo.attach("Venue-free recap at 390×844", { path, contentType: "image/png" });
 });
 
 test("promotion drafts distinguish doors at 7 from music at 8 in the venue timezone", async ({ page }) => {
@@ -53,6 +62,7 @@ test("promotion drafts distinguish doors at 7 from music at 8 in the venue timez
   });
   await page.goto(show);
   await page.getByRole("link", { name: "Promote this show", exact: true }).click();
+  await expect(page.getByText("Confirm the venue allows a public announcement before sharing.")).toBeVisible();
   const draft = page.locator("#announce[open] h3 + p");
   for (const label of ["Instagram", "Facebook", "X", "Fan newsletter"]) {
     await page.getByLabel("Draft channel").selectOption({ label });
