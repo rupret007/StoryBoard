@@ -345,3 +345,11 @@ test("an exact previous promotion can verify its ticket, never the new wording o
   freeze();
   assert.equal(await ticket(), null);
 });
+
+test("campaign captions separate doors from music even without an explicit set time", async () => {
+  const { call, preview, show } = fixture();
+  show.doorsAt = new Date("2099-05-11T00:00:00Z");
+  show.startsAt = new Date("2099-05-11T01:00:00Z");
+  const { previews: [draft] } = await call(preview);
+  assert.match(draft.caption, /Doors at 7:00 PM.*Music at 8:00 PM CDT/s);
+});
