@@ -16,8 +16,7 @@ type PitchList = NonNullable<AskStoryBoardAnswer["marketPitch"]>;
 type Desk = MarketPitchDesk | PitchList;
 const partialList = "Only part of the venue list is shown.";
 
-function pitchHeading(desk: Desk | null) {
-  const city = desk && ("city" in desk ? desk.city : desk.scope.market.city);
+function pitchHeading(city: string | null) {
   return city ? `Venues in ${city}` : "Market pitch";
 }
 
@@ -108,7 +107,8 @@ export function MarketPitchDeskCard({ artistId, answer, home }: { artistId: stri
     if (!lines.length) lines.push(emptyPitch(desk.state));
     if (desk.incomplete) lines.push(partialList);
     try {
-      await navigator.clipboard.writeText([pitchHeading(desk), ...lines].join("\n"));
+      const city = "city" in desk ? desk.city : desk.scope.market.city;
+      await navigator.clipboard.writeText([pitchHeading(city), ...lines].join("\n"));
       setCopied(true);
     } catch {
       setError("The brief could not be copied on this device.");
@@ -142,7 +142,7 @@ export function MarketPitchDeskView({
   return (
     <section className="min-w-0 space-y-3 wrap-anywhere" aria-labelledby="market-pitch-heading" data-testid="market-pitch-desk">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="market-pitch-heading" className="text-lg font-semibold">{pitchHeading(desk)}</h2>
+        <h2 id="market-pitch-heading" className="text-lg font-semibold">{pitchHeading(desk && "city" in desk ? desk.city : null)}</h2>
         <button type="button" className="sb-btn-ghost" disabled={!desk} onClick={onCopy}>
           {copied ? "Copied" : "Copy brief"}
         </button>

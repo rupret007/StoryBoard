@@ -44,6 +44,7 @@ const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].f
 test("the next action opens the scoped prospect and the brief can be copied", () => {
   let copied = 0;
   const tree = view({ desk, error: null, copied: false, onCopy: () => { copied += 1; } });
+  assert.equal(text(elements(tree).find(node => node.type === "h2")), "Market pitch");
   const link = elements(tree).find((node) => node.type === "a");
   assert.equal(link.props.href, "/prospects#prospect-room-1");
   assert.match(text(link), /Example Room/);

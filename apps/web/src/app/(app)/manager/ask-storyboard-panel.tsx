@@ -146,7 +146,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
   const hasAnswer = !home && result && !result.bookingPlan;
-  const compactHeading = Boolean(result?.bookingPlan || pitch || (!result && priorities));
+  const compactHeading = Boolean(result || priorities);
   return (<>
     <section className={home ? "px-3 pb-3 wrap-anywhere" : "@container flex min-w-0 flex-col gap-4 wrap-anywhere"} aria-labelledby="ask-storyboard-heading">
       <div className="order-first flex items-center gap-3">
@@ -173,7 +173,7 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
           {!pitch && result.citations.length ? (
             <div>
               <p className="text-sm font-medium">{home ? "Records used" : "Where to look"}</p>
-              <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm">
+              <ol className={!home && result.citations.length === 1 ? "text-sm" : "mt-1 list-decimal space-y-1 pl-5 text-sm"}>
                 {result.citations.map((row) => <li key={row.id}><a className="inline-flex min-h-11 min-w-11 max-w-full items-center wrap-anywhere text-[var(--accent)] underline" href={row.href}>{row.label}</a></li>)}
               </ol>
             </div>
