@@ -695,7 +695,6 @@ test("catalog preview and explicit apply stay pinned to the music workspace band
 });
 
 test("novice manager intake produces grounded work and Band admin records", async ({ page }) => {
-  const suffix = Date.now().toString(36);
   await signInForBrowserTest(page);
   const artistId = await activeArtistId(page);
   const verifiedProspectCount = await ensureQualifiedProspect(page, artistId);

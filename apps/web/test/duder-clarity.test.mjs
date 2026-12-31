@@ -91,7 +91,7 @@ async function renderAnswer(props, question, result, globals = {}) {
 const { ManagerClient } = loadWebModule("../src/app/(app)/manager/manager-client.tsx", {
   imports: {
     "next/navigation": { useRouter: () => ({}) },
-    "@storyboard/ui": { SurfaceCard: () => null },
+    "@storyboard/ui": { SurfaceCard: ({ children }) => children, Badge: ({ children }) => children },
     "@/lib/observability/analytics": {},
     "./manager-cadence-card": {},
     "./ask-storyboard-panel": loadWebModule("../src/app/(app)/manager/ask-storyboard-panel.tsx", {
@@ -339,4 +339,24 @@ test("a different-city answer points to the booking controls without a second pi
   });
   assert.match(html, /Madison.*Milwaukee.*href="\/booking\?tab=venues#market-sprints"/);
   assert.doesNotMatch(html, /market-pitch-desk|Copy brief/);
+});
+
+test("saved Duder chat also replaces the closed review warning for members and viewers", () => {
+  const item = {
+    recommendationId: "show", title: "Prepare Friday’s show", outcome: "completed",
+    state: "completed", stage: "reconciled", actionType: "prepare_event_logistics_approvals",
+    target: { kind: "recommendation", status: "completed" },
+    statusLabel: "Closed after human reconciliation", detail: "A band member reviewed and closed this receipt.",
+    nextAction: "No automatic retry or execution will occur."
+  };
+  const message = { id: "chat", role: "assistant", content: "Friday’s plan", citations: [],
+    proposedActions: [{ ...item, followThrough: item }] };
+  for (const canManage of [true, false]) {
+    const html = renderToStaticMarkup(ManagerClient({
+      activeArtistId: "band", canManage, initialConversation: { id: "chat", messages: [message] }
+    }));
+    const text = html.replace(/<[^>]*>/g, " ");
+    assert.match(text, /closed the review.*doesn’t confirm the change happened/i);
+    assert.doesNotMatch(text, /receipt|reconcil|automatic retry|execution/i);
+  }
 });
