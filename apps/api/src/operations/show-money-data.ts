@@ -59,15 +59,15 @@ export function showMoneySelect(artistId: string) {
 export type ShowMoneyRow = Prisma.BandEventGetPayload<{ select: ReturnType<typeof showMoneySelect> }>;
 
 /** The show's money terms: the show record first, accepted deals in its currency where the show is blank. */
-export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
+export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput & { currencyReviewMessage: string | null } {
   const settlement = row.settlement && row.settlement.artistId === row.artistId && row.settlement.status !== SettlementStatus.voided
     ? row.settlement : null;
   // A blank draft does not get to change the show's currency either.
   const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
   const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
-  const { matching: deals, feeMinor, depositMinor } = acceptedDealTotals(row.deals, currency);
+  const { matching: deals, feeMinor, depositMinor, currencyReviewMessage } = acceptedDealTotals(row.deals, currency);
   // Match the sheet's flat-fee projection when accepted fees are the only terms on a multi-deal show.
-  const feesOnly = deals.length > 1 && feeMinor != null && row.guaranteeMinor == null &&
+  const feesOnly = row.deals.length > 1 && feeMinor != null && row.guaranteeMinor == null &&
     row.doorSplitBasisPoints == null && row.expectedDoorGrossMinor == null;
   const dueMinor = row.depositMinor ?? depositMinor;
   const finished = new Set(row.tasks.map((task) => task.sourceKey));
@@ -83,6 +83,7 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const sales = row.merchSales.filter((sale) => sale.item.currency.toUpperCase() === currency);
   return {
     currency,
+    currencyReviewMessage,
     settled: settlement,
     plan: {
       dealType: row.dealType ?? (feesOnly ? "guarantee" : null),

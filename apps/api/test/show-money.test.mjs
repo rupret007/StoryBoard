@@ -310,3 +310,14 @@ test("money sources import no mail, chat, payment or approval client", () => {
     assert.doesNotMatch(source, /\bfetch\(|ApprovalsService|sendMessage|sendMail|payment_?link\s*:/i, file);
   }
 });
+
+test("Settle up projects the USD fee and identifies the excluded EUR deal in either order", async () => {
+  const usd = { ...twoDeals[0], offerAmountMinor: 41000, depositMinor: 8000 };
+  const eur = { ...twoDeals[1], currency: "EUR", offerAmountMinor: 23500, depositMinor: 3500 };
+  for (const deals of [[usd, eur], [eur, usd]]) {
+    const { service } = harness({ row: fromDeals(deals, { dealType: null }) });
+    const view = await service.summary("band-a", "event-1", NOW);
+    assert.deepEqual([view.summary.currency, view.summary.balance.dueMinor, view.plan.depositMinor], ["USD", 41000, 8000]);
+    assert.match(view.currencyReviewMessage, /USD totals exclude deals in EUR/);
+  }
+});

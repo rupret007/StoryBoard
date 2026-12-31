@@ -195,6 +195,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, lo
             <Figure label="Profit" value={money(summary.profitMinor)} />
           </dl>
           <p className="text-xs text-[var(--text-muted)]">Profit is gross less expenses, agent commission and the house merch cut.</p>
+          {view.currencyReviewMessage ? <p className="text-sm text-[var(--text-secondary)]">{view.currencyReviewMessage}</p> : null}
           {summary.missing.length ? <ul className="text-sm text-[var(--text-secondary)]">{summary.missing.map((key) => <li key={key}>{SHOW_MONEY_MISSING_COPY[key]}</li>)}</ul> : null}
           {summary.basis === "settled" ? <p className="text-sm text-[var(--text-secondary)]">The saved settlement sets the gross. Deal terms below do not change it.</p> : null}
         </div>

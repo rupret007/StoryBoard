@@ -70,7 +70,7 @@ test("a failed money load is stated, never drawn as zeros", () => {
   assert.match(moneyPage, /Money could not be loaded/);
 });
 
-function renderDeposit(deposit) {
+function renderDeposit(deposit, currencyReviewMessage = null) {
   const { ShowMoneyCard } = loadWebModule("../src/app/(app)/operations/events/[id]/show-money-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
@@ -80,7 +80,7 @@ function renderDeposit(deposit) {
     }
   });
   const initial = {
-    event: { id: "show" }, plan: {}, expenses: [], payouts: { payouts: [] },
+    currencyReviewMessage, event: { id: "show" }, plan: {}, expenses: [], payouts: { payouts: [] },
     summary: {
       currency: "USD", missing: [],
       deposit: { status: "overdue", separateDates: true, dueMinor: 5000, outstandingMinor: 5000, receivedMinor: 0, dueOn: "2026-12-08", overdueMinor: null, ...deposit },
@@ -102,4 +102,9 @@ test("Settle up labels an overdue date with no amount as past due", () => {
   assert.match(receipt, /name="amount"[^>]*value=""/, "a future amount must not prefill the overdue receipt");
   assert.match(html, /Deposit was due 2026-12-08\. Amount not recorded\./);
   assert.doesNotMatch(html, /Next deposit due|\$50\.00 overdue/);
+});
+
+test("Settle up shows which accepted currencies were left out", () => {
+  const { html } = renderDeposit({}, "These USD totals exclude deals in EUR.");
+  assert.match(html, /These USD totals exclude deals in EUR\./);
 });

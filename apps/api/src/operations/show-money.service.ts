@@ -74,6 +74,7 @@ export class ShowMoneyService {
         balanceDueAt: input.balance.dueAt?.toISOString() ?? null
       },
       summary,
+      currencyReviewMessage: input.currencyReviewMessage,
       settlementId: saved?.id ?? null,
       // Profit can include commission and house cuts. The ledger always pays
       // the recorded settlement net, including any historical odd-cent choices.
