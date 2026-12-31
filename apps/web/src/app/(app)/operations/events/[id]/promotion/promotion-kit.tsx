@@ -103,7 +103,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     const draft = step.drafts[channel];
     return (
       <details id={step.key} key={step.key} open={focused}
-        className="scroll-mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+        className="scroll-mt-4 border-b border-[var(--border)] pb-3">
         <summary className="min-h-11 cursor-pointer font-semibold">
           {step.title}
           <span className="mt-1 block text-sm font-normal text-[var(--text-secondary)]">
@@ -118,7 +118,10 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
           {canCopy && current && !conditional && !blocked ?
-            <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} /> : null}
+            <>
+              <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+              <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} />
+            </> : null}
         </div>
         {task && !done && !blocked && current && !conditional && !needsRefresh && canManage ? (
           <button type="button" className="sb-btn-secondary mt-3 min-h-11" disabled={busy || hasEdited} onClick={() => void completeTask(task.id)}>
@@ -148,14 +151,19 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           </p>
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
-        {!awaitingShow ? (
-          <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+        {approval && !awaitingShow && approval.status !== "rejected" ? (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Badge variant={canCopy ? "success" : "warning"}>{hasEdited ? "Unsaved changes" : approval.status === "approved" ? "Approved for export" : "Waiting for approval"}</Badge>
+            <Link href={`/approvals#approval-${encodeURIComponent(approval.id)}`} className="sb-btn-secondary inline-flex min-h-11 items-center">
+              {approval.status === "approved" ? "View approval" : "Review in Approvals"}
+            </Link>
+          </div>
         ) : null}
         {!awaitingShow ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>
             <label>
-              <span className="sr-only">Draft channel</span>
+              <span className="mb-1 block text-sm text-[var(--text-secondary)]">Draft channel</span>
               <select className="sb-input min-h-11" value={channel} onChange={event => setChannel(event.target.value as keyof typeof draftLabels)}>
                 {Object.entries(draftLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
@@ -167,14 +175,6 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           <h2 id="promotion-timeline" className={selected ? "sr-only" : "text-lg font-semibold"}>{selected ? "Other steps" : "Promotion timeline"}</h2>
           {timeline.slice(selectedIndex + 1).map(renderStep)}
         </section>}
-        {approval && !awaitingShow && approval.status !== "rejected" ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Badge variant={canCopy ? "success" : "warning"}>{hasEdited ? "Unsaved changes" : approval.status === "approved" ? "Approved for export" : "Waiting for approval"}</Badge>
-            <Link href={`/approvals#approval-${encodeURIComponent(approval.id)}`} className="sb-btn-secondary inline-flex min-h-11 items-center">
-              {approval.status === "approved" ? "View approval" : "Review in Approvals"}
-            </Link>
-          </div>
-        ) : null}
         {!awaitingShow ? <p className="text-sm text-[var(--text-secondary)]">
           {hasEdited ? "Preview shows saved details. Request approval to save your changes and update tasks. Nothing posts or sends." :
             !approval || approval.status === "rejected" ? canManage ? "Saves all channel drafts and sets up tasks. Nothing posts or sends." : "Read-only preview. Nothing posts or sends." :

@@ -38,6 +38,21 @@ test("the promotion link focuses the selected step and exports require approval"
   assert.ok(approved.some(({ type, props }) => typeof type === "function" && type.name === "CopyText" && props.label === "Copy Instagram draft"));
 });
 
+test("the venue warning sits directly before each available draft copy button", () => {
+  const approved = render({ id: "example-review", status: "approved" });
+  const drafts = approved.filter(row => row.type === "details" && row.props.id);
+  const warning = "Confirm the venue allows a public announcement before sharing.";
+  for (const draft of drafts) {
+    const content = elements(draft);
+    const copy = content.findIndex(row => row.type?.name === "CopyText");
+    if (copy === -1) {
+      assert.equal(content.some(row => row.props.children === warning), false);
+    } else {
+      assert.equal(content[copy - 1].props.children, warning);
+    }
+  }
+});
+
 test("one preview opens, completed tasks are skipped, and a changed or blocked draft cannot be copied", () => {
   const focused = rows => rows.filter(row => row.type === "details" && row.props.open).map(row => row.props.id);
   const copy = rows => rows.filter(row => row.type?.name === "CopyText").map(row => row.props.label);
