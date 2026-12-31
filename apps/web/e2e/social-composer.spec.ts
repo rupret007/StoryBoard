@@ -189,7 +189,14 @@ test("Release Drop without a listening link previews and drafts just the song on
   await page.goto(`${api}/auth/dev/login`);
   await page.goto("/social");
   const composer = page.locator("#social-composer");
+  const note = composer.getByRole("textbox", { name: "Note", exact: true });
+  await expect(note).toHaveAttribute("placeholder", "Live at Example Hall on Friday");
+  const upload = composer.getByTestId("social-file-dropzone");
+  await expect(upload).toBeVisible();
+  const uploadBottom = await upload.evaluate(element => element.getBoundingClientRect().bottom);
+  expect(uploadBottom).toBeLessThanOrEqual(await note.evaluate(element => element.getBoundingClientRect().top));
   await composer.getByRole("checkbox", { name: "Release Drop" }).check();
+  await expect(composer.getByLabel("Note (optional)")).not.toHaveAttribute("placeholder", /.+/);
   const title = "Midnight on Lake Street";
   await composer.getByLabel("Song title").fill(title);
 
