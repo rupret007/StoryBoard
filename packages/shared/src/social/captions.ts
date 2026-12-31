@@ -129,6 +129,12 @@ function cleanedNote(note: string, voice: SocialVoiceKey): string {
   return stripBannedPhrases(note.replace(/!+/g, voice === "rad_dad" ? "!" : ".").trim(), voice);
 }
 
+function youtubeNoteTitle(input: DraftCaptionsInput): string {
+  // Voice cleanup can collapse line breaks, so isolate the title first.
+  const firstLine = input.note.split(/[\r\n]/, 1)[0]?.trimEnd() ?? "";
+  return input.voice === "unknown" ? firstLine : cleanedNote(firstLine, input.voice);
+}
+
 function stalemateDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
   const note = cleanedNote(input.note, "stalemate");
   const showLine = formatShowLine(input.show);
@@ -158,7 +164,7 @@ function stalemateDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
     ],
     false
   );
-  const youtubeTitle = input.show?.name || firstSentence(note).slice(0, 80) || "Stalemate";
+  const youtubeTitle = input.show?.name || youtubeNoteTitle(input).slice(0, 80) || "Stalemate";
   const youtube = pack(
     "youtube",
     [
@@ -207,7 +213,7 @@ function radDadDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
     ],
     false
   );
-  const youtubeTitle = input.show?.name ? `${input.show.name} | Rad Dad` : firstSentence(note).slice(0, 70) || "Rad Dad";
+  const youtubeTitle = input.show?.name ? `${input.show.name} | Rad Dad` : youtubeNoteTitle(input).slice(0, 70) || "Rad Dad";
   const youtube = pack(
     "youtube",
     [
@@ -231,7 +237,7 @@ function radDadDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
 
 function unknownDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
   const note = input.note.trim();
-  const noteTitle = note.split(/[\r\n]/, 1)[0]?.trimEnd().slice(0, 80) || "Untitled";
+  const noteTitle = youtubeNoteTitle(input).slice(0, 80) || "Untitled";
   const showLine = formatShowLine(input.show);
   const ticket = input.show?.ticketUrl ?? "";
   const caption = [note, showLine, ticket].filter(Boolean).join("\n\n");

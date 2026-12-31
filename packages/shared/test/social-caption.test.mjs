@@ -51,6 +51,22 @@ test("Rad Dad drafts stay crowd-first and do not inherit Stalemate dryness", () 
   assert.equal(shared.instagramUsesReel("photo"), false);
 });
 
+for (const voice of ["stalemate", "rad_dad"]) {
+  test(`${voice} keeps link-free release notes in captions and out of YouTube titles`, () => {
+    for (const newline of ["\n", "\r\n"]) {
+      const note = `Tin Finch${newline}Live acoustic cut.`;
+      const drafts = shared.draftPlatformCaptions({ voice, note, mediaKind: "video" });
+      const youtube = drafts.find((row) => row.platform === "youtube");
+      assert.equal(youtube.title, "Tin Finch");
+      for (const variant of youtube.variants) {
+        assert.equal(variant.title, "Tin Finch");
+        assert.match(variant.caption, /Live acoustic cut\./);
+        assert.doesNotMatch(variant.caption, /listen|stream|link in bio|https?:\/\//i);
+      }
+    }
+  });
+}
+
 test("neutral YouTube drafts use the first line of an ordinary post as the title and keep the full caption", () => {
   const note = "Rehearsal highlights\nOur first run through the new set.";
   const drafts = shared.draftPlatformCaptions({ voice: "unknown", note, mediaKind: "video" });
