@@ -5,6 +5,12 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
+async function captureUntimed(page: Page, name: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const png = await page.screenshot({ path: `e2e-artifacts/mobile-390/untimed-${name}.png`, scale: "css" });
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
+}
+
 async function promotionBand(page: Page) {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
@@ -86,11 +92,49 @@ test.describe("Touch preview", () => {
       }
 
       await page.goto(`/operations/events/${event.id}`);
+      if (!marker) {
+        const live = page.getByTestId("ops-live-run");
+        await expect.soft(live).not.toContainText("not a live gig");
+        await expect.soft(live).toContainText(/confirmed gig/i);
+        await expect.soft(live).toContainText(/start and end times/i);
+        await captureUntimed(page, "show");
+      }
       await page.getByRole("link", { name: "Promote this show", exact: true }).tap();
       const draft = page.locator("#announce[open]").getByRole("paragraph").filter({ hasText: "Maple Hall" });
       await expect(draft).toBeVisible();
       await expect(draft).toContainText(`Jun 15, ${year}`);
       await expect(draft).not.toContainText(/\b(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]m|midnight|noon)\b/i);
+
+      if (marker) {
+        // Saving the exact same instant as the public start must override the copied date.
+        const saved = await page.request.patch(`${api}/events/${event.id}`, { headers, data: { startsAt: event.startsAt } });
+        expect(saved.ok(), await saved.text()).toBeTruthy();
+        await page.reload();
+        await expect(draft).toContainText("12:00 AM UTC");
+      } else {
+        await captureUntimed(page, "preview");
+        await page.getByRole("link", { name: "Check show details" }).tap();
+        const card = page.locator("#event-" + event.id);
+        await expect(card).toBeVisible();
+        await page.reload();
+        await expect.soft(card).not.toContainText(/date not recorded/i);
+        await expect.soft(card.locator("p").nth(1)).toContainText(`Jun 15, ${year}`);
+        const form = page.getByTestId("show-promotion-next-" + event.id);
+        await expect.soft(form).not.toContainText(/confirm this show|add the venue|confirm show and prepare/i);
+        await expect.soft(form).toContainText(/start time/i);
+        await expect(form.getByRole("checkbox")).toBeChecked();
+        await expect(form.getByLabel("Venue for Summer session")).toHaveValue(event.venueId);
+        await card.evaluate(node => window.scrollBy({ top: node.getBoundingClientRect().top - 88, behavior: "instant" }));
+        await captureUntimed(page, "shows");
+        await card.getByRole("link", { name: "Promote this show" }).tap();
+        await expect(draft).toContainText(`Jun 15, ${year}`);
+        await page.goto("/dashboard");
+        const today = page.getByTestId("manager-today");
+        await expect(today).toContainText("Start time not set");
+        await expect(today).toContainText(`Jun 15, ${year}`);
+        await today.getByText(/Start time not set/).first().evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+        await captureUntimed(page, "home");
+      }
     });
   }
 

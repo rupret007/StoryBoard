@@ -64,3 +64,19 @@ test("only callers with a retry loop receive the original promotion transaction 
   await assert.rejects(service.prepare("band", "show", { details: {} }, actor), { status: 409 });
   assert.equal(attempts, 4);
 });
+
+for (const [hour, local] of [["00", "7:00 PM CDT"], ["12", "7:00 AM CDT"]]) {
+  test(`a confirmed ${hour}:00 UTC start matching the opportunity survives without an end`, async () => {
+    const startsAt = new Date(`2031-06-15T${hour}:00:00Z`);
+    const service = new serviceMod.ShowPromotionService({ client: {
+      bandEvent: { findFirst: async () => ({
+        id: "gig", type: "gig", status: "confirmed", title: "Summer session", locationName: "Maple Hall",
+        startsAt, endsAt: null, timezone: "America/Chicago", opportunity: { targetDate: startsAt },
+        artist: { name: "Lantern Parade", socialVoiceProfile: null }, approvals: [], tasks: []
+      }) }
+    } }, {}, {});
+    const { kit } = await service.get("band", "gig");
+    assert.ok(kit.startLabel.includes(local), kit.startLabel);
+    assert.ok(kit.startLabel.includes(hour === "00" ? "Jun 14" : "Jun 15"));
+  });
+}
