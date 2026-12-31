@@ -292,3 +292,19 @@ test("Handled distinguishes closing a task review from completing the task", () 
   assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|authoritative|Close after review/i);
   assert.match(text, /Handled \(1\).*Confirm load-in.*closed the review.*doesn’t mark the task done.*Closed/i);
 });
+
+test("Handled explains a closed review without claiming the requested change happened", () => {
+  for (const actionType of ["prepare_event_logistics_approvals", "generate_project_plan", "create_decision"]) {
+    const title = "Set up Friday’s show";
+    const html = renderOpening([{
+      recommendationId: "show", title, outcome: "completed", outcomeReason: "reconciled", actionType,
+      state: "completed", stage: "reconciled", outcomeAt: "2026-12-30T17:00:00Z",
+      target: { kind: "recommendation", id: "show", title, status: "completed" },
+      detail: "A band member reviewed and closed this receipt. This records reconciliation only; it is not evidence that a provider action ran or succeeded.",
+      nextAction: "No automatic retry or execution will occur."
+    }]);
+    const text = html.replace(/<[^>]*>/g, " ");
+    assert.match(text, /Handled \(1\).*Friday’s show.*closed the review.*doesn’t confirm.*change.*Closed Dec 30/i);
+    assert.doesNotMatch(text, /receipt|reconciliation|provider|execution|task done|Close after review/i);
+  }
+});

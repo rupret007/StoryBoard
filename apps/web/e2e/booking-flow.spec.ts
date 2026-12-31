@@ -1524,7 +1524,9 @@ test("confirmed event logistics move through approvals before provider execution
   await expect(logisticsFollowThrough).toHaveAttribute("data-state", "completed");
   await expect(logisticsFollowThrough).toHaveAttribute("data-stage", "reconciled");
   await expect(logisticsFollowThrough).toHaveAttribute("data-tone", "neutral");
-  await expect(logisticsFollowThrough).toContainText(/not evidence that a provider action ran or succeeded/i);
+  await expect(logisticsFollowThrough).toContainText("A bandmate closed the review. That doesn’t confirm the change happened.");
+  await expect(logisticsFollowThrough).not.toContainText(/receipt|reconciliation|provider|execution/i);
+  await expect(logisticsFollowThrough.getByRole("button", { name: "Close after review" })).toHaveCount(0);
 });
 
 test("stale event logistics execution is quarantined, reconciled append-only, and never retried", async ({ page }) => {
