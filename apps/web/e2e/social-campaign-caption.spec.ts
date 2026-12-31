@@ -62,15 +62,17 @@ test("campaign previews flag captions only above the selected platform's limit",
     await expect(save).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const path = `e2e-artifacts/mobile-390/social-campaign-caption-${state}.png`;
-    await page.screenshot({ path, scale: "css" });
+    const png = await page.screenshot({ path, scale: "css" });
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
     await testInfo.attach(state, { path, contentType: "image/png" });
   }
   await field.fill(caption);
   await expect(warning).toBeHidden();
   await expect(save).toBeEnabled();
   await expect(reminder).toBeVisible();
-  expect((await reminder.boundingBox())!.y).toBeGreaterThan((await field.boundingBox())!.y);
-  expect((await reminder.boundingBox())!.y).toBeLessThan((await copy.boundingBox())!.y);
+  const reminderY = (await reminder.boundingBox())!.y;
+  expect(reminderY).toBeGreaterThan((await field.boundingBox())!.y);
+  expect(reminderY).toBeLessThan((await copy.boundingBox())!.y);
   await capture("at-limit");
   await field.fill(caption + "!");
   await expect(warning).toContainText("1 character over the limit");

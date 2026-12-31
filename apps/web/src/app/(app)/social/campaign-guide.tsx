@@ -215,11 +215,10 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 ))}
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
-                <p className="font-semibold">{active.account} · {active.mode}</p>
-                <p>Confirm the venue allows a public announcement before sharing.</p>
-                <p>Week of {active.weekStart}</p>
-                <p>{active.title} · {active.date}</p>
+                <p className="font-semibold">{active.title} · {active.date}</p>
                 <p>Doors · {active.doors ?? "Unverified"}</p>
+                <p>{active.account} · {active.mode}</p>
+                <p>Week of {active.weekStart}</p>
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
@@ -244,12 +243,13 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                     {caption.length} of {active.limit}
                     <span role="status">{overBy > 0 && `. ${overBy} character${overBy === 1 ? "" : "s"} over the limit.`}</span>
                   </p>
+                  <p className="text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className="sb-btn-ghost" disabled={!caption} onClick={() => {
                       if (!navigator.clipboard) return setError("Select the caption and copy it manually.");
                       void navigator.clipboard.writeText(active.text).catch(() => setError("Select the caption and copy it manually."));
                     }}>Copy caption</button>
-                    <button type="button" className="sb-btn-secondary" disabled={!caption || !!active.before || active.text.length + energy.length > active.limit}
+                    <button type="button" className="sb-btn-ghost" disabled={!caption || !!active.before || active.text.length + energy.length > active.limit}
                       onClick={() => update({ ...active, before: active.text, text: energy + active.text, saved: false })}>More energy</button>
                     {active.before && <button type="button" className="sb-btn-ghost" onClick={() => update({ ...editor(active), text: active.before! })}>Restore</button>}
                     <button type="button" className="sb-btn-primary" disabled={!caption || overBy > 0 ||
