@@ -182,6 +182,24 @@ test("Release Drop preview fits the full song title and listening link on a phon
   expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
+
+  const draft = composer.getByRole("button", { name: "Draft captions" });
+  const song = "Midnight on Lake Street";
+  await composer.getByLabel("Song title").fill(song);
+  await listeningLink.fill("missing-protocol");
+  await expect(draft).toBeDisabled();
+  await listeningLink.clear();
+  await listeningLink.blur();
+  await expect(composer.getByLabel("Listening link (optional)")).toHaveValue("");
+  await expect(preview).toHaveText(song);
+  await expect(preview.locator("a")).toHaveCount(0);
+  await expect(draft).toBeEnabled();
+  await composer.getByText("Song title", { exact: true }).evaluate(element => element.scrollIntoView({ block: "start" }));
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await expect(draft).toBeInViewport({ ratio: 1 });
+  const tabsTop = await page.getByTestId("band-tab-bar").evaluate(element => element.getBoundingClientRect().top);
+  expect(await draft.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabsTop);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop-no-link.png", scale: "css" });
 });
 
 test("Release Drop without a listening link previews and drafts just the song on a phone", async ({ page }) => {
