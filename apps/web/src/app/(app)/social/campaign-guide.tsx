@@ -15,7 +15,7 @@ type Options = {
 };
 type Preview = {
   accountId: string; account: string; platform: string; mode: string; blogId: string | null;
-  eventId: string; title: string; date: string; doors: string | null; weekStart: string;
+  eventId: string; title: string; locationName: string | null; date: string; doors: string | null; weekStart: string;
   soldOut: boolean; ticketUrl: string | null; mediaId: string | null; kind: string | null;
   asset: string | null; cta: string; caption: string; limit: number; binding: string;
   history: string[]; currentRevision: boolean; blocked: boolean;
@@ -213,21 +213,21 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 ))}
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
-                <p className="font-semibold">{active.account} · {active.mode}</p>
-                <p>Confirm the venue allows a public announcement before sharing.</p>
-                <p>Week of {active.weekStart}</p>
-                <p>{active.title} · {active.date}</p>
+                <h3><span className="font-semibold">{active.locationName ?? active.title}</span> · {active.date}</h3>
+                {active.soldOut && <p className="font-semibold">Sold out</p>}
                 <p>Doors · {active.doors ?? "Unverified"}</p>
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
+                <p>{active.account} · {active.mode}</p>
+                <p>Week of {active.weekStart}</p>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
                 {(!active.soldOut || goal !== "tickets") && <p>Call to action · {active.cta}</p>}
-                {active.ticketUrl ? (
+                {!active.soldOut && (active.ticketUrl ? (
                   <details key={active.binding}>
                     <summary className="min-h-11 cursor-pointer py-3">Verified ticket link</summary>
                     <p className="select-all">{active.ticketUrl}</p>
                   </details>
-                ) : <p>{active.soldOut ? "Sold out" : "Ticket link unverified"}</p>}
+                ) : <p>Ticket link unverified</p>)}
                 {goal === "tickets" && active.ticketUrl && !active.text.includes(active.ticketUrl) &&
                   <p>The verified link is separate from this caption.</p>}
                 <p>Metricool brand {active.blogId ?? "unverified"} · Capacity unknown</p>
@@ -238,6 +238,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                       onChange={e => update({ ...active, text: e.target.value, saved: false })} />
                   </label>
                   <p>{active.text.length} / {active.limit}</p>
+                  <p className="text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className="sb-btn-ghost" disabled={!active.text.trim()} onClick={() => {
                       if (!navigator.clipboard) return setError("Select the caption and copy it manually.");

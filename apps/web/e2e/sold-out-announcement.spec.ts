@@ -53,7 +53,7 @@ test("announcement and Social previews keep available tickets and omit sold-out 
     const start = new Date(Date.now() + days * 86400000);
     start.setUTCHours(2, 0, 0, 0);
     const { id } = await post("/events", {
-      title: "Cedar Hall", locationName: "Cedar Hall", type: "gig", status: "confirmed",
+      title: "Lake Street Echoes live", locationName: "Cedar Hall", type: "gig", status: "confirmed",
       startsAt: start.toISOString(), doorsAt: new Date(start.getTime() - 3600000).toISOString(), timezone: "America/Chicago"
     });
     const path = "/events/" + id + "/promotion";
@@ -91,7 +91,13 @@ test("announcement and Social previews keep available tickets and omit sold-out 
     const panel = guide.getByRole("tabpanel");
     const caption = panel.getByLabel("Facebook caption");
     await expect(caption).toHaveValue(/Cedar Hall/);
+    const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" }).format(start);
+    const lines = (await panel.innerText()).split("\n").filter(Boolean);
+    expect(lines[0]).toContain(`Cedar Hall · ${date}`);
+    await expect(panel).toHaveText(/Facebook caption.*Confirm the venue allows a public announcement before sharing\..*Copy caption/s,
+      { useInnerText: true });
     if (ticketType === "Sold Out") {
+      expect(lines[1]).toBe("Sold out");
       await expect(caption).toHaveValue(/sold out/i);
       await expect(caption).not.toHaveValue(salesPrompt);
       await expect(panel.getByText("Sold out", { exact: true })).toBeVisible();
