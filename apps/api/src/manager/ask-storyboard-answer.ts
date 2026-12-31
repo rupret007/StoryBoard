@@ -95,8 +95,11 @@ export function askIntent(question: string): AskIntent {
   if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
   // Booking and hold reads stay after every write guard inside their matchers.
   if (asksAboutMarketPitch(value)) {
-    const place = /\bpitch(?: today)?\s+(?:in|near|around)\s+(.+)/i.exec(value)?.[1];
-    const city = place?.split(/\s+(?:today|tonight|tomorrow|this week|next week)\b|,\s+(?:who|what|and)\b/i)[0]?.trim();
+    // The location can lead the question or follow a time phrase like “pitch tomorrow”.
+    const pitch = value.search(/\bpitch\b/i);
+    const location = /\b(?:in|near|around)\s+(.+)/i;
+    const place = location.exec(value.slice(pitch))?.[1] ?? location.exec(value)?.[1];
+    const city = place?.split(/\s+(?:today|tonight|tomorrow|this week|next week|who)\b|,\s*(?:who|what|and)\b/i)[0]?.trim();
     return { kind: "market_pitch", city: city && !/^(?:this|our|the current) (?:market|city|area)$/i.test(city) ? unquote(city) : null };
   }
   if (asksAboutHolds(value)) return { kind: "holds" };
