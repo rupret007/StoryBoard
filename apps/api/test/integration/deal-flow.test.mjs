@@ -1011,6 +1011,35 @@ test("two bandmates accepting the same deal get one booking and one already-acce
   assert.deepEqual(notifications, [drafts[0].id]);
 });
 
+test("passing while a bandmate accepts the deal reports a conflict and preserves the booking", async () => {
+  const { artist: { id: artistId }, actor, approvals, opportunities, notifications } = await band("accept-pass");
+  const deal = await offerFor(await client.bookingOpportunity.create({ data: {
+    artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
+  } }));
+  const { db, bandmate } = await bookingRace(client, artistId, created,
+    tx => tx.$queryRaw`SELECT id FROM "DealOffer" WHERE id = ${deal.id} FOR UPDATE`);
+  const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
+  const [accepted, passed] = await Promise.allSettled([
+    deals.accept(artistId, deal.id, { basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString() }, actor),
+    deals.pass(artistId, deal.id, bandmate)
+  ]);
+  assert.equal(accepted.status, "fulfilled", accepted.reason?.message);
+  assert.equal(passed.status, "rejected");
+  assert.equal(passed.reason.status, 409, passed.reason.message);
+  assert.equal(passed.reason.message, "This deal changed while you were working on it. Reload and try again.");
+
+  const saved = await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } });
+  assert.equal(saved.status, "accepted");
+  assert.equal(saved.eventId, accepted.value.event.id);
+  assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), 1);
+  const decisions = await client.auditEvent.findMany({
+    where: { artistId, aggregateId: deal.id, action: { in: ["deal.accepted", "deal.passed"] } },
+    select: { action: true, actorOperatorId: true }
+  });
+  assert.deepEqual(decisions, [{ action: "deal.accepted", actorOperatorId: actor.actorOperatorId }]);
+  assert.deepEqual(notifications, [accepted.value.approval.id]);
+});
+
 test("deal acceptance reuses a competing show after a serialization abort and a unique conflict", async () => {
   const { artist: { id: artistId }, opportunities, approvals, actor, notifications } = await band("deal-retry", { calendar: true });
   const opportunity = await client.bookingOpportunity.create({ data: {
