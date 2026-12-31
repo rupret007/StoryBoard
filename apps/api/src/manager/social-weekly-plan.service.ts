@@ -11,6 +11,7 @@ import {
   SOCIAL_CAPTION_LIMITS,
   SHOW_PROMOTION_APPROVAL,
   buildShowPromotion,
+  showCaptionTime,
   parseEnabledSocialPlatforms,
   showPromotionDetailsSchema,
   assertSocialMediaLimits,
@@ -159,7 +160,7 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
   const event = await db.bandEvent.findFirst({
     where: { id, artistId, type: "gig", status: "confirmed" },
     select: {
-      ...showSelect(artistId), endsAt: true, doorsAt: true, address: true,
+      ...showSelect(artistId), endsAt: true, doorsAt: true, setAt: true, address: true,
       venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
       artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
       approvals: {
@@ -241,7 +242,7 @@ export class SocialWeeklyPlanService {
         const shows = (await tx.bandEvent.findMany({
           where: { artistId, type: "gig", status: "confirmed", startsAt: { gt: now },
             ...(input.action === "options" ? {} : { id: input.eventId }) },
-          select: { ...showSelect(artistId), ...venueSelect(artistId), doorsAt: true, updatedAt: true },
+          select: { ...showSelect(artistId), ...venueSelect(artistId), doorsAt: true, setAt: true, updatedAt: true },
           orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: 60
         })).filter(s => s.artistId === artistId && s.type === "gig" && s.status === "confirmed" && s.startsAt && s.startsAt > now);
         const assets = (await tx.socialMediaAsset.findMany({
@@ -282,6 +283,7 @@ export class SocialWeeklyPlanService {
           include: { event: { select: venueSelect(artistId) }, targets: true, _count: { select: { sendLogs: true } } }
         });
         const date = campaignDate(show.startsAt, show.timezone);
+        const captionTime = showCaptionTime(show, date);
         const week = socialWeekForInstant(show.startsAt, bandTimeZone(show.timezone));
         const ticket = await campaignTicket(tx, artistId, show.id);
         const cta = input.goal === "tickets" ? (ticket?.type ?? "Ticket link unverified")
@@ -308,9 +310,9 @@ export class SocialWeeklyPlanService {
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
           const lead = platform === "instagram" ? "On stage" : "Live show";
           const place = show.locationName || show.venue?.name;
-          const proposed = place ? `${lead} · ${place}\n${date}${closing}` : `${lead} · ${date}${closing}`;
+          const proposed = place ? `${lead} · ${place}\n${captionTime}${closing}` : `${lead} · ${captionTime}${closing}`;
           const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
-          const generated = valid(proposed) ? proposed : `${lead} · ${date}`;
+          const generated = valid(proposed) ? proposed : `${lead} · ${captionTime}`;
           const latest = previous.at(-1);
           const preview = {
             accountId: account.id, account: account.accountLabel, platform, mode: account.adapterMode,
