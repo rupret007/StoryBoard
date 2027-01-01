@@ -97,6 +97,43 @@ test("two bandmates saving a hold on the same booking get one save and one chang
   assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: row.id, action: "booking.hold_placed" } }), 1);
 });
 
+for (const [field, changed] of [
+  ["fee", { feeMinor: 79000 }],
+  ["notes", { notes: "Bring full drums" }],
+  ["date", { date: day(36) }]
+]) {
+  test(`two bandmates using Booked it with a different ${field} get one save and one conflict`, async () => {
+    const ctx = await band("booked-" + field);
+    const artistId = ctx.artist.id;
+    const row = await booking(ctx, "Example Hall show");
+    const { db, bandmate } = await bookingRace(client, artistId, created);
+    const service = new opportunitiesMod.BookingOpportunitiesService(db, new auditMod.AuditService(prisma));
+    const terms = { date: day(30), feeMinor: 42500, currency: "USD", notes: "Acoustic set" };
+    const inputs = [terms, { ...terms, ...changed }];
+    const actors = [ctx.actor, bandmate];
+    const book = (who, input) => service.booked(artistId, row.id, input, who.actorLabel, who.actorOperatorId);
+    const results = await Promise.allSettled(actors.map((who, i) => book(who, inputs[i])));
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    assert.notEqual(winner, -1);
+    const loser = 1 - winner;
+    assert.equal(results[loser].status, "rejected");
+    assert.equal(results[loser].reason.status, 409);
+    assert.match(results[loser].reason.message, /booking has changed/i);
+
+    const saved = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: row.id }, include: { event: true } });
+    assert.equal(saved.targetDate.toISOString().slice(0, 10), inputs[winner].date);
+    assert.equal(saved.event.guaranteeMinor, inputs[winner].feeMinor);
+    assert.equal(saved.event.productionNotes, inputs[winner].notes);
+    assert.equal(saved.event.id, results[winner].value.event.id);
+    // A bandmate retrying the same terms can safely recover the existing show.
+    assert.equal((await book(actors[loser], inputs[winner])).event.id, saved.event.id);
+    assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+    assert.equal(await client.task.count({ where: { artistId, opportunityId: row.id } }), 6);
+    const audits = await client.auditEvent.findMany({ where: { artistId, action: "booking.booked" } });
+    assert.deepEqual(audits.map(audit => audit.actorOperatorId), [actors[winner].actorOperatorId]);
+  });
+}
+
 test("shows, other holds and time off stop a hold until a person says hold anyway; nothing changes before that", async () => {
   const ctx = await band("c");
   const artistId = ctx.artist.id;
