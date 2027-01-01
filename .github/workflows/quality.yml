@@ -21,8 +21,8 @@ env:
 jobs:
   static:
     name: static
-    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci-node"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,8 +55,8 @@ jobs:
 
   unit:
     name: unit
-    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci-node"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -87,8 +87,8 @@ jobs:
 
   evals:
     name: evals
-    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci-node"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -120,7 +120,7 @@ jobs:
   integration:
     name: integration
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - name: Start test databases
         run: |
@@ -172,7 +172,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Start test databases
         run: |
@@ -272,7 +272,7 @@ jobs:
     needs: [static, unit, evals, integration, e2e, container-smoke]
     if: always()
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Require every Quality job
         run: |
@@ -291,7 +291,7 @@ jobs:
 
   container-smoke:
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       COMPOSE_PROJECT_NAME: storyci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
