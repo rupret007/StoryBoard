@@ -925,7 +925,7 @@ function Deals({ dealsAvailable, invoicesAvailable, artistId, deals, invoices, e
         </label>
         <button disabled={busy || !settlementSplits.length || !selectedSettlementEvent} className="sb-btn-primary">Create draft settlement</button>
       </form> : null}
-      {settlements.length ? <div className="mt-4 space-y-2">
+      {settlements.length ? <div className="mt-4 divide-y divide-[var(--border)]">
         {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} isOwner={isOwner} busy={busy} save={create} />)}
       </div> : !settleableEvents.length ? <p className="mt-3 text-sm text-[var(--text-muted)]">No gigs available to settle. Record a gig to start a draft.</p> : null}
     </SurfaceCard></div></div>

@@ -23,7 +23,7 @@ export function SettlementRow({ settlement, canManage, isOwner, busy, save }: { 
     void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt })
       .catch(() => { /* Workspace displays the error. */ });
   }
-  return <div id={`settlement-${id}`} className="flex scroll-mt-20 flex-col gap-3 rounded-lg border border-[var(--border)] p-3 sm:flex-row sm:items-center">
+  return <div id={`settlement-${id}`} className="flex scroll-mt-20 flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center">
     <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{settlement.event.title}</p>
       <p className="text-xs text-[var(--text-muted)]">Gross {merchMoney(grossMinor, currency)}</p>
       <p className="text-xs text-[var(--text-muted)]">Net {currency} {(netMinor / 100).toFixed(2)}</p>
