@@ -58,7 +58,10 @@ test.describe("Touch preview", () => {
     // The gig has a location name only, with no linked venue to supply a city.
     const { show } = await confirmedGig(page, `${year}-01-16T02:30:00Z`);
     await page.goto(show);
-    await page.getByRole("link", { name: "Promote this show", exact: true }).tap();
+    const promote = page.getByRole("link", { name: "Promote this show", exact: true });
+    // Keep the tap clear of the fixed phone navigation.
+    await promote.evaluate(link => link.scrollIntoView({ block: "center", behavior: "instant" }));
+    await promote.tap();
     const caption = page.locator("#announce[open]").getByRole("paragraph").filter({ hasText: "Maple Hall" });
     await expect(caption).toBeVisible();
     await expect(caption).toContainText(/at Maple Hall · [A-Z][a-z]{2}, Jan 15,/);
