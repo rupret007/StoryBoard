@@ -120,7 +120,7 @@ test("a campaign link selects its show and goal or explains why the show is miss
   }
 });
 
-test("Social shows one plan decision and distinguishes the saved photos before using a note", async () => {
+async function weeklyPhotos() {
   const photos = ["Encore at Cedar Hall.jpg", "Backstage at Maple Hall.jpg"].map((name, index) => ({
     id: `asset:pic-${index}`, title: "Saved photo", kind: "filler", dueOn: null,
     idea: `Saved photo "${name}" can be used in a later draft.`
@@ -140,7 +140,12 @@ test("Social shows one plan decision and distinguishes the saved photos before u
   }).SocialClient);
   component.render(workspace);
   await new Promise(resolve => setImmediate(resolve));
-  const tree = component.render(workspace);
+  return { photos, render: () => component.render(workspace) };
+}
+
+test("Social shows one plan decision and distinguishes the saved photos before using a note", async () => {
+  const { photos, render } = await weeklyPhotos();
+  const tree = render();
   const html = renderToStaticMarkup(tree);
   assert.match(html, /Maple Hall ticket giveaway.*Review.*This week’s plan.*Review plan/s);
   assert.equal(html.match(/needs approval/gi)?.length, 1);
@@ -151,5 +156,25 @@ test("Social shows one plan decision and distinguishes the saved photos before u
   assert.match(renderToStaticMarkup(rows[0]), /Encore at Cedar Hall\.jpg/);
   assert.match(renderToStaticMarkup(rows[1]), /Backstage at Maple Hall\.jpg/);
   elements(rows[1]).find(node => node.type === "button").props.onClick();
-  assert.ok(elements(component.render(workspace)).some(node => node.type === "textarea" && node.props.value === photos[1].idea));
+  assert.ok(elements(render()).some(node => node.type === "textarea" && node.props.value === photos[1].idea));
+});
+
+test("using a weekly idea keeps unfinished text until the writer chooses Replace note", async () => {
+  const { render, photos } = await weeklyPhotos();
+  const note = () => elements(render()).find(node => node.props.id === "social-note").props;
+  const click = name => elements(render()).find(node => node.type === "button" &&
+    (node.props["aria-label"] ?? node.props.children) === name).props.onClick();
+  const unfinished = "Leave the lanterns on after our last song";
+  note().onChange({ target: { value: unfinished } });
+  click("Use note for Encore at Cedar Hall.jpg");
+  assert.equal(note().value, unfinished);
+  const dialog = elements(render()).find(node => node.type === "dialog");
+  assert.match(renderToStaticMarkup(dialog), /Encore at Cedar Hall\.jpg/);
+  dialog.props.ref.current = { showModal() {}, close: dialog.props.onClose };
+  click("Keep my note");
+  assert.ok(!elements(render()).some(node => node.type === "dialog"));
+  assert.equal(note().value, unfinished);
+  click("Use note for Backstage at Maple Hall.jpg");
+  click("Replace note");
+  assert.equal(note().value, photos[1].idea);
 });

@@ -263,6 +263,8 @@ export function SocialClient({
   const selectedEvent = workspace?.events.find((row) => row.id === eventId) ?? null;
   const publishingStatus = socialPublishingStatus(workspace?.adapterMode === "real" ? "real" : "mock");
   const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[] | "error" | null>(null);
+  const [pendingSeed, setPendingSeed] = useState<SocialComposerSeed | null>(null);
+  const replaceDialog = useRef<HTMLDialogElement>(null);
   const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
 
   // Get started links here. The form can arrive after the browser tries to follow the fragment.
@@ -284,6 +286,10 @@ export function SocialClient({
       .catch(() => { if (active) setPlanSeeds("error"); });
     return () => { active = false; };
   }, [artistId, knownEventKey]);
+
+  useEffect(() => {
+    if (pendingSeed) replaceDialog.current?.showModal();
+  }, [pendingSeed]);
 
   function applySeed(seed: SocialComposerSeed) {
     setReleaseDrop(false);
@@ -583,7 +589,7 @@ export function SocialClient({
                         className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
                         aria-label={`Use note for ${title}`}
                         disabled={busy !== null}
-                        onClick={() => applySeed(seed)}
+                        onClick={() => note.trim() && note !== seed.note ? setPendingSeed(seed) : applySeed(seed)}
                       >
                         Use note
                       </button>
@@ -595,6 +601,24 @@ export function SocialClient({
           </ul>
         )}
       </section>
+
+      {pendingSeed ? (
+        <dialog ref={replaceDialog} aria-labelledby="replace-note-title" aria-describedby="replace-note-detail"
+          onClose={() => setPendingSeed(null)}
+          className="m-auto w-80 max-w-[calc(100%-2rem)] rounded-xl bg-[var(--surface-1)] p-4 text-[var(--text-primary)] backdrop:bg-[var(--surface-2)]/80">
+          <h2 id="replace-note-title" className="text-lg font-semibold">Replace your note?</h2>
+          <p id="replace-note-detail" className="mt-2 text-sm">
+            The note for <strong>{savedMediaName(pendingSeed.note) ?? pendingSeed.title}</strong> will replace your unfinished text in New post.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="sb-btn-secondary" onClick={() => replaceDialog.current?.close()}>Keep my note</button>
+            <button type="button" className="sb-btn-primary" onClick={() => {
+              replaceDialog.current?.close();
+              applySeed(pendingSeed);
+            }}>Replace note</button>
+          </div>
+        </dialog>
+      ) : null}
 
       {recentPosts.length ? (
         <section>
