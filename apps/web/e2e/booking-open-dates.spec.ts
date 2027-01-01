@@ -85,6 +85,32 @@ test.describe("Booking Push", () => {
     });
     expect(show.ok(), await show.text()).toBe(true);
 
+    // A failed refresh must not let the old three-night draft through.
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/booking-profile/open-dates", async route => {
+      await pending;
+      await route.abort();
+    }, { times: 1 });
+    try {
+      await nights.nth(1).tap();
+      await nights.nth(1).tap();
+      await expect(nights.nth(1)).toBeChecked();
+      await expect(dates.getByText("Checking your calendar for open nights…")).toBeVisible();
+      await expect(draft).toHaveCount(0);
+      await dates.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-checking.png" });
+    } finally {
+      release();
+    }
+    await expect(dates.getByText("Open dates could not be rechecked.")).toBeVisible();
+    await expect(draft).toHaveCount(0);
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-retry.png" });
+    await dates.getByRole("button", { name: "Check dates again" }).tap();
+    await expect(draft).toContainText(`We’re available on ${first} or ${last}.`);
+    await expect(draft).not.toContainText(middle);
+    await expect(dates.getByText(`${middle} is no longer open.`)).toBeVisible();
+
     await page.reload();
     await expect(nights).toHaveCount(6);
     await expect(dates.getByRole("checkbox", { name: middle, exact: true })).toHaveCount(0);

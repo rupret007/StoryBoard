@@ -2,7 +2,7 @@
 
 import { scopedApiFetch } from "@/lib/api";
 import { formatBookingOpenDate } from "@storyboard/shared";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const alternatives = new Intl.ListFormat("en-US", { type: "disjunction" });
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,53 +16,64 @@ export function BookingPush({ artistId, dates: rendered, artistName, horizonDays
   const [status, setStatus] = useState<"checking" | "unverified" | null>(null);
   // Nights the operator has asked for, including taps still waiting on a recheck.
   const wanted = useRef<string[]>([]);
-  const shown = useRef(rendered);
-  const inFlight = useRef<Promise<{ dates: string[]; verified: boolean }> | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
   const nights = dates.filter(date => selected.includes(date)).map(formatBookingOpenDate);
 
-  /** Confirmed shows and holds move while this tab stays open, so a new draft
-   * must be built from the calendar as it is now, not as the page first loaded. */
-  function currentDates() {
-    const fetchForBand = scopedApiFetch(artistId);
-    inFlight.current ??= (async () => {
-      try {
-        const result = await fetchForBand<{ dates?: unknown }>("/booking-profile/open-dates", { cache: "no-store" });
-        if (!Array.isArray(result?.dates)) return { dates: shown.current, verified: false };
-        return { dates: result.dates.filter((date): date is string => typeof date === "string" && dateOnly.test(date)), verified: true };
-      } catch {
-        return { dates: shown.current, verified: false };
-      } finally {
-        inFlight.current = null;
-      }
-    })();
-    return inFlight.current;
-  }
-
-  async function choose(date: string, checked: boolean) {
-    const next = checked ? [...wanted.current, date] : wanted.current.filter(day => day !== date);
-    wanted.current = next;
-    if (!checked) {
-      setSelected(next);
-      setDropped([]);
-      return;
-    }
-    // One handler applies the result for all taps waiting on this read.
-    if (inFlight.current) return;
+  const recheck = useCallback(async () => {
+    inFlight.current?.abort();
+    const request = new AbortController();
+    inFlight.current = request;
     setStatus("checking");
-    const { dates: fresh, verified } = await currentDates();
-    const kept = wanted.current.filter(day => fresh.includes(day));
-    shown.current = fresh;
-    setDates(fresh);
-    setSelected(kept);
-    setDropped(wanted.current.filter(day => !fresh.includes(day)));
-    wanted.current = kept;
-    setStatus(verified ? null : "unverified");
-  }
+    setDropped([]);
 
-  if (!dates.length) return <p role="status">No open dates on your preferred nights in the next {horizonDays} days.</p>;
+    // Batch synchronous changes, but never reuse a read started before a later tap.
+    await Promise.resolve();
+    if (request.signal.aborted) return;
+    try {
+      const { dates: fresh } = await scopedApiFetch(artistId)<{ dates: unknown }>("/booking-profile/open-dates", {
+        cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)])
+      });
+      if (request.signal.aborted) return;
+      if (!Array.isArray(fresh) || !fresh.every(date => typeof date === "string" && dateOnly.test(date))) {
+        setStatus("unverified");
+        return;
+      }
+      setDates(fresh);
+      setDropped(wanted.current.filter(day => !fresh.includes(day)));
+      wanted.current = wanted.current.filter(day => fresh.includes(day));
+      setSelected(wanted.current);
+      setStatus(null);
+    } catch {
+      if (!request.signal.aborted) setStatus("unverified");
+    } finally {
+      if (inFlight.current === request) inFlight.current = null;
+    }
+  }, [artistId]);
+
+  useEffect(() => {
+    function onReturn() {
+      if (document.visibilityState === "visible") return recheck();
+    }
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      inFlight.current?.abort();
+    };
+  }, [recheck]);
+
+  function choose(date: string, checked: boolean) {
+    wanted.current = checked ? [...wanted.current, date] : wanted.current.filter(day => day !== date);
+    setSelected(wanted.current);
+    if (checked) return recheck();
+    setDropped([]);
+    if (!wanted.current.length) {
+      inFlight.current?.abort();
+      setStatus(null);
+    }
+  }
 
   return <>
-    <fieldset>
+    {dates.length > 0 && <fieldset>
       <legend className="font-semibold">Booking Push</legend>
       <p className="text-sm text-[var(--text-secondary)]">Select nights to preview a pitch. This won’t change the agent’s schedule.</p>
       <ul className="mt-2 grid grid-cols-2 gap-x-2 sm:grid-cols-3">
@@ -75,13 +86,17 @@ export function BookingPush({ artistId, dates: rendered, artistName, horizonDays
           </label>
         </li>)}
       </ul>
-    </fieldset>
-    <div aria-live="polite">
+    </fieldset>}
+    <div aria-live="polite" className="space-y-2">
+      {!dates.length && !status && <p>No open dates on your preferred nights in the next {horizonDays} days.</p>}
       {status === "checking" && <p className="text-sm text-[var(--text-secondary)]">Checking your calendar for open nights…</p>}
-      {status === "unverified" && <p className="text-sm text-[var(--text-secondary)]">Open dates could not be rechecked. Showing the nights loaded with this page.</p>}
+      {status === "unverified" && <>
+        <p className="text-sm text-[var(--text-secondary)]">Open dates could not be rechecked.</p>
+        <button type="button" className="sb-btn-secondary" onClick={recheck}>Check dates again</button>
+      </>}
       {dropped.length > 0 && <p className="text-sm text-[var(--text-secondary)]">
         {dropped.map(formatBookingOpenDate).join(" and ")} {dropped.length === 1 ? "is" : "are"} no longer open.</p>}
-      {nights.length > 0 && <section aria-labelledby="booking-push-draft" className="space-y-2 wrap-anywhere">
+      {!status && nights.length > 0 && <section aria-labelledby="booking-push-draft" className="space-y-2 wrap-anywhere">
         <h3 id="booking-push-draft" className="font-semibold">Unsent draft</h3>
         <p>Hi, I’m booking shows for {artistName}. We’re available on {alternatives.format(nights)}.</p>
         <p>{nights.length === 1 ? "Would that night work for your venue?" : "Would one of those nights work for your venue?"}</p>
