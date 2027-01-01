@@ -87,7 +87,7 @@ test.describe("Touch preview", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     const year = new Date().getUTCFullYear() + 1;
     // The gig has a location name only, with no linked venue to supply a city.
-    const { show } = await confirmedGig(page, `${year}-01-16T02:30:00Z`);
+    const { show } = await createGig(page, `${year}-01-16T02:30:00Z`);
     await page.goto(show);
     const promote = page.getByRole("link", { name: "Promote this show", exact: true });
     // Keep the tap clear of the fixed phone navigation.
