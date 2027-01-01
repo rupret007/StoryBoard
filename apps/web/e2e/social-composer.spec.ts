@@ -120,12 +120,17 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   await page.goto("/social");
   const fileInput = page.getByTestId("social-file-input");
   await expect(fileInput).toBeEnabled();
+  const preset = page.getByLabel("Caption preset", { exact: true });
+  await preset.selectOption("recap");
   await fileInput.setInputFiles({
     name: "first-drop.png",
     mimeType: "image/png",
     buffer: tinyPng
   });
   await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
+  await expect(page.getByRole("status").filter({ hasText: "Stored first-drop.png" })).toBeVisible();
+  await expect(page.getByText(/Upload complete. Add a note/)).toHaveCount(0);
+  await preset.selectOption("note");
   await page.getByLabel("Note", { exact: true }).fill("First uploaded drop");
   const firstDraft = page.waitForResponse(
     (response) => response.url() === `${api}/social/drops` && response.request().method() === "POST"

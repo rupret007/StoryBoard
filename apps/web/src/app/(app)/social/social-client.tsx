@@ -394,7 +394,6 @@ export function SocialClient({
       });
       setMediaAssetId(done.id);
       setUploadProgress(100);
-      setNotice("Upload complete. Add a note, then choose Draft captions.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The file could not be stored.");
       setMediaAssetId(null);
@@ -657,8 +656,8 @@ export function SocialClient({
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {uploadProgress < 100 ? `Uploading ${uploadProgress}%` : `Stored ${localFileName}`}
+                <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {mediaAssetId ? `Stored ${localFileName}` : `Uploading ${uploadProgress}%`}
                 </p>
               </div>
             ) : null}
