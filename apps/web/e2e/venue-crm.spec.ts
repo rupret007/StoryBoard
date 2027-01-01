@@ -1,4 +1,5 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
+import { BAND_DEFAULT_TIME_ZONE } from "@storyboard/shared";
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -23,7 +24,7 @@ test("records a venue's programming months and then confirms the pitch with a ch
   const pitch = await create("/booking-opportunities", { title: "Example Hall pitch", stage: "outreach", venueId: venue.id });
   await page.goto("/venues");
   await page.getByRole("button", { name: "View Example Hall pack" }).click();
-  const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(new Date());
+  const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: BAND_DEFAULT_TIME_ZONE }).format(new Date());
   const programmingMonth = page.getByRole("button", { name: month, exact: true });
   await programmingMonth.click();
   await expect(programmingMonth).toHaveAttribute("aria-pressed", "true");
