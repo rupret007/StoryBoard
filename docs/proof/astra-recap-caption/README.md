@@ -4,15 +4,17 @@ The [360×800 Playwright test](../../../apps/web/e2e/social-composer.spec.ts) cr
 
 ## Current composer
 
-These Playwright captures use the Social composer and shared caption helper with fixture shows and a simulated API. They omit the app shell.
+These Playwright captures use the Social composer, phone header, bottom tabs and shared caption helper with fixture shows and a simulated API. The [workspace regression](../../../apps/api/test/social-workspace-read.test.mjs) checks that Cedar Hall still appears after twelve newer shows with blank locations.
 
 | 360×800 · Selected show | 360×800 · Draft |
 | --- | --- |
 | ![Cedar Hall selected](composer/selected-360x800.png) | ![Cedar Hall thank-you](composer/drafted-360x800.png) |
 
-| 390×844 · Five-line edit | 390×844 · Remaining platforms |
+| 390×844 · Five-line edit | 390×844 · Keyboard focus on YouTube |
 | --- | --- |
-| ![Five visible lines in Facebook](composer/edited-390x844.png) | ![Instagram and YouTube thank Cedar Hall](composer/youtube-390x844.png) |
+| ![Five visible lines in Facebook](composer/edited-390x844.png) | ![The focused YouTube toggle and both captions are clear of Approve for export](composer/youtube-390x844.png) |
+
+The [390×844 Playwright test](../../../apps/web/e2e/mobile-visual.spec.ts) scrolls the YouTube toggle behind the approval button, then presses Tab from the Instagram caption. It checks that the toggle takes focus above the button and both stay in view.
 
 ## Original full-page captures
 
