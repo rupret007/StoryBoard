@@ -24,7 +24,6 @@ test("records a venue's programming months and then confirms the pitch with a ch
   const pitch = await create("/booking-opportunities", { title: "Example Hall pitch", stage: "outreach", venueId: venue.id });
   await page.goto("/venues");
   await page.getByRole("button", { name: "View Example Hall pack" }).click();
-  // This new workspace uses the default band clock, even when UTC is already in the next month.
   const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: BAND_DEFAULT_TIME_ZONE }).format(new Date());
   const programmingMonth = page.getByRole("button", { name: month, exact: true });
   await programmingMonth.click();
