@@ -884,7 +884,7 @@ export function SocialClient({
                 <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.target.caption}</p>
               </article>
             ) : drafts.map((target, index) => (
-              <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
+              <article key={target.id} className="rounded-xl bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
                   <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
@@ -997,7 +997,10 @@ export function SocialClient({
               {socialApprovalNotice(activePost.targets)}
             </p>
           ) : (
-            <div className="sticky bottom-3 z-10 mt-4 w-full max-sm:bottom-20 sm:static sm:flex sm:justify-end">
+            <div
+              data-social-approval
+              className="sticky bottom-3 z-10 mt-4 w-full max-sm:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-sm:bg-[var(--surface-2)] max-sm:py-3 sm:static sm:flex sm:justify-end"
+            >
               <button
                 type="button"
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"

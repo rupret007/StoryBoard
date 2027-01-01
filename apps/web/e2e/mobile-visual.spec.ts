@@ -347,7 +347,8 @@ test("post-show recap fits a phone from no past shows through caption review", a
   await capture("selected");
 
   await draft.click();
-  await expect(page.getByRole("heading", { name: "Post-show recap at Cedar Hall" })).toBeFocused();
+  const review = page.getByRole("heading", { name: "Post-show recap at Cedar Hall" });
+  await expect(review).toBeFocused();
   const caption = page.getByLabel("Facebook caption", { exact: true });
   await expect(caption).toHaveValue(/Thank you .*Cedar Hall/);
   await expect(caption).toBeInViewport({ ratio: 1 });
@@ -358,6 +359,28 @@ test("post-show recap fits a phone from no past shows through caption review", a
   await page.getByRole("heading", { name: "Instagram", exact: true }).evaluate(node => node.scrollIntoView());
   await expect(youtube).toBeInViewport({ ratio: 1 });
   await capture("youtube");
+
+  // Stop with the YouTube toggle behind the sticky button, then tab to it from Instagram.
+  await caption.fill("Thanks, Cedar Hall!\nIt was a great night.\nSee you soon.\n#LiveMusic\n#WinterResidency");
+  const toggle = page.getByRole("article").filter({ has: youtube }).getByRole("checkbox");
+  const approve = page.getByTestId("social-approve-and-post");
+  await page.getByLabel("Instagram caption", { exact: true }).focus();
+  await review.evaluate(node => node.scrollIntoView());
+  const buttonCenter = await approve.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.top + box.height / 2;
+  });
+  await toggle.evaluate((node, y) => {
+    const box = node.getBoundingClientRect();
+    window.scrollBy(0, box.top + box.height / 2 - y);
+  }, buttonCenter);
+  await page.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  await expect(approve).toBeInViewport({ ratio: 1 });
+  expect(await toggle.evaluate(node => node.getBoundingClientRect().bottom))
+    .toBeLessThan(await approve.evaluate(node => node.getBoundingClientRect().top));
+  await capture("youtube-focus");
 });
 
 test("Duder keeps unchecked drafts visible and manages remembered facts on a phone", async ({ page }) => {
