@@ -14,7 +14,7 @@ const { DayOfClient } = loadWebModule("../src/app/(app)/operations/events/[id]/d
   }
 });
 const { deterministicShowReadiness } = loadWebModule("../../api/src/operations/event-readiness.ts");
-const { deterministicEventDayOf } = loadWebModule("../../api/src/operations/event-day-of.ts");
+const { deterministicEventDayOf } = loadWebModule("../../api/src/operations/event-day-of.ts", { globals: { Date } });
 
 const member = { id: "alex", name: "Alex" };
 const setlist = {
@@ -58,9 +58,10 @@ for (const status of ["completed", "cancelled"]) {
 test("running order gives the only missing-setlist prompt when everything else is ready", () => {
   const { html, readiness } = renderShow({}, new Date("2026-07-11T22:00:00Z"));
   assert.deepEqual(Array.from(readiness.gaps, gap => gap.code), ["setlist_missing"]);
-  assert.match(html, /Running order.*focus=setlist">Attach a setlist/);
   assert.doesNotMatch(html, /(?:Highest gap|Sort out first): No setlist yet/);
+  assert.match(html, /Running order.*This show has no setlist yet\..*focus=setlist">Attach a setlist/);
   assert.ok(!html.includes(readiness.gaps[0].detail));
+  assert.ok(!html.includes(readiness.gaps[0].nextAction));
   assert.equal(html.match(/>Attach a setlist</g)?.length, 1);
 });
 
@@ -68,4 +69,5 @@ test("a live show still names the current song and offers the next one", () => {
   const { html } = renderShow({ setlist, setlistId: setlist.id, liveSetlistItemId: "0" });
   assert.match(html, /data-state="current"[^>]*>.*River Road/);
   assert.match(html, />Advance to Last Train</);
+  assert.match(html, />Now: River Road<.*>Next: Last Train<.*>Advance to Last Train</);
 });
