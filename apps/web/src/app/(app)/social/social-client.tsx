@@ -24,7 +24,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
-import { savedMediaName, weeklyPlanStatus } from "./weekly-plan-copy";
+import { weeklyItemCopy, weeklyPlanStatus } from "./weekly-plan-copy";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -574,22 +574,22 @@ export function SocialClient({
           </p>
         ) : (
           <ul className="mt-2 divide-y divide-[var(--border-strong)]">
-            {planSeeds.map(seed => {
-              const title = savedMediaName(seed.note) ?? seed.title;
+            {planSeeds.map((seed, index) => {
+              const { title, hasNote } = weeklyItemCopy(seed.title, seed.note, index);
               return (
                 <li key={seed.itemId} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <div className="min-w-0">
                     <p className="font-semibold">{title}</p>
                     <p className="mt-1 text-[var(--text-secondary)]">{seed.dueOn ? `Due ${bandDayLabel(seed.dueOn)}` : "No date set"}</p>
                   </div>
-                  {canManage ? (
+                  {canManage && hasNote ? (
                     <div className="shrink-0">
                       <button
                         type="button"
                         className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
                         aria-label={`Use note for ${title}`}
                         disabled={busy !== null}
-                        onClick={() => note.trim() && note !== seed.note ? setPendingSeed(seed) : applySeed(seed)}
+                        onClick={() => note.trim() && note !== seed.note ? setPendingSeed({ ...seed, title }) : applySeed(seed)}
                       >
                         Use note
                       </button>
@@ -608,7 +608,7 @@ export function SocialClient({
           className="m-auto w-80 max-w-[calc(100%-2rem)] rounded-xl bg-[var(--surface-1)] p-4 text-[var(--text-primary)] backdrop:bg-[var(--surface-2)]/80">
           <h2 id="replace-note-title" className="text-lg font-semibold">Replace your note?</h2>
           <p id="replace-note-detail" className="mt-2 text-sm">
-            The note for <strong>{savedMediaName(pendingSeed.note) ?? pendingSeed.title}</strong> will replace your unfinished text in New post.
+            The note for <strong>{pendingSeed.title}</strong> will replace your unfinished text in New post.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="sb-btn-secondary" onClick={() => replaceDialog.current?.close()}>Keep my note</button>

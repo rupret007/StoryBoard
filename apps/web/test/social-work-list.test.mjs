@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildSocialWeeklyPlan } from "@storyboard/shared";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
@@ -120,12 +121,12 @@ test("a campaign link selects its show and goal or explains why the show is miss
   }
 });
 
-async function weeklyPhotos() {
-  const photos = ["Encore at Cedar Hall.jpg", "Backstage at Maple Hall.jpg"].map((name, index) => ({
-    id: `asset:pic-${index}`, title: "Saved photo", kind: "filler", dueOn: null,
-    idea: `Saved photo "${name}" can be used in a later draft.`
-  }));
-  const plan = { artistId: "band", weekStart: "2026-12-28", status: "drafted", items: photos };
+async function weeklyPhotos(names = ["Encore at Cedar Hall.jpg", "Backstage at Maple Hall.jpg"]) {
+  const draft = buildSocialWeeklyPlan({
+    artistId: "band", now: new Date("2026-12-28T12:00:00Z"), timeZone: "America/Chicago", voiceKey: "unknown", shows: [],
+    assets: names.map((filename, index) => ({ artistId: "band", id: `pic-${index}`, kind: "photo", uploadStatus: "ready", filename }))
+  });
+  const plan = { ...draft, artistId: "band", status: "drafted" };
   const workspace = props([{ id: "one", note: "Maple Hall ticket giveaway", status: "pending_approval",
     approval: { status: "pending" }, targets: [{ platform: "instagram", enabled: true }], sendLogs: [] }]);
   let component;
@@ -140,7 +141,7 @@ async function weeklyPhotos() {
   }).SocialClient);
   component.render(workspace);
   await new Promise(resolve => setImmediate(resolve));
-  return { photos, render: () => component.render(workspace) };
+  return { photos: plan.items, render: () => component.render(workspace) };
 }
 
 test("Social shows one plan decision and distinguishes the saved photos before using a note", async () => {
@@ -177,4 +178,12 @@ test("using a weekly idea keeps unfinished text until the writer chooses Replace
   click("Use note for Backstage at Maple Hall.jpg");
   click("Replace note");
   assert.equal(note().value, photos[1].idea);
+});
+
+test("when the plan withholds filenames, Social distinguishes the photos and never offers boilerplate as a note", async () => {
+  const { render } = await weeklyPhotos(["a".repeat(32) + ".jpg", "b".repeat(32) + ".jpg"]);
+  const section = elements(render()).find(node => node.props["data-testid"] === "social-plan-seeds");
+  const html = renderToStaticMarkup(section);
+  assert.match(html, /Saved photo 1.*Saved photo 2/s);
+  assert.doesNotMatch(html, /Use note|Nothing is posted|[ab]{32}/);
 });

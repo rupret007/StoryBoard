@@ -5,7 +5,7 @@ import { SurfaceCard } from "@storyboard/ui";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CampaignGuide } from "../social/campaign-guide";
-import { savedMediaName, weeklyPlanStatus } from "../social/weekly-plan-copy";
+import { weeklyItemCopy, weeklyPlanStatus } from "../social/weekly-plan-copy";
 import { scopedApiFetch } from "@/lib/api";
 
 const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
@@ -380,14 +380,14 @@ export function SocialWeeklyPlanView({
                   {current.status === "pending_approval" && canManage ? ". You can draft posts in Compose while you wait." : null}
                 </p>
                 <ul className="divide-y divide-[var(--border-strong)]">
-                  {current.items.map((item) => {
-                    const filename = item.kind === "filler" && savedMediaName(item.idea);
+                  {current.items.map((item, index) => {
+                    const { title, detail } = weeklyItemCopy(item.title, item.idea, index);
                     const followUpShow = locked && item.step === "day-of" ? item.eventId : null;
                     return (
                       <li key={item.id} className="min-w-0 pt-2 text-sm [overflow-wrap:anywhere]">
-                        <p className="font-semibold">{filename || item.title}</p>
+                        <p className="font-semibold">{title}</p>
                         <p className="mt-1 text-[var(--text-secondary)]">{item.dueOn ? `Due ${bandDayLabel(item.dueOn)}` : "No date set"}</p>
-                        {!filename ? <p className="mt-1">{item.idea}</p> : null}
+                        {detail ? <p className="mt-1">{detail}</p> : null}
                         {followUpShow ? (
                           <p className="mt-1 text-[var(--text-secondary)]">After you mark the show completed, review the thank-you in the promotion kit.</p>
                         ) : null}
