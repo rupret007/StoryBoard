@@ -184,7 +184,7 @@ export class SocialService {
           targets: { include: { account: true } },
           mediaAsset: true,
           approval: true,
-          event: { select: { artistId: true } },
+          event: { select: { artistId: true, title: true } },
           sendLogs: { where: { artistId }, orderBy: { attemptedAt: "desc" }, take: 20 }
         },
         orderBy: { createdAt: "desc" },
@@ -247,7 +247,11 @@ export class SocialService {
       recapShows,
       posts: posts
         .filter((post) => ownsPostRelations(artistId, post))
-        .map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
+        .map((post) => ({
+          ...this.execution.presentPost(post, publishModeFor(artist, globalMode)),
+          showId: post.event ? post.eventId : null,
+          showTitle: post.event?.title ?? null
+        })),
       captionDrafting: this.captions.draftingStatus()
     };
   }
