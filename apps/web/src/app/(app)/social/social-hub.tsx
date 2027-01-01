@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, useState, type MouseEvent } from "react";
+import { Activity, useEffect, useState, type MouseEvent } from "react";
 import { PrelaunchAnalyticsCard } from "../manager/prelaunch-analytics-card";
 import { SocialInboxCard } from "../manager/social-inbox-card";
 import { SocialStatusCard } from "../manager/social-status-card";
@@ -17,6 +17,10 @@ const TABS = [
 ] as const;
 
 type Tab = (typeof TABS)[number][0];
+
+function socialTab(requestedTab: string | null | undefined): Tab {
+  return TABS.find(([id]) => id === requestedTab)?.[0] ?? "compose";
+}
 
 export function SocialHub({
   artistId,
@@ -39,8 +43,16 @@ export function SocialHub({
   tab?: string | undefined;
 }) {
   const [workspace, setWorkspace] = useState(initial);
-  const linkedTab = TABS.find(([id]) => id === requestedTab)?.[0];
-  const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
+  const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : socialTab(requestedTab));
+
+  useEffect(() => {
+    function restoreTab() {
+      const url = new URL(window.location.href);
+      if (url.pathname === "/social") setTab(socialTab(url.searchParams.get("tab")));
+    }
+    window.addEventListener("popstate", restoreTab);
+    return () => window.removeEventListener("popstate", restoreTab);
+  }, []);
 
   function selectTab(id: Tab) {
     const url = new URL(window.location.href);
@@ -59,7 +71,7 @@ export function SocialHub({
     const target = link?.dataset.socialTab;
     if (!link || (target !== "week" && target !== "compose")) return;
     event.preventDefault();
-    window.history.replaceState(null, "", link.href);
+    if (link.href !== window.location.href) window.history.pushState(null, "", link.href);
     setTab(target);
     if (target === "compose") {
       document.getElementById("social-tab-compose")?.focus();

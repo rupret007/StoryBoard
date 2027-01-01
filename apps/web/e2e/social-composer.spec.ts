@@ -210,7 +210,12 @@ test("a phone writer can review the week and keep an unfinished note", async ({ 
   const items = page.getByTestId("social-weekly-items");
   await expect(items).toContainText("Blue Kite rooftop.jpg");
   await expect(items).toContainText("Rain Garden soundcheck.jpg");
+  await page.goBack();
+  await expect(note).toBeVisible();
+  await expect(note).toHaveValue(unfinished);
+  await review.click();
   await items.getByRole("link", { name: "Open Compose" }).first().click();
+  await expect(note).toBeVisible();
   await expect(note).toHaveValue(unfinished);
   await page.getByRole("tab", { name: "This week" }).click();
   await page.getByRole("tab", { name: "Compose" }).click();
