@@ -32,6 +32,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const afterShow = timing.remaining[0] === "thank";
   const next = timing.remaining.find((key) => !tasks.some((task) => task.key === key && task.status === "done"));
   const selected = kit.steps.find(({ key }) => key === activeStep)?.key ?? next;
+  const otherSteps = kit.steps.filter(step => step.key !== selected);
   const hasEdited = ticketUrl.trim() !== (workspace.details.ticketUrl ?? "") ||
     ticketType !== (workspace.details.ticketType ?? "") ||
     venueHandle.trim() !== (workspace.details.venueHandle ?? "");
@@ -96,6 +97,12 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     const date = dateLabel.format(new Date(`${due}T00:00:00Z`));
     const focused = step.key === selected;
     const draft = step.drafts[channel];
+    const recap = afterShow && step.key === "thank";
+    const guidance = (
+      <p className="mt-2 text-sm text-[var(--text-secondary)]">
+        {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
+      </p>
+    );
     return (
       <details id={step.key} key={step.key} open={focused}
         className="scroll-mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
@@ -106,15 +113,14 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
               step.key === next && due <= timing.today ? "Review today" : step.key === next ? "Up next" : "Planned"} · {date}
           </span>
         </summary>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
-        </p>
-        <div className="mt-3 space-y-2 rounded-lg bg-[var(--surface-0)] p-3">
+        {!recap && guidance}
+        <div className={recap ? "mt-3 space-y-2" : "mt-3 space-y-2 rounded-lg bg-[var(--surface-0)] p-3"}>
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
           {canCopy && current && !conditional && !blocked ?
             <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} /> : null}
         </div>
+        {recap && guidance}
         {task && !done && !blocked && current && !conditional && !needsRefresh && canManage ? (
           <button type="button" className="sb-btn-secondary mt-3 min-h-11" disabled={busy || hasEdited} onClick={() => void completeTask(task.id)}>
             Mark task done
@@ -143,7 +149,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           </p>
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
-        {!awaitingShow ? (
+        {!awaitingShow && !afterShow ? (
           <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
         ) : null}
         {!awaitingShow ? (
@@ -206,10 +212,10 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
       </section>
 
-      <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
+      {otherSteps.length > 0 && <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
         <h2 id="promotion-timeline" className="text-lg font-semibold">{selected ? "Other steps" : "Promotion timeline"}</h2>
-        {kit.steps.filter(step => step.key !== selected).map(renderStep)}
-      </section>
+        {otherSteps.map(renderStep)}
+      </section>}
 
       {!awaitingShow && !afterShow && <section aria-labelledby="promotion-listings" className="space-y-3">
         <h2 id="promotion-listings" className="text-lg font-semibold">Listing drafts</h2>
