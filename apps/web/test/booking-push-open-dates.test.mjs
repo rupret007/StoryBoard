@@ -20,7 +20,7 @@ function mount(respond) {
     } }
   } });
   harness = mountComponent(BookingPush);
-  const props = { artistId: "test-band", dates: stale, artistName: "River Road Trio" };
+  const props = { artistId: "test-band", dates: stale, horizonDays: 60, artistName: "River Road Trio" };
   const render = () => renderToStaticMarkup(harness.render(props));
   const tap = (date, checked = true) => elements(harness.render(props))
     .find(({ props }) => Array.isArray(props.children) && props.children.some((child) => child?.props?.dateTime === date))
@@ -62,4 +62,23 @@ test("unchecking a night needs no recheck, and a failed recheck keeps the render
   await tap("2030-01-07", false);
   assert.doesNotMatch(render(), /Unsent draft/);
   assert.deepEqual(reads, ["GET /booking-profile/open-dates"]);
+});
+
+test("a night removed from the draft stays unchecked if it reopens", async () => {
+  let dates = current;
+  const { render, tap } = mount(() => ({ dates }));
+  await tap("2030-01-08");
+  assert.match(render(), /Jan 8 is no longer open/);
+  dates = stale;
+  await tap("2030-01-07");
+  assert.match(render(), /<time dateTime="2030-01-08">/);
+  assert.match(render(), /We’re available on Mon, Jan 7\./);
+  assert.doesNotMatch(render(), /available on[^<]*Jan 8/);
+});
+
+test("when every night fills, the preview explains why there are no choices", async () => {
+  const { render, tap } = mount(() => ({ dates: [], horizonDays: 60 }));
+  await tap("2030-01-07");
+  assert.match(render(), /No open dates on your preferred nights in the next 60 days/);
+  assert.doesNotMatch(render(), /<ul|Unsent draft/);
 });

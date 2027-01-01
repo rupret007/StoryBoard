@@ -102,14 +102,8 @@ test.describe("Booking Push", () => {
     await expect(dates.getByRole("checkbox")).toHaveCount(6);
     const [first, second, third] = await dates.locator("time").allTextContents();
     if (!first || !second || !third) throw new Error("Expected three labeled Booking Push dates");
-    const dayOf = async (name: string) => {
-      const times = dates.locator("time");
-      for (let index = 0; index < await times.count(); index++) {
-        if ((await times.nth(index).textContent()) === name) return times.nth(index).getAttribute("datetime");
-      }
-      throw new Error(`No Booking Push date labeled ${name}`);
-    };
-    const [firstDay, secondDay, thirdDay] = [await dayOf(first), await dayOf(second), await dayOf(third)];
+    const secondDay = await dates.locator("time").nth(1).getAttribute("datetime");
+    const thirdDay = await dates.locator("time").nth(2).getAttribute("datetime");
 
     // A Chicago evening show falls on the following UTC day.
     const evening = (day: string | null) => new Date(`${day}T20:00:00-05:00`).toISOString();
@@ -123,15 +117,38 @@ test.describe("Booking Push", () => {
     await expect(dates.getByRole("checkbox", { name: third, exact: true })).toHaveCount(0);
 
     // Another tab moves the show onto the second night. This tab is never reloaded.
-    const moved = await page.request.patch(`${api}/events/${id}`, { headers, data: { startsAt: evening(secondDay) } });
-    expect(moved.ok(), await moved.text()).toBe(true);
-    await dates.getByRole("checkbox", { name: first, exact: true }).tap();
+    const moveShow = async (day: string | null) => {
+      const moved = await page.request.patch(`${api}/events/${id}`, { headers, data: { startsAt: evening(day) } });
+      expect(moved.ok(), await moved.text()).toBe(true);
+    };
+    const night = (name: string) => dates.getByRole("checkbox", { name, exact: true });
+    await moveShow(secondDay);
+    await night(first).tap();
 
     await expect(draft).toContainText(`We’re available on ${first}.`);
     await expect(draft).not.toContainText(second);
     await expect(dates.getByRole("checkbox", { name: second, exact: true })).toHaveCount(0);
     await expect(dates.getByRole("checkbox", { name: third, exact: true })).toHaveCount(1);
     await expect(dates.getByText(`${second} is no longer open.`)).toHaveCount(0);
+
+    // The next tap is on a night just taken by the reverse move.
+    await moveShow(thirdDay);
+    await night(third).tap();
+    await expect(dates.getByText(`${third} is no longer open.`)).toBeVisible();
+    await expect(night(third)).toHaveCount(0);
+    await expect(night(second)).toBeVisible();
+    await expect(draft).toContainText(`We’re available on ${first}.`);
+    await dates.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-rescheduled.png" });
+
+    // A rejected night can reappear as a choice, never as an unsolicited selection.
+    await night(first).tap();
+    await expect(draft).toHaveCount(0);
+    await moveShow(secondDay);
+    await night(first).tap();
+    await expect(night(third)).toBeVisible();
+    await expect(night(third)).not.toBeChecked();
+    await expect(draft).toContainText(`We’re available on ${first}.`);
   });
 
   test("two selected open nights appear in the band's unsent draft", async ({ page, baseURL }) => {

@@ -7,7 +7,9 @@ import { useRef, useState } from "react";
 const alternatives = new Intl.ListFormat("en-US", { type: "disjunction" });
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
 
-export function BookingPush({ artistId, dates: rendered, artistName }: { artistId: string; dates: string[]; artistName: string }) {
+export function BookingPush({ artistId, dates: rendered, artistName, horizonDays }: {
+  artistId: string; dates: string[]; artistName: string; horizonDays: number;
+}) {
   const [dates, setDates] = useState(rendered);
   const [selected, setSelected] = useState<string[]>([]);
   const [dropped, setDropped] = useState<string[]>([]);
@@ -44,6 +46,8 @@ export function BookingPush({ artistId, dates: rendered, artistName }: { artistI
       setDropped([]);
       return;
     }
+    // One handler applies the result for all taps waiting on this read.
+    if (inFlight.current) return;
     setStatus("checking");
     const { dates: fresh, verified } = await currentDates();
     const kept = wanted.current.filter(day => fresh.includes(day));
@@ -51,8 +55,11 @@ export function BookingPush({ artistId, dates: rendered, artistName }: { artistI
     setDates(fresh);
     setSelected(kept);
     setDropped(wanted.current.filter(day => !fresh.includes(day)));
+    wanted.current = kept;
     setStatus(verified ? null : "unverified");
   }
+
+  if (!dates.length) return <p role="status">No open dates on your preferred nights in the next {horizonDays} days.</p>;
 
   return <>
     <fieldset>

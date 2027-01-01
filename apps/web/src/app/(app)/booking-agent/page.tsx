@@ -104,10 +104,11 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
     {tab === "overview" && <AgentSetupGuide status={setup} />}
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
     {tab === "overview" && access.isOwner && <SendingHealthCard key={access.artistId} artistId={access.artistId} />}
-    {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3 shadow-none!">
+    {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3 border-0! shadow-none!">
       <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
       {!Array.isArray(openDates?.dates) ? <p>Open dates could not be loaded. Reload to try again.</p> :
-        openDates.dates.length ? <BookingPush key={access.artistId} artistId={access.artistId} dates={openDates.dates} artistName={access.artistName} /> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
+        <BookingPush key={access.artistId} artistId={access.artistId} artistName={access.artistName}
+          dates={openDates.dates} horizonDays={openDates.horizonDays} />}
       <Link href="/calendar" className="underline inline-flex min-h-11 items-center">View calendar</Link>
     </SurfaceCard>}
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline inline-flex min-h-11 items-center">Run history</Link></p>}
