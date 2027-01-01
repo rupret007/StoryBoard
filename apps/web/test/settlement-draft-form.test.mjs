@@ -3,7 +3,7 @@ import test from "node:test";
 import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-test("changing the settlement show changes both the gross and the currency sent", async () => {
+function mountDeals() {
   const requests = [];
   let component;
   const children = Object.fromEntries([
@@ -33,7 +33,21 @@ test("changing the settlement show changes both the gross and the currency sent"
   });
   const deals = elements(workspace).find(({ type }) => type?.name === "Deals");
   component = mountComponent(deals.type);
-  const render = () => elements(component.render(deals.props));
+  return { requests, render: (overrides = {}) => elements(component.render({ ...deals.props, ...overrides })) };
+}
+
+test("settled gigs show their records without an unavailable draft form", () => {
+  const { render } = mountDeals();
+  const event = { id: "show", title: "Example Hall", type: "gig", status: "completed" };
+  const settlements = [{ id: "record", event, status: "voided" }];
+  const card = render({ events: [event], settlements }).find(({ props }) => props.id === "ops-settlement");
+  const contents = elements(card);
+  assert.equal(contents.some(({ type }) => type === "form"), false);
+  assert.equal(contents.find(({ props }) => props.settlement)?.props.settlement, settlements[0]);
+});
+
+test("changing the settlement show changes both the gross and the currency sent", async () => {
+  const { requests, render } = mountDeals();
   const field = (label) => render().find(({ props }) => props?.["aria-label"]?.startsWith(label));
   const choice = (id) => field("Settlement event").props.onChange({ target: { value: id } });
   assert.equal(field("Settlement gross").props.value, "480.00");
