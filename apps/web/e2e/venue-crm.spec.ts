@@ -1,6 +1,7 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
 import { BAND_DEFAULT_TIME_ZONE } from "@storyboard/shared";
 import { expect, test } from "@playwright/test";
+import { BAND_DEFAULT_TIME_ZONE } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 
 const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
