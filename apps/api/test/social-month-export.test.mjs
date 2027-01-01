@@ -18,10 +18,10 @@ const { signSessionPayload } = require("../dist/auth/session-cookie.js");
 const { PrismaService } = require("../dist/prisma/prisma.service.js");
 const { parseCsv } = require("../dist/common/csv.js");
 
-function post(id, { artistId = "band-a", status = "approved", at = "2026-03-12T17:00:00Z", photo = false } = {}) {
+function post(id, { artistId = "band-a", status = "approved", at = "2026-03-12T17:00:00Z", photo = false, captions = {} } = {}) {
   const targets = [
-    { targetId: id + "-fb", platform: "facebook", enabled: true, caption: id, tags: [] },
-    { targetId: id + "-ig", platform: "instagram", enabled: photo, caption: '=1+2, "Encore"\nTonight', tags: [] }
+    { targetId: id + "-fb", platform: "facebook", enabled: true, caption: captions.facebook ?? id, tags: [] },
+    { targetId: id + "-ig", platform: "instagram", enabled: photo, caption: captions.instagram ?? '=1+2, "Encore"\nTonight', tags: [] }
   ];
   const mediaAsset = photo ? {
     artistId, id: "photo", filename: "show, live.jpg", kind: "photo", storageKey: "private/path", updatedAt: new Date(at)
@@ -55,11 +55,16 @@ test("download the open band's approved month in local time without social accou
   const reviewed = linked.approval.approvedSnapshot.payload;
   reviewed.mediaUrl = mediaUrl;
   reviewed.mediaBinding.storageKey = null;
+  const captions = {
+    facebook: '"One more song," you said.\n\nChicago, see you Friday!',
+    instagram: 'Doors at 7, show at 8.\r\nBring a friend for "Last Call"'
+  };
   const posts = [
     post("Previous month", { at: "2026-03-01T07:59:59Z" }),
     post("First day", { at: "2026-03-01T08:00:00Z", status: "executed" }),
     linked, post("Pending", { status: "pending" }), post("Rejected", { status: "rejected" }),
     post("Other band", { artistId: "band-b" }), changed, foreignPhoto,
+    post("Encore", { at: "2026-03-20T17:00:00Z", photo: true, captions }),
     post("Last night", { at: "2026-04-01T06:59:59Z", photo: true }),
     post("Next month", { at: "2026-04-01T07:00:00Z" })
   ];
@@ -105,6 +110,8 @@ test("download the open band's approved month in local time without social accou
     ["2026-03-01", "facebook", "First day", ""],
     ["2026-03-12", "facebook", "Linked image", "spring.jpg"],
     ["2026-03-12", "instagram", '\'=1+2, "Encore"\nTonight', "spring.jpg"],
+    ["2026-03-20", "facebook", captions.facebook, "show, live.jpg"],
+    ["2026-03-20", "instagram", captions.instagram, "show, live.jpg"],
     ["2026-03-31", "facebook", "Last night", "show, live.jpg"],
     ["2026-03-31", "instagram", '\'=1+2, "Encore"\nTonight', "show, live.jpg"]
   ]);
