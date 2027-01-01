@@ -134,6 +134,32 @@ for (const [field, changed] of [
   });
 }
 
+test("Booked it rejects a suffix of the winning notes and accepts the exact submission", async () => {
+  const ctx = await band("booked-suffix");
+  const artistId = ctx.artist.id;
+  const row = await booking(ctx, "Example Hall show");
+  const held = await client.bandEvent.create({ data: {
+    artistId, opportunityId: row.id, title: row.title, type: "gig", status: "hold", productionNotes: "House PA"
+  } });
+  // Take the same band lock as Booked it so the longer submission always wins.
+  const { db, bandmate } = await bookingRace(client, artistId, created,
+    tx => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`);
+  const service = new opportunitiesMod.BookingOpportunitiesService(db, new auditMod.AuditService(prisma));
+  const terms = { date: day(30), feeMinor: 42500, notes: "Bring drums\nAcoustic set" };
+  const book = (who, input) => service.booked(artistId, row.id, input, who.actorLabel, who.actorOperatorId);
+  const [winner, shorter] = await Promise.allSettled([
+    book(ctx.actor, terms), book(bandmate, { ...terms, notes: "Acoustic set" })
+  ]);
+  assert.equal(winner.status, "fulfilled", winner.reason?.message);
+  assert.equal(shorter.status, "rejected");
+  assert.equal(shorter.reason.status, 409);
+  assert.match(shorter.reason.message, /booking has changed/i);
+  assert.equal((await book(bandmate, terms)).event.id, held.id);
+  const saved = await client.bandEvent.findUniqueOrThrow({ where: { id: held.id } });
+  assert.equal(saved.productionNotes, `House PA\n${terms.notes}`);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking.booked" } }), 1);
+});
+
 test("shows, other holds and time off stop a hold until a person says hold anyway; nothing changes before that", async () => {
   const ctx = await band("c");
   const artistId = ctx.artist.id;
