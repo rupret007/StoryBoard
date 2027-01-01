@@ -196,3 +196,32 @@ test("Social’s weekly plan names the work before approval and gives an empty w
   assert.match(empty, /No weekly plan is saved.*confirmed shows and saved media.*Draft this week/);
   assert.doesNotMatch(empty, /Approve week|Nothing is posted/);
 });
+
+test("This week leads with the plan unless a link opens a specific show campaign", () => {
+  function order(show) {
+    const { SocialWeeklyPlanCard, SocialWeeklyPlanView } = loadWebModule("../src/app/(app)/manager/social-weekly-plan-card.tsx", {
+      imports: {
+        react: { useState: value => [value, () => {}], useEffect() {} },
+        "next/navigation": { useSearchParams: () => new URLSearchParams(show ? { show } : {}) },
+        "../social/campaign-guide": { CampaignGuide: "campaign" },
+        "@storyboard/ui": { SurfaceCard: "section" }
+      }
+    });
+    const tree = SocialWeeklyPlanCard({ part: "plan", artistId: "band-a", canManage: true });
+    return elements(tree).flatMap(node => node.type === SocialWeeklyPlanView ? ["plan"] : node.type === "campaign" ? ["campaign"] : []);
+  }
+  assert.deepEqual(order(), ["plan", "campaign"]);
+  assert.deepEqual(order("show-a"), ["campaign", "plan"]);
+});
+
+test("locked weeks give members a next step without asking readers to seek approval again", () => {
+  const week = (status, canManage) => view({
+    part: "plan", canManage, plans: { ...plans, plans: [{ ...plans.plans[0], status }] }
+  });
+  const pending = text(week("pending_approval", true));
+  assert.match(pending, /Waiting for approval.*Compose/);
+  assert.doesNotMatch(pending, /Approve week|Draft this week/);
+  const approved = text(week("approved", false));
+  assert.match(approved, /approved in BandDuder/);
+  assert.doesNotMatch(approved, /draft and approve|Approve week/);
+});

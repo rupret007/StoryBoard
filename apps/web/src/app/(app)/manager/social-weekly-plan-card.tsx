@@ -2,6 +2,7 @@
 
 import { bandDayLabel, bandShortDayLabel, showPromotionHref, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CampaignGuide } from "../social/campaign-guide";
 import { savedMediaName, weeklyPlanStatus } from "../social/weekly-plan-copy";
@@ -172,7 +173,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
     };
   }, [artistId]);
 
-  // The weekly review link can arrive before the plan has loaded below the campaign.
+  // Wait for the saved week before focusing a Review plan link.
   const planLoaded = Boolean(plans || plansError);
   useEffect(() => {
     if (part !== "plan" || !planLoaded || window.location.hash !== "#social-weekly-plan-heading") return;
@@ -267,13 +268,16 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
     }
   }
 
+  const linkedShow = useSearchParams().get("show");
+  const campaign = part === "plan" && canManage ? (
+    <div className={linkedShow ? "mb-6" : "mt-6"}>
+      <CampaignGuide key={artistId} artistId={artistId} />
+    </div>
+  ) : null;
+
   return (
     <>
-      {part === "plan" && canManage ? (
-        <SurfaceCard className="mb-4 min-w-0">
-          <CampaignGuide key={artistId} artistId={artistId} />
-        </SurfaceCard>
-      ) : null}
+      {linkedShow ? campaign : null}
       <SocialWeeklyPlanView
         plans={plans}
         snapshots={snapshots}
@@ -293,6 +297,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
         onRecordSnapshot={() => { void recordSnapshot(); }}
         part={part}
       />
+      {!linkedShow ? campaign : null}
     </>
   );
 }
@@ -372,6 +377,7 @@ export function SocialWeeklyPlanView({
                 <p className="text-sm text-[var(--text-secondary)]">
                   {current.status === "approved" ? "This week is approved in BandDuder." : weeklyPlanStatus(current.status)}
                   {current.status === "approved" && canManage ? " Use Compose to draft each post." : null}
+                  {current.status === "pending_approval" && canManage ? ". You can draft posts in Compose while you wait." : null}
                 </p>
                 <ul className="divide-y divide-[var(--border-strong)]">
                   {current.items.map((item) => {
@@ -415,7 +421,7 @@ export function SocialWeeklyPlanView({
                   </p>
                 ) : null}
               </div>
-            ) : !canManage ? (
+            ) : !canManage && !locked ? (
               <p className="text-sm text-[var(--text-secondary)]">
                 {section === "plan" ? "A band member can draft and approve the plan." : "A member drafts, approves, and records counts."}
               </p>
