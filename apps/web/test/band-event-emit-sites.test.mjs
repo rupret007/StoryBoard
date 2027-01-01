@@ -59,7 +59,13 @@ test("settlement badges distinguish voided from finalized for band members", () 
   const voided = row("voided");
   assert.doesNotMatch(text(voided), /finalized/i);
   assert.match(text(voided), /voided/);
-  assert.match(text(row("finalized")), /finalized/);
+  const finalized = row("finalized");
+  assert.match(text(finalized), /finalized/);
+  for (const [tree, label, variant] of [[voided, "voided", "danger"], [finalized, "finalized", "success"]]) {
+    const badge = elements(tree).find(({ type, props }) => type === "span" && props.children === label);
+    assert.equal(badge?.props.variant, variant);
+    assert.match(badge.props.className, /(?:^| )w-fit(?: |$)/);
+  }
 });
 
 test("finalize is owner-only and absent once finalized", () => {
