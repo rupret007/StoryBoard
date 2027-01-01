@@ -593,24 +593,41 @@ export class SocialService {
 
   private async recapShows(artistId: string, eventId?: string) {
     const now = new Date();
-    const shows = await this.prisma.client.bandEvent.findMany({
-      where: {
-        artistId, ...(eventId && { id: eventId }),
-        type: "gig", status: { in: ["confirmed", "completed"] },
-        startsAt: { lt: now },
-        OR: [{ endsAt: null }, { endsAt: { lte: now } }]
-      },
-      orderBy: { startsAt: "desc" },
-      take: 12,
-      select: {
-        id: true, title: true, startsAt: true, timezone: true, locationName: true,
-        venue: { where: { artistId }, select: { name: true } }
+    const limit = 12;
+    const eligible = [];
+    let cursor: string | undefined;
+    while (eligible.length < limit) {
+      const shows = await this.prisma.client.bandEvent.findMany({
+        where: {
+          artistId, ...(eventId && { id: eventId }),
+          type: "gig", status: { in: ["confirmed", "completed"] },
+          startsAt: { lt: now },
+          AND: [
+            { OR: [{ endsAt: null }, { endsAt: { lte: now } }] },
+            { OR: [
+              { locationName: { not: "" } },
+              { venue: { is: { artistId, name: { not: "" } } } }
+            ] }
+          ]
+        },
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        take: limit,
+        select: {
+          id: true, title: true, startsAt: true, timezone: true, locationName: true,
+          venue: { where: { artistId }, select: { name: true } }
+        }
+      });
+      // Whitespace-only names can pass the database filter. Keep looking until the picker is full.
+      for (const { venue, ...show } of shows) {
+        const locationName = show.locationName?.trim() || venue?.name.trim();
+        if (locationName) eligible.push({ ...show, locationName });
+        if (eligible.length === limit) break;
       }
-    });
-    return shows.flatMap(({ venue, ...show }) => {
-      const locationName = show.locationName?.trim() || venue?.name.trim();
-      return locationName ? [{ ...show, locationName }] : [];
-    });
+      if (shows.length < limit) break;
+      cursor = shows.at(-1)!.id;
+    }
+    return eligible;
   }
 
   private async resolveShow(artistId: string, input: SocialDropInput) {
