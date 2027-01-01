@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
+import { createHash } from "node:crypto";
 import { type BandEvent, Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -32,25 +33,30 @@ export const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
 
 type BookingTerms = Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined };
 
-function bookingNotes(input: BookingTerms) {
-  return [input.notes, input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+function bookingTermsHash(input: BookingTerms, productionNotes: string | null) {
+  // Keep the submission distinct from older production notes and the generated set-length line.
+  // Only the digest goes in the audit. Conflict acknowledgement isn't a show term.
+  const { date, feeMinor, currency, loadInTime, setLengthMinutes, notes } = input;
+  return createHash("sha256").update(JSON.stringify({
+    date, feeMinor, currency, loadInTime, setLengthMinutes, notes, productionNotes
+  })).digest("hex");
 }
 
 function loadInAt(day: string, time: string) {
   return new Date(time.length === 5 ? `${day}T${time}:00Z` : time);
 }
 
-function matchesBookedShow(input: BookingTerms, targetDate: Date | null, event: BandEvent) {
+function matchesBookedShow(input: BookingTerms, targetDate: Date | null, event: BandEvent, metadata: Prisma.JsonValue) {
+  // Older confirmations have no record of which lines the bandmate submitted.
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata) ||
+      metadata.eventId !== event.id || metadata.termsHash !== bookingTermsHash(input, event.productionNotes)) return false;
   const day = eventLocalDate(event) ?? (targetDate && dateOnly(targetDate));
   if (!day || event.status !== "confirmed") return false;
   const sameDate = input.date.length === 10 ? input.date === day : Date.parse(input.date) === event.startsAt?.getTime();
   if (!sameDate) return false;
   if (input.feeMinor !== undefined && input.feeMinor !== event.guaranteeMinor) return false;
   if (input.currency && input.currency !== event.currency) return false;
-  if (input.loadInTime && loadInAt(day, input.loadInTime).getTime() !== event.loadInAt?.getTime()) return false;
-  // Confirmation appends the submitted notes after any existing production notes.
-  const notes = bookingNotes(input);
-  return !notes || event.productionNotes === notes || event.productionNotes?.endsWith(`\n${notes}`) === true;
+  return !input.loadInTime || loadInAt(day, input.loadInTime).getTime() === event.loadInAt?.getTime();
 }
 
 async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
@@ -261,7 +267,7 @@ export class BookingOpportunitiesService {
     const existing = await this.loadForStage(tx, artistId, id);
     const prior = await tx.auditEvent.findFirst({
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
-      select: { actorOperatorId: true }
+      select: { actorOperatorId: true, metadata: true }
     });
     if (pitch && prior) throw new ConflictException("This booking has changed. Check its details in Shows.");
     onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
@@ -291,7 +297,8 @@ export class BookingOpportunitiesService {
         ...(input.currency && { proposedCurrency: input.currency })
       };
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
-      const productionNotes = [linked?.productionNotes, bookingNotes(input)].filter(Boolean).join("\n");
+      const productionNotes = [linked?.productionNotes, input.notes,
+        input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
       const recordedEnd = linked?.endsAt;
       const eventInput = {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
@@ -316,14 +323,16 @@ export class BookingOpportunitiesService {
       if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts, pitch?.recipientId);
+      await finishBooking(tx, this.audit, existing, {
+        id: event.id, startsAt: new Date(day), termsHash: bookingTermsHash(input, event.productionNotes)
+      }, actor, acknowledgedConflicts, pitch?.recipientId);
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
     });
     const event = await this.linkedEvent(tx, artistId, id);
     if (!event) throw new NotFoundException("Linked event not found");
-    if (prior && prior.actorOperatorId !== actor.actorOperatorId && !matchesBookedShow(input, opportunity.targetDate, event)) {
+    if (prior && prior.actorOperatorId !== actor.actorOperatorId && !matchesBookedShow(input, opportunity.targetDate, event, prior.metadata)) {
       throw new ConflictException("This booking has changed. Check its details in Shows.");
     }
     return { opportunity, event, tasks: opportunity.tasks };
