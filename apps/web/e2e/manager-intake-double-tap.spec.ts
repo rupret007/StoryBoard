@@ -8,7 +8,7 @@ test("a second setup submission shows the saved-plan instruction in the phone vi
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const created = await page.request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Intake ${Date.now()}` }
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Harbor Lights" }
   });
   expect(created.ok(), await created.text()).toBe(true);
   const phone = await context.newPage();
@@ -24,11 +24,19 @@ test("a second setup submission shows the saved-plan instruction in the phone vi
   const name = "Build my 90-day operating plan";
   const build = phone.getByRole("button", { name });
   await build.evaluate((button) => button.scrollIntoView({ block: "center" }));
-  for (const tab of [page, phone]) {
+  const alert = phone.getByRole("alert").filter({ hasText: /setup is already saved.*refresh/i });
+  for (const tab of [page, phone, phone]) {
     const saved = tab.waitForResponse((res) =>
       res.url() === `${api}/manager/intake/complete` && res.request().method() === "POST");
     await tab.getByRole("button", { name }).click();
     expect((await saved).status()).toBe(tab === page ? 201 : 409);
+    if (tab === phone) {
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(build).toBeInViewport({ ratio: 1 });
+    }
   }
-  await expect(phone.getByText(/setup is already saved.*refresh/i).last()).toBeInViewport({ ratio: 1 });
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const path = "e2e-artifacts/mobile-390/intake-already-saved.png";
+  await phone.screenshot({ path });
+  await test.info().attach("Saved plan after a second tap (390×844)", { path, contentType: "image/png" });
 });
