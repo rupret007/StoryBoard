@@ -215,7 +215,7 @@ export function SocialClient({
   showAccounts?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
-  // The hub keeps saved posts when a tab switch unmounts the composer.
+  // The hub shares saved posts with the other Social panels.
   const [localWorkspace, setLocalWorkspace] = useState(initial);
   const workspace = onRefresh ? initial : localWorkspace;
   const setWorkspace = onRefresh ?? setLocalWorkspace;
@@ -300,9 +300,13 @@ export function SocialClient({
   }
   const campaign = activePost && campaignDraft(activePost);
   const approvedForExport = activePost && approvedWithoutAccount(activePost);
+  const reviewKey = activePost ? `${activePost.id}:${approvedForExport}` : null;
+  const lastReview = useRef<string | null>(null);
   useEffect(() => {
-    focusReview(receiptRef.current ?? reviewRef.current);
-  }, [activePost?.id, approvedForExport]);
+    // Returning to Compose resumes effects, but should leave the draft list in view.
+    if (lastReview.current !== reviewKey) focusReview(receiptRef.current ?? reviewRef.current);
+    lastReview.current = reviewKey;
+  }, [reviewKey]);
   const noDestination = activePost && awaitingApproval(activePost) && drafts.some(target => target.enabled) &&
     drafts.every(target => !target.enabled || (!target.accountExternalId && !target.accountLabel));
   const approveBlock = socialApproveBlockReason(activePost, drafts);
@@ -561,7 +565,7 @@ export function SocialClient({
             {planStatus ? <p className="text-sm text-[var(--text-secondary)]">{weeklyPlanStatus(planStatus)}</p> : null}
           </div>
           {planStatus ? (
-            <a className="sb-btn-ghost shrink-0" href="/social?tab=week#social-weekly-plan-heading">
+            <a className="sb-btn-ghost shrink-0" data-social-tab="week" href="/social?tab=week#social-weekly-plan-heading">
               {canManage && planStatus === "drafted" ? "Review plan" : "View plan"}
             </a>
           ) : null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Activity, useState, type MouseEvent } from "react";
 import { PrelaunchAnalyticsCard } from "../manager/prelaunch-analytics-card";
 import { SocialInboxCard } from "../manager/social-inbox-card";
 import { SocialStatusCard } from "../manager/social-status-card";
@@ -43,14 +43,28 @@ export function SocialHub({
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
 
   function selectTab(id: Tab) {
-    // Leaving the weekly plan must let the same Review plan link navigate again.
-    if (id === "compose" && linkedTab === "week") {
-      const url = new URL(window.location.href);
+    const url = new URL(window.location.href);
+    if (id === "compose" && url.searchParams.get("tab") === "week") {
       url.searchParams.delete("tab");
       url.hash = "";
       window.history.replaceState(null, "", url);
     }
     setTab(id);
+  }
+
+  // Plan links switch panels without reloading the writer’s unfinished post.
+  function followPlanLink(event: MouseEvent<HTMLDivElement>) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-social-tab]") : null;
+    const target = link?.dataset.socialTab;
+    if (!link || (target !== "week" && target !== "compose")) return;
+    event.preventDefault();
+    window.history.replaceState(null, "", link.href);
+    setTab(target);
+    if (target === "compose") {
+      document.getElementById("social-tab-compose")?.focus();
+      window.scrollTo(0, 0);
+    }
   }
 
   return (
@@ -71,8 +85,10 @@ export function SocialHub({
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
-        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} showAccounts={false} /> : null}
+      <div role="tabpanel" onClick={followPlanLink} id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
+        <Activity mode={tab === "compose" ? "visible" : "hidden"}>
+          <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} showAccounts={false} />
+        </Activity>
         {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
         {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} isOwner={isOwner} /> : null}
         {tab === "analytics" && artistId ? (

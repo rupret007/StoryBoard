@@ -392,6 +392,7 @@ export function SocialWeeklyPlanView({
                           <p className="mt-1 text-[var(--text-secondary)]">After you mark the show completed, review the thank-you in the promotion kit.</p>
                         ) : null}
                         <a className="inline-flex min-h-11 items-center text-[var(--accent)] underline"
+                          data-social-tab={item.kind === "filler" ? "compose" : undefined}
                           href={followUpShow ? showPromotionHref(followUpShow) : item.href}>
                           {item.kind === "filler" ? "Open Compose" : "Open promotion kit"}
                         </a>
