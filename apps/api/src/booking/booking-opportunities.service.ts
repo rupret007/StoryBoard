@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
-import { Prisma } from "../generated/prisma/client";
+import { type BandEvent, Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -29,6 +29,29 @@ function isBookingReplay(error: unknown) {
   return isAbortedSerialization(error) || isUniqueConstraintViolation(error);
 }
 export const BOOKING_REPLAY = { canReplay: isBookingReplay, queueFrom: 2 };
+
+type BookingTerms = Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined };
+
+function bookingNotes(input: BookingTerms) {
+  return [input.notes, input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+}
+
+function loadInAt(day: string, time: string) {
+  return new Date(time.length === 5 ? `${day}T${time}:00Z` : time);
+}
+
+function matchesBookedShow(input: BookingTerms, targetDate: Date | null, event: BandEvent) {
+  const day = eventLocalDate(event) ?? (targetDate && dateOnly(targetDate));
+  if (!day || event.status !== "confirmed") return false;
+  const sameDate = input.date.length === 10 ? input.date === day : Date.parse(input.date) === event.startsAt?.getTime();
+  if (!sameDate) return false;
+  if (input.feeMinor !== undefined && input.feeMinor !== event.guaranteeMinor) return false;
+  if (input.currency && input.currency !== event.currency) return false;
+  if (input.loadInTime && loadInAt(day, input.loadInTime).getTime() !== event.loadInAt?.getTime()) return false;
+  // Confirmation appends the submitted notes after any existing production notes.
+  const notes = bookingNotes(input);
+  return !notes || event.productionNotes === notes || event.productionNotes?.endsWith(`\n${notes}`) === true;
+}
 
 async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
   const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -225,11 +248,12 @@ export class BookingOpportunitiesService {
 
   /**
    * "Booked it" inside the caller's serializable transaction (used when a deal
-   * is accepted). Idempotent: a second call returns the existing booking.
+   * is accepted). The original operator can retry. Another bandmate's
+   * confirmation must agree with the show that won the race.
    */
   async bookedWithin(
     tx: Prisma.TransactionClient, artistId: string, id: string,
-    input: Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined },
+    input: BookingTerms,
     actor: { actorLabel: string; actorOperatorId: string },
     onConfirmed?: (newlyConfirmed: boolean) => void,
     pitch?: { recipientId: string; timezone: string; venue: { id: string; name: string } }
@@ -237,7 +261,7 @@ export class BookingOpportunitiesService {
     const existing = await this.loadForStage(tx, artistId, id);
     const prior = await tx.auditEvent.findFirst({
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
-      select: { id: true }
+      select: { actorOperatorId: true }
     });
     if (pitch && prior) throw new ConflictException("This booking has changed. Check its details in Shows.");
     onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
@@ -267,8 +291,7 @@ export class BookingOpportunitiesService {
         ...(input.currency && { proposedCurrency: input.currency })
       };
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
-      const productionNotes = [linked?.productionNotes, input.notes,
-        input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+      const productionNotes = [linked?.productionNotes, bookingNotes(input)].filter(Boolean).join("\n");
       const recordedEnd = linked?.endsAt;
       const eventInput = {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
@@ -281,7 +304,7 @@ export class BookingOpportunitiesService {
         // Keep proposed payment terms separate until a guarantee is agreed.
         ...(!pitch && { guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor }),
         ...(currency && { currency }),
-        ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
+        ...(input.loadInTime && { loadInAt: loadInAt(day, input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
@@ -300,6 +323,9 @@ export class BookingOpportunitiesService {
     });
     const event = await this.linkedEvent(tx, artistId, id);
     if (!event) throw new NotFoundException("Linked event not found");
+    if (prior && prior.actorOperatorId !== actor.actorOperatorId && !matchesBookedShow(input, opportunity.targetDate, event)) {
+      throw new ConflictException("This booking has changed. Check its details in Shows.");
+    }
     return { opportunity, event, tasks: opportunity.tasks };
   }
 

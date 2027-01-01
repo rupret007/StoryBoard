@@ -102,7 +102,7 @@ for (const [field, changed] of [
   ["notes", { notes: "Bring full drums" }],
   ["date", { date: day(36) }]
 ]) {
-  test(`two bandmates using Booked it with a different ${field} get one save and one conflict`, async () => {
+  test(`two bandmates disagreeing on ${field} in Booked it get one save and one conflict`, async () => {
     const ctx = await band("booked-" + field);
     const artistId = ctx.artist.id;
     const row = await booking(ctx, "Example Hall show");
