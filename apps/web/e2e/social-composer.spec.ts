@@ -201,6 +201,9 @@ test("post-show recap thanks the crowd at the selected past venue on a phone", a
     expect(size.content, `${platform} thank-you fits without scrolling inside the field`).toBeLessThanOrEqual(size.visible);
   }
   await expect(page.getByLabel("YouTube title")).toHaveValue("Winter residency");
+  const edited = page.getByLabel("Facebook caption", { exact: true });
+  await edited.fill("Thanks, Cedar Hall!\nIt was a great night.\nSee you soon.\n#LiveMusic\n#WinterResidency");
+  expect(await edited.evaluate(field => field.scrollHeight <= field.clientHeight)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
