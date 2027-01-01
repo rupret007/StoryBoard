@@ -110,6 +110,8 @@ test.describe("Booking Push", () => {
     await expect(draft).toContainText(`We’re available on ${first} or ${last}.`);
     await expect(draft).not.toContainText(middle);
     await expect(dates.getByText(`${middle} is no longer open.`)).toBeVisible();
+    await dates.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.screenshot({ path: "e2e-artifacts/mobile-390/booking-push-rechecked.png" });
 
     await page.reload();
     await expect(nights).toHaveCount(6);
@@ -143,12 +145,25 @@ test.describe("Booking Push", () => {
     await expect(dates.getByRole("checkbox", { name: third, exact: true })).toHaveCount(0);
 
     // Another tab moves the show onto the second night. This tab is never reloaded.
+    const shows = await page.context().newPage();
+    await shows.goto("/operations?tab=events");
+    const starts = shows.getByLabel("Starts for Maple Hall");
+    await expect(shows.getByLabel("Timezone for Maple Hall", { exact: true })).toHaveValue("America/Chicago");
+    await starts.fill(`${secondDay}T21:30`);
+    const save = shows.waitForResponse(response => response.url() === `${api}/events/${id}` && response.request().method() === "PATCH");
+    await shows.getByRole("button", { name: "Confirm show and prepare drafts" }).tap();
+    const saved = await save;
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await shows.reload();
+    await expect(starts).toHaveValue(`${secondDay}T21:30`);
+    await shows.close();
+    await page.bringToFront();
+
     const moveShow = async (day: string | null) => {
       const moved = await page.request.patch(`${api}/events/${id}`, { headers, data: { startsAt: evening(day) } });
       expect(moved.ok(), await moved.text()).toBe(true);
     };
     const night = (name: string) => dates.getByRole("checkbox", { name, exact: true });
-    await moveShow(secondDay);
     await night(first).tap();
 
     await expect(draft).toContainText(`We’re available on ${first}.`);
