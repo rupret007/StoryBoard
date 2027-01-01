@@ -33,11 +33,17 @@ jobs:
           corepack enable
           pnpm --version
       - uses: actions/setup-node@v4
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 22.22.0
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store"
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
@@ -61,11 +67,17 @@ jobs:
           corepack enable
           pnpm --version
       - uses: actions/setup-node@v4
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 22.22.0
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store"
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
@@ -87,11 +99,17 @@ jobs:
           corepack enable
           pnpm --version
       - uses: actions/setup-node@v4
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 22.22.0
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store"
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
@@ -108,14 +126,15 @@ jobs:
         run: |
           free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
           PGPORT_HOST="$(free_port)"
-          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
           docker rm -f "$name" >/dev/null 2>&1 || true
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
-            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16
+            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16 -c listen_addresses=127.0.0.1
           else
             docker run -d --name "$name" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard -p "127.0.0.1:${PGPORT_HOST}:5432" mirror.gcr.io/library/postgres:16
           fi
-          for i in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          for _ in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          docker exec "$name" pg_isready -U storyboard -d storyboard_test
           echo "PGPORT_HOST=$PGPORT_HOST" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -126,11 +145,17 @@ jobs:
           corepack enable
           pnpm --version
       - uses: actions/setup-node@v4
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 22.22.0
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store"
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
@@ -139,6 +164,10 @@ jobs:
         env:
           STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
         run: pnpm test:integration
+      - name: Remove this job's test databases
+        if: always()
+        run: |
+          docker rm -fv "storyci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}" || true
 
   e2e:
     name: e2e
@@ -149,20 +178,21 @@ jobs:
         run: |
           free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
           PGPORT_HOST="$(free_port)"
-          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          name="storyci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
           docker rm -f "$name" >/dev/null 2>&1 || true
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
-            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16
+            docker run -d --name "$name" --network host -e PGPORT="$PGPORT_HOST" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard mirror.gcr.io/library/postgres:16 -c listen_addresses=127.0.0.1
           else
             docker run -d --name "$name" -e POSTGRES_DB=storyboard_test -e POSTGRES_USER=storyboard -e POSTGRES_PASSWORD=storyboard -p "127.0.0.1:${PGPORT_HOST}:5432" mirror.gcr.io/library/postgres:16
           fi
-          for i in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          for _ in $(seq 1 30); do docker exec "$name" pg_isready -U storyboard -d storyboard_test && break; sleep 1; done
+          docker exec "$name" pg_isready -U storyboard -d storyboard_test
           echo "PGPORT_HOST=$PGPORT_HOST" >> "$GITHUB_ENV"
           REDIS_PORT_HOST="$(free_port)"
-          rname="storyci-redis-${GITHUB_RUN_ID}-${GITHUB_JOB}"
+          rname="storyci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
           docker rm -f "$rname" >/dev/null 2>&1 || true
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
-            docker run -d --name "$rname" --network host mirror.gcr.io/library/redis:7 redis-server --port "$REDIS_PORT_HOST"
+            docker run -d --name "$rname" --network host mirror.gcr.io/library/redis:7 redis-server --bind 127.0.0.1 --port "$REDIS_PORT_HOST"
           else
             docker run -d --name "$rname" -p "127.0.0.1:${REDIS_PORT_HOST}:6379" mirror.gcr.io/library/redis:7
           fi
@@ -176,16 +206,23 @@ jobs:
           corepack enable
           pnpm --version
       - uses: actions/setup-node@v4
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 22.22.0
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store"
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:${{ env.PGPORT_HOST }}/storyboard_test?schema=public
         run: pnpm db:generate
       - name: Cache Playwright browsers
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -218,10 +255,16 @@ jobs:
         run: |
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
-            export E2E_WEB_URL="http://127.0.0.1:$(free_port)"
-            export E2E_API_URL="http://127.0.0.1:$(free_port)"
+            E2E_WEB_URL="http://127.0.0.1:$(free_port)"
+            E2E_API_URL="http://127.0.0.1:$(free_port)"
           fi
+          export E2E_WEB_URL E2E_API_URL
           pnpm smoke:local
+      - name: Remove this job's test databases
+        if: always()
+        run: |
+          docker rm -fv "storyci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}" || true
+          docker rm -fv "storyci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}" || true
 
   # The required check. It fails unless every job above succeeded.
   verify:
@@ -249,6 +292,8 @@ jobs:
   container-smoke:
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: storyci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       # The public Google cache avoids Docker Hub pull failures on shared runners.
@@ -275,7 +320,7 @@ jobs:
             .
       - name: Build and start the local container bundle
         run: |
-          cat > /tmp/storyboard-compose-cache.yml <<'EOF'
+          cat > "$RUNNER_TEMP/storyboard-compose-cache.yml" <<'EOF'
           services:
             postgres:
               image: mirror.gcr.io/library/postgres:16
@@ -292,65 +337,79 @@ jobs:
           EOF
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
-            export POSTGRES_PORT="$(free_port)" REDIS_PORT="$(free_port)" API_PORT="$(free_port)" WEB_PORT="$(free_port)"
+            POSTGRES_PORT="$(free_port)"
+            REDIS_PORT="$(free_port)"
+            API_PORT="$(free_port)"
+            WEB_PORT="$(free_port)"
+            export POSTGRES_PORT REDIS_PORT API_PORT WEB_PORT
             echo "POSTGRES_PORT=$POSTGRES_PORT REDIS_PORT=$REDIS_PORT API_PORT=$API_PORT WEB_PORT=$WEB_PORT"
             printf "POSTGRES_PORT=%s\nREDIS_PORT=%s\nAPI_PORT=%s\nWEB_PORT=%s\n" "$POSTGRES_PORT" "$REDIS_PORT" "$API_PORT" "$WEB_PORT" >> "$GITHUB_ENV"
           fi
-          COMPOSE_FILES="-f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml"
+          COMPOSE_FILE="$GITHUB_WORKSPACE/docker-compose.app.yml:$RUNNER_TEMP/storyboard-compose-cache.yml"
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
-            cat > /tmp/storyboard-compose-host.yml <<EOF
+            cat > "$RUNNER_TEMP/storyboard-compose-host.yml" <<EOF
           services:
             postgres:
               network_mode: host
+              ports: !reset []
+              command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
               environment:
                 PGPORT: ${POSTGRES_PORT}
               healthcheck:
                 test: ["CMD-SHELL", "pg_isready -U storyboard -d storyboard -p ${POSTGRES_PORT}"]
             redis:
               network_mode: host
-              command: ["redis-server", "--appendonly", "yes", "--port", "${REDIS_PORT}"]
+              ports: !reset []
+              command: ["redis-server", "--bind", "127.0.0.1", "--appendonly", "yes", "--port", "${REDIS_PORT}"]
               healthcheck:
                 test: ["CMD", "redis-cli", "-p", "${REDIS_PORT}", "ping"]
             migrate:
               network_mode: host
               environment:
-                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                DATABASE_URL: postgresql://storyboard:storyboard-local@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
                 REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
             seed:
               network_mode: host
               environment:
-                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                DATABASE_URL: postgresql://storyboard:storyboard-local@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
                 REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
             api:
               network_mode: host
               environment:
-                DATABASE_URL: postgresql://storyboard:storyboard@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
+                DATABASE_URL: postgresql://storyboard:storyboard-local@127.0.0.1:${POSTGRES_PORT}/storyboard?schema=public
                 REDIS_URL: redis://127.0.0.1:${REDIS_PORT}
                 API_PORT: ${API_PORT}
+                API_LISTEN_HOST: 127.0.0.1
+              ports: !reset []
+              healthcheck:
+                test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:${API_PORT}/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
             web:
               network_mode: host
+              ports: !reset []
+              command: ["pnpm", "--filter", "@storyboard/web", "exec", "next", "start", "--hostname", "127.0.0.1", "--port", "${WEB_PORT}"]
               environment:
                 PORT: ${WEB_PORT}
                 INTERNAL_API_URL: http://127.0.0.1:${API_PORT}
           EOF
-            COMPOSE_FILES="$COMPOSE_FILES -f /tmp/storyboard-compose-host.yml"
-            echo "COMPOSE_HOST_FILE=-f /tmp/storyboard-compose-host.yml" >> "$GITHUB_ENV"
+            COMPOSE_FILE="$COMPOSE_FILE:$RUNNER_TEMP/storyboard-compose-host.yml"
           fi
-          docker compose $COMPOSE_FILES up --no-build --wait
+          export COMPOSE_FILE
+          echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
+          docker compose up --no-build --wait
       - name: Verify API readiness and local development login
         run: |
-          curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:${API_PORT:-4000}/ready |
+          curl --fail --retry 12 --retry-all-errors --retry-delay 1 "http://127.0.0.1:${API_PORT:-4000}/ready" |
             jq -e '.queueCounts | [.waiting, .active, .delayed, .failed, .completed] | all(type == "number" and . >= 0)'
-          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:${WEB_PORT:-3000}/ --output landing.html
+          curl --fail --retry 30 --retry-all-errors --retry-delay 1 "http://127.0.0.1:${WEB_PORT:-3000}/" --output landing.html
           grep -q 'Every band needs a Duder.' landing.html
-          curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:${WEB_PORT:-3000}/login --output login.html
+          curl --fail --retry 30 --retry-all-errors --retry-delay 1 "http://127.0.0.1:${WEB_PORT:-3000}/login" --output login.html
           grep -q 'href="http://localhost:4000/auth/dev/login"' login.html
-          ! grep -q 'href="http://api:4000/auth/' login.html
-          curl --fail --cookie-jar cookies.txt --output /dev/null http://127.0.0.1:${API_PORT:-4000}/auth/dev/login
+          if grep -q 'href="http://api:4000/auth/' login.html; then exit 1; fi
+          curl --fail --cookie-jar cookies.txt --output /dev/null "http://127.0.0.1:${API_PORT:-4000}/auth/dev/login"
           grep -q 'sb_session' cookies.txt
       - name: Show service logs on failure
-        if: failure()
-        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml ${COMPOSE_HOST_FILE:-} logs --no-color
+        if: failure() && env.COMPOSE_FILE != ''
+        run: docker compose logs --no-color
       - name: Stop local container bundle
-        if: always()
-        run: docker compose -f docker-compose.app.yml -f /tmp/storyboard-compose-cache.yml ${COMPOSE_HOST_FILE:-} down -v
+        if: always() && env.COMPOSE_FILE != ''
+        run: docker compose down -v
