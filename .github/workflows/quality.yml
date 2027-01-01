@@ -12,8 +12,6 @@ concurrency:
 
 permissions:
   contents: read
-  # setup-node, Playwright, and Buildx write the GitHub Actions cache. Nothing else is writable.
-  actions: write
 
 env:
   PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
@@ -25,6 +23,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
@@ -59,6 +59,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
@@ -91,6 +93,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
@@ -120,7 +124,8 @@ jobs:
   integration:
     name: integration
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    # The self-hosted admission hook runs inside the job clock. Keep all test limits.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 35 || 90 }}
     steps:
       - name: Start test databases
         run: |
@@ -137,6 +142,8 @@ jobs:
           docker exec "$name" pg_isready -U storyboard -d storyboard_test
           echo "PGPORT_HOST=$PGPORT_HOST" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
@@ -172,7 +179,8 @@ jobs:
   e2e:
     name: e2e
     runs-on: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request') && fromJSON('["self-hosted","storyci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    # The self-hosted admission hook runs inside the job clock. Keep all test limits.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 45 || 180 }}
     steps:
       - name: Start test databases
         run: |
@@ -198,6 +206,8 @@ jobs:
           fi
           echo "REDIS_PORT_HOST=$REDIS_PORT_HOST" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
@@ -296,6 +306,8 @@ jobs:
       COMPOSE_PROJECT_NAME: storyci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # The public Google cache avoids Docker Hub pull failures on shared runners.
       - uses: docker/setup-buildx-action@v3
         with:
