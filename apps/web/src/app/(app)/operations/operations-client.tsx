@@ -904,24 +904,31 @@ function Deals({ dealsAvailable, invoicesAvailable, artistId, deals, invoices, e
       <SurfaceCard><h2 className="font-semibold">Issue an invoice</h2><p className="mt-1 text-xs text-[var(--text-muted)]">A deal is optional. Link a show so deposit readiness can see this invoice. You can invoice a buyer directly when no offer is recorded yet.</p><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(invoiceAmount, { empty: "reject" }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Amount is required. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const deal = deals.find((row) => row.id === invoiceDeal); void create("/invoices", { dealOfferId: invoiceDeal || null, eventId: invoiceEvent || null, number: invoiceNumber, recipientName: invoiceRecipient, recipientEmail: deal?.buyerEmail ?? null, currency: "USD", subtotalMinor: parsed.amountMinor, taxMinor: 0 }); setInvoiceNumber(""); }}><select aria-label="Invoice deal" className="sb-select" value={invoiceDeal} onChange={(event) => setInvoiceDeal(event.target.value)}><option value="">No linked deal</option>{deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.title}</option>)}</select><select aria-label="Invoice event" className="sb-select" value={invoiceEvent} onChange={(event) => setInvoiceEvent(event.target.value)}><option value="">No linked show</option>{events.filter((row) => row.type === "gig").map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select><input required className="sb-input" value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} aria-label="Invoice number" placeholder="Invoice number" /><input required className="sb-input" value={invoiceRecipient} onChange={(event) => setInvoiceRecipient(event.target.value)} aria-label="Invoice recipient" placeholder="Recipient" /><input required className="sb-input" min="0" step="0.01" type="number" value={invoiceAmount} onChange={(event) => setInvoiceAmount(event.target.value)} aria-label="Invoice amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-primary">Create invoice</button></form></SurfaceCard>
       <SurfaceCard><h2 className="font-semibold">Record an expense</h2><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(expenseAmount, { empty: "reject", minMinor: 1 }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Enter an amount greater than zero. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const [kind, id] = expenseScope.split(":"); void create("/expenses", { eventId: kind === "event" ? id : null, projectId: kind === "project" ? id : null, category: "other", description: expenseDescription, amountMinor: parsed.amountMinor, currency: "USD", incurredAt: new Date().toISOString() }); setExpenseDescription(""); }}><select aria-label="Expense event or project" required className="sb-select" value={expenseScope} onChange={(event) => setExpenseScope(event.target.value)}><option value="">Event or project</option>{events.map((row) => <option key={row.id} value={`event:${row.id}`}>{row.title}</option>)}{projects.map((row) => <option key={row.id} value={`project:${row.id}`}>{row.name}</option>)}</select><input required className="sb-input" value={expenseDescription} onChange={(event) => setExpenseDescription(event.target.value)} aria-label="Expense description" placeholder="Expense description" /><input required className="sb-input" min="0.01" step="0.01" type="number" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} aria-label="Expense amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-secondary">Record expense</button></form></SurfaceCard></div>
     <div className="grid gap-5 lg:grid-cols-2"><SurfaceCard><h2 className="font-semibold">Invoices and payments</h2><div className="mt-4 space-y-3">{invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} busy={busy} create={create} />)}{!invoices.length ? invoicesAvailable ? <p className="text-sm text-[var(--text-muted)]">No invoices yet.</p> : <p role="alert" className="text-sm text-amber-100">Invoices could not be loaded. An unavailable list does not mean this band has no invoices.</p> : null}</div></SurfaceCard><div id="ops-settlement"><SurfaceCard>
-      <h2 className="font-semibold">Settle a recorded gig</h2>
-      <p className="mt-1 text-xs text-[var(--text-muted)]">This creates a draft settlement. It does not finalize or close the gig. The draft deducts current event expenses and splits the net equally across the active lineup. One event can have only one settlement.</p>
-      <form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={submitSettlement}>
-        <select aria-label="Settlement event" required className="sb-select" value={selectedSettlementEvent?.id ?? ""} onChange={(event) => setSettlementEvent(event.target.value)}>
-          <option value="">Select event</option>
-          {settleableEvents.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
-        </select>
-        <input required disabled={!selectedSettlementEvent} className="sb-input" min="0" step="0.01" type="number" value={settlementGross}
-          onChange={(event) => {
-            const gross = event.target.value;
-            setGrossByEventId((current) => ({ ...current, [settlementEvent]: gross }));
-          }}
-          aria-label={`Settlement gross (${settlementCurrency})`} placeholder={`Gross ${settlementCurrency}`} />
+      <h2 className="font-semibold">{settleableEvents.length ? "Settle a recorded gig" : "Settlements"}</h2>
+      {settleableEvents.length ? <form className="mt-4 space-y-3" onSubmit={submitSettlement}>
+        <p className="text-sm text-[var(--text-muted)]">The draft subtracts show expenses and splits the rest equally among active members. An owner reviews and finalizes it.</p>
+        <label className="block">
+          <span className="sb-label">Settlement event</span>
+          <select aria-label="Settlement event" required className="sb-select mt-1.5" value={selectedSettlementEvent?.id ?? ""} onChange={(event) => setSettlementEvent(event.target.value)}>
+            <option value="">Select event</option>
+            {settleableEvents.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
+          </select>
+        </label>
+        <label className="block">
+          <span className="sb-label">Settlement gross ({settlementCurrency})</span>
+          <input required disabled={!selectedSettlementEvent} className="sb-input mt-1.5" min="0" step="0.01" type="number" value={settlementGross}
+            onChange={(event) => {
+              const gross = event.target.value;
+              setGrossByEventId((current) => ({ ...current, [settlementEvent]: gross }));
+            }}
+            aria-label={`Settlement gross (${settlementCurrency})`} placeholder={`Gross ${settlementCurrency}`} />
+        </label>
         <button disabled={busy || !settlementSplits.length || !selectedSettlementEvent} className="sb-btn-primary">Create draft settlement</button>
-      </form>
-      {!settleableEvents.length ? <p className="mt-3 text-xs text-[var(--text-muted)]">Every recorded gig already has a settlement, or no gig is available to settle.</p> : null}<div className="mt-4 space-y-2">
-      {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} isOwner={isOwner} busy={busy} save={create} />)}
-    </div></SurfaceCard></div></div>
+      </form> : null}
+      {settlements.length ? <div className="mt-4 space-y-2">
+        {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} isOwner={isOwner} busy={busy} save={create} />)}
+      </div> : !settleableEvents.length ? <p className="mt-3 text-sm text-[var(--text-muted)]">No gigs available to settle. Record a gig to start a draft.</p> : null}
+    </SurfaceCard></div></div>
     {expenses.length ? <SurfaceCard><h2 className="font-semibold">Recent expenses</h2><div className="mt-3 divide-y divide-[var(--border)]">{expenses.slice(0, 10).map((expense) => <div key={expense.id} className="flex justify-between gap-4 py-3 text-sm"><span>{expense.description}<span className="ml-2 text-[var(--text-muted)]">{expense.event?.title ?? expense.project?.name}</span></span><span>{expense.currency} {(expense.amountMinor / 100).toFixed(2)}</span></div>)}</div></SurfaceCard> : null}
   </div>;
 }
