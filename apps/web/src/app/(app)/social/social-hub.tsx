@@ -73,6 +73,9 @@ export function SocialHub({
         {tab === "connections" ? (
           <SocialConnections artistId={artistId} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} connected={connected} connectError={connectError} pagePicker={pagePicker} />
         ) : null}
+        {tab === "compose" || tab === "inbox" ? (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">Comment replies are simulated.</p>
+        ) : null}
       </div>
     </div>
   );

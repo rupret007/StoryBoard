@@ -218,9 +218,8 @@ test("This week explains Pro and offers no working weekly draft on Free", async 
   await expect(page.getByRole("link", { name: "View plan and usage" })).toHaveCount(1);
   await expect(page.getByRole("tabpanel")).not.toContainText("Nothing here posts or schedules");
   await expect(planLink).toBeInViewport({ ratio: 1 });
-  const beforePlan = (await page.locator("main").innerText()).split("Weekly planning requires Pro")[0];
-  expect(beforePlan).not.toMatch(/replies are simulated|live publishing|approve first|nothing is posted|nothing here posts/i);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/free-week.png" });
+  await expect(page.getByRole("main")).not.toContainText(/replies are simulated|live publishing|approve first|nothing is posted|nothing here posts/i);
   await planLink.click();
   await expect(page.getByRole("heading", { name: "Plan and usage" })).toBeVisible();
 });
