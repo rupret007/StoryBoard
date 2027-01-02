@@ -65,3 +65,21 @@ async function checkConcurrentSetup(t, defaultIsolation) {
   assert.equal(reason.getStatus(), 409);
   assert.match(reason.message, /setup is already saved/i);
 }
+
+test("after a band lock timeout a fresh transaction sees the other member's saved setup", async (t) => {
+  const timeout = Object.assign(new Error("lock timeout"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "55P03" } } }
+  });
+  const transaction = t.mock.fn(async (work) => {
+    const firstAttempt = transaction.mock.callCount() === 0;
+    return work({
+      $queryRaw: async () => { if (firstAttempt) throw timeout; },
+      artistOperatingProfile: { findUnique: async () => ({ intakeCompletedAt: new Date() }) }
+    });
+  });
+  const service = new manager.ManagerService({ client: { $transaction: transaction } }, {}, {});
+  await assert.rejects(service.completeIntake("new-band", { profile: {}, members: [] }, "Alex", "member"),
+    { status: 409, message: /setup is already saved.*refresh/i });
+  assert.equal(transaction.mock.callCount(), 2);
+});
