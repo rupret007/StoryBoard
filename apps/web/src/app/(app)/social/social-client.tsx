@@ -831,7 +831,7 @@ export function SocialClient({
                 <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.target.caption}</p>
               </article>
             ) : drafts.map((target, index) => (
-              <article key={target.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4">
+              <article key={target.id} className="rounded-xl bg-[var(--surface-0)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold">{PLATFORM_LABEL[target.platform]}</h4>
                   <label className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
@@ -902,7 +902,8 @@ export function SocialClient({
                 </label>
                 <textarea
                   id={`caption-${target.id}`}
-                  className="sb-input mt-1 min-h-32"
+                  className="sb-input mt-1 min-h-32 max-sm:scroll-mb-48 max-sm:field-sizing-content"
+                  onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                   value={target.caption}
                   onChange={(event) => {
                     const next = [...drafts];
