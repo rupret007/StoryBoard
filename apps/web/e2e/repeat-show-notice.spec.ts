@@ -182,6 +182,28 @@ for (const action of ["Add event", "Save show details", "Save event details"]) {
   });
 }
 
+test("an invalid event end shows the reason and retry beside Save event details", async ({ page }) => {
+  await openShows(page);
+  const card = page.locator("article[id^=event-]").filter({ hasText: "Harbor Night" });
+  await card.getByText("Manage readiness details").click();
+  const end = card.getByLabel("Event end for Harbor Night");
+  await end.fill("2042-05-08T19:00");
+  const save = card.getByRole("button", { name: "Save event details" });
+  await save.click();
+  const alert = card.getByRole("alert").filter({ hasText: "Event end must be after the event start." });
+  await expect(alert).toContainText(/not saved|no event changes were saved/i);
+  await expect.poll(() => readableNow(alert), "the time error is readable without scrolling").toBe(true);
+  expect(await readableNow(save)).toBe(true);
+  await expect(alert).toContainText(/try again/i);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/event-time-error.png" });
+  await expect(end).toHaveValue("2042-05-08T19:00");
+  await end.fill("2042-05-09T22:00");
+  const retry = page.waitForResponse(response => response.request().method() === "PATCH" && /\/events\/[^/]+$/.test(response.url()));
+  await save.click();
+  expect((await retry).ok()).toBe(true);
+  await expect(alert).toHaveCount(0);
+});
+
 function showDay(days: number) {
   return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10) + "T19:00";
 }
