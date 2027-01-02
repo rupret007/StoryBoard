@@ -108,6 +108,7 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
       const first = await service.chat("fixture", { message: "Who is available?" }, "offline@example.com", "operator");
       assert.match(first.message.content, step);
       for (const message of [
+        "Can you tell me, who is available this weekend?",
         "Can you tell me who is available this weekend?",
         "Hey Duder, can you tell me who is available this weekend?",
         "Please tell me who’s available for the show."
