@@ -5,7 +5,12 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-test("Duder asks which Friday show to promote before opening any campaign drafts", async ({ page }) => {
+for (const [capture, question] of [
+  ["friday-show-choice", "Draft a social campaign for Friday’s show"],
+  ["friday-please", "Create a campaign for Friday’s show, please."],
+  ["friday-create", "Create a campaign for Friday’s show"],
+  ["friday-id-like", "I’d like a campaign for Friday’s show"]
+] as const) test(`Duder asks which Friday show to promote before opening any campaign drafts — ${question}`, async ({ page }) => {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
@@ -42,7 +47,7 @@ test("Duder asks which Friday show to promote before opening any campaign drafts
     const path = new URL(request.url()).pathname;
     if (request.method() !== "OPTIONS" && /\/promotion|\/campaign|\/draft|\/manager\/ask|\/social\/|\/approvals\//.test(path)) requests.push(path);
   });
-  await input.fill("Draft a social campaign for Friday’s show");
+  await input.fill(question);
   await input.press("Enter");
   await expect(panel.getByRole("status")).toContainText(/which Friday show .*promote/i);
   const choices = panel.locator('a[href$="/promotion"]');
@@ -54,7 +59,7 @@ test("Duder asks which Friday show to promote before opening any campaign drafts
   await expect(page.getByRole("region", { name: "Show promotion plan" })).toHaveCount(0);
   expect(requests).toEqual(["/manager/ask"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const path = "e2e-artifacts/mobile-390/friday-show-choice.png";
+  const path = `e2e-artifacts/mobile-390/${capture}.png`;
   await page.screenshot({ path });
   await test.info().attach("Friday shows before selection (390×844)", { path, contentType: "image/png" });
 
