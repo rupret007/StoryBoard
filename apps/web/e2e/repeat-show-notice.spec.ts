@@ -279,6 +279,7 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
     }
     await expectUnconfirmedSave(page);
     expect(await readableNow(control), "the control stays on screen").toBe(true);
+    if (action === "Save after-show facts") await page.screenshot({ path: "e2e-artifacts/mobile-390/after-show-disconnected.png" });
 
     // The aborted request never reached the server. A definite refusal can safely offer a retry.
     await page.route(api + path, route => route.fulfill({ status: 422, json: { message: "Check the details." } }), { times: 1 });
@@ -306,7 +307,13 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
       const conflict = page.getByRole("alert").filter({ hasText: "changed since you opened" });
       await expect.poll(() => readableNow(conflict), "the stale save explains how to recover").toBe(true);
       await expect(conflict).toContainText(/refresh/i);
-      await expect(card.getByLabel("Attendance for Last night")).toHaveValue("202");
+      const attendance = card.getByLabel("Attendance for Last night");
+      await expect(attendance).toHaveValue("202");
+      expect(await readableNow(attendance), "the conflict does not hide the unsaved attendance").toBe(true);
+      expect(await readableNow(control), "the save control is visible with the conflict").toBe(true);
+      const stored = await page.request.get(api + path.replace("/after-show", ""), { headers });
+      expect(await stored.json()).toMatchObject({ attendance: 101 });
+      await page.screenshot({ path: "e2e-artifacts/mobile-390/after-show-conflict.png" });
     } else {
       expect(response.ok(), await response.text()).toBe(true);
       await expect(alert).toHaveCount(0);

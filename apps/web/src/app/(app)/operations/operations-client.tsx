@@ -269,8 +269,9 @@ function saveFailureMessage(error: unknown) {
 }
 
 function focusSaveError(node: HTMLParagraphElement | null) {
-  node?.focus({ preventScroll: true });
-  node?.scrollIntoView({ block: "center" });
+  if (!node || node.closest("details:not([open])")) return;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "center" });
 }
 
 const zoneLabels: Record<string, string> = {
@@ -733,6 +734,13 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
   </div>;
 }
 
+function focusAfterShowError(node: HTMLParagraphElement | null) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  // Keep the entered attendance and the rejected save together on a phone.
+  node.closest("form")?.scrollIntoView({ block: "center" });
+}
+
 function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, create }: { event: BandEvent; expectedUpdatedAt: string | undefined; onReceipt: (value: string) => void; busy: boolean; create: Mutate }) {
   const write = afterShowWriteAllowed(event);
   const [attendance, setAttendance] = useState(event.attendance?.toString() ?? "");
@@ -753,9 +761,9 @@ function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, creat
       submit.preventDefault();
       if (!expectedUpdatedAt || !write.allowed) return;
       const parsedAttendance = parseCount(attendance);
-      if (!parsedAttendance.ok) { setWrapError(parsedAttendance.message); return; }
+      if (!parsedAttendance.ok) { setWrapError(`${parsedAttendance.message} After-show facts were not saved.`); return; }
       const revenue = parseCurrencyToMinor(grossRevenue);
-      if (!revenue.ok) { setWrapError(revenue.message); return; }
+      if (!revenue.ok) { setWrapError(`${revenue.message} After-show facts were not saved.`); return; }
       setWrapError("");
       void create(`/events/${event.id}/after-show`, {
         expectedUpdatedAt,
@@ -763,15 +771,15 @@ function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, creat
         grossRevenueMinor: revenue.amountMinor,
         postShowNotes: postShowNotes.trim() || null,
         relationshipOutcome: relationshipOutcome.trim() || null
-      }).then((saved) => {
+      }, "POST", undefined, "inline").then((saved) => {
         const next = eventVersionFromWrite(saved);
         if (next) onReceipt(next);
-      }).catch(() => undefined);
+      }).catch(error => setWrapError(saveFailureMessage(error)));
     }}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Attendance</span><input aria-label={`Attendance for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="1" value={attendance} onChange={(change) => setAttendance(change.target.value)} /></label><label><span className="sb-label">Gross revenue ({event.currency})</span><input aria-label={`Gross revenue for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={grossRevenue} onChange={(change) => setGrossRevenue(change.target.value)} /></label></div>
       <label className="block"><span className="sb-label">What happened and what should change?</span><textarea aria-label={`Post-show notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" maxLength={5000} value={postShowNotes} onChange={(change) => setPostShowNotes(change.target.value)} placeholder="Draw, audience response, production issues, merch, promotion, and lessons for next time" /></label>
       <label className="block"><span className="sb-label">Buyer / venue relationship outcome</span><textarea aria-label={`Relationship outcome for ${event.title}`} className="sb-input mt-1.5 min-h-20" maxLength={1000} value={relationshipOutcome} onChange={(change) => setRelationshipOutcome(change.target.value)} placeholder="Invited back, requested follow-up, neutral, or relationship issue" /></label>
-      {wrapError ? <p role="alert" className="text-sm text-red-200">{wrapError} After-show facts were not saved.</p> : null}
+      {wrapError ? <p role="alert" tabIndex={-1} ref={focusAfterShowError} className="text-sm text-[var(--danger)]">{wrapError}</p> : null}
       {!expectedUpdatedAt ? <p role="alert" className="text-sm text-amber-200">Refresh before saving. BandDuder could not verify which after-show version you opened.</p> : null}
       <button type="submit" className="sb-btn-primary" disabled={busy || !expectedUpdatedAt || !write.allowed}>Save after-show facts</button>
     </form>
