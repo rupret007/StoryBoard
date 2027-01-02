@@ -288,12 +288,14 @@ export class SocialWeeklyPlanService {
         const artist = await tx.artist.findUnique({ where: { id: artistId }, select: { id: true, socialMetadata: true } });
         if (artist?.id !== artistId) throw campaignConflict();
         const blogId = readMetricoolBandRecord(artist.socialMetadata)?.blogId ?? null;
+        const start = show.startsAt.getTime();
+        const minute = Math.floor(start / 60_000) * 60_000;
         const posts = await tx.socialPost.findMany({
           where: { artistId, status: { not: "cancelled" }, OR: [
             { eventId: show.id },
-            { event: { artistId, type: "gig", startsAt: show.startsAt } }
+            { event: { artistId, type: "gig", startsAt: { gte: new Date(minute), lt: new Date(minute + 60_000) } } }
           ] },
-          include: { event: { select: venueSelect(artistId) }, targets: true, _count: { select: { sendLogs: true } } }
+          include: { event: { select: { ...venueSelect(artistId), startsAt: true } }, targets: true, _count: { select: { sendLogs: true } } }
         });
         const date = campaignDate(show.startsAt, show.timezone);
         const captionTime = showCaptionTime(show, date);
@@ -318,8 +320,12 @@ export class SocialWeeklyPlanService {
             !target.isDraftOnly || target.externalPostId || target.externalPostUrl || target.status !== "draft" ||
             !history.success || !previous.length || target.caption !== previous.at(-1)?.caption ||
             target.selectedVariantIndex !== previous.length - 1));
+          // Only the original occurrence check blocks saving. Other drafts in the minute are advisory.
           const duplicate = posts.some(p => p.id !== id && p.targets.some(t => t.platform === platform) &&
-            (p.eventId === show.id || !distinctVenues(show, p.event)));
+            (p.eventId === show.id || ((!p.event?.startsAt || p.event.startsAt.getTime() === start) && !distinctVenues(show, p.event))));
+          const drafts = posts.filter(p => p.status === "draft" &&
+            p.targets.some(t => t.platform === platform && t.status === "draft"));
+          const slotConflict = drafts.length > 1 || (!locked && !duplicate && drafts.some(p => p.id !== id));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
           const lead = platform === "instagram" ? "On stage" : "Live show";
           const place = show.locationName || show.venue?.name;
@@ -332,7 +338,7 @@ export class SocialWeeklyPlanService {
             blogId, date, weekStart: week.weekStart, eventId: show.id, title: show.title, cta,
             doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
             ticketUrl: ticket?.url ?? null, mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
-            asset: asset?.filename ?? null, limit, blocked: locked || duplicate,
+            asset: asset?.filename ?? null, limit, blocked: locked || duplicate, slotConflict,
             caption: !locked && latest?.evidence === evidence && valid(latest.caption) ? latest.caption : generated,
             currentRevision: latest?.evidence === evidence,
             history: locked ? [] : previous.map(v => v.caption),

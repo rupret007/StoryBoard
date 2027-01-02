@@ -18,7 +18,7 @@ type Preview = {
   eventId: string; title: string; date: string; doors: string | null; weekStart: string;
   ticketUrl: string | null; mediaId: string | null; kind: string | null;
   asset: string | null; cta: string; caption: string; limit: number; binding: string;
-  history: string[]; currentRevision: boolean; blocked: boolean;
+  history: string[]; currentRevision: boolean; blocked: boolean; slotConflict: boolean;
 };
 type Editor = Preview & { text: string; before?: string; saved?: boolean };
 const editor = (item: Preview): Editor => ({ ...item, text: item.caption });
@@ -197,6 +197,11 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
             </label>
             <button type="button" className="sb-btn-secondary" disabled={!eventId} onClick={() => void request("preview")}>Preview drafts</button>
             {active && <>
+              {items.filter(row => row.slotConflict).map(row => (
+                <p key={row.accountId} role="alert" className="text-[var(--warning)]">
+                  {platformNames[row.platform] ?? row.platform} drafts have show times in the same minute. Check existing posts.
+                </p>
+              ))}
               <div role="tablist" aria-label="Platform previews" className="flex flex-wrap gap-1">
                 {items.map((row, i) => (
                   <button type="button" key={row.accountId} role="tab" id={"campaign-" + row.platform}
@@ -219,6 +224,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 <p>Doors · {active.doors ?? "Unverified"}</p>
                 <p>{active.account} · {active.mode}</p>
                 <p>Week of {active.weekStart}</p>
+                {active.blocked && <p className="text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>}
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
@@ -232,7 +238,7 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 {goal === "tickets" && active.ticketUrl && !active.text.includes(active.ticketUrl) &&
                   <p>The verified link is separate from this caption.</p>}
                 <p>Metricool brand {active.blogId ?? "unverified"} · Capacity unknown</p>
-                {active.blocked ? <p role="status">Another draft or post already covers this show and platform. Check existing posts.</p> : <>
+                {active.blocked ? !active.slotConflict && <p role="status">Another draft or post already covers this show and platform. Check existing posts.</p> : <>
                   {active.before && <p className="whitespace-pre-wrap">Before · {active.before}</p>}
                   <label className="block">{platformNames[active.platform] ?? active.platform} caption
                     <textarea className="sb-input min-h-11 w-full" rows={6} value={active.text}
