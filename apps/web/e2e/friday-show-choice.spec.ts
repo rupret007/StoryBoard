@@ -5,11 +5,13 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-for (const [capture, question] of [
+for (const [capture, question, ...replies] of [
   ["friday-show-choice", "Draft a social campaign for Friday’s show"],
   ["friday-please", "Create a campaign for Friday’s show, please."],
-  ["friday-create", "Create a campaign for Friday’s show"],
-  ["friday-id-like", "I’d like a campaign for Friday’s show"]
+  ["friday-create", "Create a campaign for Friday’s show", "River Room", "The one at River Room, please."],
+  ["friday-id-like", "I’d like a campaign for Friday’s show"],
+  ["friday-can-we", "Can we make a campaign for Friday’s show?"],
+  ["friday-lets", "Let’s start a campaign for Friday’s show."]
 ] as const) test(`Duder asks which Friday show to promote before opening any campaign drafts — ${question}`, async ({ page }) => {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
@@ -62,6 +64,19 @@ for (const [capture, question] of [
   const path = `e2e-artifacts/mobile-390/${capture}.png`;
   await page.screenshot({ path });
   await test.info().attach("Friday shows before selection (390×844)", { path, contentType: "image/png" });
+
+  for (const reply of replies) {
+    await input.fill(reply);
+    await panel.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(input).toHaveValue("");
+    await expect(panel.getByRole("status")).toContainText(/tap .*show/i);
+    await expect(choices).toHaveCount(2);
+    await expect(choices.last()).toHaveAttribute("href", "/operations/events/" + late + "/promotion");
+    expect(requests).toEqual(["/manager/ask"]);
+  }
+  if (replies.length) {
+    await test.info().attach("Venue reply before selection", { body: await page.screenshot(), contentType: "image/png" });
+  }
 
   await choices.last().click();
   await expect(page).toHaveURL(origin + "/operations/events/" + late + "/promotion");
