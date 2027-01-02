@@ -15,6 +15,7 @@ type AskIntent =
   | { kind: "booking_request" }
   | { kind: "show_campaign"; weekday: string }
   | { kind: "market_pitch" }
+  | { kind: "weekend_promotion"; next: boolean }
   | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "social_status" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
@@ -83,6 +84,13 @@ export function askIntent(question: string): AskIntent {
   const showDay = campaignWeekday(value);
   if (showDay) return { kind: "show_campaign", weekday: showDay };
   if (asksToPublishOrSchedule(value)) return { kind: "social_status" };
+
+  const weekend = /\b(?:this|next|the|our)\s+weekend\b|\bweekend (?:promo|promotion|campaign|shows?|gigs?)\b/i.exec(value);
+  const promotion = /\b(?:promote|promotion|promo)\b/i.test(value) ||
+    (/\bcampaign\b/i.test(value) && !/\bbooking\b/i.test(value));
+  if (weekend && promotion && !/\b(?:last|past|previous) weekend\b/i.test(value)) {
+    return { kind: "weekend_promotion", next: /^next\b/i.test(weekend[0]) };
+  }
 
   const contact = /\bwho (?:books|handles booking|is the (?:booking )?contact)\b(.*?)\bat\s+(.+)$/i.exec(value);
   if (contact?.[2]) {
