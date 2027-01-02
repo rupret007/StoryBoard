@@ -141,7 +141,8 @@ test("a confirmed gig prepares one no-account draft and opening the kit does not
   await page.getByRole("link", { name: "Promote this show", exact: true }).click();
   await expect(plan.locator("details[open]")).toHaveCount(1);
   await expect(plan.locator("#remind")).toContainText("Maple Hall");
-  await expect(plan.getByText("Instagram draft")).toBeInViewport();
+  await expect(plan.getByText("Instagram draft", { exact: true })).toHaveCount(4);
+  await expect(plan.getByRole("heading", { name: "Instagram draft", exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   await expect(page.getByTestId("connect-gmail-banner")).toBeHidden();
   await expect(plan.getByText("Waiting for approval")).toBeVisible();
@@ -253,7 +254,62 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await page.keyboard.press("Enter");
   const plan = page.getByRole("region", { name: "Show promotion plan" });
   await expect(plan).toContainText("Cedar Theater");
-  await expect(plan.getByText("Instagram draft")).toBeInViewport();
+  await expect(plan.getByText("Instagram draft", { exact: true })).toHaveCount(4);
+  await expect(plan.getByRole("heading", { name: "Instagram draft", exact: true })).toBeInViewport();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
+});
+
+test("campaign drafts keep posting order and readable venue dates on a phone", async ({ page }, testInfo) => {
+  const { headers, event, show } = await createGig(page, "2041-01-04T02:30:00Z");
+  const workspace = await (await page.request.get(api + event + "/promotion", { headers })).json();
+  const [announce, remind, dayOf] = workspace.kit.steps;
+  // Simulate an unordered refresh while the week-of draft is selected.
+  await page.route(api + event + "/promotion/prepare", route => route.fulfill({
+    json: {
+      ...workspace,
+      details: { venueHandle: "@maplehall" },
+      kit: { ...workspace.kit, steps: [dayOf, announce, remind] }
+    }
+  }));
+  await page.goto(show + "/promotion?step=remind");
+  const plan = page.getByRole("region", { name: "Show promotion plan" });
+  const status = plan.getByText("Waiting for approval");
+  const review = plan.getByRole("link", { name: "Review in Approvals" });
+  const heading = plan.getByRole("heading", { name: "Campaign drafts" });
+  await expect(heading).toBeVisible();
+  for (const item of [status, review]) {
+    await expect(item).toBeInViewport({ ratio: 1 });
+    const box = (await item.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual((await heading.boundingBox())!.y);
+  }
+  await expect(plan.getByText(/Confirm the venue allows/)).toBeHidden();
+  await page.getByText(/Customize ·/).click();
+  await page.getByLabel("Venue handle").fill("@maplehall");
+  await page.getByRole("button", { name: "Request a new approval" }).click();
+  await expect(page.getByText(/Drafts saved/)).toBeVisible();
+
+  const summaries = page.locator("[data-promotion-preview] details[id] > summary");
+  await expect(summaries).toHaveText([
+    /Announce the show.*Dec 9, 2040/,
+    /Share a week-of reminder.*Dec 29, 2040/,
+    /Share a day-of reminder.*Jan 3, 2041/
+  ]);
+  await expect(page.locator("#remind[open]")).toBeVisible();
+  for (const summary of await summaries.all()) {
+    await summary.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(summary).toBeInViewport({ ratio: 1 });
+    expect(await summary.evaluate(node => [node, ...node.children].every(element =>
+      element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight
+    ))).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText(/Customize ·/).click();
+  await page.locator("#remind summary").click();
+  await summaries.first().evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  for (const summary of await summaries.all()) await expect(summary).toBeInViewport({ ratio: 1 });
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const png = await page.screenshot({ path: "e2e-artifacts/mobile-390/campaign-order.png", scale: "css" });
+  await testInfo.attach("campaign-order.png", { body: png, contentType: "image/png" });
 });
