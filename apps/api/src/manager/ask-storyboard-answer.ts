@@ -58,7 +58,8 @@ function asksAboutMissingLyrics(value: string) {
 
 function campaignWeekday(value: string) {
   const request = value.toLowerCase().replace(/\s+/g, " ")
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?/, "")
+    .replace(/^(?:(?:can|could|would) (?:you|we)|let's|let us) /, "")
+    .replace(/^please /, "")
     .replace(/(?:, ?| )please$/, "");
   const campaign = /^(?:draft|make|create|start|build|plan|prepare|write|put together|(?:i|we)(?: need|(?:'d| would) like))(?: us| me)? (?:a |the |our )?(?:social(?: media)? |promo |promotion |marketing )?campaign (?:for|to promote) /;
   const action = campaign.exec(request) ?? /^(?:help (?:me|us) )?promote /.exec(request);
