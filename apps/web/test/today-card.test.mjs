@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 import test from "node:test";
+import { setImmediate } from "node:timers";
+import { URL } from "node:url";
 import { bookingCopyLintViolations } from "@storyboard/shared";
 import { elements } from "./component-harness.mjs";
 import { loadTodayCard as load } from "./today-marks-harness.mjs";
