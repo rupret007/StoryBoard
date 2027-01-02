@@ -170,7 +170,8 @@ async function preparePromotion(db, show, details) {
     createMany: async (artistId, [input]) => {
       approvals.push({ ...JSON.parse(JSON.stringify(input)), artistId, id: "promo", revision: 1, status: "pending" });
       return approvals;
-    }
+    },
+    recordFirstDraft() {}
   }, { log: async () => {} });
   const { revision } = await promotions.get("band", show.id);
   await promotions.prepare("band", show.id, { expectedRevision: revision, details }, { id: "op" });
@@ -343,4 +344,12 @@ test("an exact previous promotion can verify its ticket, never the new wording o
   row.payload.kitRevision = digest(kit);
   freeze();
   assert.equal(await ticket(), null);
+});
+
+test("campaign captions separate doors from music even without an explicit set time", async () => {
+  const { call, preview, show } = fixture();
+  show.doorsAt = new Date("2099-05-11T00:00:00Z");
+  show.startsAt = new Date("2099-05-11T01:00:00Z");
+  const { previews: [draft] } = await call(preview);
+  assert.match(draft.caption, /Doors at 7:00 PM.*Music at 8:00 PM CDT/s);
 });

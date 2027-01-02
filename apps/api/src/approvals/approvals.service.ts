@@ -12,8 +12,9 @@ import { ApprovalExecutionService, type ExecutionOptions } from "./approval-exec
 import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
 import { adapterMailbox, frozenMailbox, gmailAction, mailboxChanged, matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 import type { ApprovalCardMutation, ApprovalDecisionInput } from "@storyboard/shared";
-import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure, isVenuePitch } from "./gmail-provider-guard";
+import { isConfirmedGmailRejection, assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -37,6 +38,7 @@ import {
   repairCampaignFollowUpDueAt,
   type CampaignFollowUpChange,
   type CampaignFollowUpLookup,
+  CALENDAR_NOT_CONNECTED,
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
@@ -368,13 +370,19 @@ export class ApprovalsService {
     @Optional()
     @Inject(SOCIAL_SERVICE)
     private readonly social?: SocialPublisherPort,
-    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService()
+    @Optional() private readonly guardrails: OutreachGuardrailService = new OutreachGuardrailService(),
+    @Optional() private readonly analytics?: AnalyticsService
   ) {
     this.execution = new ApprovalExecutionService(prisma, (artistId, id) => this.get(artistId, id),
       (snapshot, label, options) => this.runExecution(snapshot, label, options));
     this.decisions = new ApprovalDecisionService(prisma, this.execution,
       (tx, row, actor, input) => this.applyDecision(tx, row, actor, input),
       row => this.notifyDecision(row));
+  }
+
+  /** Counts a band's first draft that was saved with its approval. Call it after the save has committed. */
+  recordFirstDraft(artistId: string, event: "first_social_draft" | "first_booking_draft", operatorId?: string | null) {
+    this.analytics?.captureFor({ id: operatorId ?? artistId, devBypass: currentRequestIsDevBypass() }, artistId, event, {});
   }
 
   readonly execution: ApprovalExecutionService;
@@ -1172,9 +1180,13 @@ export class ApprovalsService {
   ) {
     return this.prisma.client.$transaction(async (tx) => {
       const completedAt = new Date();
+      // The provider call ran outside the claim transaction. Read any pause or
+      // stop recorded during that call before replacing the linked reminder.
+      const ids = followUp.recipients.map(row => row.recipientId);
+      await lockBookingRecipients(tx, artistId, ids);
       const [recipients, artist] = await Promise.all([
         tx.bookingCampaignRecipient.findMany({
-          where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
+          where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId } },
           include: { prospect: { select: { name: true, opportunityId: true } } }
         }),
         tx.artist.findUnique({
@@ -1187,7 +1199,7 @@ export class ApprovalsService {
         firstDays: artist?.followUpFirstDays,
         secondDays: artist?.followUpSecondDays
       });
-      const nextDue = followUp.scheduledPitchSentAt
+      const cadenceDue = followUp.scheduledPitchSentAt
         ? followUp.step === 1 ? scheduledCampaignFollowUpDueAt(2, new Date(followUp.scheduledPitchSentAt), cadence) : null
         : nextFollowUpDueAt(followUp.step, completedAt, bookingFollowUpCadenceDays(cadence));
       for (const result of results) {
@@ -1224,6 +1236,9 @@ export class ApprovalsService {
         if (recipient.followUpTaskId) {
           await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
         }
+        const stopped = !recipient.followUpDueAt || (recipient.status !== BookingCampaignRecipientStatus.sent &&
+          recipient.status !== BookingCampaignRecipientStatus.drafted);
+        const nextDue = stopped ? null : cadenceDue;
         const task = nextDue ? await tx.task.create({ data: {
           artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
           ownerLabel: "Booking campaign", dueAt: nextDue
@@ -2078,14 +2093,14 @@ export class ApprovalsService {
   }
 
   private async checkGmailProvider(
-    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry, pitch: boolean
+    artistId: string, operatorId: string, actionType: string, registry: StoryboardAdapterRegistry
   ) {
     const { mode } = registry.gmail;
     // A shared adapter stays ineligible even if a grant appears after resolution.
     const connected = registry.gmailReplyTracking?.kind !== "untracked" &&
       (await this.registryResolver.artistHasGoogleConnection?.(artistId, operatorId) ?? false);
     const readiness = {
-      mode, source: classifyGmailSource(connected, mode), pitch, simulation: registry.gmailSimulation === true
+      mode, source: classifyGmailSource(connected, mode), simulation: registry.gmailSimulation === true
     };
     assertReadonlyGrantDoesNotSimulate(actionType, readiness, connected);
     assertGmailProviderReady(actionType, readiness, gmailRealRequired());
@@ -2126,10 +2141,10 @@ export class ApprovalsService {
     if (!reject && (guarded(outbound.actionType) || guarded(approvalRow.actionType))) await this.guardrails.enforce(tx, outbound);
     const registry = !reject && gmailAction(outbound)
       ? await this.registryResolver.resolveForArtist(artistId, actor.id) : undefined;
-    // An approval freezes the mailbox. Refuse a disconnected pitch before saving
+    // An approval freezes the mailbox. Refuse any disconnected email before saving
     // either the decision or a draft-to-send conversion.
-    if (registry && isVenuePitch(outbound.payload)) {
-      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry, true);
+    if (registry) {
+      await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry);
     }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
@@ -2426,8 +2441,16 @@ export class ApprovalsService {
       });
     }
 
-    let outboundAdapters: Awaited<ReturnType<AdapterRegistryResolver["resolveForOperator"]>> | undefined;
-    if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
+    let outboundAdapters: StoryboardAdapterRegistry | undefined;
+    if (approvalRow.actionType === "calendar_hold_batch") {
+      // Refuse before the one-shot claim. Reuse this band's adapter after the claim
+      // so a second lookup cannot fall back to a shared account or a mock.
+      outboundAdapters = await this.registryResolver.resolveForArtist(artistId);
+      const { calendar, calendarSource } = outboundAdapters;
+      const connected = calendarSource === "band" && calendar.mode === "real";
+      const simulation = calendarSource === "simulation" && calendar.mode === "mock" && process.env.NODE_ENV !== "production";
+      if (!connected && !simulation) throw new BadRequestException(CALENDAR_NOT_CONNECTED);
+    } else if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
       const gmailAdapters = await this.registryResolver.resolveForArtist(artistId, options?.actorOperatorId);
@@ -2436,7 +2459,7 @@ export class ApprovalsService {
           ("campaign" in approvalRow.payload || "followUp" in approvalRow.payload)) {
         throw new BadRequestException("Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.");
       }
-      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters, isVenuePitch(approvalRow.payload));
+      await this.checkGmailProvider(artistId, options.actorOperatorId, approvalRow.actionType, gmailAdapters);
       if (adapterMailbox(gmailAdapters) !== frozenMailbox(approvalRow)) throw new ConflictException(mailboxChanged);
     }
 

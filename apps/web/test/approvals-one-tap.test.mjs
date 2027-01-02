@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outboundEmailBatchPayloadSchema, approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import * as shared from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
+const { approvalAge, approvalEmailPreviews, bookingCopyLintViolations, GMAIL_NOT_CONNECTED, GROKBOT_RESULT_REVIEW_ACTION } = shared;
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
@@ -23,7 +24,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": shared,
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -548,6 +549,93 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
   }
 });
 
+function selectPitches(component, q) {
+  const publish = all(render(component, q)).find(node => typeof node.props.value === "function").props.value;
+  for (const row of q.pendingDecision) publish(row.id, row.revision, false);
+  for (const checkbox of all(render(component, q)).filter(node => node.props.type === "checkbox")) {
+    checkbox.props.onChange();
+  }
+}
+
+const noGmail = () => { throw Object.assign(new Error(GMAIL_NOT_CONNECTED), { status: 400 }); };
+
+test("bulk send shares the sticky phone bar with the decision receipt", async () => {
+  const { component } = load();
+  const q = queue([approval(), approval({ id: "a2" })]);
+  selectPitches(component, q);
+  const tree = render(component, q);
+  const second = all(tree).find(node => node.props.id === "approval-a2");
+  all(second).find(node => node.props.type === "checkbox").props.onChange();
+  button(second, "Reject").props.onClick();
+  button(render(component, q), "Confirm reject").props.onClick();
+  await settle();
+
+  const after = render(component, q);
+  const bar = all(after).find(node => node.props.className?.split(" ").includes("sticky"));
+  assert.match(bar.props.className, /top-\[calc\(4rem\+/);
+  const receipt = all(bar).find(node => node.props["aria-live"] === "polite");
+  assert.match(words(receipt), /Set aside\./);
+  assert.ok(button(bar, "Approve and send 1 selected"));
+  assert.equal(button(receipt, "Approve and send 1 selected"), undefined);
+});
+
+test("two selected pitches refused for Gmail reveal one alert and never execute", async () => {
+  const { component, calls } = load({ respond: noGmail });
+  const q = queue([approval(), approval({ id: "a2", title: "Pitch to Willow Room" })]);
+  selectPitches(component, q);
+  button(render(component, q), "Approve and send 2 selected").props.onClick();
+  await settle();
+  const tree = render(component, q);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a2/approve"]);
+  assert.equal(words(tree).split(GMAIL_NOT_CONNECTED).length - 1, 1);
+  const alert = all(tree).find(node => node.props.role === "alert" && words(node) === GMAIL_NOT_CONNECTED);
+  const scrolls = [];
+  alert.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+  assert.deepEqual(scrolls, ["center"]);
+});
+
+for (const count of [2, 3]) {
+  test(`a mixed send names the ${count - 1} Gmail refusal(s) beside the confirmed result`, async () => {
+    const { component, calls } = load({ respond: async path => {
+      if (path === "/approvals/a1/approve") return approval();
+      if (path === "/approvals/a1/execute") return {
+        status: "executed", payload: { executionResult: { gmailMode: "real", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
+      };
+      return noGmail();
+    } });
+    const pitches = [approval(), approval({ id: "a2", title: "Pitch to Willow Room" }), approval({ id: "a3", title: "Pitch to Pine Hall" })].slice(0, count);
+    const q = queue(pitches);
+    selectPitches(component, q);
+    button(render(component, q), `Approve and send ${count} selected`).props.onClick();
+    await settle();
+    const tree = render(component, queue(pitches.slice(1)));
+    const results = all(tree).find(node => node.props["aria-labelledby"] === "pitch-send-results");
+    assert.match(words(results), /Pitch to Example Hall.*Sent/);
+    const alert = all(results).find(node => node.props.role === "alert");
+    assert.match(words(alert), /Gmail is not connected/);
+    assert.doesNotMatch(words(alert), /Example Hall|Nothing was drafted or sent/);
+    for (const pitch of pitches.slice(1)) assert.ok(words(alert).includes(pitch.title));
+    // The list of names may be taller than a phone. Reveal the explanation itself.
+    const explanation = all(alert).find(node => node.type === "p" && words(node).includes("Gmail is not connected"));
+    const scrolls = [];
+    explanation.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+    assert.deepEqual(scrolls, ["center"]);
+    assert.deepEqual(calls.map(([path]) => path).filter(path => path.endsWith("/execute")), ["/approvals/a1/execute"]);
+  });
+}
+
+test("a selected pitch still shows the Gmail refusal with its reject form open", async () => {
+  const { component } = load({ respond: noGmail });
+  const q = queue([approval()]);
+  selectPitches(component, q);
+  button(render(component, q), "Reject").props.onClick();
+  button(render(component, q), "Approve and send 1 selected").props.onClick();
+  await settle();
+  const card = all(render(component, q)).find(node => node.props.id === "approval-a1");
+  assert.ok(button(card, "Confirm reject"));
+  assert.ok(all(card).some(node => node.props.role === "alert" && words(node) === GMAIL_NOT_CONNECTED));
+});
+
 test("a refreshed pitch loses its selection instead of inheriting consent", () => {
   const { component } = load();
   const waiting = render(component, queue([approval()]));
@@ -622,4 +710,15 @@ test("booking draft recovery: return one approved draft to review without execut
   assert.ok(calls[0][1].headers["Idempotency-Key"]);
   assert.deepEqual({ ...calls[0][1].json }, { expectedRevision: 1, contentHash: row.contentHash, returnToReview: true });
   assert.equal(refreshes.length, 1);
+});
+
+test("Carry out explains a social approval completed without a connected account", async () => {
+  const row = approval({ actionType: "social_post_batch", status: "approved", title: "Social post",
+    payload: {}, capabilities: { canExecute: true } });
+  const { component } = load({ respond: async () => ({
+    ...row, status: "executed", payload: { executionResult: { noAccount: true, results: [] } }
+  }) });
+  button(render(component, { ...queue([]), readyToExecute: [row] }), "Carry out").props.onClick();
+  await settle();
+  assert.match(words(render(component, queue([]))), /Captions approved.*No social account is connected for this drop.*Nothing was posted.*Download CSV/);
 });

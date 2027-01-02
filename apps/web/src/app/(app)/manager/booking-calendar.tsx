@@ -9,7 +9,8 @@ const reason: Record<BookingCalendarSource["kind"], string> = {
   busy: "Shared member busy", travel: "Check travel"
 };
 
-export function BookingCalendarCheck({ artistId, request, city, dates, calendar, setCalendar, onDenied, edited }: {
+export function BookingCalendarCheck({ artistId, request, city, dates, calendar, setCalendar, onDenied, edited, duderPage = false }: {
+  duderPage?: boolean;
   artistId: string; request: BookingRequest; city: string; dates: string[];
   calendar: BookingCalendar | null | undefined;
   setCalendar: (value: BookingCalendar | null | undefined) => void;
@@ -67,16 +68,31 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
     }
   }
 
-  return <section aria-label="Band calendar" className="rounded-xl border border-[var(--border)] px-3 py-1">
+  function nextStep() {
+    if (revise) return "Edit the city or dates before using this draft.";
+    if (current && remaining.length < dates.length) return "Past nights are excluded. Check your wording and confirm the remaining dates with the band.";
+    if (duderPage && calendar === null) return "Try again or check with the band before offering a date.";
+    if (edited) return "Calendar checks cover the plan only. Check your edits separately.";
+    if (!current) return "Check the plan and confirm with the band before offering dates.";
+    if (!duderPage) return "Confirm travel and availability with the band.";
+
+    const source = count === 1 && flagged[0]?.sources.length === 1 ? flagged[0].sources[0]?.kind : null;
+    const check = source === "hold" || source === "offer" || source === "show"
+      ? `Review the ${source}` : "Check travel and availability";
+    return `${check} with the band, then decide which dates to offer.`;
+  }
+
+  return <section aria-label="Band calendar" className={duderPage ? "border-b border-[var(--border)] pb-2" : "rounded-xl border border-[var(--border)] px-3 py-1"}>
     <div className="flex flex-wrap items-center gap-x-2">
-      <p role="status" className="min-w-0 flex-auto font-semibold">
+      <p role="status" className={duderPage ? "min-w-0 flex-auto text-base font-semibold" : "min-w-0 flex-auto font-semibold"}>
         {busy ? "Checking dates…" : revise ? "Choose upcoming dates" : !current ? calendar === null ? "Couldn’t check dates" : "Dates unchecked"
           : count ? count + (count === 1 ? " night needs review" : " nights need review") : "No recorded conflicts"}
       </p>
-      <button type="button" disabled={busy} className="sb-btn-ghost min-h-11" onClick={() => void refresh()}>
+      <button type="button" disabled={busy} className={duderPage && !current && !revise ? "sb-btn-secondary" : "sb-btn-ghost min-h-11"} onClick={() => void refresh()}>
         {current ? "Recheck" : "Check dates"}
       </button>
     </div>
+    {duderPage && <p className="py-2 text-base">{nextStep()}</p>}
     {current && <>
       {flagged.map(night => <div key={night.date} className="flex flex-wrap items-center justify-between gap-x-2 border-t border-[var(--border)]">
         <span>{bandDayLabel(night.date)}</span>
@@ -85,17 +101,12 @@ export function BookingCalendarCheck({ artistId, request, city, dates, calendar,
           aria-label={reason[kind] + " on " + bandDayLabel(night.date) + " (new tab)"}>{reason[kind]} ↗</a>)}
       </div>)}
       {quiet.length > 0 && <details>
-        <summary className="min-h-11 cursor-pointer content-center text-[var(--accent)]">
+        <summary className={`min-h-11 cursor-pointer content-center ${duderPage && count ? "text-[var(--text-secondary)]" : "text-[var(--accent)]"}`}>
           {quiet.length} {count > 0 && "other "}{quiet.length === 1 ? "night" : "nights"} to confirm
         </summary>
         <ul>{quiet.map(({date}) => <li key={date}>{bandDayLabel(date)}</li>)}</ul>
       </details>}
     </>}
-    <p className="pb-2 text-[var(--text-secondary)]">
-      {revise ? "Edit the city or dates before using this draft." :
-        current && remaining.length < dates.length ? "Past nights are excluded. Check your wording and confirm the remaining dates with the band." :
-        edited ? "Calendar checks cover the plan only. Check your edits separately." :
-        current ? "Confirm travel and availability with the band." : "Check the plan and confirm with the band before offering dates."}
-    </p>
+    {!duderPage && <p className="pb-2 text-[var(--text-secondary)]">{nextStep()}</p>}
   </section>;
 }

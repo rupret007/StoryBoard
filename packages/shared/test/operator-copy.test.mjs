@@ -82,21 +82,23 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
   assert.equal(shared.showControlActionLabel("record_gig"), "Add an event");
 
   const opsPage = source("apps/web/src/app/(app)/operations/page.tsx");
-  assert.match(opsPage, /NO_AUTO_PITCH_COPY/);
+  // Every tab shares the Shows booking card. Only the stage review can imply a send.
+  assert.doesNotMatch(opsPage, /NO_AUTO_PITCH_COPY|will not send a pitch|a person still books/i);
+  assert.ok(shared.bookingStageReviewCopy("outreach").includes(shared.NO_AUTO_PITCH_COPY));
   assert.doesNotMatch(opsPage, /Travis still books|Travis books/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  // The note comes from the booking's next step, after the record. The component must not lead with it.
+  // Browsing a booking cannot send a pitch. Keep the safety copy in the stage review.
   assert.doesNotMatch(showControl, /NO_AUTO_PITCH_COPY/);
   assert.doesNotMatch(showControl, /Travis books/);
   assert.match(showControl, /Add an event/);
 
   const bookingPage = source("apps/web/src/app/(app)/booking/page.tsx");
-  assert.match(bookingPage, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingPage, /NO_AUTO_PITCH_COPY|will not send a pitch/i);
   assert.doesNotMatch(bookingPage, /Travis books/);
 
   const bookingClient = source("apps/web/src/app/(app)/booking/booking-client.tsx");
-  assert.match(bookingClient, /NO_AUTO_PITCH_COPY/);
+  assert.doesNotMatch(bookingClient, /NO_AUTO_PITCH_COPY|will not send a pitch/i);
   assert.match(bookingClient, /Add booking/);
   assert.doesNotMatch(bookingClient, /Travis books/);
 
@@ -106,7 +108,8 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
 
 test("S08 booking next-action and stage review name no individual", () => {
   const nextAction = source("packages/shared/src/ops-next-action.ts");
-  assert.match(nextAction, /NO_AUTO_PITCH_COPY/);
+  // The safety line stays in the stage review below, where a stage is saved.
+  assert.doesNotMatch(nextAction, /NO_AUTO_PITCH_COPY/);
   assert.match(nextAction, /When you are ready/);
   assert.doesNotMatch(nextAction, /When Travis is ready|Travis books|Travis still books|when he is ready/);
 
@@ -132,10 +135,9 @@ test("S08 booking next-action and stage review name no individual", () => {
   assert.doesNotMatch(inbox, /Travis/);
 
   const showControl = source("apps/web/src/app/(app)/operations/operations-show-control.tsx");
-  assert.match(showControl, /No recorded action right now/);
-  assert.match(
-    showControl,
-    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
-  );
+  assert.match(showControl, /Nothing needs attention\./);
+  assert.doesNotMatch(showControl, /Current records|No recorded action right now|Review what's recorded below|invent work to fill an empty queue/i);
+  assert.match(showControl, /"Open day-of view"/);
+  assert.match(showControl, /"Check the schedule and lineup for this show\."/);
   assert.match(showControl, /Add an event/);
 });

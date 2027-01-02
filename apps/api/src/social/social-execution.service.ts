@@ -164,6 +164,9 @@ export class SocialExecutionService implements SocialPublisherPort {
       (["posting", "approved", "pending_approval"].includes(post.status) && (post.approval?.status === "failed" ||
         Boolean(post.approval?.status === "approved" && post.approval.executionAttemptedAt &&
           Date.now() - post.approval.executionAttemptedAt.getTime() >= 60 * 60 * 1000)));
+    const payload = post.approval?.payload as { executionResult?: { noAccount?: boolean } } | undefined;
+    const approvedWithoutAccount = post.status === "approved" && post.approval?.status === "executed" &&
+      payload?.executionResult?.noAccount === true;
     const unattemptedNeedsReview = unresolvedAttempt ||
       ["failed", "executed"].includes(post.approval?.status ?? "") ||
       ["failed", "partial", "posted", "simulated", "private_upload", "processing", "draft_only"].includes(post.status);
@@ -178,7 +181,7 @@ export class SocialExecutionService implements SocialPublisherPort {
           ? hasAttemptEvidence ? "unknown" : "cancelled"
         : target.status === "sending" && unresolvedAttempt ? "unknown"
         : target.enabled && ["draft", "pending"].includes(target.status)
-          ? hasAttemptEvidence ? "unknown" : unattemptedNeedsReview ? "not_attempted"
+          ? hasAttemptEvidence ? "unknown" : approvedWithoutAccount ? "approved_no_account" : unattemptedNeedsReview ? "not_attempted"
             : post.approval?.status === "approved" ? "approved" : target.status
           : target.status;
       return { ...target, status };
@@ -300,6 +303,25 @@ export class SocialExecutionService implements SocialPublisherPort {
         (post.mediaAsset?.storageKey ? payload.mediaUrl !== undefined : post.mediaAsset?.publicUrl !== payload.mediaUrl) ||
         post.mediaAsset?.kind !== payload.mediaKind) {
       throw new BadRequestException("The approved snapshot does not match this drop. Nothing was sent.");
+    }
+    // A review with no destinations can finish locally. Losing a reviewed
+    // account, or a mixed batch, must still fail the account checks below.
+    if (!post.sendLogs.length && enabled.every((target) => {
+      const row = post.targets.find((item) => item.id === target.targetId)!;
+      return target.accountExternalId === undefined && target.accountLabel === undefined &&
+        target.accountVoiceKey === undefined && !row.account && !row.accountId &&
+        ["draft", "pending"].includes(row.status) && !row.externalPostId && !row.externalPostUrl;
+    })) {
+      const saved = await this.prisma.client.socialPost.updateMany({
+        where: { id: post.id, artistId, approvalRequestId: approvalId, status: { in: ["pending_approval", "approved"] } },
+        data: { status: "approved" }
+      });
+      if (saved.count !== 1) throw new BadRequestException("This drop already has a posting attempt. Check its recorded outcome.");
+      return {
+        post: await this.getPost(artistId, post.id),
+        executionResult: { at: new Date().toISOString(), socialMode: bandMode, noAccount: true, results: [] },
+        approvalStatus: "executed" as const
+      };
     }
     for (const target of enabled) {
       const row = post.targets.find((item) => item.id === target.targetId)!;

@@ -192,7 +192,7 @@ export class AuthService {
       return { artistId, approvalAttention: null, gmail: null };
     }
     const [approvalAttention, gmail] = await Promise.all([
-      readApprovalAttention(this.prisma.client, artistId).catch(() => null),
+      readApprovalAttention(this.prisma.client, artistId, resolved).catch(() => null),
       googleConnectionStatus(this.prisma.client, this.config, operator, artistId).catch(() => null)
     ]);
     return { artistId, approvalAttention, gmail };

@@ -12,31 +12,22 @@ const ctaClass = "sb-btn-secondary inline-flex min-h-[44px] min-w-0 max-w-full i
 
 export function NextShowEmpty() {
   return (
-    <section
-      aria-labelledby="next-show-empty-heading"
-      data-testid="next-show-empty"
-      className="min-w-0 max-w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-4"
-    >
-      <h2 id="next-show-empty-heading" className="text-sm font-semibold text-[var(--text-primary)]">Next show</h2>
-      <p className="mt-1 text-sm text-[var(--text-secondary)]">No upcoming show is ready to open.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Link href="/operations?tab=events#ops-add-event" className={ctaClass}>Add a show</Link>
-        <Link href="/operations" className={ctaClass}>Open Shows</Link>
-      </div>
-    </section>
+    <div data-testid="next-show-empty" className="flex flex-wrap gap-2 py-3">
+      <Link href="/operations?tab=events#ops-add-event" className={ctaClass}>Add a show</Link>
+      <Link href="/operations" className={ctaClass}>Open Shows</Link>
+    </div>
   );
 }
 
-export function NextShowReadiness({ model }: { model: NextShowReadinessModel }) {
+export function NextShowReadiness({ model, showTitle = true }: { model: NextShowReadinessModel; showTitle?: boolean }) {
   return (
     <section
       aria-label="Next show readiness"
       data-testid="next-show-readiness"
-      className="min-w-0 max-w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-4"
+      className="min-w-0 max-w-full pb-3"
     >
-      <h2 className="text-sm font-semibold text-[var(--text-primary)]">Next show</h2>
-      {model.title ? (
-        <p className="mt-1 min-w-0 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{model.title}</p>
+      {showTitle && model.title ? (
+        <h3 className="pt-2 text-sm font-semibold wrap-anywhere">{model.title}</h3>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {model.pills.map((pill) => {

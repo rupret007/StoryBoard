@@ -1,13 +1,16 @@
 import { bookingSource } from "@/components/booking-source";
-import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
+import { APP_NAV_LABELS, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { BookingTabs, type BookingParams } from "./booking-tabs";
 import { FollowUpToday } from "./follow-up-today";
+import { bookingActionLink, leadBooking } from "@/lib/booking-deal-copy";
+import { BookingStatus } from "./booking-status";
 import { BookingClient } from "./booking-client";
 import { HoldsPanel, type HoldList } from "./holds-panel";
-import { serverApiFetch } from "@/lib/api-server";
+import { ConnectGmailBanner } from "@/components/connect-gmail-banner";
+import { serverApiFetch, serverSession } from "@/lib/api-server";
 import type {
   BookingOpportunity,
   DashboardInsights,
@@ -19,12 +22,26 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   const source = await bookingSource(params.planBand);
   if (source?.notice) return source.notice;
   const { opportunity, tab } = params;
-  if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") return <BookingTabs params={params} />;
+  const me = source?.session ?? await serverSession().catch(() => null);
+  const band = me?.memberships.find(({ artistId }) => artistId === me.currentArtistId) ?? me?.memberships[0];
+  const artistId = band?.artistId ?? null;
+  const artistSlug = band?.artistSlug ?? null;
+  const managesBand = band?.role === "owner" || band?.role === "member";
+  const email = managesBand ? (
+    <ConnectGmailBanner
+      key={band.artistId}
+      artistId={band.artistId}
+      artistName={band.artistName}
+      canConnectBand={band.role === "owner"}
+      initialStatus={me?.shell?.artistId === band.artistId ? me.shell.gmail : null}
+    />
+  ) : null;
+  if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") {
+    return <>{email}<BookingTabs params={params} /></>;
+  }
   let opportunities: BookingOpportunity[] = [];
   let venues: Venue[] = [];
   let opportunityRisks: Record<string, "low" | "med" | "high"> = {};
-  let artistId: string | null = null;
-  let artistSlug: string | null = null;
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
   let loadError = "";
   let insightsLoadError = false;
@@ -32,15 +49,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let holds: HoldList | null = null;
   let holdsLoadError = false;
   try {
-    const me = source?.session ?? await serverApiFetch<{
-      currentArtistId: string | null;
-      memberships: { artistId: string; role: string; artistSlug?: string }[];
-    }>("/auth/me", { cache: "no-store" });
-    artistId = me.currentArtistId && me.memberships.some((membership) => membership.artistId === me.currentArtistId)
-      ? me.currentArtistId : me.memberships[0]?.artistId ?? null;
-    const role = me.memberships.find((membership) => membership.artistId === artistId)?.role;
-    artistSlug = me.memberships.find((membership) => membership.artistId === artistId)?.artistSlug ?? null;
-    accessState = role === "owner" || role === "member" ? "manage" : role === "viewer" ? "read_only" : "unavailable";
+    accessState = managesBand ? "manage" : band?.role === "viewer" ? "read_only" : "unavailable";
     if (!artistId) throw new Error("No band available");
     const readOptions = { artistId, cache: "no-store" as const };
     [loop, opportunities, venues] = await Promise.all([
@@ -60,18 +69,43 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       opportunityRisks = Object.fromEntries(insights.opportunityRisks.map((r) => [r.opportunityId, r.level]));
     }
   } catch {
-    loadError = "The pipeline could not be loaded. Reload to see your opportunities.";
+    loadError = "Bookings could not be loaded. Reload to try again.";
     accessState = "unavailable";
   }
 
+  const active = opportunities.find(({ id }) => id === opportunity) ?? leadBooking(opportunities);
+  const canManage = accessState === "manage";
+  const action = active && bookingActionLink(active, canManage);
+
   return (
     <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+      {loadError ? (
+        <PageHeader title={APP_NAV_LABELS["/booking"]} description={loadError} actions={<ControlledAutomationLink />} />
+      ) : (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 aria-describedby="booking-summary" className="text-3xl font-semibold tracking-tight md:text-4xl">{APP_NAV_LABELS["/booking"]}</h1>
+          <ControlledAutomationLink />
+        </header>
+      )}
+      {!loadError && (active && action ? (
+        <SurfaceCard padding="sm">
+          <section id="booking-summary" aria-label="Current booking" className="space-y-3">
+            <p className="text-xl font-semibold tracking-tight">{active.title}</p>
+            <BookingStatus booking={active} />
+            {action.detail && <p className="text-sm text-[var(--text-secondary)]">{action.detail}</p>}
+            <Link id="current-booking-action" className="sb-btn-primary w-full sm:w-auto" href={action.href}>{action.label}</Link>
+          </section>
+        </SurfaceCard>
+      ) : (
+        <div id="booking-summary" className="space-y-1">
+          <h2 className="text-lg font-semibold">{opportunities.length ? "No open bookings" : "No bookings yet"}</h2>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {canManage ? "Enter a venue or pitch in the Title field below." : "An owner or member can add a booking."}
+          </p>
+        </div>
+      ))}
       <BookingTabs params={{}} />
-      <PageHeader
-        title={APP_NAV_LABELS["/booking"]}
-        description={`Every booking you are working on, grouped by where it stands. Each card shows the venue, where the lead came from, the date and fee, and your next step. ${NO_AUTO_PITCH_COPY}.`}
-        actions={<ControlledAutomationLink />}
-      />
+      {email}
       {artistId && <FollowUpToday key={`today-${artistId}`} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (

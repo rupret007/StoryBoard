@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PageHeader, SurfaceCard } from "@storyboard/ui";
 import { BOOKING_SETUP_HREF, parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues, type OutreachWorkspace } from "@storyboard/shared";
-import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
+import { serverApiFetch, serverBandAccess, serverBandZone } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { OutreachPlanner } from "./outreach-planner";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
@@ -119,6 +119,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   } catch {
     loadError = "Could not check your access to pitch campaigns. Refresh the page, then ask a band owner to check your access if the problem continues.";
   }
+  const hasHistory = campaigns.some(campaign => campaign.recipients.some(row => row.followUpHistory?.length));
+  const followUpTimeZone = artistId && hasHistory ? await serverBandZone(artistId) : null;
   const followUpPanel = followUps ? (
     <FollowUpsPanel key={artistId} artistId={artistId} canManage={canManage} isOwner={isOwner} rows={followUps} cadence={cadence} />
   ) : (
@@ -128,6 +130,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     </SurfaceCard>
   );
   // The campaign panel already lists these conversations with their next step.
+  const followUpByRecipient = new Map(followUps?.map(row => [row.recipientId, row]));
   const listedRecipients = new Set(followUps?.filter((row) =>
     row.due || row.dateCheck || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
   ).map((row) => row.recipientId));
@@ -171,7 +174,20 @@ export default async function BookingCampaignsPage({ searchParams }: {
         previewValues={previewValues}
         bookingProfile={bookingProfile}
         profileLoadError={profileLoadError}
-        initialCampaigns={campaigns}
+        initialCampaigns={campaigns.map(campaign => ({
+          ...campaign,
+          followUpTimeZone,
+          recipients: campaign.recipients.map(row => {
+            const followUp = followUpByRecipient.get(row.id);
+            if (followUp?.reason === "opted_out") return { ...row, followUpOptedOut: true };
+            // A legacy approval could expire for the whole batch when just one venue replied.
+            // Use this venue's current schedule, including a paused or future date.
+            if (followUp?.due || followUp?.reason === "not_due" || followUp?.reason === "check_dates") {
+              return { ...row, followUpSchedulable: true };
+            }
+            return row;
+          })
+        }))}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}
         sprints={sprints}

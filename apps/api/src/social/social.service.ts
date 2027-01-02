@@ -184,7 +184,7 @@ export class SocialService {
           targets: { include: { account: true } },
           mediaAsset: true,
           approval: true,
-          event: { select: { artistId: true } },
+          event: { select: { artistId: true, title: true } },
           sendLogs: { where: { artistId }, orderBy: { attemptedAt: "desc" }, take: 20 }
         },
         orderBy: { createdAt: "desc" },
@@ -245,7 +245,11 @@ export class SocialService {
       events,
       posts: posts
         .filter((post) => ownsPostRelations(artistId, post))
-        .map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
+        .map((post) => ({
+          ...this.execution.presentPost(post, publishModeFor(artist, globalMode)),
+          showId: post.event ? post.eventId : null,
+          showTitle: post.event?.title ?? null
+        })),
       captionDrafting: this.captions.draftingStatus()
     };
   }
@@ -255,7 +259,17 @@ export class SocialService {
     raw: unknown,
     actor: { label: string; operatorId: string }
   ) {
-    const input = socialDropInputSchema.parse(raw);
+    const parsed = socialDropInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      if (parsed.error.issues.some(issue => issue.path[0] === "mediaUrl")) {
+        throw new BadRequestException("Use a public media link starting with https:// or remove the link.");
+      }
+      if (parsed.error.issues.some(issue => issue.code === "unrecognized_keys")) {
+        throw new BadRequestException("Unrecognized key in the post details. Remove unsupported fields and try again.");
+      }
+      throw new BadRequestException("Check the post details and try drafting captions again.");
+    }
+    const input = parsed.data;
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
     const voice = resolveBandSocialVoice({ bandName: artist.name, saved: voiceRow });

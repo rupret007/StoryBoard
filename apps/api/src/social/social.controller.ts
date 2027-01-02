@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Headers,
+  Optional,
   Param,
   Post,
   Put,
@@ -21,6 +22,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { signOAuthState } from "../integrations/oauth-state";
 import {
   META_OAUTH_SCOPES,
@@ -40,7 +42,8 @@ export class SocialController {
     private readonly media: SocialMediaService,
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private async artistId(
@@ -162,10 +165,12 @@ export class SocialController {
   ) {
     const artistId = await this.artistId(operator, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.social.createDrop(artistId, body, {
+    const result = await this.social.createDrop(artistId, body, {
       label: operator.email,
       operatorId: operator.id
     });
+    this.analytics?.captureFor(operator, artistId, "first_social_draft", {});
+    return result;
   }
 
   /** Owner-only sweep of ready posts through the Controlled Automation dial. Approve first does nothing here. */

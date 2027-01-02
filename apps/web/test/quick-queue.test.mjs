@@ -259,3 +259,51 @@ test("a reviewed phone send moves focus to its delivery result", async () => {
   assert.equal(requests.length, 2);
   assert.deepEqual(focused, ["January pitch"]);
 });
+
+const quickPitch = id => item(id, {
+  campaignId: id,
+  payload: {
+    drafts: [{ message: { to: "booker@example.test", subject: "May show", body: "Is Friday open?" } }],
+    campaign: { campaignId: id, recipients: [{ recipientId: id }] }
+  }
+});
+
+test("Approve only reveals the Gmail refusal on the tapped Quick approvals row", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => {
+    throw Object.assign(new Error(shared.GMAIL_NOT_CONNECTED), { status: 400 });
+  });
+  const pendingDecision = ["a1", "a2", "a3"].map(quickPitch);
+  const props = { artistId: "example-band", queue: queue({ pendingDecision }) };
+  buttons(component.render(props), "Approve only")[1].props.onClick();
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  const row = elements(tree).filter(node => node.type === "li")[1];
+  const alert = elements(row).find(node => node.props.role === "alert");
+  assert.equal(text(alert), shared.GMAIL_NOT_CONNECTED);
+  const scrolls = [];
+  alert.props.ref({ scrollIntoView: options => scrolls.push(options.block) });
+  assert.deepEqual(scrolls, ["center"]);
+  assert.deepEqual(requests.map(r => r.path), ["/approvals/quick/a2/approve"]);
+});
+
+test("a successful Quick send clears the earlier Approve only Gmail refusal", async () => {
+  const requests = [];
+  const pitch = quickPitch("a1");
+  const component = load(requests, [], async path => {
+    if (requests.length === 1) throw Object.assign(new Error(shared.GMAIL_NOT_CONNECTED), { status: 400 });
+    return path.endsWith("/approve") ? pitch : {
+      status: "executed", payload: { executionResult: { gmailMode: "real", sent: [{ recipientId: pitch.id, status: "sent" }] } }
+    };
+  });
+  const props = { artistId: "example-band", queue: queue({ pendingDecision: [pitch] }) };
+  buttons(component.render(props), "Approve only")[0].props.onClick();
+  await new Promise(setImmediate);
+  const refused = component.render(props);
+  assert.match(text(refused), /Gmail is not connected/);
+  buttons(refused, "Approve and send")[0].props.onClick();
+  await new Promise(setImmediate);
+  const after = text(component.render({ ...props, queue: queue({ pendingDecision: [] }) }));
+  assert.match(after, /Approved and run.*Sent/);
+  assert.doesNotMatch(after, /Gmail is not connected|Nothing was drafted or sent/);
+});

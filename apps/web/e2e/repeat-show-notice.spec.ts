@@ -57,10 +57,10 @@ async function openShows(page: Page, existing = shows) {
 
 test("empty Shows offers one way to add the first event", async ({ page }) => {
   await openShows(page, []);
-  const add = page.getByRole("link", { name: "Add an event", exact: true });
-  await expect(page.getByText("No events yet", { exact: true })).toHaveCount(1);
-  await expect(page.getByText(/No upcoming or live gig is recorded|Waiting for a show/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add an event", exact: true })).toHaveCount(0);
+  const add = page.getByRole("button", { name: "Add an event", exact: true });
+  await expect(page.getByRole("heading", { name: "No upcoming shows", exact: true })).toHaveCount(1);
+  await expect(page.getByText(/No events yet|No upcoming or live gig is recorded|Waiting for a show|One clear next move|Current records|empty queue/i)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Add an event", exact: true })).toHaveCount(0);
   await expect(add).toHaveCount(1);
   await expect(add).toBeInViewport({ ratio: 1 });
   expect(await readableNow(add)).toBe(true);

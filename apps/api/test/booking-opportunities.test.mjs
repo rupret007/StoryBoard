@@ -1,19 +1,32 @@
 import test from "node:test";
+import { BOOKING_STAGE_STALE_MESSAGE } from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (file) => { const mod = await import(pathToFileURL(join(dir, "..", "dist", "booking", file)).href); return mod.default ?? mod; };
+const { DealFlowService } = await load("deal-flow.service.js");
 const { BookingOpportunitiesService } = await load("booking-opportunities.service.js");
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
 const { rulesReplyAnalysis } = await load("booking-replies.service.js");
+
+test("Booking reads the linked show's current status from the same band", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.event
+  } } });
+  const event = await service.list("artist-a");
+  assert.deepEqual(event.where, { artistId: "artist-a" });
+  assert.equal(event.select.status, true);
+});
 
 function serviceFixture(approvals) {
   const row = { id: "opp-a", artistId: "artist-a", title: "Studio room booking", stage: "target", venueId: null, targetDate: null, updatedAt: new Date("2026-09-06T18:00:00Z") };
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
   let event = null;
   const tx = {
+    // Booked it queues on its band's lock before it reads.
+    $executeRaw: async () => 0,
     managerSettings: { findUnique: async () => null },
     memberUnavailability: { findMany: async () => [] },
     memberUnavailabilityRule: { findMany: async () => [] },
@@ -201,6 +214,68 @@ test("serialization and concurrent linked-gig creation errors require a fresh re
   assert.equal(calls.updated + calls.created + calls.audits.length, 0);
 });
 
+const writerQueue = 'LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE';
+
+function stageWithAborts(...errors) {
+  const { service, row, input, tx, calls } = serviceFixture();
+  const steps = [];
+  const read = tx.bookingOpportunity.findFirst;
+  tx.$executeRaw = async (sql) => { steps.push(sql.join("?")); };
+  tx.bookingOpportunity.findFirst = async (args) => {
+    steps.push("read");
+    if (errors.length) throw errors.shift();
+    return read(args);
+  };
+  return { steps, calls, confirm: () => service.updateStage(row.artistId, row.id, input("confirmed")) };
+}
+
+test("Confirmed retries a serialization abort behind show writers without taking the band lock", async () => {
+  const { steps, calls, confirm } = stageWithAborts({ code: "P2034" });
+  assert.equal((await confirm()).stage, "confirmed");
+  assert.deepEqual(steps, ["read", writerQueue, "read"]);
+  assert.equal(calls.created, 1);
+  assert.equal(calls.updated, 1);
+});
+
+test("Confirmed still asks for review if another show was linked during a retry", async () => {
+  const { steps, calls, confirm } = stageWithAborts({ code: "P2034" }, { code: "P2002" });
+  await assert.rejects(confirm(), { status: 409, message: BOOKING_STAGE_STALE_MESSAGE });
+  assert.deepEqual(steps, ["read", writerQueue, "read"]);
+  assert.equal(calls.created + calls.updated, 0);
+});
+
+test("Confirmed stops after three aborts without claiming the booking changed", async () => {
+  const { steps, confirm } = stageWithAborts(...Array(3).fill({ code: "P2034" }));
+  await assert.rejects(confirm(), { status: 409, message: "Could not save the show. Try again." });
+  assert.deepEqual(steps, ["read", writerQueue, "read", writerQueue, "read"]);
+});
+
+test("deal acceptance rechecks the locked deal after a PostgreSQL abort", async () => {
+  const steps = [];
+  let first = true;
+  const client = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      return work({
+        $executeRaw: async (sql) => { steps.push(sql.join("?")); },
+        $queryRaw: async () => {
+          steps.push("lock deal");
+          if (first) {
+            first = false;
+            throw { name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } };
+          }
+          return [{ id: "deal-a" }];
+        },
+        dealOffer: { findFirstOrThrow: async () => ({ id: "deal-a", status: "accepted" }) }
+      });
+    }
+  };
+  const deals = new DealFlowService({ client }, {}, {});
+  await assert.rejects(deals.accept("artist-a", "deal-a", { basis: "their_offer" }, {}),
+    { status: 409, message: "This deal is already accepted." });
+  assert.deepEqual(steps, ["lock deal", writerQueue, "lock deal"]);
+});
+
 test("stage HTTP input requires a precise version and rejects unknown data", () => {
   const valid = { stage: "confirmed", expectedUpdatedAt: "2026-09-06T18:00:00.123Z" };
   assert.equal(bookingOpportunityStageSchema.safeParse(valid).success, true);
@@ -298,7 +373,7 @@ function bookedFixture(approvals) {
     assert.deepEqual(where, { id: row.venueId, artistId: row.artistId });
     assert.equal(data.nextContactAt, null);
   } };
-  tx.bookingCampaignRecipient = { updateMany: async () => {} };
+  tx.bookingCampaignRecipient = { updateManyAndReturn: async () => [] };
   tx.bookingProspect = { updateManyAndReturn: async () => [] };
   tx.bookingOpportunity.findFirstOrThrow = async () => ({ ...row, tasks });
   const book = (date) => service.booked(row.artistId, row.id, { date }, "manager@example.com", "test-manager");
@@ -431,4 +506,14 @@ test("an explicit later start clears a recorded end that would precede it", asyn
   assert.equal(event.startsAt.toISOString(), "2030-02-15T21:00:00.000Z");
   assert.equal(event.endsAt, null);
   assert.equal(event.timezone, "America/Chicago");
+});
+
+test("Booking links only to a recipient of this band's campaign", async () => {
+  const service = new BookingOpportunitiesService({ client: { bookingOpportunity: {
+    findMany: async ({ include }) => include.campaignRecipients
+  } } });
+  const recipients = await service.list("artist-a");
+  assert.deepEqual(recipients.where, { campaign: { artistId: "artist-a" } });
+  assert.deepEqual(recipients.select, { id: true });
+  assert.equal(recipients.take, 1);
 });

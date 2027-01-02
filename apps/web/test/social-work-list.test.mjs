@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const source = "../src/app/(app)/social/social-client.tsx";
+const imports = {
+  "@/lib/api": { scopedApiFetch: () => assert.fail, publicApiBaseUrl: () => "https://api.example.test" },
+  "@storyboard/ui": { EmptyState: () => null, SurfaceCard: ({ elevated, ...attrs }) => createElement("section", attrs) }
+};
+const { SocialClient } = loadWebModule(source, { imports });
+
+function props(posts) {
+  return {
+    artistId: "band", canManage: true, isOwner: true, showAccounts: false,
+    initial: {
+      artist: { id: "band", name: "North Wind" }, adapterMode: "mock", posts,
+      accounts: [], connections: [], events: [],
+      captionDrafting: { llmReady: false, notice: "Template captions - no LLM key is set." }
+    }
+  };
+}
+
+function social(posts) {
+  const html = renderToStaticMarkup(createElement(SocialClient, props(posts)));
+  assert.doesNotMatch(html, /LLM|Recent sends|pending_approval|scheduled_in_metricool|platform IDs|No drop in review/);
+  return html.split('data-testid="social-composer"')[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+}
+
+test("an empty Social workspace points to the first draft before the form", () => {
+  assert.match(social([]), /No drafts or posts yet.*note.*Draft captions/);
+});
+
+test("a post with an unconfirmed schedule is still listed when there are no drafts", () => {
+  const list = social([{ id: "tour", note: "Winter tour dates", status: "scheduled_in_metricool", sendLogs: [],
+    targets: [{ platform: "instagram", enabled: true, status: "scheduled_in_metricool" }] }]);
+  assert.match(list, /No drafts to review.*Recent posts.*Winter tour dates.*Check the date in Metricool/);
+  assert.doesNotMatch(list, /No drafts or posts yet/);
+});
+
+test("Social leads with named drafts, who needs to approve and what to check for each post", () => {
+  const target = { platform: "instagram", enabled: true, status: "pending", externalPostId: null };
+  const draft = { id: "one", note: "Maple Hall ticket giveaway", status: "pending_approval",
+    targets: [target], approval: { status: "pending" }, sendLogs: [] };
+  const list = social([
+    { id: "reference", note: "Tour dates", status: "scheduled_in_metricool", sendLogs: [],
+      targets: [{ ...target, status: "scheduled_in_metricool", externalPostId: "private-reference" }] },
+    { id: "simulation", note: "Dress rehearsal", status: "simulated", sendLogs: [],
+      targets: [{ ...target, status: "simulated" }] },
+    draft,
+    { ...draft, id: "two", note: "Acoustic encore", targets: [{ ...target, platform: "youtube" }] }
+  ]);
+  assert.match(list, /Drafts.*Maple Hall ticket giveaway.*Instagram.*owner approval.*Review.*Acoustic encore.*YouTube.*owner approval/);
+  assert.match(list, /Recent posts.*Tour dates.*Check the date in Metricool.*Dress rehearsal.*Simulation/);
+  assert.doesNotMatch(list, /private-reference|Public post confirmed/);
+});
+
+test("campaign drafts with the same goal name their shows and lead to editing, not approval", () => {
+  const posts = ["New Year’s Eve at Maple Hall", "Friday at Cedar Theater"].map((showTitle, i) => ({
+    id: String(i), showId: i === 0 ? "maple" : undefined, showTitle, note: "Show campaign · Tickets", status: "draft", approval: null, sendLogs: [],
+    targets: [{ platform: "instagram", enabled: false, isDraftOnly: true, status: "draft", caption: "Get tickets today" }]
+  }));
+  const list = social(posts);
+  assert.match(list, /New Year’s Eve at Maple Hall.*Instagram.*Tickets.*This week.*Friday at Cedar Theater.*Instagram.*Tickets.*This week/);
+  assert.doesNotMatch(list, /owner approval/);
+
+  let component;
+  const react = { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect() {} };
+  component = mountComponent(loadWebModule(source, { imports: { ...imports, react } }).SocialClient);
+  const render = (canManage = true) => component.render({ ...props(posts), canManage, isOwner: canManage });
+  elements(render()).find(node => node.props.id === "post-1").props.onClick();
+  const preview = renderToStaticMarkup(render());
+  assert.match(preview, /<h2[^>]*>Friday at Cedar Theater<\/h2>.*Get tickets today/s);
+  assert.match(preview, /href="\/social\?tab=week"/);
+  assert.doesNotMatch(preview, /Awaiting owner approval|social-approve-and-post/);
+  assert.doesNotMatch(preview, /Refresh status|Show campaign · Tickets/);
+  const viewer = renderToStaticMarkup(render(false));
+  assert.match(viewer, /Friday at Cedar Theater.*Get tickets today/s);
+  assert.doesNotMatch(viewer, /Edit in|Open show campaign|social-approve-and-post/);
+
+  elements(render()).find(node => node.props.id === "post-0").props.onClick();
+  const link = elements(render()).find(node => node.props.children === "Open show campaign");
+  assert.equal(link.props.href, "/social?tab=week&show=maple&goal=tickets");
+});
+
+test("only campaign drafts point to This week", () => {
+  const list = social([{ id: "note", note: "Studio outtakes", status: "draft", targets: [], sendLogs: [] }]);
+  assert.match(list, /Studio outtakes.*Saved draft/);
+  assert.doesNotMatch(list, /Edit in|Open in/);
+});
+
+test("a campaign link selects its show and goal or explains why the show is missing", async () => {
+  for (const show of ["maple", "past"]) {
+    let component;
+    const { CampaignGuide } = loadWebModule("../src/app/(app)/social/campaign-guide.tsx", {
+      globals: { AbortController },
+      imports: {
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ show, goal: "tickets" }) },
+        "next/image": {},
+        "@/lib/api": { scopedApiFetch: () => async () => ({
+          artistId: "band", shows: [{ id: "maple", title: "Maple Hall" }], assets: [], accountCount: 1
+        }) },
+        react: { useState: value => component.useState(value), useEffect: fn => fn() }
+      }
+    });
+    component = mountComponent(CampaignGuide);
+    component.render({ artistId: "band" });
+    await new Promise(resolve => setImmediate(resolve));
+    const guide = component.render({ artistId: "band" });
+    assert.doesNotMatch(renderToStaticMarkup(guide), /Nothing here posts or schedules/);
+    const [event, goal] = elements(guide).filter(node => node.type === "select");
+    if (show === "maple") {
+      assert.equal(event.props.value, "maple");
+      assert.equal(goal.props.value, "tickets");
+    } else {
+      assert.equal(event.props.value, "");
+      assert.match(renderToStaticMarkup(guide), /not in the upcoming show list.*Compose/);
+    }
+  }
+});

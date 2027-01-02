@@ -56,7 +56,7 @@ function recordingGmail() {
   };
 }
 
-async function setup(deliveryMode = "send_on_execution") {
+async function setup(deliveryMode = "send_on_execution", queue = { enqueueApprovalNotify: async () => undefined }) {
   const suffix = randomUUID().slice(0, 8);
   const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-cadence-${suffix}` } });
   created.artists.push(artist.id);
@@ -65,7 +65,7 @@ async function setup(deliveryMode = "send_on_execution") {
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   const gmail = recordingGmail();
   const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
-  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, queue);
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
   const replies = new repliesMod.BookingRepliesService(prisma, { get: () => undefined, getOrThrow: () => { throw new Error("not used"); } }, registry, audit, approvals);
@@ -1293,4 +1293,422 @@ test("reminder dates preserve both recipients when returning an unclaimed send b
   assert.equal((await undo()).outcome, "duplicate");
   await assert.rejects(review.approve(artistId, approval.id, ctx.operator.email, ctx.operator.id), /fresh review/);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+async function scheduledPitch(t, mode = "scheduled") {
+  const now = new Date("2027-02-08T16:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ctx = await setup(mode === "manual" ? "draft_only" : "send_on_execution");
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Riverside Hall", { daysAgo: 7, status: mode === "manual" ? "drafted" : "sent" });
+  const recipientId = venue.recipient.id;
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId } });
+  const checked = [{ deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>" }];
+  const run = (at = now, pitches = checked) => ctx.followUps.prepareScheduled(artistId, pitches, at);
+  const patch = input => ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, recipientId, input, ctx.operator.email, ctx.operator.id);
+  return { ...ctx, artistId, venue, recipientId, now, run, patch };
+}
+
+test("scheduled pitch retries after an interrupted write and a lost job result leave exactly one draft", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run } = ctx;
+  assert.equal((await run(new Date(now.getTime() - 1))).prepared, 0);
+  const create = ctx.approvals.createMany.bind(ctx.approvals);
+  ctx.approvals.createMany = async (...args) => {
+    await create(...args);
+    throw new Error("interrupted before delivery");
+  };
+  await assert.rejects(run(), /interrupted before delivery/);
+  ctx.approvals.createMany = create;
+  assert.equal((await run()).prepared, 1);
+  assert.equal((await run()).prepared, 0);
+  const rows = await client.approvalRequest.findMany({
+    where: { artistId, sourceKey: { startsWith: "campaign_follow_up_schedule:" } },
+    include: { campaignDeliveries: true }
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].campaignDeliveries.length, 1);
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].actionType, "outbound_email_batch");
+  assert.equal(rows[0].payload.followUp.deliveryMode, "draft_only");
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+for (const stop of ["reply", "declined", "opt-out", "hold", "venue do-not-contact"]) {
+  test(`scheduled pitch cancels the waiting draft after a recorded ${stop}, even with no checked threads`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, venue, recipientId, now, run } = ctx;
+    const { approvals: [{ approval }] } = await run();
+    if (stop === "reply") {
+      await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.operator.email, ctx.operator.id);
+      await client.bookingReply.create({ data: { artistId, recipientId, fromEmail: venue.contact.email,
+        providerMessageId: "reply", providerThreadId: "thread", receivedAt: now } });
+    } else if (stop === "declined") {
+      await ctx.patch({ status: "declined" });
+    } else if (stop === "hold") {
+      await client.bookingOpportunity.update({ where: { id: venue.opportunity.id }, data: { stage: "hold" } });
+    } else if (stop === "venue do-not-contact") {
+      const blocked = await client.venue.create({ data: { artistId, name: "Riverside Hall", city: "Chicago", doNotContact: true } });
+      await client.bookingProspect.update({ where: { id: venue.prospect.id }, data: { venueId: blocked.id } });
+    } else {
+      await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "example.com", source: "manual" } });
+    }
+    assert.equal((await run(new Date("2027-02-09T04:00:00Z"), [])).prepared, 0);
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+    assert.equal(saved.status, "expired");
+    assert.equal(saved.executionAttemptedAt, null);
+    assert.equal((await run(new Date(now.getTime() + 14 * DAY))).prepared, 0);
+    assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: recipientId,
+      action: "booking_campaign.follow_up_cancelled" } }), 1);
+    assert.equal((await client.task.findUniqueOrThrow({ where: { id: venue.task.id } })).status, "done");
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } })).followUpDueAt, null);
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}
+
+for (const outcome of ["replied", "booked", "said yes", "opt-out"]) {
+  test(`recording ${outcome} immediately cancels the scheduled pitch draft under the manager's name`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, operator, recipientId, venue } = ctx;
+    const { approvals: [{ approval }] } = await ctx.run();
+    if (outcome === "said yes") {
+      const { BookingOpportunitiesService } = await load("booking/booking-opportunities.service.js");
+      await new BookingOpportunitiesService(prisma, audit, ctx.approvals).confirmPitch(
+        artistId, ctx.campaign.id, recipientId, { date: "2027-06-16T02:00:00Z", timezone: "America/Chicago" },
+        { actorLabel: operator.email, actorOperatorId: operator.id });
+    } else if (outcome === "opt-out") {
+      const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+      await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+    } else {
+      await ctx.patch({ status: outcome });
+    }
+    const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+    assert.equal(saved.status, "expired");
+    assert.equal(saved.executionAttemptedAt, null);
+    const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({
+      where: { id: recipientId }, include: { followUpTask: true }
+    });
+    assert.equal(recipient.followUpDueAt, null);
+    assert.equal(recipient.followUpTask.status, "done");
+    const cancellation = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: recipientId,
+      action: "booking_campaign.follow_up_cancelled" } });
+    assert.deepEqual([cancellation.actorLabel, cancellation.actorOperatorId], [operator.email, operator.id]);
+    assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+  });
+}
+
+test("scheduled pitch pause holds the linked reminder and resume keeps one draft in campaign history", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run, patch, venue } = ctx;
+  const task = () => client.task.findUniqueOrThrow({ where: { id: venue.task.id } });
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  assert.equal((await task()).dueAt, null);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.deepEqual((await task()).dueAt, now);
+  assert.equal((await run()).prepared, 1);
+  await patch({ followUpDueAt: null });
+  assert.equal((await run()).prepared, 0);
+  await patch({ followUpDueAt: now.toISOString() });
+  assert.equal((await run()).prepared, 0);
+  const history = async () => (await ctx.campaigns.get(artistId, ctx.campaign.id)).recipients[0].followUpHistory;
+  const [entry] = await history();
+  assert.deepEqual(entry, { step: 1, status: "pending", preparedAt: entry.preparedAt });
+  assert.ok(entry.preparedAt instanceof Date);
+  await patch({ status: "replied" });
+  assert.deepEqual(await history(), [{ ...entry, status: "expired" }]);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+test("scheduled pitch stops before the first draft also retire the linked reminder", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, venue, patch, run } = ctx;
+  const other = await pitchedVenue(ctx, "Stone Room", { email: "buyer@stone.example" });
+  const declined = await patch({ status: "declined" });
+  assert.equal(declined.followUpDueAt, null);
+  assert.equal(declined.followUpTask.status, "done");
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  await new BookingAgentService(prisma, audit).addOptOut(artistId, ctx.operator, { kind: "email", value: other.contact.email });
+  for (const item of [venue, other]) {
+    const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({
+      where: { id: item.recipient.id }, include: { followUpTask: true }
+    });
+    assert.equal(saved.followUpDueAt, null);
+    assert.equal(saved.followUpTask.status, "done");
+  }
+  assert.equal((await run()).prepared, 0);
+  assert.deepEqual([ctx.gmail.sent, ctx.gmail.drafted], [[], []]);
+});
+
+test("scheduled pitch day 7 and day 14 each produce one draft, with no third step or send", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, now, run } = ctx;
+  for (const step of [1, 2]) {
+    const due = new Date(now.getTime() + (step - 1) * 7 * DAY);
+    t.mock.timers.setTime(due.getTime());
+    assert.equal((await run(new Date(due.getTime() - 1))).prepared, 0);
+    const result = await run(due);
+    assert.equal(result.prepared, 1);
+    assert.equal((await run(due)).prepared, 0);
+    const { approval } = result.approvals[0];
+    assert.equal(approval.payload.followUp.step, step);
+    assert.equal(approval.payload.followUp.deliveryMode, "draft_only");
+    assert.equal(ctx.gmail.drafted.length, step - 1);
+    await approveAndExecute(ctx, approval.id);
+    assert.equal(ctx.gmail.drafted.length, step);
+    assert.equal(ctx.gmail.sent.length, 0);
+  }
+  assert.equal((await run(new Date(now.getTime() + 90 * DAY))).prepared, 0);
+  const [campaign] = await ctx.campaigns.list(artistId);
+  assert.deepEqual(campaign.recipients[0].followUpHistory.map(item => [item.step, item.status]), [[1, "executed"], [2, "executed"]]);
+});
+
+test("an opt-out overlaps finalization and closes the replacement reminder", async t => {
+  const ctx = await scheduledPitch(t);
+  const { artistId, operator, venue, recipientId } = ctx;
+  const { approvals: [{ approval }] } = await ctx.run();
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const scanned = Promise.withResolvers();
+  const optingOut = client.$extends({ query: { bookingCampaignRecipient: {
+    async findMany({ args, query }) {
+      const rows = await query(args);
+      scanned.resolve(rows.map(row => row.id));
+      return rows;
+    }
+  } } });
+  const agent = new BookingAgentService({ client: optingOut }, audit);
+  let optOut;
+  let replacementId;
+  const finalizing = client.$extends({ query: { bookingCampaignRecipient: {
+    async updateMany({ args, query }) {
+      const result = await query(args);
+      if (args.data.followUpCount === 1) {
+        replacementId = args.data.followUpTaskId;
+        // Hold the replacement uncommitted until cancellation has seen the old reminder.
+        optOut = agent.addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+        assert.deepEqual(await Promise.race([scanned.promise, optOut]), [recipientId]);
+      }
+      return result;
+    }
+  } } });
+  ctx.approvals = new approvalsMod.ApprovalsService({ client: finalizing }, audit, ctx.registry, { enqueueApprovalNotify: async () => undefined });
+  await approveAndExecute(ctx, approval.id);
+  await optOut;
+
+  assert.ok(replacementId);
+  assert.notEqual(replacementId, venue.task.id);
+  const replacement = await client.task.findUniqueOrThrow({ where: { artistId, id: replacementId } });
+  assert.equal(replacement.status, "done");
+  const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+  assert.equal(saved.followUpCount, 1);
+  assert.equal(saved.followUpDueAt, null);
+  assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+  assert.ok(replacement.dueAt);
+  t.mock.timers.setTime(replacement.dueAt.getTime());
+  assert.equal((await ctx.run(replacement.dueAt)).prepared, 0);
+  assert.deepEqual([ctx.gmail.drafted.length, ctx.gmail.sent.length], [1, 0]);
+});
+
+for (const mode of ["scheduled", "manual"]) {
+  for (const stop of ["replied", "declined", "opt-out", "pause"]) {
+    test(`${mode} pitch preserves the ${stop} decision recorded while Gmail saves the first draft`, async t => {
+      const ctx = await scheduledPitch(t, mode);
+      const { artistId, recipientId, operator, venue, gmail } = ctx;
+      const run = mode === "manual" ? () => ctx.followUps.prepare(artistId, {}, operator.email, operator.id) : ctx.run;
+      const { approvals: [{ approval }] } = await run();
+      const save = gmail.adapter.draftMessage;
+      gmail.adapter.draftMessage = async input => {
+        const receipt = await save(input);
+        if (stop === "opt-out") {
+          const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+          await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+        } else {
+          await ctx.patch(stop === "pause" ? { followUpDueAt: null } : { status: stop });
+        }
+        return receipt;
+      };
+      await approveAndExecute(ctx, approval.id);
+      const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+      assert.equal(saved.followUpCount, 1);
+      assert.equal(saved.followUpDueAt, null);
+      assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+      const later = new Date(ctx.now.getTime() + (mode === "manual" ? 14 : 7) * DAY);
+      t.mock.timers.setTime(later.getTime());
+      assert.equal((await run(later)).prepared, 0);
+      assert.deepEqual([gmail.drafted.length, gmail.sent.length], [1, 0]);
+      const [row] = (await ctx.campaigns.get(artistId, ctx.campaign.id)).recipients;
+      assert.deepEqual(row.followUpHistory.map(item => [item.step, item.status]), [[1, "executed"]]);
+    });
+  }
+}
+
+test("manual follow-up drafts appear in history and stop independently for each venue", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-02-08T16:00:00Z") });
+  const ctx = await setup("draft_only");
+  const { artist: { id: artistId }, campaign, operator, campaigns, followUps, gmail } = ctx;
+  const venues = [];
+  for (const name of ["Hall", "Room", "Club", "Theater", "Cafe"]) {
+    venues.push(await pitchedVenue(ctx, name, { status: "drafted" }));
+  }
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const prepared = await prepare();
+  assert.equal(prepared.prepared, 5);
+  assert.equal((await prepare()).prepared, 0);
+  const history = async () => {
+    const { recipients } = await campaigns.get(artistId, campaign.id);
+    return venues.map(({ recipient }) => recipients.find(row => row.id === recipient.id).followUpHistory?.map(item => item.status));
+  };
+  assert.deepEqual(await history(), venues.map(() => ["pending"]));
+  for (const [index, status] of ["replied", "declined", "booked"].entries()) {
+    await campaigns.patchRecipient(artistId, campaign.id, venues[index].recipient.id, { status }, operator.email, operator.id);
+  }
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  await new BookingAgentService(prisma, audit).addOptOut(artistId, operator, { kind: "email", value: venues[3].contact.email });
+  assert.deepEqual(await history(), [["expired"], ["expired"], ["expired"], ["expired"], ["pending"]]);
+  const remaining = prepared.approvals.find(entry => entry.recipientIds.includes(venues[4].recipient.id));
+  await approveAndExecute(ctx, remaining.approval.id);
+  assert.deepEqual(gmail.drafted.map(message => message.to), [venues[4].contact.email]);
+  assert.deepEqual(gmail.sent, []);
+  assert.equal((await prepare()).prepared, 0);
+});
+
+test("campaign history keeps step 1 and the latest step 2 after a rejected draft is prepared again", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, campaigns, campaign, followUps, operator, now } = ctx;
+  const prepare = async () => {
+    const result = await followUps.prepare(artistId, {}, operator.email, operator.id);
+    assert.equal(result.prepared, 1);
+    return result.approvals[0].approval;
+  };
+  const first = await prepare();
+  await approveAndExecute(ctx, first.id);
+  t.mock.timers.setTime(now.getTime() + 14 * DAY);
+  const second = await prepare();
+  await afterReview(ctx.approvals).reject(artistId, second.id, operator.email, "Revise the note", operator.id);
+  const retry = await prepare();
+  assert.notEqual(retry.id, second.id);
+  for (const view of [await campaigns.get(artistId, campaign.id), ...await campaigns.list(artistId)]) {
+    assert.deepEqual(view.recipients[0].followUpHistory.map(item => [item.step, item.status]), [
+      [1, "executed"], [2, "pending"]
+    ]);
+  }
+  assert.deepEqual(ctx.gmail.sent, []);
+});
+
+test("a legacy multi-venue draft expires as a batch but only the declining venue stops", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, campaign, operator, campaigns, followUps, gmail, venue, patch, now } = ctx;
+  const other = await pitchedVenue(ctx, "Copper Room", { status: "drafted" });
+  const venues = [venue, other];
+  const batch = await client.approvalRequest.create({ data: {
+    artistId, title: "Draft follow-up 1 to 2 venues", actionType: "outbound_email_batch", status: "pending",
+    sourceKey: `booking_follow_up_v1:${campaign.id}:1:legacy`,
+    payload: {
+      drafts: venues.map(({ contact }) => ({ message: { to: contact.email, subject: "Booking", body: "Checking in." } })),
+      followUp: { campaignId: campaign.id, step: 1, deliveryMode: "draft_only",
+        recipients: venues.map(({ recipient }) => ({ recipientId: recipient.id })) }
+    },
+    campaignDeliveries: { create: venues.map(({ recipient }) => ({ artistId, recipientId: recipient.id })) }
+  } });
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const schedule = () => followUps.list(artistId, now, operator.id);
+  assert.equal((await prepare()).prepared, 0);
+  await patch({ status: "declined" });
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: batch.id } });
+  assert.equal(saved.status, "expired");
+  assert.deepEqual(saved.payload, batch.payload);
+  assert.deepEqual((await schedule()).map(row => [row.recipientId, row.due]), [[other.recipient.id, true]]);
+  for (const view of [await campaigns.get(artistId, campaign.id), ...await campaigns.list(artistId)]) {
+    for (const row of view.recipients) {
+      assert.equal(row.followUpHistory[0].status, "expired");
+      assert.deepEqual(row.followUpDueAt, row.id === other.recipient.id ? other.recipient.followUpDueAt : null);
+    }
+  }
+  const setDate = followUpDueAt => campaigns.patchRecipient(artistId, campaign.id, other.recipient.id,
+    { followUpDueAt }, operator.email, operator.id);
+  await setDate(null);
+  assert.equal((await schedule())[0].reason, "not_due");
+  assert.equal((await prepare()).prepared, 0);
+  await setDate(now.toISOString());
+  const replacement = await prepare();
+  assert.deepEqual(replacement.approvals.map(item => item.recipientIds), [[other.recipient.id]]);
+  assert.equal(replacement.approvals[0].approval.status, "pending");
+  assert.equal((await prepare()).prepared, 0);
+  assert.deepEqual([gmail.sent, gmail.drafted], [[], []]);
+});
+
+test("undoing an opt-out allows a fresh review of the same manual draft on the same day", async t => {
+  const ctx = await scheduledPitch(t, "manual");
+  const { artistId, operator, venue, followUps, gmail, patch, now } = ctx;
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const { approvals: [{ approval: original }] } = await prepare();
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const agent = new BookingAgentService(prisma, audit);
+  const optOut = await agent.addOptOut(artistId, operator, { kind: "email", value: venue.contact.email });
+  const expired = await client.approvalRequest.findUniqueOrThrow({ where: { artistId, id: original.id } });
+  assert.equal(expired.status, "expired");
+
+  await agent.removeOptOut(artistId, operator, optOut.id);
+  assert.equal((await prepare()).prepared, 0);
+  await patch({ followUpDueAt: now.toISOString() });
+  const { approvals: [{ approval: replacement }] } = await prepare();
+  assert.deepEqual(replacement.payload, original.payload);
+  assert.notEqual(replacement.id, original.id);
+  assert.equal(replacement.status, "pending");
+  assert.equal((await prepare()).prepared, 0);
+  await approveAndExecute(ctx, replacement.id);
+  assert.deepEqual(gmail.drafted.map(message => message.to), [venue.contact.email]);
+  assert.deepEqual(gmail.sent, []);
+});
+
+for (const stop of ["declined", "pause"]) {
+  test(`send-mode follow-up preserves a ${stop} decision made during delivery`, async t => {
+    const ctx = await scheduledPitch(t);
+    const { artistId, recipientId, operator, gmail, followUps, patch } = ctx;
+    const prepare = () => followUps.prepare(artistId, { recipientIds: [recipientId] }, operator.email, operator.id);
+    const { approvals: [{ approval }] } = await prepare();
+    const send = gmail.adapter.sendMessage;
+    gmail.adapter.sendMessage = async input => {
+      const receipt = await send(input);
+      await patch(stop === "pause" ? { followUpDueAt: null } : { status: stop });
+      return receipt;
+    };
+    await approveAndExecute(ctx, approval.id);
+    assert.equal(gmail.sent.length, 1);
+    const saved = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+    assert.equal(saved.followUpCount, 1);
+    assert.equal(saved.followUpDueAt, null);
+    assert.equal(saved.followUpTaskId, null);
+    assert.equal(await client.task.count({ where: { artistId, status: { not: "done" }, dueAt: { not: null } } }), 0);
+    t.mock.timers.setTime(ctx.now.getTime() + 14 * DAY);
+    assert.equal((await followUps.prepare(artistId, {}, operator.email, operator.id)).prepared, 0);
+  });
+}
+
+test("25 independent manual drafts give one in-app notice per approval and one owner email draft per burst", async () => {
+  const jobs = [];
+  const ctx = await setup("draft_only", { enqueueApprovalNotify: async data => jobs.push(data) });
+  const { artist: { id: artistId }, operator, followUps, registry, gmail } = ctx;
+  await client.operator.update({ where: { id: operator.id }, data: { workflowEmailEnabled: true } });
+  for (let i = 0; i < 25; i++) await pitchedVenue(ctx, `Example Hall ${i}`, { status: "drafted" });
+  const prepare = () => followUps.prepare(artistId, {}, operator.email, operator.id);
+  const { approvals } = await prepare();
+  assert.equal(approvals.length, 25);
+  assert.equal((await prepare()).prepared, 0);
+  assert.equal(jobs.length, 25);
+  const { WorkflowJobProcessorService } = await load("workflow-automation/workflow-job-processor.service.js");
+  const { WorkflowEmailService } = await load("workflow-automation/workflow-email.service.js");
+  const notices = [];
+  const processor = new WorkflowJobProcessorService(
+    prisma, audit, {}, registry, {},
+    { listOwnerAndMembers: async () => [{ operatorId: operator.id, email: operator.email }] },
+    { createForRecipients: async notice => notices.push(notice.metadata.approvalId) },
+    new WorkflowEmailService(prisma, registry, audit),
+    { prefsForOperators: async () => new Map(), channelAllows: () => true }
+  );
+  for (const data of jobs) await processor.process({ name: "approval.notify", data });
+  assert.deepEqual(notices.sort(), approvals.map(entry => entry.approval.id).sort());
+  assert.deepEqual(gmail.drafted.map(message => message.to), [operator.email]);
+  assert.match(gmail.drafted[0].subject, /25 approvals/);
+  assert.deepEqual(gmail.sent, []);
 });

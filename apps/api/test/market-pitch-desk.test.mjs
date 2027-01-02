@@ -146,7 +146,7 @@ test("asking the market question does not call a model", async () => {
         recordId: "room-1", venueName: "Example Room", href: "/booking?tab=venues#prospect-room-1",
         action: "Prepare a pitch for human review.", bucket: "ready_for_review", evidenceKind: "qualified_prospect"
       }],
-      state: "ready", stateDetail: "Example City", counts: {}, scope: {}, incomplete: false
+      state: "ready", stateDetail: "Example City", counts: {}, scope: { market: { city: "Example City" } }, incomplete: false
     })
   };
   const service = new AskStoryBoardService(
@@ -167,6 +167,8 @@ test("asking the market question does not call a model", async () => {
   assert.equal(result.proposal, null);
   assert.equal(result.citations[0].href, "/booking?tab=venues#prospect-room-1");
   assert.match(result.answer, /did not call a model/);
+  assert.equal(result.marketPitch.city, "Example City");
+  assert.equal(result.marketPitch.venues[0].href, result.citations[0].href);
 });
 
 test("a public reference distinguishes saved aliases without leaking a private link or calling it verified", async () => {
@@ -463,4 +465,44 @@ test("a new pitch prepared for review outranks a previous simulation for the sam
     assert.ok(action.states.includes("simulation"));
     assert.ok(!action.states.includes("provider_send"));
   }
+});
+
+test("both scheduled drafts leave all eight sent receipts available for campaign verification", async () => {
+  const { BookingCampaignsService } = require("../dist/booking/booking-campaigns.service.js");
+  const row = pitched();
+  const artistId = "band-a";
+  const sent = Array.from({ length: 8 }, () => ({ ...sentDelivery(row.id, row.updatedAt), artistId }));
+  sent[7].providerMessageId = "mismatch";
+  const history = [2, 1].map(step => ({
+    createdAt: new Date(`2026-06-${step === 1 ? "21" : "28"}T14:00Z`),
+    approval: { sourceKey: `campaign_follow_up_schedule:${row.id}:${step}`, status: step === 1 ? "executed" : "pending" }
+  }));
+  const { client: db, reads } = client((model, method, args) => {
+    if (model === "bookingCampaign") {
+      const { deliveries } = args.include.recipients.include;
+      assert.deepEqual(deliveries.where, { artistId, status: "sent" });
+      assert.equal(deliveries.take, 8);
+      const campaign = { artistId, id: "push", approvalRequest: null,
+        recipients: [{ ...row, deliveries: sent, _count: { deliveries: 2 } }] };
+      return method === "findMany" ? [campaign] : campaign;
+    }
+    assert.equal(model, "bookingCampaignRecipient");
+    assert.equal(args.where.campaign.artistId, artistId);
+    const { deliveries } = args.select;
+    assert.equal(deliveries.take, 2);
+    assert.equal(deliveries.where.artistId, artistId);
+    assert.equal(deliveries.where.approval.artistId, artistId);
+    assert.deepEqual(deliveries.select.approval.select, { sourceKey: true, status: true });
+    return [{ id: row.id, deliveries: history }];
+  });
+  const service = new BookingCampaignsService({ client: db });
+  for (const result of [...await service.list(artistId), await service.get(artistId, "push")]) {
+    assert.equal(result.recipients[0].sendEvidence, "unconfirmed");
+    assert.deepEqual(result.recipients[0].followUpHistory, [
+      { step: 1, preparedAt: history[1].createdAt, status: "executed" },
+      { step: 2, preparedAt: history[0].createdAt, status: "pending" }
+    ]);
+    assert.doesNotMatch(JSON.stringify(result), /_count|deliveries|sourceKey|secret-|executionResult/);
+  }
+  assert.equal(reads.length, 4);
 });

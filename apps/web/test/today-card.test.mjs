@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
-import * as bandManagerView from "../src/lib/band-manager-view.ts";
-import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
-import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
+import { elements } from "./component-harness.mjs";
+import { loadTodayCard as load } from "./today-marks-harness.mjs";
 
 const item = (patch) => ({
   kind: "venue_replies", key: "venue_replies", rank: 1, title: "Read 2 venue replies",
@@ -21,30 +20,6 @@ const today = (patch) => ({
   ],
   ...patch
 });
-
-function load(requests, refreshes, respond = async () => ({ message: "3 follow-ups waiting in Approvals. Nothing was sent." })) {
-  let component;
-  const doubles = {
-    "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
-    "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } }
-  };
-  const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
-    globals: { Date },
-    imports: {
-      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
-      "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
-      "next/link": { default: "a" },
-      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/band-manager-view": bandManagerView,
-      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      ...doubles,
-      "./today-marks": loadTodayMarks(doubles),
-      react: todayReact(() => component)
-    }
-  });
-  component = mountComponent(TodayCard);
-  return component;
-}
 
 const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
 
@@ -70,6 +45,42 @@ test("Home writes the same command date on a UTC server and a Perth phone", (t) 
   assert.equal(server.text, "Sat, Dec 26");
   assert.match(server.hidden, /Snoozed until Dec 27/);
   assert.deepEqual(renderInZone("Australia/Perth"), server);
+});
+
+test("Home leads with one ranked action and has no repeated status tiles on a quiet day", () => {
+  const component = load([], []);
+  const primary = (tree) => elements(tree).filter(({ props }) => props.className?.includes("sb-btn-primary"));
+  const render = (items) => component.render({ today: today({ items }), loadError: false });
+  const empty = render([]);
+  assert.match(text(empty), /Nothing needs you right now/);
+  assert.equal(primary(empty).length, 0);
+  assert.doesNotMatch(text(empty), /Needs tap|Upcoming show|Holds/);
+  const separateAlerts = component.render({ today: today({ items: [] }), loadError: false, hasSeparateAlerts: true });
+  assert.doesNotMatch(text(separateAlerts), /Nothing needs you/);
+
+  const busy = render(today().items);
+  assert.deepEqual(primary(busy).map(text), ["Open reply"]);
+  assert.equal(primary(busy)[0].props.href, "/booking-inbox");
+  assert.doesNotMatch(text(busy), /Needs your tap|Most important first|Nothing needs you/);
+  const preparing = render(today().items.slice(1));
+  assert.deepEqual(primary(preparing).map(text), ["Prepare 3 follow-ups"]);
+});
+
+test("Home keeps higher priority replies first and shows waiting decisions exactly once", () => {
+  const waitingApprovals = { pending: 2, ready: 1, oldestTitle: "Pitch to The Pet Shop" };
+  const render = (items) => load([], []).render({ today: today({ items }), loadError: false, waitingApprovals });
+  const approval = item({ kind: "approval_decisions", key: "approval_decisions", rank: 2,
+    title: "Decide on 2 approvals", href: "/approvals#approval-newer" });
+  const tree = render([item(), approval]);
+  const links = elements(tree).filter(({ type }) => type === "a");
+  assert.deepEqual(links.map(text), ["Open reply", "Review approvals"]);
+  assert.deepEqual(links.filter(link => link.props.className.includes("sb-btn-primary")).map(text), ["Open reply"]);
+  assert.equal(links[1].props.href, "/approvals#pending-decisions");
+  assert.ok(elements(tree).some(({ props }) => props["aria-label"] === "Mark: Decide on 2 approvals"));
+  const missing = render([]);
+  assert.match(text(missing), /2 requests are waiting for you/);
+  assert.match(text(missing), /1 approved request is ready to carry out/);
+  assert.doesNotMatch(text(missing), /Nothing needs you|No new booking/);
 });
 
 test("today lists ranked items with a link each and prepares only approvals", async () => {
@@ -152,7 +163,8 @@ test("the dashboard checks Today against the open band and shows a load error in
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   assert.match(page, /list.artistId === activeBandId/);
   assert.match(page, /const todayLoadError = !today/);
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /const showDetails = readiness\s*\? <NextShowReadiness model=\{readiness\} showTitle=\{readiness.eventId !== bandWeek\?\.nextShow\?\.id\} \/>\s*: bandWeek && !bandWeek.nextShow \? <NextShowEmpty \/> : null/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>\s*<ComingUpCard week=\{bandWeek\}>\{showDetails\}<\/ComingUpCard>/);
   assert.match(page, /<NetworkingLeadsCard list=\{networkLeads\} loadError=\{networkLoadError\} \/>/);
 });
 
@@ -162,4 +174,24 @@ test("a post-show settle prompt is a plain link with no prepare button", () => {
   assert.match(text(tree), /Wrap up Friday at the Hall/);
   assert.ok(elements(tree).some(({ type, props }) => type === "a" && props?.href === "/operations/events/e1"));
   assert.equal(elements(tree).filter(({ type }) => type === "button").some((button) => /Prepare/.test(text(button))), false);
+});
+
+test("Today names the Band profile destination and gives viewers a lineup step they can take", () => {
+  for (const [code, verb] of [["no_active_lineup", "add"], ["lineup_all_inactive", "reactivate"]]) {
+    const step = item({
+      kind: "advance_due", key: `advance_due:gig:${code}`, title: "Harbor Night",
+      detail: `Open Band profile and ${verb} each person who plays.`, href: "/band#band-members"
+    });
+    for (const canPrepare of [true, false]) {
+      const tree = load([], []).render({ today: today({ canPrepare, items: [step] }), loadError: false });
+      const link = elements(tree).find(({ type }) => type === "a");
+      assert.equal(link.props.href, step.href);
+      assert.match(text(link), /Open Band profile/);
+      if (canPrepare) assert.ok(text(tree).includes(step.detail));
+      else {
+        assert.match(text(tree), new RegExp(`Ask an owner or member to ${verb}`));
+        assert.ok(!text(tree).includes(step.detail));
+      }
+    }
+  }
 });

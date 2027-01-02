@@ -1,5 +1,37 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { sameCountry, sameRegion } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
+
+type Place = { region: string | null; country: string | null };
+
+const isFull = ({ region, country }: Place) => Boolean(region?.trim() && country?.trim());
+
+// Venues asks only for a name and city, so a blank state or country is unknown, not different.
+const conflicts = (a: Place, b: Place) =>
+  Boolean(a.region?.trim() && b.region?.trim() && !sameRegion(a.region, b.region)) ||
+  Boolean(a.country?.trim() && b.country?.trim() && !sameCountry(a.country, b.country));
+
+/** The one room this band already saved for a pitch, or undefined when none or several could be it. */
+async function savedVenue(tx: Prisma.TransactionClient, artistId: string, pitch: Place & { name: string; city: string }) {
+  const named = await tx.$queryRaw<(Place & { id: string; name: string })[]>`
+    SELECT id, name, region, country FROM "Venue"
+    WHERE "artistId" = ${artistId}
+      AND lower(trim(name)) = lower(${pitch.name.trim()})
+      AND lower(trim(city)) = lower(${pitch.city.trim()})
+  `;
+  if (!named.length) return undefined;
+  // Earlier pitches linked to a room can tell its state when the room itself does not.
+  const linked = await tx.bookingProspect.findMany({
+    where: { artistId, venueId: { in: named.map(({ id }) => id) } },
+    select: { venueId: true, region: true, country: true }
+  });
+  const possible = named.filter((venue) =>
+    ![venue, ...linked.filter(({ venueId }) => venueId === venue.id)].some((place) => conflicts(place, pitch)));
+  const full = isFull(pitch) ? possible.filter(isFull) : [];
+  const matches = full.length ? full : possible;
+  // A second match makes the room ambiguous. Never guess from creation order.
+  return matches.length === 1 ? matches[0] : undefined;
+}
 
 // A first pitch may predate both the venue record and the booking pipeline.
 export async function linkPitch(tx: Prisma.TransactionClient, artistId: string, campaignId: string, recipientId: string) {
@@ -33,7 +65,10 @@ export async function linkPitch(tx: Prisma.TransactionClient, artistId: string, 
     if (kind !== "venue" || !name.trim() || !city.trim()) {
       throw new BadRequestException("Add the venue name and city to this pitch before confirming the show.");
     }
-    venue = await tx.venue.create({ data: { artistId, name, city, region, country, capacity, notes } });
+    const saved = await savedVenue(tx, artistId, { name, city, region, country });
+    venue = saved ?? await tx.venue.create({
+      data: { artistId, name, city, region, country, capacity, notes }
+    });
   }
   const opportunityId = id ?? (await tx.bookingOpportunity.create({ data: {
     artistId, venueId: venue.id, title: venue.name, stage: "conversation",

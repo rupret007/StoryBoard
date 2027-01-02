@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts, manualFollowUpPrefix, SCHEDULED_ACTOR, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import {
@@ -40,8 +41,6 @@ import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
 const OPEN_APPROVAL_STATUSES = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
-const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
-const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
   campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true, dateWindowStart: true, dateWindowEnd: true } },
@@ -470,20 +469,22 @@ export class BookingFollowUpsService {
 
   /** Queue drafts only, using sent pitches that the reply worker just checked. */
   async prepareScheduled(artistId: string, checked: readonly CheckedCampaignPitch[], now = new Date()) {
-    if (!checked.length) return { approvals: [], prepared: 0 };
     const checkedById = new Map(checked.map((pitch) => [pitch.deliveryId, pitch]));
     return this.prisma.client.$transaction(async (tx) => {
+      // A reply can remove the last checked thread. Stops also apply outside drafting hours.
+      const optOuts = await tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
+      await cancelStoppedDrafts(tx, artistId, { scan: optOuts });
+      if (!checked.length) return { approvals: [], prepared: 0 };
       const limit = await this.remainingScheduledDrafts(tx, artistId, now);
       if (!limit) return { approvals: [], prepared: 0 };
-      const [artist, rows, optOuts] = await Promise.all([
+      const [artist, rows] = await Promise.all([
         tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, followUpFirstDays: true, followUpSecondDays: true } }),
         this.rows(tx, artistId, {
           status: BookingCampaignRecipientStatus.sent, manualSendReportedAt: null, followUpDueAt: { lte: now },
           campaign: { status: { not: BookingCampaignStatus.closed } },
           contact: { artistId },
           deliveries: { some: { artistId, id: { in: [...checkedById.keys()] }, status: BookingCampaignDeliveryStatus.sent } }
-        }),
-        tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } })
+        })
       ]);
       const cadence = parseBookingFollowUpCadence({ firstDays: artist.followUpFirstDays, secondDays: artist.followUpSecondDays });
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
@@ -538,7 +539,7 @@ export class BookingFollowUpsService {
   }
 
   /**
-   * Prepare one approval per campaign and follow-up step for due recipients.
+   * Keep drafts independent per venue. Send batches still require review as a whole.
    * The approval holds the exact messages; a person approves and executes it.
    */
   async prepare(
@@ -587,8 +588,10 @@ export class BookingFollowUpsService {
 
       const approvals = [];
       for (const items of groups.values()) {
-        for (let start = 0; start < items.length; start += BOOKING_FOLLOW_UP_BATCH_LIMIT) {
-          const batch = items.slice(start, start + BOOKING_FOLLOW_UP_BATCH_LIMIT);
+        const sendOnExecution = items[0]!.row.campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
+        const batchSize = sendOnExecution ? BOOKING_FOLLOW_UP_BATCH_LIMIT : 1;
+        for (let start = 0; start < items.length; start += batchSize) {
+          const batch = items.slice(start, start + batchSize);
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
           const drafts = batch.map(({ row, pitch }) => ({ message: render(row, step, pitch) }));
@@ -596,7 +599,6 @@ export class BookingFollowUpsService {
           const calendar = { start: windowStart, end, nights: nights.slice(0, 6) };
           const line = bookingReminderLine(calendar.nights);
           const listsDates = line && drafts.some(({ message }) => message.subject.includes(line) || message.body.includes(line));
-          const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";
           const payload = {
             drafts,
@@ -608,19 +610,22 @@ export class BookingFollowUpsService {
               recipients: batch.map(({ row }) => ({ recipientId: row.id }))
             }
           };
-          // Only a new manual request after rejection starts a fresh review.
+          // A manual retry after rejection or expiry needs a fresh review.
           // Scheduled requests retain their once-per-recipient, once-per-step key.
-          const rejected = new Set(batch.flatMap(({ row }) => row.deliveries
+          const retiredIds = new Set(batch.flatMap(({ row }) => row.deliveries
             .filter(d => d.artistId === artistId && d.approval.artistId === artistId &&
-              d.approval.status === ApprovalStatus.rejected && isFollowUpPayload(d.approval.payload))
+              (d.approval.status === ApprovalStatus.rejected || d.approval.status === ApprovalStatus.expired) &&
+              isFollowUpPayload(d.approval.payload))
             .map(d => d.approvalId)));
-          const identity = { actionType, payload, ...(rejected.size && { rejected: [...rejected].sort() }) };
+          // Preserve the existing fingerprint field for previously rejected approvals.
+          const identity = { actionType, payload, ...(retiredIds.size && { rejected: [...retiredIds].sort() }) };
           const fingerprint = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
           approvals.push(await this.recordApproval(tx, artistId, {
-            title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`,
+            title: sendOnExecution ? `Send follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`
+              : `Draft follow-up ${step} to ${batch[0]!.row.prospect.name}`,
             actionType,
             payload,
-            sourceKey: `booking_follow_up_v1:${encodeURIComponent(campaign.id)}:${step}:${fingerprint}`,
+            sourceKey: `${manualFollowUpPrefix(campaign.id, step)}${fingerprint}`,
             proposedBy: actorLabel,
             status: ApprovalStatus.pending,
             actorOperatorId

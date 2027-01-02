@@ -88,8 +88,8 @@ export class OperationalIntelligenceService {
     private readonly config: ConfigService
   ) {}
 
-  async getApprovalAttention(artistId: string): Promise<ApprovalAttention> {
-    return readApprovalAttention(this.prisma.client, artistId);
+  async getApprovalAttention(artistId: string, role?: "owner" | "member"): Promise<ApprovalAttention> {
+    return readApprovalAttention(this.prisma.client, artistId, role);
   }
 
   async runUrgentTelegramScan(telegram: WorkflowTelegramService, artistId?: string): Promise<{

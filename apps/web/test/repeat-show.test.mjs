@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { URL } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 function addEventForm({ pageProps, events = [], createImpl, router = { refresh() {} }, holdRefresh = false, globals } = {}) {
@@ -50,11 +51,12 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
   };
   const page = mountComponent(OperationsClient);
   mounted = page;
-  const pageChild = (name) => {
+  const pageNodes = () => {
     const current = mounted;
     mounted = page;
-    try { return elements(page.render(props)).find(({ type }) => type?.name === name); } finally { mounted = current; }
+    try { return elements(page.render(props)); } finally { mounted = current; }
   };
+  const pageChild = (name) => pageNodes().find(({ type }) => type?.name === name);
   const eventsNode = pageChild("Events");
   assert.ok(eventsNode, "Shows workspace is rendered");
   mounted = mountComponent(eventsNode.type);
@@ -73,6 +75,7 @@ function addEventForm({ pageProps, events = [], createImpl, router = { refresh()
     opened,
     nodes: render,
     pageChild,
+    pageNodes,
     renderChild(node, afterMount) {
       const parent = mounted;
       mounted = mountComponent(node.type);
@@ -281,6 +284,21 @@ function firstSaveConflicts() {
     }
   });
 }
+
+test("a date conflict after leaving Shows reports the unsaved edit on Deals", async () => {
+  const form = firstSaveConflicts();
+  const show = form.showEditor("ShowPromotionNextStep");
+  show.fill("Starts for", "2027-09-11T20:00");
+  const saving = show.submit();
+  form.workspace().openWorkspace("deals");
+  assert.ok(form.pageChild("Deals"));
+  await saving;
+
+  const alert = form.pageNodes().find(({ props }) => props.role === "alert");
+  assert.ok(alert, "Deals must tell the bandleader the show was not saved");
+  assert.match(renderToStaticMarkup(alert), /show not saved.*date conflict/i);
+  assert.equal(form.requests.length, 1);
+});
 
 test("changing the show card date after a hold conflict sends a fresh save", async () => {
   const form = firstSaveConflicts();
@@ -580,4 +598,22 @@ test("two different shows on one day still save from the form", async () => {
   assert.equal(form.requests[0].init.json.title, "Sunday Matinee");
   assert.equal(form.requests[1].init.json.title, "Sunday Evening");
   assert.doesNotMatch(form.text(), /already on the list/i);
+});
+
+test("the Shows setlist action opens the editor before scrolling to its picker", () => {
+  const details = { open: false };
+  const scrolled = [];
+  let focused;
+  const document = {
+    getElementById: (id) => ({
+      closest: (selector) => selector === "details" ? details : null,
+      focus: () => { if (details.open) focused = id; },
+      scrollIntoView: () => scrolled.push({ id, visible: details.open })
+    })
+  };
+  const form = addEventForm({ globals: { document } });
+  form.workspace().openWorkspace("events", "show-1", "setlist");
+  form.renderChild(form.pageChild("Events"), () => {});
+  assert.deepEqual(scrolled, [{ id: "event-setlist-show-1", visible: true }]);
+  assert.equal(focused, "event-setlist-show-1");
 });

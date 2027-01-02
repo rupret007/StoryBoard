@@ -36,7 +36,7 @@ after(async () => {
   await client.$disconnect();
 });
 
-async function band(label) {
+async function band(label, { calendar = false } = {}) {
   const suffix = randomUUID().slice(0, 8);
   const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-deal-${label}-${suffix}` } });
   created.artists.push(artist.id);
@@ -45,15 +45,18 @@ async function band(label) {
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   // The simulated mailbox stands in for Gmail: it records drafts and rejects any real provider call.
   const mailbox = new mailboxMod.SimulatedMailbox();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
-  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
-  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit);
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const notifications = [];
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, {
+    async enqueueApprovalNotify({ approvalId }) { notifications.push(approvalId); }
+  });
+  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit, calendar ? approvals : undefined);
   const deals = new dealFlowMod.DealFlowService(prisma, approvals, opportunities);
   const campaign = await client.bookingCampaign.create({
     data: { artistId: artist.id, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
   });
   const actor = { actorLabel: operator.email, actorOperatorId: operator.id };
-  return { artist, operator, mailbox, approvals, deals, opportunities, campaign, actor };
+  return { artist, operator, mailbox, approvals, deals, opportunities, campaign, actor, notifications };
 }
 
 /** A pitched venue with a booking, and its offer reply stored the way reply sync and analysis store it. */
@@ -848,3 +851,200 @@ for (const mode of ["automatic reply", "contact changed"]) {
     assert.equal(ctx.mailbox.realProviderCalls, 0);
   });
 }
+
+const ROUNDS = 12;
+
+async function confirmAcrossBands(prepare, confirm) {
+  const bands = await Promise.all(Array.from({ length: 5 }, (_, index) => band(`concurrent-${index}`, { calendar: true })));
+  const refusals = [];
+  for (let round = 0; round < ROUNDS; round++) {
+    const targetDate = new Date(Date.UTC(2041, 6, round + 1, 12));
+    const ready = await Promise.all(bands.map(async ({ artist: { id: artistId } }) => {
+      const opportunity = await client.bookingOpportunity.create({ data: {
+        artistId, title: `Room ${round}`, stage: "offer", targetDate, proposedFeeMinor: 40000
+      } });
+      return prepare(opportunity);
+    }));
+    const results = await Promise.allSettled(bands.map((ctx, index) => confirm(ctx, ready[index])));
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") refusals.push(`round ${round} band ${index}: ${result.reason.message}`);
+    }
+  }
+  assert.equal(refusals.length, 0, refusals.join("\n"));
+  for (const { artist: { id: artistId } } of bands) {
+    assert.equal(await client.bookingOpportunity.count({ where: { artistId, stage: "confirmed" } }), ROUNDS);
+    assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), ROUNDS);
+    assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking.stage_changed" } }), ROUNDS);
+  }
+  return bands;
+}
+
+function moveToConfirmed({ opportunities, actor }, opportunity) {
+  return opportunities.updateStage(opportunity.artistId, opportunity.id, {
+    stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
+  }, actor.actorLabel, actor.actorOperatorId);
+}
+
+test("five bands moving bookings to Confirmed at once have no refusals", async () => {
+  await confirmAcrossBands(opportunity => opportunity, moveToConfirmed);
+});
+
+test("five bands confirming scheduled holds leave one pending Calendar approval per show", async () => {
+  const bands = await confirmAcrossBands(async opportunity => {
+    await client.bandEvent.create({ data: {
+      artistId: opportunity.artistId, opportunityId: opportunity.id, title: opportunity.title, type: "gig", status: "hold",
+      startsAt: opportunity.targetDate, endsAt: new Date(+opportunity.targetDate + 7200000), timezone: "UTC"
+    } });
+    return opportunity;
+  }, moveToConfirmed);
+  for (const { artist: { id: artistId }, notifications } of bands) {
+    const shows = await client.bandEvent.findMany({ where: { artistId }, select: { id: true } });
+    const approvals = await client.approvalRequest.findMany({ where: { artistId, actionType: "calendar_hold_batch" } });
+    assert.deepEqual(approvals.map(row => row.eventId).sort(), shows.map(show => show.id).sort());
+    assert.ok(approvals.every(row => row.status === "pending"));
+    assert.ok(notifications.every(id => approvals.some(row => row.id === id)));
+  }
+});
+
+// Throw after all writes, while PostgreSQL can still roll back the show, audits and approvals.
+function abortBeforeCommit(errors, inspect, afterRollback) {
+  return { client: {
+    bandEvent: client.bandEvent,
+    async $transaction(work, options) {
+      const code = errors.shift();
+      if (!code) return client.$transaction(work, options);
+      const abort = Object.assign(new Error("aborted"), { code });
+      try {
+        return await client.$transaction(async tx => {
+          await work(tx);
+          await inspect(tx);
+          throw abort;
+        }, options);
+      } catch (error) {
+        if (error === abort) await afterRollback?.(code);
+        throw error;
+      }
+    }
+  } };
+}
+
+test("retrying Confirmed rolls back the first Calendar approval and reports only the committed move", async () => {
+  const { artist: { id: artistId }, approvals, actor, notifications } = await band("calendar-retry");
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: "Room", stage: "offer" } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: opportunity.id, title: opportunity.title, type: "gig", status: "hold",
+    startsAt: new Date("2041-07-01T18:00Z"), endsAt: new Date("2041-07-01T20:00Z"), timezone: "UTC"
+  } });
+  const where = { artistId, eventId: event.id, actionType: "calendar_hold_batch" };
+  const confirmed = [];
+  let rolledBack;
+  const db = abortBeforeCommit(["P2034"], async tx => {
+    rolledBack = await tx.approvalRequest.findFirstOrThrow({ where });
+    assert.deepEqual(confirmed, []);
+    assert.deepEqual(notifications, []);
+  });
+  const opportunities = new opportunitiesMod.BookingOpportunitiesService(db, audit, approvals);
+  await opportunities.updateStage(artistId, opportunity.id, {
+    stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString()
+  }, actor.actorLabel, actor.actorOperatorId, value => confirmed.push(value));
+  const saved = await client.approvalRequest.findMany({ where });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].status, "pending");
+  assert.notEqual(saved[0].id, rolledBack.id);
+  assert.ok(notifications.every(id => id === saved[0].id));
+  assert.deepEqual(confirmed, [true]);
+});
+
+function offerFor(opportunity) {
+  return client.dealOffer.create({ data: {
+    artistId: opportunity.artistId, opportunityId: opportunity.id, title: opportunity.title, status: "proposed",
+    performanceDate: opportunity.targetDate, offerAmountMinor: opportunity.proposedFeeMinor, buyerEmail: "buyer@example.test"
+  } });
+}
+
+test("two bandmates accepting the same deal get one booking and one already-accepted conflict", async () => {
+  const { artist: { id: artistId }, actor, approvals, opportunities, notifications } = await band("same-deal");
+  const member = await client.operator.create({ data: { email: `member-${randomUUID()}@example.test` } });
+  created.operators.push(member.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: member.id, role: "member" } });
+  const deal = await offerFor(await client.bookingOpportunity.create({ data: {
+    artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
+  } }));
+
+  // Pin both serializable snapshots before either SELECT FOR UPDATE can win.
+  // The second lock then hits PostgreSQL 40001 even on a slow test runner.
+  const ready = Promise.withResolvers();
+  let snapshots = 0;
+  const db = { client: {
+    bandEvent: client.bandEvent,
+    $transaction: (work, options) => client.$transaction(async tx => {
+      if (snapshots < 2) {
+        await tx.$queryRaw`SELECT 1`;
+        if (++snapshots === 2) ready.resolve();
+        await ready.promise;
+      }
+      return work(tx);
+    }, options)
+  } };
+  const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
+  const accept = who => deals.accept(artistId, deal.id, {
+    basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
+  }, who);
+  const results = await Promise.allSettled([
+    accept(actor), accept({ actorLabel: member.email, actorOperatorId: member.id })
+  ]);
+  const rejected = results.filter(result => result.status === "rejected");
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.status, 409, rejected[0].reason.message);
+  assert.equal(rejected[0].reason.message, "This deal is already accepted.");
+  assert.equal(await client.bandEvent.count({ where: { artistId, status: "confirmed" } }), 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "deal.accepted" } }), 1);
+  const drafts = await client.approvalRequest.findMany({ where: { artistId, actionType: "outbound_email_batch" } });
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(notifications, [drafts[0].id]);
+});
+
+test("deal acceptance reuses a competing show after a serialization abort and a unique conflict", async () => {
+  const { artist: { id: artistId }, opportunities, approvals, actor, notifications } = await band("deal-retry", { calendar: true });
+  const opportunity = await client.bookingOpportunity.create({ data: {
+    artistId, title: "Room", stage: "offer", targetDate: new Date("2041-07-01T12:00Z"), proposedFeeMinor: 40000
+  } });
+  const deal = await offerFor(opportunity);
+  const confirmed = [];
+  let linked;
+  const db = abortBeforeCommit(["P2034", "P2002"], async tx => {
+    assert.equal(await tx.approvalRequest.count({ where: { artistId, actionType: "outbound_email_batch" } }), 1);
+    assert.deepEqual(notifications, []);
+    assert.deepEqual(confirmed, []);
+  }, async code => {
+    if (code === "P2002") linked = await client.bandEvent.create({ data: {
+      artistId, opportunityId: opportunity.id, type: "gig", status: "hold", title: "Already linked"
+    } });
+  });
+  const deals = new dealFlowMod.DealFlowService(db, approvals, opportunities);
+  const accepted = await deals.accept(artistId, deal.id, {
+    basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
+  }, actor, new Date(), value => confirmed.push(value));
+  assert.equal(accepted.deal.eventId, linked.id);
+  assert.equal(accepted.event.status, "confirmed");
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+  const drafts = await client.approvalRequest.findMany({ where: { artistId } });
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(notifications, [drafts[0].id]);
+  assert.deepEqual(confirmed, [true]);
+});
+
+test("five bands accepting deals at once have no refusals", async () => {
+  const bands = await confirmAcrossBands(offerFor, ({ deals, actor }, deal) => deals.accept(deal.artistId, deal.id, {
+    basis: "their_offer", expectedUpdatedAt: deal.updatedAt.toISOString()
+  }, actor));
+  for (const { artist: { id: artistId }, notifications } of bands) {
+    assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted", eventId: { not: null } } }), ROUNDS);
+    assert.equal(await client.auditEvent.count({ where: { artistId, action: "deal.accepted" } }), ROUNDS);
+    const drafts = await client.approvalRequest.findMany({
+      where: { artistId, actionType: "outbound_email_batch", status: "pending" }, select: { id: true }
+    });
+    assert.equal(drafts.length, ROUNDS);
+    assert.deepEqual(notifications.sort(), drafts.map(draft => draft.id).sort());
+  }
+});

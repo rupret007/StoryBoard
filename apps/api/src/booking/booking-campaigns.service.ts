@@ -1,3 +1,4 @@
+import { cancelStoppedDrafts, followUpDraftWhere, manualFollowUpPrefix, SCHEDULED_SOURCE_PREFIX } from "./scheduled-follow-ups";
 import { createHash } from "node:crypto";
 import {
   BadRequestException,
@@ -6,6 +7,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
+  BOOKING_MAX_FOLLOW_UPS,
   outboundEmailBatchPayloadSchema,
   renderBookingPitch,
   type BookingCampaignCreateInput,
@@ -124,6 +126,13 @@ function projectCampaign(campaign: CampaignRow) {
   };
 }
 
+function followUpDraftDeliveries(artistId: string) {
+  return {
+    artistId,
+    approval: followUpDraftWhere(artistId)
+  } satisfies Prisma.BookingCampaignDeliveryWhereInput;
+}
+
 // Read receipts only on the campaign views. Do not widen the recipient
 // mutation responses with approval payloads or provider identifiers.
 function campaignReadInclude(artistId: string) {
@@ -140,7 +149,8 @@ function campaignReadInclude(artistId: string) {
             event: { where: { artistId, type: "gig", status: "confirmed" }, select: { id: true } }
           }
         },
-        deliveries: receiptDeliveries(artistId)
+        deliveries: receiptDeliveries(artistId),
+        _count: { select: { deliveries: { where: followUpDraftDeliveries(artistId) } } }
       }
     }
   } satisfies Prisma.BookingCampaignInclude;
@@ -148,8 +158,14 @@ function campaignReadInclude(artistId: string) {
 
 type CampaignReadRow = Prisma.BookingCampaignGetPayload<{ include: ReturnType<typeof campaignReadInclude> }>;
 
-function projectCampaignRead(campaign: CampaignReadRow) {
-  const recipients = (campaign.recipients ?? []).map(row => recipientSendEvidence(row, campaign.artistId, campaign.id));
+type FollowUpHistory = { step: number; preparedAt: Date; status: ApprovalStatus }[];
+
+function projectCampaignRead(campaign: CampaignReadRow, history: Map<string, FollowUpHistory>) {
+  const recipients = (campaign.recipients ?? []).map(({ _count, ...row }) => {
+    const recipient = recipientSendEvidence(row, campaign.artistId, campaign.id);
+    const followUpHistory = _count?.deliveries ? history.get(row.id) : undefined;
+    return followUpHistory?.length ? { ...recipient, followUpHistory } : recipient;
+  });
   return { ...projectCampaign(campaign), recipients };
 }
 
@@ -189,13 +205,51 @@ export class BookingCampaignsService {
     if (!rows.length) throw new NotFoundException("Booking campaign not found");
   }
 
+  // Drafts must never displace a sent receipt. Batch only recipients with history,
+  // without loading draft payloads or provider identifiers.
+  private async followUpHistory(artistId: string, campaigns: CampaignReadRow[]) {
+    const recipients = campaigns.flatMap(campaign =>
+      (campaign.recipients ?? []).filter(row => row._count?.deliveries)
+    );
+    const history = new Map<string, FollowUpHistory>();
+    if (!recipients.length) return history;
+    // A rejected draft and its retry occupy separate deliveries for the same step.
+    // Read every counted attempt so the newest match per step survives the retry.
+    const attemptLimit = recipients.reduce((max, row) => Math.max(max, row._count.deliveries), 0);
+    const rows = await this.prisma.client.bookingCampaignRecipient.findMany({
+      where: { id: { in: recipients.map(row => row.id) }, campaign: { artistId } },
+      select: {
+        id: true, campaignId: true,
+        deliveries: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          where: followUpDraftDeliveries(artistId),
+          take: attemptLimit,
+          select: { createdAt: true, approval: { select: { sourceKey: true, status: true } } }
+        }
+      }
+    });
+    for (const row of rows) {
+      const entries: FollowUpHistory = [];
+      for (let step = 1; step <= BOOKING_MAX_FOLLOW_UPS; step++) {
+        const key = `${SCHEDULED_SOURCE_PREFIX}${row.id}:${step}`;
+        const manualPrefix = manualFollowUpPrefix(row.campaignId, step);
+        const delivery = row.deliveries.find(item => item.approval.sourceKey === key ||
+          item.approval.sourceKey?.startsWith(manualPrefix));
+        if (delivery) entries.push({ step, preparedAt: delivery.createdAt, status: delivery.approval.status });
+      }
+      history.set(row.id, entries);
+    }
+    return history;
+  }
+
   async list(artistId: string) {
     const campaigns = await this.prisma.client.bookingCampaign.findMany({
       where: { artistId },
       include: campaignReadInclude(artistId),
       orderBy: { updatedAt: "desc" }
     });
-    return campaigns.map(projectCampaignRead);
+    const history = await this.followUpHistory(artistId, campaigns);
+    return campaigns.map(campaign => projectCampaignRead(campaign, history));
   }
 
   async get(artistId: string, id: string) {
@@ -204,7 +258,7 @@ export class BookingCampaignsService {
       include: campaignReadInclude(artistId)
     });
     if (!campaign) throw new NotFoundException("Booking campaign not found");
-    return projectCampaignRead(campaign);
+    return projectCampaignRead(campaign, await this.followUpHistory(artistId, [campaign]));
   }
 
   private async assertContact(artistId: string, id: string) {
@@ -544,15 +598,30 @@ export class BookingCampaignsService {
                 : null
             }
           : {}),
-        status
+        ...(input.status !== undefined || input.contactId !== undefined ? { status } : {})
       },
       include: campaignInclude.recipients.include
       });
+      const taskId = input.followUpDueAt !== undefined ? updated.followUpTaskId : null;
+      if (taskId) {
+        await tx.task.updateMany({
+          where: { id: taskId, artistId, status: { not: "done" } },
+          data: { dueAt: updated.followUpDueAt }
+        });
+      }
       const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
         : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
-      if (status !== current.status && signal) {
-        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
-          { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
+      const stopped = status !== current.status && (signal !== null || status === BookingCampaignRecipientStatus.booked);
+      if (stopped) {
+        const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
+        await cancelStoppedDrafts(tx, artistId, { recipientIds: [recipientId] }, actor);
+        if (signal) await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
+          actor, { campaignRecipientId: updated.id });
+      }
+      if (stopped || taskId) {
+        return tx.bookingCampaignRecipient.findUniqueOrThrow({
+          where: { id: recipientId, campaignId }, include: campaignInclude.recipients.include
+        });
       }
       return updated;
     });

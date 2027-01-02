@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
@@ -7,7 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus }
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
-import { isAbortedSerialization, pauseBeforeReplay, SHOW_SAVE_ATTEMPTS } from "../lib/aborted-serialization";
+import { isAbortedSerialization, pauseBeforeReplay, replayAfterShowSave, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -78,6 +78,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function prismaErrorCode(error: unknown) {
   return isRecord(error) && typeof error.code === "string" ? error.code : null;
+}
+
+function isRawLockTimeout(error: unknown) {
+  if (!isRecord(error) || error.code !== "P2010" || !isRecord(error.meta)) return false;
+  const adapter = error.meta.driverAdapterError;
+  return isRecord(adapter) && isRecord(adapter.cause) && adapter.cause.originalCode === "55P03";
 }
 
 function invoiceStatusFromRecordedPayments(
@@ -247,27 +253,50 @@ export class OperationsService {
     return rows.map(({ bandMember, ...row }) => ({ ...ruleDates(row), memberName: bandMember.name, summary: timeOffSummary(row) }));
   }
 
+  private async saveWithReplay<T>(
+    record: "setlist" | "time-off rule",
+    write: (tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<T> {
+    const maxAttempts = 3;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.prisma.client.$transaction(async (tx) => {
+          // Predicate locks can span bands. On the last attempt, wait for writers
+          // before the first read fixes the snapshot, as we do for show saves.
+          if (attempt === maxAttempts) {
+            // Cancel a blocked lock in PostgreSQL before Prisma's 5s transaction expires.
+            await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+            if (record === "setlist") await tx.$executeRaw`LOCK TABLE "SetlistItem" IN SHARE ROW EXCLUSIVE MODE`;
+            else await tx.$executeRaw`LOCK TABLE "MemberUnavailabilityRule" IN SHARE ROW EXCLUSIVE MODE`;
+          }
+          return write(tx);
+        }, { isolationLevel: "Serializable" });
+      } catch (error) {
+        const lockTimedOut = attempt === maxAttempts && isRawLockTimeout(error);
+        if (!lockTimedOut && !isAbortedSerialization(error)) throw error;
+        // The editor treats a 409 as proof that its saved version changed.
+        if (attempt >= maxAttempts) throw new ServiceUnavailableException(`Could not save the ${record}. Try again.`);
+        await pauseBeforeReplay(attempt);
+      }
+    }
+  }
+
   async addTimeOffRule(artistId: string, input: TimeOffRuleCreate, actorLabel: string, actorOperatorId: string) {
     const { bandMemberId, startsOn, untilOn, note, ...pattern } = input;
-    try {
-      return await this.prisma.client.$transaction(async (tx) => {
-        const member = await tx.bandMember.findFirst({ where: { id: bandMemberId, artistId }, select: { name: true } });
-        if (!member) throw new NotFoundException("Band member not found");
-        const count = await tx.memberUnavailabilityRule.count({ where: { artistId, bandMemberId } });
-        if (count >= 20) throw new ConflictException("A band member can have up to 20 recurring time-off rules");
-        const row = await tx.memberUnavailabilityRule.create({
-          data: { artistId, bandMemberId, ...pattern, startsOn: new Date(startsOn), untilOn: untilOn ? new Date(untilOn) : null, note: note || null }
-        });
-        await this.audit.log({
-          artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailabilityRule", aggregateId: row.id,
-          action: "member.unavailability_rule_added", metadata: { bandMemberId, ...pattern, startsOn, untilOn: untilOn ?? null }
-        }, tx);
-        return { ...ruleDates(row), memberName: member.name, summary: timeOffSummary(row) };
-      }, { isolationLevel: "Serializable" });
-    } catch (error) {
-      if (prismaErrorCode(error) === "P2034") throw new ConflictException("Time-off rules changed concurrently. Try again.");
-      throw error;
-    }
+    return this.saveWithReplay("time-off rule", async (tx) => {
+      const member = await tx.bandMember.findFirst({ where: { id: bandMemberId, artistId }, select: { name: true } });
+      if (!member) throw new NotFoundException("Band member not found");
+      const count = await tx.memberUnavailabilityRule.count({ where: { artistId, bandMemberId } });
+      if (count >= 20) throw new ConflictException("A band member can have up to 20 recurring time-off rules");
+      const row = await tx.memberUnavailabilityRule.create({
+        data: { artistId, bandMemberId, ...pattern, startsOn: new Date(startsOn), untilOn: untilOn ? new Date(untilOn) : null, note: note || null }
+      });
+      await this.audit.log({
+        artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailabilityRule", aggregateId: row.id,
+        action: "member.unavailability_rule_added", metadata: { bandMemberId, ...pattern, startsOn, untilOn: untilOn ?? null }
+      }, tx);
+      return { ...ruleDates(row), memberName: member.name, summary: timeOffSummary(row) };
+    });
   }
 
   async removeTimeOffRule(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
@@ -481,7 +510,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // Repeat the date review on a fresh snapshot only after a proven abort.
-    const saved = await this.saveShowOnce(artistId, create);
+    const saved = await saveShowOnce(this.prisma.client, artistId, create);
     // The show is committed. A conflict in the step that follows can no longer add it a second time.
     if (!("alreadyRecorded" in saved && saved.alreadyRecorded)) {
       await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
@@ -494,40 +523,9 @@ export class OperationsService {
   ) {
     await prepareShowPromotionIfReady(this.prisma, this.approvals, this.audit, artistId, eventId, actorOperatorId, actorLabel, options);
   }
-  // Keep the same serializable date review as Booking, including shared musicians.
-  private async saveShowOnce<T>(artistId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.prisma.client.$transaction(async (tx) => {
-          if (attempt === SHOW_SAVE_ATTEMPTS) {
-            // Predicate locks can span unrelated shows. After two proven aborts,
-            // queue behind event writers before taking this last snapshot. LOCK
-            // must precede any SELECT (even an advisory lock) for that to work.
-            await tx.$executeRaw`LOCK TABLE "BandEvent" IN SHARE ROW EXCLUSIVE MODE`;
-          } else {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${artistId}))`;
-          }
-          return write(tx);
-        }, { isolationLevel: "Serializable" });
-      } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) throw new ConflictException("Could not save the show. Try again.");
-        await pauseBeforeReplay(attempt);
-      }
-    }
-  }
-  // Promotion writes share their own transaction. If it keeps aborting, return
-  // the saved show so the member can use Promote this show without saving again.
   private async afterCommittedEventWrite(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId, { rethrowSerializationAbort: true });
-      } catch (error) {
-        if (!isAbortedSerialization(error)) throw error;
-        if (attempt >= SHOW_SAVE_ATTEMPTS) return;
-        await pauseBeforeReplay(attempt);
-      }
-    }
+    await replayAfterShowSave(() =>
+      this.afterEventWrite(artistId, eventId, actorLabel, actorOperatorId, { rethrowSerializationAbort: true }));
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
@@ -564,7 +562,7 @@ export class OperationsService {
     };
     // All writes, including the audit and pending Calendar approval, use tx.
     // A proven abort leaves nothing behind, so replay the whole save on a fresh snapshot.
-    const saved = await this.saveShowOnce(artistId, patch);
+    const saved = await saveShowOnce(this.prisma.client, artistId, patch);
     // The save is committed. A conflict in the step that follows can no longer replay it.
     await this.afterCommittedEventWrite(artistId, saved.id, actorLabel, actorOperatorId);
     return saved;
@@ -600,55 +598,51 @@ export class OperationsService {
       postShowNotes: input.postShowNotes?.trim() || null,
       relationshipOutcome: input.relationshipOutcome?.trim() || null
     };
-    try {
-      await this.prisma.client.$transaction(async (tx) => {
-        const current = await tx.bandEvent.findFirst({
-          where: { id: eventId, artistId },
-          select: {
-            id: true,
-            type: true,
-            status: true,
-            startsAt: true,
-            updatedAt: true,
-            attendance: true,
-            grossRevenueMinor: true,
-            postShowNotes: true,
-            relationshipOutcome: true
-          }
-        });
-        if (!current) throw new NotFoundException("Event not found");
-        const write = afterShowWriteAllowed(current, now);
-        if (!write.allowed) throw new BadRequestException(write.reason);
-        if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
-          throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+    // Another band's save can abort this one. Replay it, so only a version that really moved says so.
+    await saveShowOnce(this.prisma.client, artistId, async (tx) => {
+      const current = await tx.bandEvent.findFirst({
+        where: { id: eventId, artistId },
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          startsAt: true,
+          updatedAt: true,
+          attendance: true,
+          grossRevenueMinor: true,
+          postShowNotes: true,
+          relationshipOutcome: true
         }
-        if (afterShowFactsEqual(current, facts)) return;
-        const updated = await tx.bandEvent.updateMany({
-          where: { id: eventId, artistId, updatedAt: current.updatedAt },
-          data: {
-            ...facts,
-            updatedAt: new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1))
-          }
-        });
-        if (updated.count !== 1) throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
-        await this.audit.log({
-          artistId,
-          aggregateType: "BandEvent",
-          aggregateId: eventId,
-          action: "event.after_show_recorded",
-          actorLabel,
-          actorOperatorId,
-          metadata: {
-            policyVersion: OPS_AFTER_SHOW_POLICY_VERSION,
-            recorded: afterShowFactsRecorded(facts),
-            status: current.status
-          }
-        }, tx);
-      }, { isolationLevel: "Serializable" });
-    } catch (error) {
-      if (prismaErrorCode(error) === "P2034") throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
-      throw error;
-    }
+      });
+      if (!current) throw new NotFoundException("Event not found");
+      const write = afterShowWriteAllowed(current, now);
+      if (!write.allowed) throw new BadRequestException(write.reason);
+      if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
+        throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+      }
+      if (afterShowFactsEqual(current, facts)) return;
+      const updated = await tx.bandEvent.updateMany({
+        where: { id: eventId, artistId, updatedAt: current.updatedAt },
+        data: {
+          ...facts,
+          updatedAt: new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1))
+        }
+      });
+      if (updated.count !== 1) throw new ConflictException(AFTER_SHOW_STALE_WRITE_MESSAGE);
+      await this.audit.log({
+        artistId,
+        aggregateType: "BandEvent",
+        aggregateId: eventId,
+        action: "event.after_show_recorded",
+        actorLabel,
+        actorOperatorId,
+        metadata: {
+          policyVersion: OPS_AFTER_SHOW_POLICY_VERSION,
+          recorded: afterShowFactsRecorded(facts),
+          status: current.status
+        }
+      }, tx);
+    });
     return this.eventDayOf(artistId, eventId, now);
   }
   async createEventScheduleItem(artistId: string, eventId: string, input: EventScheduleItemCreate, actorLabel: string, actorOperatorId: string) {
@@ -878,52 +872,45 @@ export class OperationsService {
     if (manualInput.items) await this.validateSongs(artistId, manualInput.items);
     const expectedVersion = new Date(expectedUpdatedAt);
     if (Number.isNaN(expectedVersion.getTime())) throw new BadRequestException("A valid setlist version is required");
-    try {
-      const row = await this.prisma.client.$transaction(async (tx) => {
-        const current = await tx.setlist.findFirst({ where: { id, artistId }, select: { updatedAt: true } });
-        if (!current) throw new NotFoundException("Setlist not found");
-        if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
-          throw new ConflictException("Setlist changed since you opened it. Refresh to load the current running order, then reapply your edits.");
-        }
-        if (manualInput.items) {
-          await tx.setlistItem.deleteMany({ where: { setlistId: id } });
-          await tx.setlistItem.createMany({
-            data: manualInput.items.map((item, sortOrder) => ({
-              setlistId: id,
-              songId: item.songId ?? null,
-              itemType: item.itemType,
-              label: item.label ?? null,
-              transitionNotes: item.transitionNotes ?? null,
-              sortOrder
-            }))
-          });
-        }
-        const updated = await tx.setlist.updateMany({
-          where: { id, artistId, updatedAt: current.updatedAt },
-          data: {
-            ...(manualInput.name !== undefined ? { name: manualInput.name } : {}),
-            ...(manualInput.status !== undefined ? { status: manualInput.status } : {}),
-            ...(manualInput.notes !== undefined ? { notes: manualInput.notes } : {}),
-            updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1))
-          }
-        });
-        if (updated.count !== 1) {
-          throw new ConflictException("Setlist changed since you opened it. Refresh to load the current running order, then reapply your edits.");
-        }
-        const saved = await tx.setlist.findUniqueOrThrow({
-          where: { id },
-          include: { items: { include: { song: true }, orderBy: { sortOrder: "asc" } } }
-        });
-        await this.audit.log({ artistId, aggregateType: "Setlist", aggregateId: id, action: "setlist.updated", actorLabel, actorOperatorId, metadata: { fields: Object.keys(manualInput), itemCount: saved.items.length } }, tx);
-        return saved;
-      }, { isolationLevel: "Serializable" });
-      return { ...row, summary: summarizeSetlist(row.items) };
-    } catch (error) {
-      if (prismaErrorCode(error) === "P2034") {
-        throw new ConflictException("Setlist changed while it was being saved. Refresh to load the current running order, then reapply your edits.");
+    const row = await this.saveWithReplay("setlist", async (tx) => {
+      const current = await tx.setlist.findFirst({ where: { id, artistId }, select: { updatedAt: true } });
+      if (!current) throw new NotFoundException("Setlist not found");
+      if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
+        throw new ConflictException("Setlist changed since you opened it. Refresh to load the current running order, then reapply your edits.");
       }
-      throw error;
-    }
+      if (manualInput.items) {
+        await tx.setlistItem.deleteMany({ where: { setlistId: id } });
+        await tx.setlistItem.createMany({
+          data: manualInput.items.map((item, sortOrder) => ({
+            setlistId: id,
+            songId: item.songId ?? null,
+            itemType: item.itemType,
+            label: item.label ?? null,
+            transitionNotes: item.transitionNotes ?? null,
+            sortOrder
+          }))
+        });
+      }
+      const updated = await tx.setlist.updateMany({
+        where: { id, artistId, updatedAt: current.updatedAt },
+        data: {
+          ...(manualInput.name !== undefined ? { name: manualInput.name } : {}),
+          ...(manualInput.status !== undefined ? { status: manualInput.status } : {}),
+          ...(manualInput.notes !== undefined ? { notes: manualInput.notes } : {}),
+          updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1))
+        }
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("Setlist changed since you opened it. Refresh to load the current running order, then reapply your edits.");
+      }
+      const saved = await tx.setlist.findUniqueOrThrow({
+        where: { id },
+        include: { items: { include: { song: true }, orderBy: { sortOrder: "asc" } } }
+      });
+      await this.audit.log({ artistId, aggregateType: "Setlist", aggregateId: id, action: "setlist.updated", actorLabel, actorOperatorId, metadata: { fields: Object.keys(manualInput), itemCount: saved.items.length } }, tx);
+      return saved;
+    });
+    return { ...row, summary: summarizeSetlist(row.items) };
   }
 
   async projects(artistId: string, now = new Date()) { const rows = await this.prisma.client.artistProject.findMany({ where: { artistId }, include: projectDetailInclude, orderBy: [{ status: "asc" }, { dueAt: "asc" }] }); return rows.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project, now) })); }

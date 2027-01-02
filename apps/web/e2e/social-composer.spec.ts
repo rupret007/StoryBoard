@@ -43,7 +43,8 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   await expect(page.getByText("Neutral voice", { exact: true })).toBeVisible();
   const approve = page.getByTestId("social-approve-and-post");
   await expect(page.getByRole("button", { name: "Previous rehearsal", exact: true })).toBeVisible();
-  await expect(page.getByText("No drop in review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No drafts to review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh status", exact: true })).toHaveCount(0);
   await expect(approve).toHaveCount(0);
   await expect(page.getByLabel("Note", { exact: true })).toHaveValue("");
 
@@ -56,6 +57,15 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   expect(newPost.id).not.toBe(oldPost.id);
   await expect(approve).toBeEnabled();
   await expect(page.getByRole("button", { name: "Today's rehearsal clip", exact: true })).toHaveCount(1);
+
+  // Checking the plan must not make a newly saved draft disappear.
+  await page.getByRole("tab", { name: "This week" }).click();
+  await page.getByRole("tab", { name: "Compose" }).click();
+  const saved = page.getByRole("button", { name: "Today's rehearsal clip", exact: true });
+  await expect(saved).toBeInViewport({ ratio: 1 });
+  await saved.press("Enter");
+  await expect(page.getByRole("heading", { name: "Today's rehearsal clip" })).toBeFocused();
+  await expect(page.getByLabel("Facebook caption", { exact: true })).toBeInViewport({ ratio: 1 });
 
   // A sticky action inside the short preview header scrolls away from these
   // captions. Assert its actual viewport position, not just its CSS class.
@@ -80,7 +90,8 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   await page.getByRole("button", { name: "Previous rehearsal", exact: true }).click();
   await expect(approve).toBeDisabled();
   await page.reload();
-  await expect(page.getByText("No drop in review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No drafts to review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh status", exact: true })).toHaveCount(0);
   await expect(approve).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Today's rehearsal clip", exact: true })).toHaveCount(1);
 });
@@ -145,4 +156,30 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   const secondPost = await secondDraftResponse.json();
   expect(secondPost.id).not.toBe(firstPost.id);
   expect(secondPost.media?.kind).toBe("video");
+});
+
+test("Release Drop preview fits the full song title and listening link on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  await page.goto("/social");
+  const composer = page.locator("#social-composer");
+  const release = composer.getByRole("checkbox", { name: "Release Drop" });
+  await expect(release).toBeVisible();
+  await release.check();
+  const title = "Halfway Home (Live at Lake Echo Amphitheater, Summer Sessions)";
+  const link = "https://listen.example.test/tracks/ny7QpL2Bw9QjR8tCz4MhNx6Vb3DwEk5SuA7Fk0JvGm1?source=release&mix=live#song";
+  await composer.getByLabel("Song title").fill(title);
+  const listeningLink = composer.getByLabel("Listening link");
+  await listeningLink.fill(link);
+  await listeningLink.blur();
+
+  const preview = composer.getByRole("status", { name: "Release Drop preview" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText(title);
+  await expect(preview).toContainText(link);
+  await listeningLink.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
 });

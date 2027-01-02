@@ -14,7 +14,7 @@ import type { ManagerGoalMeasurement } from "./manager-goal-measurement";
 import { managerQuestionAsksAboutCommitments, type ManagerCommitmentHealth } from "./manager-commitment-health";
 import { assessManagerMemoryCapture } from "./manager-memory-capture";
 import { deterministicManagerCoaching } from "./manager-coaching";
-import { managerQuestionAsksAboutTeamLoad, type ManagerTeamLoad } from "./manager-team-load";
+import { lineupNextStep, managerQuestionAsksAboutTeamLoad, type ManagerTeamLoad } from "./manager-team-load";
 import { calibrateManagerChatResult, managerEvidenceAreaForQuestion, type ManagerEvidenceHealth } from "./manager-evidence-health";
 import { managerQuestionAsksAboutWorkSequence, type ManagerWorkSequence } from "./manager-work-sequence";
 import { managerQuestionAsksAboutGoalPath, type ManagerGoalPath } from "./manager-goal-path";
@@ -105,6 +105,7 @@ export type ManagerFacts = {
     homeCountry?: string | null;
     genres?: string[];
   } | null;
+  inactivePeople?: number;
   members: { id: string; name: string; roles?: string[]; instruments?: string[] }[];
   goals: { id: string; title: string; workstream: ManagerWorkstream; status: string; deadline: Date | null; currentValue: number | null; targetValue: number | null; targetUnit?: string | null; targetDirection?: ManagerGoalTargetDirection; measurementKind?: string; createdAt?: Date; updatedAt?: Date }[];
   goalMeasurements: ManagerGoalMeasurement[];
@@ -869,11 +870,14 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
         ? `${unresolved} member response${unresolved === 1 ? " is" : "s are"} still unresolved.`
         : "Availability is clear; logistics still need a final pass.";
     const showDay = upcomingEvent.dayOf && upcomingEvent.startsAt && upcomingEvent.startsAt.getTime() <= now.getTime() + DAY_MS;
+    const advanceJob = upcomingEvent.dayOf?.mode === "pre_show" && upcomingEvent.dayOf.nextCheckpoint
+      && !upcomingEvent.dayOf.overdueTaskCount && !upcomingEvent.readiness?.gaps.length
+      ? upcomingEvent.readiness?.nextAction : null;
     addToday({
       stableKey: `event-${upcomingEvent.id}`,
       title: showDay ? `Run ${upcomingEvent.title} day-of` : upcomingEvent.readiness?.status === "ready" ? `Keep ${upcomingEvent.title} show-ready` : `Get ${upcomingEvent.title} show-ready`,
       reason: showDay ? `${upcomingEvent.dayOf!.headline} ${upcomingEvent.readiness?.headline ?? availabilitySummary}` : upcomingEvent.readiness ? `${showDate(upcomingEvent, facts)} is within three weeks. ${upcomingEvent.readiness.headline} Confidence is ${upcomingEvent.readiness.confidenceLabel}.` : `${showDate(upcomingEvent, facts)} is within three weeks. ${availabilitySummary}`,
-      nextAction: showDay ? upcomingEvent.dayOf!.nextAction : upcomingEvent.readiness?.nextAction ?? "Open Band operations and review availability, schedule, contacts, payment terms, and the advance checklist.",
+      nextAction: showDay ? advanceJob ?? upcomingEvent.dayOf!.nextAction : upcomingEvent.readiness?.nextAction ?? "Open Band operations and review availability, schedule, contacts, payment terms, and the advance checklist.",
       workstream: "live",
       priority: showDay || upcomingEvent.readiness ? (["blocked", "not_ready"].includes(upcomingEvent.readiness?.status ?? "") || (upcomingEvent.dayOf?.overdueTaskCount ?? 0) > 0 ? "high" : "med") : unavailable > 0 || unresolved > 0 ? "high" : "med",
       evidenceIds: (showDay ? upcomingEvent.dayOf?.evidenceIds : upcomingEvent.readiness?.evidenceIds)?.slice(0, 8) ?? [upcomingEvent.id],
@@ -1228,8 +1232,8 @@ export function managerQuestionAsksAboutCatalog(question: string) {
   return /\b(setlists?|song library|catalog|vault|app_api|master_catalog|what songs|our songs|import (?:the )?songs|show night)\b/i.test(question);
 }
 
-export function managerQuestionNeedsRecordedDeskAnswer(question: string) {
-  return Boolean(managerPilotQuestion(question)) || asksAboutMarketPitch(question) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
+export function managerQuestionNeedsRecordedDeskAnswer(question: string, noActiveMembers = false) {
+  return Boolean(managerPilotQuestion(question, noActiveMembers)) || asksAboutMarketPitch(question) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
     || managerQuestionAsksAboutCatalog(question) || managerQuestionAsksAboutPipelineStages(question)
     || managerQuestionAsksForBookingPackage(question)
     || /\b(invoices?|unpaid|overdue|receivables?|next[- ]due|money|paid|payment|deposit|cash)\b/i.test(question);
@@ -1503,7 +1507,7 @@ function deterministicManagerChatBase(
         ...(pack?.market ? [`Venue market: ${pack.market}.`] : []),
         market ? `Home market: ${market}.` : "Add your home market in Manager → Band context.",
         genres ? `Genres: ${genres}.` : "Add your genres in Manager → Band context.",
-        lineup ? `Recorded lineup: ${lineup}${facts.members.length > responsePolicy.itemLimit ? " (partial list)" : ""}.` : "Add your lineup in Manager → Band context.",
+        lineup ? `Recorded lineup: ${lineup}${facts.members.length > responsePolicy.itemLimit ? " (partial list)" : ""}.` : lineupNextStep(facts.inactivePeople),
         ...(goals.length ? [`Active live goals: ${goals.map((goal) => goal.title).join(" · ")}`] : []),
         contacts?.length ? `Recorded venue contacts: ${contacts.join(" / ")}.` : "Add or confirm the venue's booking contact in CRM.",
         links.length ? links.join("\n") : "Add your press kit or live video to the Booking profile.",
@@ -1935,9 +1939,10 @@ function deterministicManagerChatBase(
   }
 
   if (teamQuestion) {
+    if (!facts.members.length) return { answer: lineupNextStep(facts.inactivePeople), citations: [], recommendation: null };
     const conflicts = facts.events.filter((event) => event.participants.some((participant) => participant.response === "unavailable"));
     return {
-      answer: `${facts.members.length ? `The active lineup is ${facts.members.map((member) => member.name).join(", ")}.` : "No active band members are recorded yet."} ${conflicts.length ? `${conflicts.length} upcoming event${conflicts.length === 1 ? " has" : "s have"} a recorded availability conflict.` : "I do not see a recorded unavailable response on an upcoming event."}\n\n${facts.members.length ? "For a reliable answer on any specific date, make sure every member has a response on that event." : "Add the lineup before using BandDuder for availability decisions."}`,
+      answer: `The active lineup is ${facts.members.map((member) => member.name).join(", ")}. ${conflicts.length ? `${conflicts.length} upcoming event${conflicts.length === 1 ? " has" : "s have"} a recorded availability conflict.` : "I do not see a recorded unavailable response on an upcoming event."}\n\nFor a reliable answer on any specific date, make sure every member has a response on that event.`,
       citations: unique([...facts.members.map((member) => member.id), ...conflicts.map((event) => event.id)]).slice(0, 10),
       recommendation: actionableRecommendation(matchingRecommendation(brief, ["band_operations", "live"]))
     };

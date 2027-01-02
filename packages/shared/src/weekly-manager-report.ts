@@ -4,6 +4,7 @@
  * venues to park until next season. Pure helpers. Nothing here sends.
  */
 import { z } from "zod";
+import { openAdvanceJobsLabel, showAdvanceGapTitles, type ShowAdvanceFacts } from "./show-advance-gaps";
 import { bandToday, holdState, type HoldState } from "./booking-holds";
 import { BOOKING_MAX_FOLLOW_UPS, followUpStopReason, type FollowUpCandidate } from "./booking-cadence";
 import { programmingMonthNames, programmingWindow } from "./venue-season";
@@ -200,33 +201,27 @@ export function normalizeWeeklyReplyIntent(intent: string | null | undefined): W
   return "unknown";
 }
 
-export type WeeklyAdvanceEvent = {
+export type WeeklyAdvanceEvent = ShowAdvanceFacts & {
   id: string;
   title: string;
   address?: string | null;
-  loadInAt?: Date | string | null;
-  setAt?: Date | string | null;
-  contactId?: string | null;
-  venueName?: string | null;
   advancePacketStatus?: string | null;
   advanceTaskCount?: number;
   openAdvanceTaskCount?: number;
 };
 
-/** Facts still missing for an upcoming show's advance. Empty when the checklist and packet are in place. */
+/** The weekly preview shows the first three gaps, starting with checklist work. */
 export function weeklyAdvanceGaps(event: WeeklyAdvanceEvent): string[] {
-  const gaps: string[] = [];
-  const hasPacket = Boolean(event.advancePacketStatus);
-  const hasChecklist = (event.advanceTaskCount ?? 0) > 0;
-  if (!hasPacket && !hasChecklist) gaps.push("Advance checklist not generated");
-  if ((event.openAdvanceTaskCount ?? 0) > 0) {
-    gaps.push(`${event.openAdvanceTaskCount} open advance ${event.openAdvanceTaskCount === 1 ? "task" : "tasks"}`);
-  }
-  if (!event.venueName?.trim() && !event.address?.trim()) gaps.push("Venue or address missing");
-  if (!event.setAt) gaps.push("Set time missing");
-  if (!event.loadInAt) gaps.push("Load-in missing");
-  if (!event.contactId) gaps.push("Day-of contact missing");
-  return gaps;
+  const titles = showAdvanceGapTitles(event, event.advanceTaskCount ?? 0);
+  const openJobs = event.openAdvanceTaskCount ?? 0;
+  return [
+    titles.checklist,
+    openJobs > 0 ? openAdvanceJobsLabel(openJobs) : null,
+    titles.location,
+    titles.setTime,
+    titles.arrival,
+    titles.contact
+  ].filter((title) => title !== null);
 }
 
 export function weeklyAdvanceHref(eventId: string) {
@@ -314,11 +309,11 @@ export function formatWeeklyReportParagraph(input: {
     ? ` Park ${countLine(input.stopDoing.length, "venue")} that never answered.`
     : "";
   const advance = input.upcomingAdvance
-    ? ` ${countLine(input.upcomingAdvance, "upcoming show")} still missing advance facts.`
+    ? ` ${countLine(input.upcomingAdvance, "upcoming show")} ${input.upcomingAdvance === 1 ? "needs" : "need"} more details.`
     : "";
   return (
-    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch")}, ` +
-    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply")} ` +
+    `This week ${input.artistName} sent ${countLine(counts.pitchesSent, "pitch", "pitches")}, ` +
+    `heard ${countLine(Object.values(counts.replies).reduce((sum, value) => sum + value, 0), "reply", "replies")} ` +
     `(${replySummary(counts.replies)}), placed ${countLine(counts.holdsPlaced, "hold")}, ` +
     `and confirmed ${countLine(counts.confirmedShows, "show")}. ` +
     `${countLine(counts.approvalsWaiting, "approval")} waiting. ` +
@@ -424,7 +419,7 @@ export function formatWeeklyReportEmail(
     "What to stop doing",
     ...(stop.length ? stop.map((row) => `- ${row.venueName}: ${row.detail}`) : ["No venues finished the cadence without a reply."]),
     "",
-    ...linkLines("Upcoming shows missing advance", report.lists.upcomingAdvance),
+    ...linkLines("Upcoming shows with missing details", report.lists.upcomingAdvance),
     "",
     "This is a BandDuder draft for you to review in Approvals. Nothing was sent."
   ].join("\n");

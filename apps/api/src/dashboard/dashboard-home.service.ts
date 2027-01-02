@@ -10,6 +10,7 @@ import {
 import { ArtistMembershipRole, BookingStage } from "../generated/prisma/enums";
 import { ManagerTodayService } from "../manager-today/manager-today.service";
 import { NetworkingService } from "../networking/networking.service";
+import { pendingDecisionWhere } from "../operational-intelligence/approval-attention";
 import { OperationalIntelligenceService, type ApprovalAttention } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SetupService } from "../setup/setup.service";
@@ -74,9 +75,31 @@ export class DashboardHomeService {
       const bandmateShow = await section(() => readBandmateShow(db, artistId, now));
       return { artistId, generatedAt, bandmateShow };
     }
-    const attention = this.intelligence.getApprovalAttention(artistId);
+    const attention = this.intelligence.getApprovalAttention(artistId, role);
     const metrics = dashboardMetrics(db, artistId, now, attention);
-    const week = section(() => readBandWeek(db, artistId, operatorId, now));
+    // A missing preview must not hide the decision count or disable the link.
+    const oldestPending = section(async () => {
+      if (!(await attention).pendingDecision) return null;
+      return db.approvalRequest.findFirst({
+        where: pendingDecisionWhere(artistId, role),
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { title: true }
+      });
+    });
+    const confirmed = section(() => readBandmateShow(db, artistId, now));
+    const week = section(async () => {
+      const [schedule, snapshot] = await Promise.all([readBandWeek(db, artistId, operatorId, now), confirmed]);
+      // Home's next show has no cutoff. Keep the two-week window for the rest of the schedule.
+      const show = snapshot?.show;
+      if (!show?.startsAt) return schedule;
+      return {
+        ...schedule,
+        nextShow: {
+          id: show.eventId, title: show.title, startsAt: new Date(show.startsAt),
+          timezone: show.timezone, locationName: show.venueName, status: "confirmed" as const
+        }
+      };
+    });
     const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts] =
       await Promise.all([
         section(() => metrics.stats),
@@ -127,10 +150,14 @@ export class DashboardHomeService {
             await this.automationService.view(artistId, role === ArtistMembershipRole.owner, now);
           return { artistId: id, settings, canEdit, today, inQuietHours };
         }),
-        section(() => readBandmateShow(db, artistId, now)),
+        confirmed,
         role === ArtistMembershipRole.owner ? section(() => readCommentAlerts(db, artistId, operatorId)) : null
       ]);
-    return { artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts };
+    return {
+      artistId, generatedAt, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads,
+      whatsWorking, pitches, readiness, scorecard, automation, bandmateShow, commentAlerts,
+      oldestPendingTitle: (await oldestPending)?.title ?? null
+    };
   }
 }
 

@@ -10,6 +10,7 @@ type Props = {
   artistId: string;
   artistName?: string;
   operatorId?: string;
+  showShortcutsFirst?: boolean;
   canManage: boolean;
   isOwner: boolean;
   commentAlerts?: CommentAlerts | null;
@@ -17,14 +18,10 @@ type Props = {
   automation: HomeAutomationSummary | null;
 };
 
-export function HomeHub({ artistId, artistName, canManage, isOwner, commentAlerts, scorecard, automation }: Props) {
+export function HomeHub({ artistId, artistName, showShortcutsFirst, canManage, isOwner, commentAlerts, scorecard, automation }: Props) {
+  const actions = <HomeQuickActions key={artistId} canManage={canManage} isOwner={isOwner} />;
   return (
     <div data-testid="home-hub" className="min-w-0 space-y-3 wrap-anywhere">
-      {canManage && (
-        <SurfaceCard padding="none">
-          <AskStoryBoardPanel key={artistId} artistId={artistId} variant="home" />
-        </SurfaceCard>
-      )}
       {isOwner && canManage ? (
         <CommentAlert
           key={artistId}
@@ -33,8 +30,16 @@ export function HomeHub({ artistId, artistName, canManage, isOwner, commentAlert
           initial={commentAlerts?.artistId === artistId ? commentAlerts : null}
         />
       ) : null}
-      <HomeQuickActions key={artistId} canManage={canManage} isOwner={isOwner} />
-      {canManage ? <Scorecard data={scorecard?.artistId === artistId ? scorecard : null} /> : null}
+      <div className="space-y-3">
+        {showShortcutsFirst ? actions : null}
+        {canManage ? <Scorecard data={scorecard?.artistId === artistId ? scorecard : null} /> : null}
+        {!showShortcutsFirst ? actions : null}
+      </div>
+      {canManage && (
+        <SurfaceCard padding="none">
+          <AskStoryBoardPanel key={artistId} artistId={artistId} variant="home" />
+        </SurfaceCard>
+      )}
       {canManage ? <AutomationSummary data={automation?.artistId === artistId ? automation : null} isOwner={isOwner} /> : null}
     </div>
   );

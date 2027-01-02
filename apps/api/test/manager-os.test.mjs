@@ -4004,8 +4004,8 @@ test("show readiness is date-aware, evidence-backed, and transparent about incom
   assert.ok(result.evidenceIds.includes("event-a"));
 });
 
-test("show readiness blocks on an unavailable performer and becomes ready only from recorded facts", () => {
-  const event = {
+function festivalSet() {
+  return {
     id: "event-b",
     title: "Festival set",
     startsAt: new Date("2026-08-15T01:00:00.000Z"),
@@ -4026,6 +4026,47 @@ test("show readiness blocks on an unavailable performer and becomes ready only f
     deals: [{ id: "deal-a", status: "accepted", offerAmountMinor: 100000, depositMinor: 25000, agreements: [{ id: "agreement-a", status: "signed" }], invoices: [{ id: "invoice-a", totalMinor: 25000, paidMinor: 25000, status: "paid" }] }],
     invoices: []
   };
+}
+
+test("the Duder brief names the next advance job for a gap-free show", () => {
+  const event = festivalSet();
+  const observed = new Date("2026-07-30T12:00:00Z");
+  event.participants[0].response = "available";
+  event.tasks.push(
+    { id: "parking", title: "Confirm parking", status: "todo", dueAt: new Date("2026-08-10T00:00:00Z"), ownerLabel: "Show advance" },
+    { id: "rider", title: "Send stage rider", status: "todo", dueAt: new Date("2026-08-05T00:00:00Z"), ownerLabel: "Show advance" }
+  );
+  const members = [{ id: "member-a", name: "Alex" }];
+  const readiness = eventReadiness.deterministicShowReadiness(event, members, observed);
+  assert.deepEqual(readiness.gaps, []);
+  const facts = managerFacts({ members, events: [{ ...event, type: "gig", status: "confirmed", readiness }] });
+  const brief = intelligence.deterministicManagerBrief(facts, observed);
+  const item = brief.today.find((row) => row.stableKey === `event-${event.id}`);
+  assert.equal(item.nextAction, "Send stage rider (due Wed, Aug 5).");
+  assert.ok(item.evidenceIds.includes("rider"));
+});
+
+test("the Duder brief keeps the earliest advance job on show day before load-in", () => {
+  const observed = new Date("2026-08-14T15:00:00Z");
+  const event = { ...festivalSet(), type: "gig", status: "confirmed", schedule: [] };
+  event.participants[0].response = "available";
+  event.tasks.push(
+    { id: "parking", title: "Confirm parking", status: "todo", dueAt: event.startsAt, ownerLabel: "Show advance" },
+    { id: "rider", title: "Send stage rider", status: "todo", dueAt: event.loadInAt, ownerLabel: "Show advance" }
+  );
+  const members = [{ id: "member-a", name: "Alex" }];
+  const readiness = eventReadiness.deterministicShowReadiness(event, members, observed);
+  const dayOf = eventDayOf.deterministicEventDayOf(event, readiness, members, observed);
+  assert.deepEqual(readiness.gaps, []);
+  assert.equal(readiness.nextAction, "Send stage rider (due Fri, Aug 14).");
+  const facts = managerFacts({ members, events: [{ ...event, readiness, dayOf }] });
+  const brief = intelligence.deterministicManagerBrief(facts, observed);
+  const item = brief.today.find((row) => row.stableKey === `event-${event.id}`);
+  assert.equal(item.nextAction, readiness.nextAction);
+});
+
+test("show readiness blocks on an unavailable performer and becomes ready only from recorded facts", () => {
+  const event = festivalSet();
   const blocked = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
   assert.equal(blocked.status, "blocked");
   assert.equal(blocked.gaps[0].code, "member_unavailable");
@@ -4062,8 +4103,8 @@ test("show readiness never presents a known song subtotal as the complete set le
   const result = eventReadiness.deterministicShowReadiness(event, [{ id: "member-a" }], now);
   const durationGap = result.gaps.find((gap) => gap.code === "setlist_duration_incomplete");
   assert.ok(durationGap);
-  assert.match(durationGap.detail, /4:00 known \+ 1 song duration missing/i);
-  assert.match(durationGap.detail, /Breaks are not included/i);
+  assert.equal(durationGap.title, "Missing song lengths");
+  assert.equal(durationGap.detail, "1 song needs a length. Timed songs total 4:00, excluding breaks.");
   assert.equal(result.categories.find((category) => category.category === "performance")?.score, 8);
   assert.equal(result.status, "attention");
 });
@@ -4419,6 +4460,7 @@ test("after-show writes are version-bound, refuse upcoming gigs, and do not clos
     $transaction: async (work, options) => {
       isolationLevels.push(options?.isolationLevel);
       return work({
+        $executeRaw: async () => 1,
         bandEvent: {
           findFirst: async ({ where }) => where.id === "event-a" && where.artistId === "artist-a" ? event : null,
           updateMany: async ({ where, data }) => {

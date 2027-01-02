@@ -29,8 +29,8 @@ function Links({ title, empty, rows }: { title: string; empty: string; rows: Wee
         <ul className="space-y-1 text-sm">
           {rows.map((row) => (
             <li key={row.id} className="break-words">
-              <Link href={row.href} className="underline">{row.title}</Link>
-              {row.detail ? <span className="text-[var(--text-secondary)]"> - {row.detail}</span> : null}
+              <Link href={row.href} className="inline-block min-h-6 min-w-6 max-w-full align-top underline">{row.title}</Link>
+              {row.detail ? <span className="block text-[var(--text-secondary)]">{row.detail}</span> : null}
             </li>
           ))}
         </ul>
@@ -125,7 +125,7 @@ export function WeeklyReport({
         </section>
       </SurfaceCard>
 
-      <SurfaceCard elevated>
+      <SurfaceCard>
         <div className="grid gap-4 sm:grid-cols-2">
           <Links title="Pitches sent" empty="No pitches sent this week." rows={report.lists.pitchesSent} />
           <Links title="Replies" empty="No replies this week." rows={report.lists.replies} />
@@ -136,7 +136,7 @@ export function WeeklyReport({
           <Links title="Confirmed shows" empty="No newly confirmed shows." rows={report.lists.confirmedShows} />
           <Links title="Follow-ups prepared" empty="No follow-up drafts this week." rows={report.lists.followUpsPrepared} />
           <Links title="Approvals waiting" empty="No approvals waiting." rows={report.lists.approvalsWaiting} />
-          <Links title="Upcoming shows missing advance" empty="Upcoming shows have their advance facts." rows={report.lists.upcomingAdvance} />
+          <Links title="Upcoming shows with missing details" empty="No upcoming shows need more details." rows={report.lists.upcomingAdvance} />
           <Links title="Deals accepted" empty="No deals accepted this week." rows={report.lists.dealsAccepted} />
           <Links title="Settlements finalized" empty="No settlements finalized this week." rows={report.lists.settlementsFinalized} />
           <Links title="Unpaid member shares" empty="No unpaid member shares." rows={report.lists.unpaidMemberShares} />

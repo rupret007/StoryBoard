@@ -140,16 +140,22 @@ function sameReview(a: Picked, b: Picked) {
   return a.id === b.id && a.revision === b.revision && a.contentHash === b.contentHash;
 }
 
+type GmailBatch = { refused: ApprovalLifecycleItem[]; total: number };
+
+function gmailNotConnected(cause: unknown) {
+  const { status, message } = record(cause);
+  return status === 400 && message === GMAIL_NOT_CONNECTED;
+}
+
 export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, queue: import("@/lib/types").ApprovalWorkQueue | null, quick = false) {
   const [selected, setSelected] = useState<Picked[]>([]);
   const [changed, setChanged] = useState(0);
   const [previous, setPrevious] = useState(queue);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[]>([]);
-  const [needsGmail, setNeedsGmail] = useState<string | null>(null);
+  const [needsGmail, setNeedsGmail] = useState<string | GmailBatch | null>(null);
   function showGmailRefusal(id: string, cause: unknown) {
-    const { status, message } = record(cause);
-    if (status !== 400 || message !== GMAIL_NOT_CONNECTED) return false;
+    if (!gmailNotConnected(cause)) return false;
     setNeedsGmail(id);
     return true;
   }
@@ -179,6 +185,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
     setNeedsGmail(null);
     setSending(true);
     setSelected((ids) => ids.filter(({ id }) => !approvals.some((approval) => approval.id === id)));
+    const refused: ApprovalLifecycleItem[] = [];
     let refreshedAfterSend = false;
     try {
       for (let index = 0; index < approvals.length; index += 1) {
@@ -190,7 +197,10 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
           try {
             reviewed = await fetchBand<ApprovalRequest>(quick ? `/approvals/quick/${encodeURIComponent(approval.id)}/approve` : `${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
-            if (!quick && approvals.length === 1 && showGmailRefusal(approval.id, cause)) continue;
+            if (!quick && gmailNotConnected(cause)) {
+              refused.push(approval);
+              continue;
+            }
             const refusal = sendRefusal(cause);
             result = {
               approval,
@@ -221,6 +231,10 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
         }
       }
     } finally {
+      // Wait for the whole selection before saying whether anything was sent.
+      if (refused.length) {
+        setNeedsGmail(approvals.length === 1 ? approvals[0]!.id : { refused, total: approvals.length });
+      }
       locked.current = false;
       setSending(false);
       refresh();
@@ -232,17 +246,29 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, q
 
 type PitchSends = ReturnType<typeof usePitchSends>;
 
-function revealRefusal(node: HTMLParagraphElement | null) {
+export function revealRefusal(node: HTMLElement | null) {
   node?.scrollIntoView({ block: "center" });
 }
 
-export function GmailRefusal() {
+export function GmailRefusal({ batch }: { batch?: GmailBatch }) {
+  const mixed = batch && batch.refused.length < batch.total;
   return (
-    <p role="alert" ref={revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
-      {GMAIL_NOT_CONNECTED}
-    </p>
+    <div role="alert" ref={mixed ? undefined : revealRefusal} className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-sm text-[var(--text-primary)]">
+      {mixed ? (
+        <>
+          <p ref={revealRefusal}>Gmail is not connected. Connect Gmail under Manage email accounts, then try these pitches again.</p>
+          <ul className="mt-2 space-y-1">
+            {batch.refused.map(({ id, title }) => (
+              <li key={id} className="wrap-anywhere"><strong>Not sent</strong> · {title}</li>
+            ))}
+          </ul>
+        </>
+      ) : GMAIL_NOT_CONNECTED}
+    </div>
   );
 }
+
+export const stickyApprovalActions = "sticky top-[calc(4rem+max(0.5rem,env(safe-area-inset-top)))] z-10 bg-[var(--canvas)] lg:top-2";
 
 export function SendSelection({ sends, approvals, disabled }: {
   sends: PitchSends; approvals: ApprovalLifecycleItem[]; disabled: boolean;
@@ -250,7 +276,7 @@ export function SendSelection({ sends, approvals, disabled }: {
   const selected = approvals.filter(row => sends.selected.some(pick => sameReview(pick, row)));
   if (!selected.length) return null;
   return (
-    <button type="button" className="sb-btn-primary sticky top-2 z-10 min-h-11" disabled={disabled}
+    <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={disabled}
       onClick={() => void sends.send(selected)}>
       {`Approve and send ${selected.length} selected`}
     </button>
@@ -276,11 +302,13 @@ export function PitchSendResults({ sends, canExecute, disabled, replyChecks }: {
   const warning = sends.changed ? <p role="alert">{sends.changed === 1
     ? "1 selected pitch changed since you picked it. Review it again."
     : `${sends.changed} selected pitches changed since you picked them. Review them again.`}</p> : null;
-  if (!sends.sending && !sends.results.length) return <>{warning}{replyChecks}</>;
+  const refusal = sends.needsGmail && typeof sends.needsGmail !== "string" ? <GmailRefusal batch={sends.needsGmail} /> : null;
+  if (!sends.sending && !sends.results.length) return <>{warning}{refusal}{replyChecks}</>;
   return (
     <section aria-labelledby="pitch-send-results" className="space-y-2">
       {warning}
       <h2 id="pitch-send-results" className="font-semibold">Send results</h2>
+      {refusal}
       <div aria-live="polite">
         {sends.sending ? <p role="status">Sending approved emails…</p> : null}
         <ul className="space-y-2">

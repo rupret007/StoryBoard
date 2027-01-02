@@ -42,7 +42,7 @@ async function band(label) {
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   // The simulated mailbox stands in for Gmail: it records drafts and rejects any real provider call.
   const mailbox = new mailboxMod.SimulatedMailbox();
-  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmailSimulation: true, gmail: mailbox }), artistHasGoogleConnection: async () => false };
   const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
   const triage = new triageMod.ReplyTriageService(prisma, approvals, registry);
   const campaign = await client.bookingCampaign.create({

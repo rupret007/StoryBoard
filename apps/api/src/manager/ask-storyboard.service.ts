@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
   asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, outboundEmailBatchPayloadSchema,
+  bandAddDays, bandInstantDay, bandShowTimeLabel, showPromotionHref, socialWeekContaining,
   readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
@@ -52,7 +53,7 @@ const moneyHref = (kind: "deal" | "settlement", id: string) => `/operations?tab=
 const venueHref = (id: string) => `/venues?venue=${idPath(id)}`;
 const musicHref = "/operations?tab=music";
 
-type Answer = { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
+type Answer = Pick<AskStoryBoardAnswer, "marketPitch"> & { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
 
 function evidence(id: string, label: string, href: string, summary: string, facts: AskEvidence["facts"]): AskEvidence {
   return { id, label, href, summary, facts };
@@ -353,6 +354,7 @@ export class AskStoryBoardService {
       case "silence": read = await this.silence(artistId, intent.days, now, operator.id); break;
       case "money": read = await this.money(artistId); break;
       case "next_show_deal": read = await this.nextShowDeal(artistId, now); break;
+      case "weekend_promotion": read = await this.weekendPromotion(artistId, now, intent.next); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
       case "next_rehearsal": read = await this.nextRehearsal(artistId, now); break;
       case "open_tasks": read = await this.openTasks(artistId, now); break;
@@ -375,6 +377,7 @@ export class AskStoryBoardService {
       : null;
     const result: AskStoryBoardAnswer = {
       ...(intent.kind === "silence" && { unansweredDays: intent.days }),
+      ...(read.marketPitch && { marketPitch: read.marketPitch }),
       bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
@@ -465,6 +468,7 @@ export class AskStoryBoardService {
     const desk = await this.marketPitchDesk.read(artistId, operator.id, now);
     return {
       answer: desk.brief,
+      marketPitch: { city: desk.scope.market.city, state: desk.state, stateDetail: desk.stateDetail, venues: desk.venues, incomplete: desk.incomplete },
       evidence: desk.venues.slice(0, ASK_EVIDENCE_LIMIT).map((row) => evidence(
         row.recordId, row.venueName, row.href, `${row.venueName} - ${row.action}`,
         { type: "market_pitch", bucket: row.bucket, evidence: row.evidenceKind }
@@ -522,6 +526,37 @@ export class AskStoryBoardService {
       answer: ["Average per show from finalized settlements", ...lines, ...(count > records.length ? [`The links show the ${records.length} most recent settlements.`] : [])].join("\n"),
       evidence: records.map((row) => evidence(row.id, `Settlement for ${row.event.title}`, moneyHref("settlement", row.id), row.event.title,
         { type: "settlement", grossMinor: row.grossMinor, netMinor: row.netMinor, currency: currencyCode(row.currency) }))
+    };
+  }
+
+  private async weekendPromotion(artistId: string, now: Date, next: boolean): Promise<Answer> {
+    const zone = await venueTimeZone(this.prisma.client, artistId);
+    const { weekEnd } = socialWeekContaining(bandDay(now, zone));
+    const sunday = bandAddDays(weekEnd, next ? 7 : 0);
+    const saturday = bandAddDays(sunday, -1);
+    // Allow for UTC offsets on both sides, then check each venue’s calendar day.
+    const shows = await this.prisma.client.bandEvent.findMany({
+      where: {
+        artistId, type: "gig", status: "confirmed",
+        startsAt: {
+          gte: new Date(Math.max(now.getTime(), Date.parse(saturday) - DAY_MS)),
+          lt: new Date(Date.parse(sunday) + 2 * DAY_MS)
+        }
+      },
+      select: { id: true, title: true, startsAt: true, timezone: true },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+    });
+    const choices = shows.flatMap(show => {
+      if (!show.startsAt) return [];
+      const day = bandInstantDay(show.startsAt, zone, show.timezone);
+      if (day !== saturday && day !== sunday) return [];
+      const label = `${show.title} · ${bandShowTimeLabel(show.startsAt, show.timezone, zone)}`;
+      return [evidence(show.id, label, showPromotionHref(show.id), label, { type: "show", day })];
+    });
+    return {
+      answer: choices.length ? "Which show would you like to promote?"
+        : "No upcoming confirmed shows for that weekend. Check the dates and show status in Shows.",
+      evidence: choices
     };
   }
 

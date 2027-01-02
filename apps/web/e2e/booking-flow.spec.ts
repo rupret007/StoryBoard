@@ -1,6 +1,6 @@
 import { reviewApproval } from "./approval-review";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
+import { dateTimeLocalToIso, formatRecordedShowTime, instantToDateTimeLocal } from "@storyboard/shared";
 import canonicalVenue from "../../../packages/shared/test/fixtures/e2e-venue-pack.json";
 
 const browserTestWebUrl = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
@@ -1139,7 +1139,7 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   const localEventStart = localTime(eventStart);
   const eventCard = operationsEventCard(page, eventTitle);
   const eventCardTitle = eventCard.locator(":scope > div.flex.items-start p.font-medium");
-  const eventCardMeta = eventCard.locator("p.text-xs.capitalize");
+  const eventCardMeta = eventCard.getByText(/^gig · /i);
   await expect(page.getByTestId("ops-show-control")).toContainText(eventTitle);
   await expect(eventCardTitle).toHaveText(eventTitle);
   await expect(eventCard.getByText(/not show-ready yet/i)).toBeVisible();
@@ -1151,7 +1151,8 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(page.getByLabel(`Availability for Alex at E2E rehearsal ${suffix}`)).toHaveValue("available");
   await expect(page.getByLabel(`Availability for Morgan at E2E rehearsal ${suffix}`)).toHaveValue("available");
   await page.getByLabel(`Location name for E2E rehearsal ${suffix}`).fill("E2E Working Room");
-  await page.getByLabel(`Load-in for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 3 * 3600000)));
+  const loadIn = new Date(eventStart.getTime() - 3 * 3600000);
+  await page.getByLabel(`Load-in for E2E rehearsal ${suffix}`).fill(localTime(loadIn));
   await page.getByLabel(`Soundcheck for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 2 * 3600000)));
   await page.getByLabel(`Doors for E2E rehearsal ${suffix}`).fill(localTime(new Date(eventStart.getTime() - 1 * 3600000)));
   await page.getByLabel(`Set time for E2E rehearsal ${suffix}`).fill(localEventStart);
@@ -1166,7 +1167,8 @@ test("manager-created gigs become practical day-of workspaces", async ({ page })
   await expect(eventCard.getByText("20/20", { exact: true })).toBeVisible();
   await eventCard.getByRole("link", { name: "Open day-of view" }).click();
   await expect(page.getByRole("heading", { name: "Run of show" })).toBeVisible();
-  await expect(page.getByText(/Next checkpoint: Load-in/i)).toBeVisible();
+  const loadInTime = formatRecordedShowTime(loadIn.toISOString(), "America/Chicago");
+  await expect(page.getByRole("heading", { name: `Load-in: ${loadInTime}.`, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Add checkpoint" }).click();
   await page.getByLabel("Checkpoint title").fill(`Band meal ${suffix}`);
   await page.getByLabel("Location (optional)").fill("Green room");
@@ -1413,7 +1415,11 @@ test("confirmed event logistics move through approvals before provider execution
   const primaryAction = showControl.getByTestId("ops-show-control-action");
   const recordedPosture = showControl.getByTestId("ops-show-control-posture");
   await expect(showControl).toBeVisible();
-  await expect(showControl).toContainText(/BandDuder will not send a pitch; a person still books/i);
+  // Shows only navigates. The stage review checks the send boundary before a save.
+  await expect(primaryAction.getByRole("heading", { name: "No upcoming shows" })).toBeVisible();
+  await expect(primaryAction.getByRole("button", { name: "Add an event", exact: true })).toBeVisible();
+  await expect(recordedPosture).toBeEmpty();
+  await expect(showControl).not.toContainText(/will not send a pitch|a person still books/i);
   await expect(primaryAction).toBeVisible();
   await expect(primaryAction.getByTestId("ops-show-control-primary")).toHaveCount(1);
   await expect(recordedPosture.locator("a, button")).toHaveCount(0);
@@ -1796,7 +1802,7 @@ test("day-of live run advances the assigned set without inventing a song", async
   await expect(liveSet.locator("li[data-state='played']")).toContainText(openerTitle);
 
   const wrap = page.getByTestId("ops-live-wrap");
-  await expect(wrap).toContainText(/will not invent a result/i);
+  await expect(wrap).toContainText("Record attendance, money, and lessons from this show.");
   await wrap.getByLabel("Attendance").fill("142");
   await wrap.getByLabel(/Gross revenue/).fill("350");
   await wrap.getByLabel(/What happened/).fill("House was late; last song held.");
@@ -1896,8 +1902,8 @@ test("recorded after-show facts hand off to draft settlement and refuse a stale 
   await page.goto("/operations");
   const control = page.getByTestId("ops-show-control");
   await expect(control).toContainText(eventTitle);
-  await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("After-show facts are recorded");
-  await expect(control.getByTestId("ops-show-control-next")).toContainText(/will not invent net or close the gig/i);
+  await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("Show notes saved");
+  await expect(control.getByTestId("ops-show-control-next")).toContainText("Next, draft the settlement. You check the numbers before it is final.");
   await control.getByRole("button", { name: "Open draft settlement" }).click();
   await expect(page.getByRole("heading", { name: "Settle a recorded gig" })).toBeVisible();
   await expect(page.getByLabel("Settlement event")).toHaveValue(event.id);
@@ -1958,6 +1964,7 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
     await page.goto("/booking");
     await expect(page.getByText("No bookings yet", { exact: true })).toBeVisible();
+    await expect(page.getByText(/No open bookings/i)).toHaveCount(0);
     await expect(page.getByLabel("View booking stage", { exact: true })).toHaveCount(0);
     const booking = await artistApi<{ id: string }>(page, artistId, "/booking-opportunities", "POST", { title: bookingTitle, stage: "hold" });
     let writes = 0;
@@ -1992,6 +1999,30 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await expect(picker).toBeHidden();
     await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(8);
     await expect(review).toBeVisible();
+    expect(writes).toBe(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const lead = page.getByRole("region", { name: "Current booking" });
+    await expect(lead).toContainText(bookingTitle);
+    for (const stage of ["target", "conversation"]) {
+      await picker.selectOption(stage);
+      await lead.getByRole("link", { name: "Review and confirm show" }).click();
+      await expect(picker).toHaveValue("hold");
+      await expect(page.locator(`#opportunity-${booking.id}`)).toBeInViewport();
+      await expect(review).toBeVisible();
+      expect(writes).toBe(0);
+    }
+
+    // From Shows, the browser can follow the fragment before the pipeline streams in.
+    await page.goto("/operations");
+    const summary = page.getByTestId("ops-show-control");
+    await expect(summary.getByRole("heading", { name: bookingTitle, exact: true })).toBeVisible();
+    await expect(summary).not.toContainText(/will not send a pitch|a person still books/i);
+    await summary.getByRole("link", { name: "Review and confirm show" }).click();
+    const held = page.locator(`#opportunity-${booking.id}`);
+    await expect(held).toBeInViewport();
+    await expect(held).toBeFocused();
+    await expect(held.getByRole("form", { name: "Review held show" })).toBeVisible();
     expect(writes).toBe(0);
   } finally {
     await artistApi(page, originalArtistId, "/auth/session/artist", "POST", { artistId: originalArtistId });
@@ -2310,4 +2341,93 @@ test("a member can report and remove a manually sent campaign draft", async ({ p
   await card.getByRole("button", { name: "Confirm removal" }).click();
   expect((await removed).ok()).toBe(true);
   await expect(card.getByRole("button", { name: /Record manual send for/ })).toBeVisible();
+});
+
+test("phone booking keeps one dated pitch and opens its existing show after confirmation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Booking review");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  await page.goto("/booking");
+  const title = "Maple Room — Glass Harbor";
+  const add = async () => {
+    await page.getByLabel("Title", { exact: true }).fill(title);
+    await page.getByLabel("Target date (optional)").fill("2099-08-14");
+    await page.getByRole("button", { name: "Add booking", exact: true }).click();
+  };
+  await add();
+  const lead = page.locator("#booking-summary");
+  await expect(lead).toContainText(title);
+  await add();
+  await expect(page.getByRole("alert").filter({ hasText: "already on the booking board" })).toBeVisible();
+  const rows = await artistApi<{ id: string }[]>(page, artistId, "/booking-opportunities");
+  expect(rows).toHaveLength(1);
+  const card = page.locator(`#opportunity-${rows[0]!.id}`);
+  await card.getByRole("button", { name: "Booked it" }).click();
+  await card.getByLabel("Show date").fill("2099-09-11");
+  await card.getByRole("button", { name: "Confirm show" }).click();
+  await expect(lead).toContainText(/Maple Room.*Booked.*Sep 11, 2099/);
+  await lead.getByRole("link", { name: "Check show details in Shows" }).click();
+  const summary = page.getByTestId("ops-show-control");
+  await expect(summary).toContainText(/Maple Room.*Booked.*Sep 11, 2099/);
+  await expect(summary).not.toContainText(/No upcoming shows|Add an event/);
+  await summary.getByRole("button", { name: "Add start time" }).click();
+  const starts = page.getByLabel(`Starts for ${title}`, { exact: true });
+  await expect(starts).toBeFocused();
+  await expect(starts).toBeInViewport({ ratio: 1 });
+
+  await page.getByLabel(`Status for ${title}`, { exact: true }).selectOption("cancelled");
+  const cancelled = page.waitForResponse(response =>
+    response.request().method() === "PATCH" && response.url().includes("/events/"));
+  await page.getByRole("button", { name: "Save event details", exact: true }).click();
+  expect((await cancelled).ok()).toBe(true);
+  await page.goto("/booking");
+  await expect(lead).toContainText("No open bookings");
+  await expect(card).toContainText("Stage: Cancelled");
+});
+
+test("a room parked under Maybe later leads Booking and its button opens the card on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Parked room");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  const { id, updatedAt } = await artistApi<{ id: string; updatedAt: string }>(page, artistId, "/booking-opportunities", "POST", {
+    title: "Maple Room", targetDate: "2099-09-11T12:00:00.000Z"
+  });
+  await artistApi(page, artistId, `/booking-opportunities/${id}/stage`, "PATCH", { stage: "nurture", expectedUpdatedAt: updatedAt });
+  await page.goto("/booking");
+  const lead = page.locator("#booking-summary");
+  await expect(lead).toContainText(/Maple Room.*Maybe later.*Sep 11, 2099/);
+  await expect(page.getByText("No open bookings")).toHaveCount(0);
+  await lead.getByRole("link", { name: "View booking" }).click();
+  await expect(page.locator(`#opportunity-${id}`)).toBeInViewport();
+  await page.goto("/operations");
+  const shows = page.getByTestId("ops-show-control");
+  await expect(shows).toContainText(/No upcoming shows.*Maple Room.*Maybe later.*Sep 11, 2099/);
+  await shows.getByRole("link", { name: "View booking" }).click();
+  await expect(page.locator(`#opportunity-${id}`)).toBeInViewport();
+});
+
+test("retrying a booking after a lost response checks the saved list before posting again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artistId = await createBrowserTestWorkspace(page, "Booking retry");
+  await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
+  await page.goto("/booking");
+  let writes = 0;
+  await page.route("**/booking-opportunities", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes++;
+    const saved = await route.fetch();
+    expect(saved.ok()).toBe(true);
+    await route.abort("failed");
+  });
+  const add = page.getByRole("button", { name: "Add booking", exact: true });
+  for (const [index, date] of ["", "2099-09-11"].entries()) {
+    await page.getByLabel("Title", { exact: true }).fill("Maple Room");
+    await page.getByLabel("Target date (optional)").fill(date);
+    await add.click();
+    await expect(page.getByRole("alert").filter({ hasText: "couldn’t confirm" })).toBeVisible();
+    await add.click();
+    await expect(page.getByRole("alert").filter({ hasText: "already on the booking board" })).toBeVisible();
+    expect(writes).toBe(index + 1);
+    expect(await artistApi(page, artistId, "/booking-opportunities")).toHaveLength(index + 1);
+  }
 });

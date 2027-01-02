@@ -50,12 +50,12 @@ function dayOfView(accessState, readiness, dayOf) {
   }));
 }
 
-test("Shows puts the show before the booking notice", () => {
+test("Shows leads with the show and keeps the pitch notice in stage review", () => {
   const html = shows("read_only", [], deterministicShowReadiness(input, [], now, 0));
   const copy = html.replace(/<[^>]*>/g, " ");
   assert.doesNotMatch(copy, /why this action is first|evidence, not extra action choices/i);
-  assert.match(copy, /Harbor Night.*BandDuder will not send a pitch/);
-  assert.equal(copy.match(/BandDuder will not send a pitch/g)?.length, 1);
+  assert.match(copy, /Harbor Night/);
+  assert.doesNotMatch(copy, /BandDuder will not send a pitch|a person still books|One clear next move|Current records|empty queue/i);
 });
 
 const managerInstructions = /tap Reactivate|Open Band profile|Reactivate for|Add member|(?:Reactivate|Add people) on Band profile/i;
@@ -79,7 +79,7 @@ for (const { code, members, help } of [
     assert.match(html, /data-testid="event-next-action-night">Next: Ask an Admin or Manager/i);
     assert.match(html, /Recorded lineup availability.*Ask an Admin or Manager/i);
     assert.doesNotMatch(html, managerInstructions);
-    assert.doesNotMatch(html, /href="\/band"/);
+    assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
   });
 
   test(`the day-of lineup step asks a viewer to get help for ${code}`, () => {
@@ -93,7 +93,7 @@ for (const { code, members, help } of [
   test(`owners and members still get the Band profile action for ${code}`, () => {
     const html = shows("manage", members, readiness);
     assert.ok(html.includes(gap.nextAction));
-    assert.match(html, members.length ? /href="\/band">Reactivate on Band profile/ : /href="\/band">Add people on Band profile/);
+    assert.match(html, members.length ? /href="\/band#band-members">Reactivate on Band profile/ : /href="\/band#band-members">Add people on Band profile/);
     assert.ok(dayOfView("manage", readiness, dayOf).includes(gap.nextAction));
   });
 
@@ -101,7 +101,7 @@ for (const { code, members, help } of [
     const html = shows("unavailable", members, readiness);
     assert.doesNotMatch(html, /ask an (?:owner or member|Admin or Manager)/i);
     assert.doesNotMatch(html, managerInstructions);
-    assert.doesNotMatch(html, /href="\/band"/);
+    assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
     assert.match(html, /data-testid="ops-show-control-next">Refresh/i);
     assert.match(html, /data-testid="event-next-action-night">Next: Refresh/i);
   });
@@ -136,4 +136,14 @@ test("a save blocked before the request explains access beside Add event", async
   const alert = elements(screen.render()).find(node => node.props.role === "alert");
   assert.match(alert?.props.children, /verify Admin or Manager access/);
   assert.doesNotMatch(alert.props.children, /connection|confirm the save/i);
+});
+
+test("Shows displays the advance job from readiness when there is no lineup or other gap", () => {
+  const readiness = {
+    eventId: event.id, status: "attention", score: 81, confidenceLabel: "high",
+    headline: "Harbor Night is coming together. 2 advance jobs are still open, and none are late.",
+    gaps: [], categories: [], nextAction: "Confirm guest list (due Fri, Feb 5)."
+  };
+  const html = shows("manage", [{ id: "alex", name: "Alex", active: true }], readiness);
+  assert.ok(html.includes(`data-testid="event-next-action-night">Next: ${readiness.nextAction}`));
 });

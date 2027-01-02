@@ -1,7 +1,7 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { Activity, Archive, ArrowUpRight, BrainCircuit, CalendarRange, Check, CircleAlert, CircleHelp, ClipboardList, Clock3, GitCompareArrows, ListChecks, Pencil, Plus, RefreshCw, Route, Save, Send, ShieldCheck, Target, ThumbsDown, ThumbsUp, TrendingUp, UsersRound, X } from "lucide-react";
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { Activity, Archive, ArrowUpRight, CalendarRange, Check, CircleAlert, CircleHelp, ClipboardList, Clock3, GitCompareArrows, ListChecks, Pencil, Plus, RefreshCw, Route, Save, Send, ShieldCheck, Target, ThumbsDown, ThumbsUp, TrendingUp, UsersRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { mergeEvalSnapshot } from "./eval-snapshot";
@@ -9,6 +9,7 @@ import { ASK_MANAGER_STARTERS, describeTaskDueDate } from "@storyboard/shared";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { apiFetch as fetchApi, type ApiFetchInit } from "@/lib/api";
 import type { BandMember, BandMemberCheckIn, ManagerCommitmentHealth, ManagerContextHealth, ManagerConversation, ManagerConversationSummary, ManagerDecision, ManagerDecisionOption, ManagerEvalExample, ManagerEvaluationRun, ManagerEvidenceHealth, ManagerFollowThrough, ManagerFollowThroughItem, ManagerGoal, ManagerGoalMeasurement, ManagerGoalMeasurementKind, ManagerGoalPath, ManagerGoalProgressEvent, ManagerGoalTargetDirection, ManagerKnowledgeHealth, ManagerLearningSummary, ManagerMemoryFact, ManagerMessage, ManagerMessageFeedback, ManagerOutcomeReview, ManagerPlanHealth, ManagerProfile, ManagerProviderContextPolicy, ManagerRecommendation, ManagerRecommendationEvalReviewQueue, ManagerResponseEvalExample, ManagerResponseEvalReviewQueue, ManagerResponseReviewQueue, ManagerRun, ManagerSettings, ManagerTeamLoad, ManagerWorkSequence } from "@/lib/types";
+import { AskStoryBoardPanel } from "./ask-storyboard-panel";
 import { ManagerCadenceCard } from "./manager-cadence-card";
 import { track } from "@/lib/observability/analytics";
 
@@ -16,7 +17,7 @@ export function ManagerClient(props: Parameters<typeof BandManager>[0]) {
   return <BandManager key={props.activeArtistId} {...props} />;
 }
 
-function BandManager({ activeArtistId, initialProfile, profileLoadError = false, commandCenterLoadError = false, initialMembers, initialMemberCheckIns, initialGoals, initialGoalMeasurements, initialDecisions, initialBrief, initialConversations, initialConversation, initialMemory, initialLearning, initialFollowThrough, initialRecommendationEvalReview, initialResponseReview, initialResponseEvalReview, initialPlanHealth, initialContextHealth, initialKnowledgeHealth, initialEvidenceHealth, initialGoalPath, initialWorkSequence, initialCommitmentHealth, initialTeamLoad, initialOutcomeReview, initialEvalExamples, initialResponseEvalExamples, initialEvaluation, initialSettings, initialProviderContextPolicy, isOwner, canManage }: { activeArtistId: string | null; initialProfile: ManagerProfile | null; profileLoadError?: boolean; commandCenterLoadError?: boolean; initialMembers: BandMember[]; initialMemberCheckIns: BandMemberCheckIn[]; initialGoals: ManagerGoal[]; initialGoalMeasurements: ManagerGoalMeasurement[]; initialDecisions: ManagerDecision[]; initialBrief: ManagerRun | null; initialConversations: ManagerConversationSummary[]; initialConversation: ManagerConversation | null; initialMemory: ManagerMemoryFact[]; initialLearning: ManagerLearningSummary | null; initialFollowThrough: ManagerFollowThrough | null; initialRecommendationEvalReview: ManagerRecommendationEvalReviewQueue | null; initialResponseReview: ManagerResponseReviewQueue | null; initialResponseEvalReview: ManagerResponseEvalReviewQueue | null; initialPlanHealth: ManagerPlanHealth | null; initialContextHealth: ManagerContextHealth | null; initialKnowledgeHealth: ManagerKnowledgeHealth | null; initialEvidenceHealth: ManagerEvidenceHealth | null; initialGoalPath: ManagerGoalPath | null; initialWorkSequence: ManagerWorkSequence | null; initialCommitmentHealth: ManagerCommitmentHealth | null; initialTeamLoad: ManagerTeamLoad | null; initialOutcomeReview: ManagerOutcomeReview | null; initialEvalExamples: ManagerEvalExample[] | null; initialResponseEvalExamples: ManagerResponseEvalExample[] | null; initialEvaluation: ManagerEvaluationRun | null; initialSettings: ManagerSettings | null; initialProviderContextPolicy: ManagerProviderContextPolicy | null; isOwner: boolean; canManage: boolean }) {
+function BandManager({ artistName, children, activeArtistId, initialProfile, profileLoadError = false, commandCenterLoadError = false, initialMembers, initialMemberCheckIns, initialGoals, initialGoalMeasurements, initialDecisions, initialBrief, initialConversations, initialConversation, initialMemory, initialLearning, initialFollowThrough, initialRecommendationEvalReview, initialResponseReview, initialResponseEvalReview, initialPlanHealth, initialContextHealth, initialKnowledgeHealth, initialEvidenceHealth, initialGoalPath, initialWorkSequence, initialCommitmentHealth, initialTeamLoad, initialOutcomeReview, initialEvalExamples, initialResponseEvalExamples, initialEvaluation, initialSettings, initialProviderContextPolicy, isOwner, canManage }: { artistName: string; children: React.ReactNode; activeArtistId: string | null; initialProfile: ManagerProfile | null; profileLoadError?: boolean; commandCenterLoadError?: boolean; initialMembers: BandMember[]; initialMemberCheckIns: BandMemberCheckIn[]; initialGoals: ManagerGoal[]; initialGoalMeasurements: ManagerGoalMeasurement[]; initialDecisions: ManagerDecision[]; initialBrief: ManagerRun | null; initialConversations: ManagerConversationSummary[]; initialConversation: ManagerConversation | null; initialMemory: ManagerMemoryFact[]; initialLearning: ManagerLearningSummary | null; initialFollowThrough: ManagerFollowThrough | null; initialRecommendationEvalReview: ManagerRecommendationEvalReviewQueue | null; initialResponseReview: ManagerResponseReviewQueue | null; initialResponseEvalReview: ManagerResponseEvalReviewQueue | null; initialPlanHealth: ManagerPlanHealth | null; initialContextHealth: ManagerContextHealth | null; initialKnowledgeHealth: ManagerKnowledgeHealth | null; initialEvidenceHealth: ManagerEvidenceHealth | null; initialGoalPath: ManagerGoalPath | null; initialWorkSequence: ManagerWorkSequence | null; initialCommitmentHealth: ManagerCommitmentHealth | null; initialTeamLoad: ManagerTeamLoad | null; initialOutcomeReview: ManagerOutcomeReview | null; initialEvalExamples: ManagerEvalExample[] | null; initialResponseEvalExamples: ManagerResponseEvalExample[] | null; initialEvaluation: ManagerEvaluationRun | null; initialSettings: ManagerSettings | null; initialProviderContextPolicy: ManagerProviderContextPolicy | null; isOwner: boolean; canManage: boolean }) {
   const router = useRouter();
   async function apiFetch<T>(path: string, init?: ApiFetchInit): Promise<T> {
     if (!activeArtistId) throw new Error("Band access could not be verified. Refresh before continuing.");
@@ -406,13 +407,23 @@ function BandManager({ activeArtistId, initialProfile, profileLoadError = false,
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
   }
   function newConversation() { setConversationId(null); setMessages([]); setQuestion(""); setError(""); }
-  if (profileLoadError) return <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile could not be loaded</h2><p className="mt-2 text-sm text-[var(--text-secondary)]" role="alert">A failed load is not incomplete setup. Refresh to try again; BandDuder will not ask you to redo intake from a missing profile fetch.</p><button type="button" className="sb-btn-secondary mt-4" onClick={() => router.refresh()}>Reload Manager</button></SurfaceCard>;
+  const priorities = followThrough?.items.length
+    ? <ManagerFollowThroughCard projection={followThrough} busy={busy} canManage={canManage} onMarkHandled={markFollowThroughHandled} onReconcile={reconcileFollowThrough} />
+    : null;
+  const opening = <>
+    {canManage && activeArtistId
+      ? <AskStoryBoardPanel artistId={activeArtistId} artistName={artistName} savedChat={!profileLoadError} priorities={priorities} />
+      : priorities}
+    {children}
+  </>;
+  if (profileLoadError) return <>{opening}<SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile could not be loaded</h2><p className="mt-2 text-sm text-[var(--text-secondary)]" role="alert">A failed load is not incomplete setup. Refresh to try again; BandDuder will not ask you to redo intake from a missing profile fetch.</p><button type="button" className="sb-btn-secondary mt-4" onClick={() => router.refresh()}>Reload Manager</button></SurfaceCard></>;
   if (!profile?.intakeCompletedAt) return (
     <div className="space-y-8">
+      {opening}
       {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200" role="alert">{error}</div> : null}
       <SurfaceCard>
         <div className="flex items-center gap-2"><DuderAvatar size="sm" /><h2 id="saved-duder-chat" className="scroll-mt-24 font-semibold">Talk it through with Duder</h2></div>
-        <p className="mt-2 text-sm text-[var(--text-muted)]">Ask or give a direction before setup is finished. Setup stays optional, under this chat.</p>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">You can start a saved conversation before setting up the band.</p>
         <div className="mt-4 max-h-[34rem] space-y-3 overflow-y-auto pr-1" aria-live="polite" data-testid="manager-conversation-messages">
           {messages.map((message) => <ManagerMessageBubble key={message.id} message={message} busy={busy} canManage={canManage} evalExamples={evalExamples} responseEvalExamples={responseEvalExamples} onAcceptRecommendation={acceptChatRecommendation} onDismissRecommendation={dismissRecommendation} onPromoteEval={promoteEval} onPromoteResponseEval={promoteResponseEval} onFeedback={submitMessageFeedback} />)}
           {!messages.length ? <p className="text-sm font-medium">{canManage ? "Start with the question that is actually on your mind." : "No Manager conversation has been recorded yet."}</p> : null}
@@ -447,18 +458,18 @@ function BandManager({ activeArtistId, initialProfile, profileLoadError = false,
     ];
   const knowledgeByFactId = new Map(knowledgeHealth?.items.map((item) => [item.factId, item]) ?? []);
   return <div className="space-y-8">
+    {opening}
     {commandCenterLoadError ? <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert"><p>Some Manager records could not be loaded. Empty lists here may be a failed fetch, not an empty band.</p><button type="button" className="sb-btn-secondary mt-3" onClick={() => router.refresh()}>Reload Manager</button></div> : null}
     {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200" role="alert">{error}</div> : null}
     {notice ? <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-100" role="status">{notice}</div> : null}
-    <SurfaceCard><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><DuderAvatar size="sm" /><h2 id="saved-duder-chat" className="scroll-mt-24 font-semibold">Talk it through with Duder</h2></div><p className="mt-2 text-sm text-[var(--text-muted)]">Each thread keeps its own recent context. Switch back to earlier band decisions without mixing conversations. A recommendation is advice, a draft is unsent, and a pending approval still needs a person.</p></div><div className="flex flex-wrap items-center gap-2">{conversations.length ? <><label className="sr-only" htmlFor="manager-conversation-history">Manager conversation history</label><select id="manager-conversation-history" aria-label="Manager conversation history" className="sb-select max-w-56" value={conversationId ?? "__new__"} disabled={busy} onChange={(event) => event.target.value === "__new__" ? newConversation() : void switchConversation(event.target.value)}>{canManage ? <option value="__new__">New conversation</option> : !conversationId ? <option value="__new__">No conversation selected</option> : null}{conversations.map((item) => <option key={item.id} value={item.id}>{`${item.title?.trim() || item.messages[0]?.content.slice(0, 50) || "Untitled conversation"} · ${new Date(item.updatedAt).toLocaleDateString()}`}</option>)}</select></> : null}{canManage && (conversationId || messages.length) ? <button className="sb-btn-ghost shrink-0" onClick={newConversation} disabled={busy}><Plus className="h-4 w-4" /> New</button> : !canManage ? <Badge variant="neutral">Read only</Badge> : null}</div></div>
+    <SurfaceCard><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><DuderAvatar size="sm" /><h2 id="saved-duder-chat" className="scroll-mt-24 font-semibold">Talk it through with Duder</h2></div><p className="mt-2 text-sm text-[var(--text-muted)]">Pick up a saved conversation or start a new one.</p></div><div className="flex flex-wrap items-center gap-2">{conversations.length ? <><label className="sr-only" htmlFor="manager-conversation-history">Manager conversation history</label><select id="manager-conversation-history" aria-label="Manager conversation history" className="sb-select max-w-56" value={conversationId ?? "__new__"} disabled={busy} onChange={(event) => event.target.value === "__new__" ? newConversation() : void switchConversation(event.target.value)}>{canManage ? <option value="__new__">New conversation</option> : !conversationId ? <option value="__new__">No conversation selected</option> : null}{conversations.map((item) => <option key={item.id} value={item.id}>{`${item.title?.trim() || item.messages[0]?.content.slice(0, 50) || "Untitled conversation"} · ${new Date(item.updatedAt).toLocaleDateString()}`}</option>)}</select></> : null}{canManage && (conversationId || messages.length) ? <button className="sb-btn-ghost shrink-0" onClick={newConversation} disabled={busy}><Plus className="h-4 w-4" /> New</button> : !canManage ? <Badge variant="neutral">Read only</Badge> : null}</div></div>
         {canManage ? <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="manager-coaching-prompts"><span className="text-xs font-medium text-[var(--text-muted)]">Learn as you go</span>{coachingPrompts.map((prompt) => <button key={prompt} type="button" className="rounded-full border border-[var(--border)] px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]" onClick={() => setQuestion(prompt)}>{prompt}</button>)}</div> : null}
         <div className="mt-4 max-h-[34rem] space-y-3 overflow-y-auto pr-1" aria-live="polite" data-testid="manager-conversation-messages">
           {messages.map((message) => <ManagerMessageBubble key={message.id} message={message} busy={busy} canManage={canManage} evalExamples={evalExamples} responseEvalExamples={responseEvalExamples} onAcceptRecommendation={acceptChatRecommendation} onDismissRecommendation={dismissRecommendation} onPromoteEval={promoteEval} onPromoteResponseEval={promoteResponseEval} onFeedback={submitMessageFeedback} />)}
           {!messages.length ? <div className="rounded-xl border border-dashed border-[var(--border)] p-4"><p className="text-sm font-medium">{canManage ? "Start with the question that is actually on your mind." : "No Manager conversation has been recorded yet."}</p>{canManage ? <div className="mt-3 flex flex-wrap gap-2">{conversationPrompts.map((prompt) => <button key={prompt} className="rounded-full border border-[var(--border)] px-3 py-2 text-left text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]" onClick={() => setQuestion(prompt)}>{prompt}</button>)}</div> : <p className="mt-2 text-xs text-[var(--text-muted)]">An owner or member can start a conversation.</p>}</div> : null}
         </div>
         {canManage ? <form className="mt-4 flex items-end gap-2" onSubmit={(event) => void chat(event)}><label className="sr-only" htmlFor="manager-question">Message your manager</label><textarea id="manager-question" className="sb-input min-h-12 flex-1 resize-y" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about priorities, shows, booking, money, or the band..." maxLength={10000} rows={2} /><button className="sb-btn-primary min-h-12 shrink-0" disabled={busy || !question.trim()} aria-label="Send message"><Send className="h-4 w-4" /><span className="hidden sm:inline">Send</span></button></form> : null}</SurfaceCard>
-    {followThrough ? <ManagerFollowThroughCard projection={followThrough} busy={busy} canManage={canManage} onMarkHandled={markFollowThroughHandled} onReconcile={reconcileFollowThrough} /> : null}
-    <div className="grid gap-4 md:grid-cols-3"><ManagerBriefPriorityCard brief={brief} cadence={briefCadence} busy={busy} canRefresh={canManage} priorityFactors={firstPriorityFactors} onCadence={switchBriefCadence} onRefresh={refreshBrief} />
+    <div className="grid grid-cols-1 gap-4 wrap-anywhere md:grid-cols-3"><ManagerBriefPriorityCard brief={brief} cadence={briefCadence} busy={busy} canRefresh={canManage} priorityFactors={firstPriorityFactors} onCadence={switchBriefCadence} onRefresh={refreshBrief} />
       <SurfaceCard><p className="sb-kicker">Operating context</p><dl className="mt-4 space-y-3 text-sm"><div><dt className="text-[var(--text-muted)]">Band mode</dt><dd className="font-medium capitalize">{profile.bandMode.replace("_", " / ")}</dd></div><div><dt className="text-[var(--text-muted)]">Home market</dt><dd>{[profile.homeCity, profile.homeRegion, profile.homeCountry].filter(Boolean).join(", ") || "Unknown"}</dd></div><div><dt className="text-[var(--text-muted)]">Lineup</dt><dd>{members.length} active member{members.length === 1 ? "" : "s"}</dd></div><div><dt className="text-[var(--text-muted)]">12-month ambition</dt><dd>{profile.twelveMonthAmbition ?? "Not set"}</dd></div></dl></SurfaceCard></div>
     {brief ? <ManagerBriefReview brief={brief} /> : null}
     <section id="band-context" className="scroll-mt-20">
@@ -490,43 +501,154 @@ function ManagerFollowThroughCard({ projection, busy, canManage, onMarkHandled, 
   onMarkHandled: (recommendationId: string) => Promise<void>;
   onReconcile: (recommendationId: string) => Promise<void>;
 }) {
-  const sections: { state: ManagerFollowThroughItem["state"]; label: string }[] = [
-    { state: "needs_action", label: "Needs your confirmation" },
-    { state: "in_motion", label: "Active work" },
-    { state: "blocked", label: "Blocked" },
-    { state: "completed", label: "Recently completed" }
-  ];
-  const hasItems = projection.items.length > 0;
-  return <div data-testid="manager-follow-through" aria-live="polite"><SurfaceCard className="border-[var(--accent)]/30 bg-gradient-to-br from-[var(--accent-muted)]/55 to-[var(--surface-1)]">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><ListChecks className="h-5 w-5 text-[var(--accent)]" /><p className="sb-kicker">Accepted work</p></div><h2 className="mt-2 text-xl font-semibold">In motion</h2><p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">BandDuder follows accepted Manager work into the record that now owns it. Open that record for the current status and next step.</p></div><Badge variant={projection.counts.blocked ? "warning" : projection.counts.inMotion ? "success" : "neutral"}>{projection.counts.inMotion} active</Badge></div>
-    <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <FollowThroughCount testId="manager-follow-through-count-needs-action" label="Needs confirmation" value={projection.counts.needsAction} />
-      <FollowThroughCount testId="manager-follow-through-count-in-motion" label="In motion" value={projection.counts.inMotion} />
-      <FollowThroughCount testId="manager-follow-through-count-blocked" label="Blocked" value={projection.counts.blocked} />
-      <FollowThroughCount testId="manager-follow-through-count-completed" label="Completed recently" value={projection.counts.completed} />
-    </dl>
-    {hasItems ? <div className="mt-5 grid gap-4 xl:grid-cols-2">{sections.map((section) => {
-      const items = projection.items.filter((item) => item.state === section.state);
+  const groups = [
+    { state: "needs_action", label: "Needs your decision" },
+    { state: "blocked", label: "Needs a check" },
+    { state: "in_motion", label: "In progress" },
+    { state: "completed", label: "Handled" }
+  ] as const;
+  // Task edits and availability updates each point back to the same current record.
+  const seen = new Set<string>();
+  const work = projection.items.filter(({ target }) => {
+    if (target.kind !== "task" && target.kind !== "event") return true;
+    const key = `${target.kind}:${target.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const lead = work.find(item => item.state === "needs_action" || item.state === "blocked");
+  const controls = { busy, canManage, onMarkHandled, onReconcile };
+  return <div data-testid="manager-follow-through" aria-live="polite" className="divide-y divide-[var(--border)]">
+    {lead && <FollowThroughRow key={lead.recommendationId} item={lead} primary {...controls} />}
+    {groups.map(({ state, label }) => {
+      const items = work.filter(item => item.state === state && item !== lead);
       if (!items.length) return null;
-      return <section key={section.state} aria-labelledby={`manager-follow-through-${section.state}`}><div className="mb-2 flex items-center justify-between gap-2"><h3 id={`manager-follow-through-${section.state}`} className="text-sm font-semibold">{section.label}</h3><Badge variant={section.state === "blocked" ? "warning" : section.state === "completed" ? "success" : "neutral"}>{items.length}</Badge></div><div className="space-y-2">{items.map((item) => <FollowThroughRow key={item.recommendationId} item={item} busy={busy} canManage={canManage} onMarkHandled={onMarkHandled} onReconcile={onReconcile} />)}</div></section>;
-    })}</div> : <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-0)] p-4 text-sm text-[var(--text-muted)]">Nothing accepted is waiting, blocked, or recently completed. When you accept a typed Manager action, its durable receipt will appear here.</p>}
-  </SurfaceCard></div>;
+      return <details key={state}>
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">
+          {lead?.state === state ? "More to review" : label} ({items.length})
+        </summary>
+        <div className="divide-y divide-[var(--border)]">
+          {items.map(item => <FollowThroughRow key={item.recommendationId} item={item} {...controls} />)}
+        </div>
+      </details>;
+    })}
+  </div>;
 }
 
-function FollowThroughCount({ testId, label, value }: { testId: string; label: string; value: number }) {
-  return <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)]/80 p-3" data-testid={testId}><dt className="text-xs text-[var(--text-muted)]">{label}</dt><dd className="mt-1 text-xl font-semibold">{value}</dd></div>;
+function followThroughCopy(item: ManagerFollowThroughItem, canManage: boolean) {
+  const subject = item.target.title === item.title ? "this request" : `“${item.target.title}”`;
+  switch (item.stage) {
+    case "execution_unknown":
+    case "approval_failed": {
+      const failed = item.stage === "approval_failed";
+      return {
+        title: failed ? "Check this failed request" : "Check this approved request",
+        detail: failed ? `“${item.target.title}” didn’t finish.` : `“${item.target.title}” may have gone through.`,
+        next: canManage
+          ? "Look for the change and record what you find. Don’t run the request again."
+          : "Ask a band member to check the result in Approvals. Don’t run the request again.",
+        link: "Check in Approvals"
+      };
+    }
+    case "reconciled":
+      if (item.target.status === "reconciled_external_effect") {
+        const remaining = item.target.remainingApprovalTitle;
+        const moreToCheck = remaining || item.destination?.href === "/approvals#needs-reconciliation";
+        const next = moreToCheck
+          ? "Record what happened with each request in Approvals. Add a task for any fixes. Don’t run the requests again."
+          : "Compare the result with what the band saved. Add a task for anything that still needs fixing. Don’t run the request again.";
+        return {
+          title: moreToCheck ? "Check the other requests" : "Check the band’s records",
+          detail: `A bandmate checked “${item.target.title}” and saw a change.${remaining ? ` “${remaining}” still needs a check.` : ""}`,
+          next: canManage ? next : "Ask a band member to check the results in Approvals. Don’t repeat the request.",
+          link: moreToCheck ? "Check remaining results" : "View checked results"
+        };
+      }
+      if (item.target.status === "reconciled_no_external_effect") {
+        return {
+          title: "Do you still need this change?",
+          detail: `A bandmate checked “${item.target.title}” and found no change.`,
+          next: canManage ? "If you do, start a new request for review. The original is closed." : "Ask a band member to start a new request if needed. The original is closed.",
+          link: "View checked results"
+        };
+      }
+      break;
+    case "approval_rejected":
+      return {
+        detail: `“${item.target.title}” ${item.target.status === "expired" ? "expired" : "was rejected"}.`,
+        next: "Review the decision. If the band still needs this, start a new request.",
+        link: "View decision"
+      };
+    case "approval_simulated":
+      return {
+        detail: "This was a test, not a real Calendar or Drive result.",
+        next: "If the band needs the real change, check the Google connection first.",
+        link: "View test in Approvals"
+      };
+    case "execution_in_progress":
+      return {
+        title: item.target.title,
+        detail: "The band approved this request. It may still be running.",
+        next: "Wait for the result. Don’t repeat the request.",
+        link: "View progress"
+      };
+    case "awaiting_approval":
+      return {
+        detail: `The band still needs to approve or reject ${subject}.`,
+        next: canManage ? "Check the details before you decide." : "An owner or member can review this request.",
+        link: canManage ? "Review request" : "View request"
+      };
+    case "awaiting_execution":
+      return { detail: `The band approved ${subject}. It hasn’t run yet.`, next: "Review the approved request before going ahead." };
+    case "event_active":
+      return {
+        title: item.target.title,
+        detail: item.target.status === "cancelled" ? "This event was cancelled." : null,
+        next: item.target.status === "cancelled" ? "Check who still needs to know." : "Check who can make it and what’s left to arrange."
+      };
+    case "task_ready":
+      return { title: item.target.title, detail: null, next: "Check who’s taking this on and when it’s due." };
+    case "task_in_progress":
+      return { title: item.target.title, detail: null, next: "Update the task if you’re stuck or finished." };
+    case "needs_tracking":
+      if (item.outcome === "accepted" && !item.actionType) {
+        return { detail: "The band agreed to this, but there’s no linked task.", next: canManage ? "Add a task or mark it handled if it’s done." : null };
+      }
+      break;
+    case "internal_change_complete":
+      if (item.target.kind === "task" || item.target.kind === "event") return { title: item.target.title, detail: null, next: null };
+      if (item.target.kind === "approval") {
+        return {
+          title: item.target.title,
+          detail: item.target.status === "executed" ? "Approvals shows this as complete." : "The band approved this request.",
+          next: null
+        };
+      }
+  }
+  return { detail: item.detail, next: item.nextAction };
 }
 
-function FollowThroughRow({ item, busy, canManage, onMarkHandled, onReconcile }: { item: ManagerFollowThroughItem; busy: boolean; canManage: boolean; onMarkHandled: (recommendationId: string) => Promise<void>; onReconcile: (recommendationId: string) => Promise<void> }) {
+function FollowThroughRow({ item, primary, busy, canManage, onMarkHandled, onReconcile }: { item: ManagerFollowThroughItem; primary?: boolean; busy: boolean; canManage: boolean; onMarkHandled: (recommendationId: string) => Promise<void>; onReconcile: (recommendationId: string) => Promise<void> }) {
   const destination = safeManagerDestination(item.destination);
   const canMarkHandled = item.canMutate && item.state === "needs_action" && item.stage === "needs_tracking" && item.outcome === "accepted" && !item.actionType;
   const reconciled = item.stage === "reconciled";
   const presentation = managerActionOutcomePresentation(item.outcome, item);
-  return <article className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="manager-follow-through-item" data-state={item.state} data-stage={item.stage} data-tone={presentation.tone} data-can-mutate={item.canMutate ? "true" : "false"}>
-    <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{item.title}</p><p className="mt-0.5 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">{friendlyReason(item.workstream)}</p></div><Badge variant={presentation.variant}>{item.statusLabel}</Badge></div>
-    <p className="mt-2 text-xs text-[var(--text-secondary)]">{item.detail}</p>
-    {item.nextAction ? <p className="mt-2 text-xs font-medium">Next: {item.nextAction}</p> : null}
-    <div className="mt-3 flex flex-wrap items-center gap-2">{destination ? <a className="sb-btn-secondary" href={destination.href} data-testid="manager-follow-through-destination">{destination.label}<ArrowUpRight className="h-3.5 w-3.5" /></a> : null}{canManage && canMarkHandled ? <button className="sb-btn-primary" disabled={busy} onClick={() => void onMarkHandled(item.recommendationId)}><Check className="h-4 w-4" /> Mark handled</button> : null}{canManage && item.canReconcile ? <button className="sb-btn-ghost" disabled={busy} onClick={() => void onReconcile(item.recommendationId)} data-testid="manager-follow-through-reconcile">Close after review</button> : null}{item.state === "completed" && item.outcomeAt ? <span className="text-[11px] text-[var(--text-muted)]">{reconciled ? "Closed" : "Completed"} {briefDate(item.outcomeAt)}</span> : null}</div>
+  const { title = item.title, detail, next, link } = followThroughCopy(item, canManage);
+  const needsCheck = item.stage === "execution_unknown" || item.stage === "approval_failed";
+  const href = needsCheck && destination?.href === "/approvals"
+    ? "/approvals#needs-reconciliation" : destination?.href;
+  return <article className={primary ? "space-y-2 pb-3 wrap-anywhere" : "space-y-2 py-3 wrap-anywhere"} data-testid="manager-follow-through-item" data-state={item.state} data-stage={item.stage} data-tone={presentation.tone} data-can-mutate={item.canMutate ? "true" : "false"}>
+    <h2 className={primary ? "text-2xl font-semibold tracking-tight" : "font-medium"}>{title}</h2>
+    {detail && <p className="text-sm text-[var(--text-secondary)]">{detail}</p>}
+    {next && <p className={primary ? "text-base" : "text-sm font-medium"}>{next}</p>}
+    <div className="flex flex-wrap items-center gap-2">
+      {destination && <a className={primary && canManage && !canMarkHandled ? "sb-btn-primary" : "sb-btn-secondary"} href={href} data-testid="manager-follow-through-destination">
+        {link ?? destination.label}
+      </a>}
+      {canManage && canMarkHandled && <button className={primary ? "sb-btn-primary" : "sb-btn-secondary"} disabled={busy} onClick={() => void onMarkHandled(item.recommendationId)}>Mark handled</button>}
+      {canManage && item.canReconcile && <button className="sb-btn-ghost" disabled={busy} onClick={() => void onReconcile(item.recommendationId)} data-testid="manager-follow-through-reconcile">Close after review</button>}
+      {item.state === "completed" && item.outcomeAt && <span className="text-sm text-[var(--text-muted)]">{reconciled ? "Closed" : "Completed"} {briefDate(item.outcomeAt)}</span>}
+    </div>
   </article>;
 }
 
@@ -547,18 +669,22 @@ function ManagerBriefPriorityCard({ brief, cadence, busy, canRefresh, priorityFa
   const output = brief?.output;
   return <div className="md:col-span-2" data-testid="manager-brief-priorities"><SurfaceCard>
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div><p className="sb-kicker">{cadence === "weekly" ? "Weekly operating brief" : "Daily operating brief"}</p><h2 className="mt-2 text-xl font-semibold">{output?.summary ?? "Generate your first grounded manager brief."}</h2>{priorityFactors.length ? <p data-testid="manager-priority-explanation" className="mt-2 text-xs text-[var(--text-muted)]">Ranked first because {priorityFactors.map((factor) => factor.detail).join(" · ")}.</p> : null}</div>
+      <div><p className="sb-kicker">{cadence === "weekly" ? "Weekly operating brief" : "Daily operating brief"}</p><h2 className="mt-2 text-xl font-semibold">{output?.summary ?? "No brief yet"}</h2>{priorityFactors.length ? <p data-testid="manager-priority-explanation" className="mt-2 text-xs text-[var(--text-muted)]">Ranked first because {priorityFactors.map((factor) => factor.detail).join(" · ")}.</p> : null}</div>
       <div className="flex shrink-0 flex-wrap items-center gap-2" aria-label="Manager brief cadence">
-        <div className="flex rounded-lg border border-[var(--border)] p-1">
-          {(["daily", "weekly"] as const).map((option) => <button key={option} type="button" className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${cadence === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`} aria-pressed={cadence === option} disabled={busy} onClick={() => void onCadence(option)}>{option}</button>)}
+        <div className="flex flex-wrap rounded-lg border border-[var(--border)] p-1">
+          {(["daily", "weekly"] as const).map((option) => <button key={option} type="button" className={`min-h-11 grow rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${cadence === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`} aria-pressed={cadence === option} disabled={busy} onClick={() => void onCadence(option)}>{option}</button>)}
         </div>
         {canRefresh ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void onRefresh()}><RefreshCw className="h-4 w-4" /> Refresh</button> : null}
       </div>
     </div>
     <div className="mt-6 space-y-3">
-      <div className="flex items-center gap-2"><Target className="h-4 w-4 text-[var(--accent)]" /><h3 className="font-semibold">Today</h3><Badge variant="neutral">{output?.today.length ?? 0}/5</Badge></div>
+      <div className="flex items-center gap-2"><Target className="h-4 w-4 text-[var(--accent)]" /><h3 className="font-semibold">Today</h3>{output && <Badge variant="neutral">{output.today.length}/5</Badge>}</div>
       {output?.today.map((item, index) => <div key={`${item.title}-${index}`} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-4"><div className="flex items-start gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-muted)] text-xs font-bold text-[var(--accent)]">{index + 1}</span><div><h3 className="font-medium">{item.title}</h3><p className="mt-1 text-sm text-[var(--text-secondary)]">{item.reason}</p><p className="mt-2 text-sm font-medium text-[var(--text-primary)]">Next: {item.nextAction}</p></div></div></div>)}
-      {!output?.today.length ? <EmptyState title="No brief yet" description="Generate a brief after completing intake." icon={<BrainCircuit className="h-6 w-6" />} /> : null}
+      {!output?.today.length && <p className="text-sm text-[var(--text-secondary)]">
+        {output ? "This brief lists no priorities for today." : canRefresh
+          ? "Choose Daily or Weekly, then tap Refresh to see the band’s priorities."
+          : "An owner or member can refresh the brief to see the band’s priorities."}
+      </p>}
     </div>
   </SurfaceCard></div>;
 }
