@@ -1,6 +1,14 @@
 import { z } from "zod";
 
-export const OUTREACH_GUARDRAILS_POLICY_VERSION = "outreach_guardrails_v2";
+export const OUTREACH_GUARDRAILS_POLICY_VERSION = "outreach_guardrails_v3";
+
+/** Older venue outreach batches used this placeholder when no contact was on file. */
+export function isPlaceholderRecipient(email: string) {
+  return email.trim().toLowerCase() === "booking@venue.mock";
+}
+
+export const venueContactEmailSchema = z.email().refine((email) => !isPlaceholderRecipient(email));
+
 const name = z.string().trim().min(1).max(240).regex(/^[^\r\n@]+$/);
 const place = z.strictObject({ city: name, region: name.nullable() });
 export const outreachIntentSchema = z.strictObject({

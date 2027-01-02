@@ -311,8 +311,11 @@ test("Duder keeps unchecked drafts visible and manages remembered facts on a pho
     return response.json();
   }
   await post("/auth/session/artist", { artistId });
-  await post("/venues", { name: "Weekly Review Hall", city: "Example City" });
+  const venue = await post("/venues", { name: "Weekly Review Hall", city: "Example City" });
+  await post("/contacts", { venueId: venue.id, fullName: "Morgan Reed", email: "morgan@weekly-review.test" });
   const first = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
+  const secondVenue = await post("/venues", { name: "Weekly Review Club", city: "Example City" });
+  await post("/contacts", { venueId: secondVenue.id, fullName: "Casey Lewis", email: "casey@weekly-review.test" });
   const second = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
   const memory = await post("/manager/assistant", { message: "Remember that Morgan handles production advances" });
   await post(`/manager/recommendations/${memory.proposals[0].recommendationId}/accept`, {});
@@ -518,6 +521,97 @@ test("email checks explain blocked, warning and clean drafts on a phone", async 
     if (key === "destination") {
       await card.getByText("Say where your band wants to play").evaluate(el => el.scrollIntoView({ block: "center" }));
       await page.screenshot({ path: path.join(artifactDir, "pitch-destination-phone.png"), scale: "css", animations: "disabled" });
+    }
+  }
+});
+
+test("Duder links skipped venues to Contacts and only offers review for a real draft", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "River Crossing" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  async function post(url: string, data: Record<string, string>) {
+    const response = await page.request.post(api + url, { headers: { origin: web, "x-artist-id": artistId }, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  await post("/auth/session/artist", { artistId });
+  const blue = await post("/venues", { name: "The Blue Room", city: "Tulsa" });
+  const hall = await post("/venues", { name: "River Hall", city: "Tulsa" });
+  const casey = await post("/contacts", { venueId: blue.id, fullName: "Casey Lewis" });
+  await mkdir(artifactDir, { recursive: true });
+
+  for (const state of ["missing", "mixed"]) {
+    if (state === "mixed") {
+      await post("/contacts", { venueId: hall.id, fullName: "Morgan Reed", email: "morgan@river-hall.test" });
+    }
+    await page.goto("/contacts");
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByTestId("command-palette-trigger").filter({ visible: true }).click();
+    await page.getByRole("combobox", { name: "Jump to" }).fill("Draft venue outreach emails");
+    await page.getByTestId("ask-duder-fallback").click();
+    const drawer = page.getByRole("dialog", { name: "Ask Duder" });
+    await drawer.getByRole("button", { name: "Send to the manager" }).click();
+    await drawer.getByRole("button", { name: "Prepare venue follow-up drafts" }).click();
+    await expect(drawer).toContainText(state === "mixed" ? "1 draft is waiting" : "No drafts were prepared");
+    const contact = drawer.getByRole("link", { name: "Add a working email for The Blue Room" });
+    await expect(contact).toHaveAttribute("href", `/contacts?venue=${blue.id}&contact=${casey.id}`);
+    await expectMinTapTarget(contact, "Add a working email");
+    const review = drawer.getByRole("link", { name: "Review the draft in Approvals" });
+    const other = drawer.getByRole("link", { name: "Add a contact for River Hall" });
+    if (state === "mixed") {
+      await expect(review).toBeVisible();
+      await expectMinTapTarget(review, "Review draft");
+      await expect(drawer.getByRole("article").last()).toContainText(/River Hall.*The Blue Room.*Nothing is emailed/s);
+      await expect(other).toHaveCount(0);
+    } else {
+      await expect(review).toHaveCount(0);
+      await expect(other).toHaveAttribute("href", `/contacts?venue=${hall.id}`);
+      await expectMinTapTarget(other, "Add a contact");
+    }
+    await expect(drawer.getByLabel("Message the manager")).toBeEnabled();
+    await expect(drawer).not.toContainText("A draft stays here");
+    expect(await drawer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expectNoHorizontalOverflow(page, state);
+    await expect(contact).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: path.join(artifactDir, `outreach-${state}-390x844.png`), scale: "css", animations: "disabled" });
+    if (state === "mixed") {
+      await drawer.getByLabel("Message the manager").fill("How do our venues rank by fit?");
+      await drawer.getByRole("button", { name: "Send to the manager" }).click();
+      await expect(drawer.getByRole("article").last()).toContainText("Venues by fit");
+      await expect(drawer).toContainText("1 draft is waiting in Approvals for River Hall");
+      await expect(drawer).not.toContainText("A draft stays here");
+    }
+    await contact.click();
+    await expect(page.locator("#contact-venue")).toHaveValue(blue.id);
+    await expect(page.getByLabel("Full name")).toHaveValue("Casey Lewis");
+    const save = page.getByRole("button", { name: "Save email" });
+    await expectMinTapTarget(save, "Save email");
+    await expectNoHorizontalOverflow(page, "Contact email");
+    await page.screenshot({ path: path.join(artifactDir, "outreach-contact-390x844.png"), scale: "css", animations: "disabled" });
+    if (state === "mixed") {
+      await page.getByLabel("Email", { exact: true }).fill("casey@blue-room.test");
+      const saved = page.waitForResponse(response =>
+        response.url().endsWith(`/contacts/${casey.id}`) && response.request().method() === "PATCH");
+      await save.click();
+      expect((await saved).ok()).toBe(true);
+      await expect(page.getByRole("status").filter({ hasText: "Email saved" })).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: "Casey Lewis" })).toHaveCount(1);
+      await expect(page.getByRole("row").filter({ hasText: "Casey Lewis" })).toContainText("casey@blue-room.test");
+      const retry = await post("/commands/execute", { intent: "draft_venue_outreach" });
+      expect(retry.result.draftPreviews.map((d: { venueId: string }) => d.venueId)).toEqual([blue.id]);
+
+      await page.goto(`/contacts?venue=${blue.id}&contact=deleted`);
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("no longer linked");
+      await expect(page.getByRole("row").filter({ hasText: "Casey Lewis" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Create contact" })).toHaveCount(0);
+      await page.getByRole("link", { name: "Reload contacts" }).click();
+      await expect(page).toHaveURL(`${web}/contacts`);
+      await expect(page.getByRole("button", { name: "Create contact" })).toBeEnabled();
     }
   }
 });

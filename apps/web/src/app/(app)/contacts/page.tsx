@@ -4,9 +4,9 @@ import { serverApiFetch } from "@/lib/api-server";
 import type { Contact, Venue } from "@/lib/types";
 
 export default async function ContactsPage({ searchParams }: {
-  searchParams?: Promise<{ venue?: string | string[] }>;
+  searchParams?: Promise<{ venue?: string | string[]; contact?: string | string[] }>;
 } = {}) {
-  const requestedVenue = (await searchParams)?.venue;
+  const { venue: requestedVenue, contact: requestedContact } = await searchParams ?? {};
   let contacts: Contact[] = [];
   let venues: Venue[] = [];
   let loadError = "";
@@ -35,13 +35,19 @@ export default async function ContactsPage({ searchParams }: {
 
   const initialVenueId = venues.find(({ id }) => id === requestedVenue)?.id ?? "";
 
+  const editContact = contacts.find(c => c.id === requestedContact && c.venueId === initialVenueId) ?? null;
+  const editUnavailable = requestedContact !== undefined && !editContact;
+
   return (
     <div className="space-y-8">
       <PageHeader
         title="Contacts"
         description="Promoters, venue staff, and partners - optionally linked to venues."
       />
-      <ContactsClient key={JSON.stringify([artistId, initialVenueId])} initialVenueId={initialVenueId} artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts} venues={venues} loadError={loadError} contextError={contextError} />
+      <ContactsClient key={JSON.stringify([artistId, initialVenueId, editContact?.id, editUnavailable])}
+        editContact={editContact} editUnavailable={editUnavailable} initialVenueId={initialVenueId}
+        artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts}
+        venues={venues} loadError={loadError} contextError={contextError} />
     </div>
   );
 }

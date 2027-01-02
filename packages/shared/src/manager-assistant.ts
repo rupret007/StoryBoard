@@ -284,6 +284,19 @@ export function presentCommandResult(payload: { intent?: unknown; result?: unkno
   }
 
   if (intent === "draft_venue_outreach" || intent === "draft_release_checklist") {
+    const skipped = Array.isArray(result["skippedVenues"]) ? result["skippedVenues"] : [];
+    for (const row of skipped) {
+      if (!row || typeof row !== "object") continue;
+      const item = row as Record<string, unknown>;
+      const id = readable(item["venueId"]);
+      const name = readable(item["name"]);
+      if (!id || !name) continue;
+      const contactId = readable(item["contactId"]);
+      const href = `/contacts?venue=${encodeURIComponent(id)}`;
+      records.push(contactId
+        ? { id, label: `Add a working email for ${name}`, href: `${href}&contact=${encodeURIComponent(contactId)}` }
+        : { id, label: `Add a contact for ${name}`, href });
+    }
     return {
       answer: note ?? "The draft is waiting in Approvals. Nothing is sent until a person approves it.",
       records

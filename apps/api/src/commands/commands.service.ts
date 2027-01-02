@@ -1,8 +1,13 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   enqueueResearchRefreshPayloadSchema,
-  researchBookingIntelPayloadSchema
+  isBookingOptedOut,
+  isPlaceholderRecipient,
+  outboundEmailBatchPayloadSchema,
+  researchBookingIntelPayloadSchema,
+  venueContactEmailSchema
 } from "@storyboard/shared";
+import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
@@ -225,29 +230,105 @@ export class CommandsService {
     };
   }
 
+  private async *rankedOutreachVenues(tx: Prisma.TransactionClient, artistId: string) {
+    const pageSize = 50;
+    for (let skip = 0; ; skip += pageSize) {
+      const venues = await tx.venue.findMany({
+        where: { artistId },
+        orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
+        skip, take: pageSize,
+        select: {
+          id: true, name: true, doNotContact: true,
+          contacts: { where: { artistId }, orderBy: { createdAt: "asc" }, select: { id: true, email: true } }
+        }
+      });
+      yield* venues;
+      if (venues.length < pageSize) return;
+    }
+  }
+
   private async runDraftVenueOutreach(
     artistId: string,
     actorLabel: string,
     adapters: StoryboardAdapterRegistry,
     actorOperatorId?: string | null
   ) {
-    const venues = await this.prisma.client.venue.findMany({
-      where: { artistId },
-      orderBy: [{ fitScore: "desc" }, { updatedAt: "desc" }],
-      take: 5
+    const createdIds: string[] = [];
+    const result = await this.prisma.client.$transaction(async tx => {
+      // A second confirmation must see the first pending batch before choosing recipients.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`venue-outreach:${artistId}`}, 0))`;
+      return this.prepareVenueOutreach(tx, createdIds, artistId, actorLabel, actorOperatorId);
     });
+    if (createdIds.length) {
+      this.approvals.notifyCreatedApprovals(artistId, createdIds);
+      this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
+    }
+    return { intent: "draft_venue_outreach", result: { ...result, gmailModeAtProposal: adapters.gmail.mode } };
+  }
+
+  private async prepareVenueOutreach(
+    tx: Prisma.TransactionClient, createdIds: string[], artistId: string, actorLabel: string, actorOperatorId?: string | null
+  ) {
+    const pending = await tx.approvalRequest.findMany({
+      where: {
+        artistId, actionType: "outbound_email_batch", status: ApprovalStatus.pending,
+        payload: { path: ["proposedInCommand"], equals: true }
+      },
+      select: { payload: true }
+    });
+    const pendingRecipients = new Map<string, Set<string>>();
+    const blockedVenues = new Set<string>();
+    for (const { payload } of pending) {
+      const batch = outboundEmailBatchPayloadSchema.safeParse(payload);
+      if (!batch.success) continue;
+      // A single placeholder blocks the entire approval, including its real recipients.
+      const blocked = batch.data.drafts.some(d => isPlaceholderRecipient(d.message.to));
+      for (const { venueId, message } of batch.data.drafts) {
+        if (!venueId) continue;
+        if (blocked) {
+          blockedVenues.add(venueId);
+          continue;
+        }
+        const recipients = pendingRecipients.get(venueId) ?? new Set<string>();
+        recipients.add(norm(message.to));
+        pendingRecipients.set(venueId, recipients);
+      }
+    }
     const drafts: {
       venueId: string;
       message: { to: string; subject: string; body: string };
     }[] = [];
     const draftPreviews: { venueId: string; subject: string; preview: string }[] =
       [];
-    for (const v of venues.slice(0, 3)) {
-      const contact =
-        (await this.prisma.client.contact.findFirst({
-          where: { artistId, venueId: v.id }
-        })) ?? null;
-      const to = contact?.email ?? "booking@venue.mock";
+    const draftedNames: string[] = [];
+    const skippedVenues: { venueId: string; name: string; contactId: string | null }[] = [];
+    const alreadyWaiting: string[] = [];
+    const outdated: string[] = [];
+    const blocked: string[] = [];
+    const excluded: string[] = [];
+    const optOuts = await tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
+    for await (const v of this.rankedOutreachVenues(tx, artistId)) {
+      if (blockedVenues.has(v.id)) blocked.push(v.name);
+      if (v.doNotContact) {
+        excluded.push(`${v.name} is marked do not contact.`);
+        continue;
+      }
+      const to = v.contacts.map(contact => contact.email?.trim()).find(email => venueContactEmailSchema.safeParse(email).success);
+      if (!to) {
+        skippedVenues.push({ venueId: v.id, name: v.name, contactId: v.contacts[0]?.id ?? null });
+        continue;
+      }
+      if (isBookingOptedOut(to, optOuts)) {
+        excluded.push(`The contact for ${v.name} opted out of booking email.`);
+        continue;
+      }
+      const recipients = pendingRecipients.get(v.id);
+      const currentPending = recipients?.has(norm(to));
+      if (recipients && (!currentPending || recipients.size > 1)) outdated.push(v.name);
+      if (currentPending) {
+        alreadyWaiting.push(v.name);
+        continue;
+      }
       const subject = `Show inquiry for ${v.name}`;
       const body = `Hi, we're routing dates through BandDuder. Interested in ${v.name} for a future date. Can we grab 15 minutes?\n\n${actorLabel}`;
       const preview = `To: ${to}\nSubject: ${subject}\n\n${body}`;
@@ -255,9 +336,11 @@ export class CommandsService {
         venueId: v.id,
         message: { to, subject, body }
       });
+      draftedNames.push(v.name);
       draftPreviews.push({ venueId: v.id, subject, preview });
+      if (drafts.length === 3) break;
     }
-    const approval = await this.approvals.create(artistId, {
+    const [approval] = drafts.length ? await this.approvals.createMany(artistId, [{
       title: "Draft outreach emails (do not send)",
       actionType: "outbound_email_batch",
       payload: {
@@ -268,17 +351,22 @@ export class CommandsService {
       proposedBy: actorLabel,
       status: ApprovalStatus.pending,
       actorOperatorId: actorOperatorId ?? null
-    });
-    if (drafts.length) this.approvals.recordFirstDraft(artistId, "first_booking_draft", actorOperatorId);
-    return {
-      intent: "draft_venue_outreach",
-      result: {
-        draftPreviews,
-        approvalId: approval.id,
-        note: "Structured drafts stored for execution after approval. No Gmail calls until you approve and execute.",
-        gmailModeAtProposal: adapters.gmail.mode
-      }
-    };
+    }], { tx, collectCreatedIds: createdIds }) : [];
+
+    const names = new Intl.ListFormat("en");
+    const note = [
+      approval
+        ? `${drafts.length === 1 ? "1 draft is" : `${drafts.length} drafts are`} waiting in Approvals for ${names.format(draftedNames)}.`
+        : "No drafts were prepared.",
+      !drafts.length && !skippedVenues.length && !alreadyWaiting.length && !excluded.length && "This band has no venues yet. Add a venue, then ask again.",
+      skippedVenues.length > 0 && `I left out ${names.format(skippedVenues.map(v => v.name))}. ${skippedVenues.length === 1 ? "It needs" : "They need"} a valid contact email in Contacts.`,
+      ...excluded,
+      alreadyWaiting.length > 0 && `${names.format(alreadyWaiting)} already ${alreadyWaiting.length === 1 ? "has a draft" : "have drafts"} in Approvals.`,
+      outdated.length > 0 && `An older draft for ${names.format(outdated)} uses a different email address. Check it in Approvals before approving.`,
+      blocked.length > 0 && `An older batch for ${names.format(blocked)} is blocked by a placeholder address. Reject that batch in Approvals.`,
+      approval && "Nothing is emailed until you approve."
+    ].filter(Boolean).join("\n\n");
+    return { draftPreviews, skippedVenues, approvalId: approval?.id ?? null, note };
   }
 
   private async runRankVenuesByFit(

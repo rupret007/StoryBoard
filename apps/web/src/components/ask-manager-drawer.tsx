@@ -155,6 +155,12 @@ export function AskManagerDrawer({
           json: { intent: proposal.intent, ...(proposal.payload ? { payload: proposal.payload } : {}), dryRun: true }
         });
         const presented = presentCommandResult(executed);
+        if (proposal.intent === "draft_venue_outreach") {
+          setTurns((current) => current.map((turn) => turn.id === turnId
+            ? { ...turn, text: presented.answer, records: presented.records, proposals: [] }
+            : turn));
+          return;
+        }
         note = presented.answer;
       } else if (proposal.kind === "recommendation") {
         await api(`/manager/recommendations/${encodeURIComponent(proposal.recommendationId)}/accept`, { method: "POST", json: {} });
@@ -303,6 +309,10 @@ export function AskManagerDrawer({
   }
 
   const lastManager = [...turns].reverse().find((turn) => turn.role === "manager");
+  const latestReply = useRef<HTMLElement>(null);
+  useEffect(() => {
+    latestReply.current?.scrollIntoView({ block: "nearest" });
+  }, [lastManager]);
 
   return (
     <>
@@ -317,10 +327,7 @@ export function AskManagerDrawer({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <DuderAvatar size="md" />
-              <div>
-                <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
-                {!booking && <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. A recommendation is advice. A draft stays here until a person approves it. Nothing is sent until that approval is carried out.</p>}
-              </div>
+              <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
             </div>
             <button ref={closeRef} type="button" aria-label={`Close ${DUDER_LABELS.ask}`} className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}>
               <X className="h-5 w-5" aria-hidden />
@@ -453,14 +460,14 @@ export function AskManagerDrawer({
               ) : null}
             </section>
             {turns.map((turn) => (
-              <article key={turn.id} className={`rounded-xl border p-3 ${turn.role === "user" ? "border-[var(--border)] bg-[var(--surface-0)]" : "border-[var(--accent)]/30 bg-[var(--accent-muted)]"}`}>
+              <article key={turn.id} ref={turn === lastManager ? latestReply : null} className={`rounded-xl p-3 ${turn.role === "user" ? "bg-[var(--surface-0)]" : "bg-[var(--accent-muted)]"}`}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Duder"}</p>
-                <p className="mt-2 whitespace-pre-line break-words text-sm text-[var(--text-primary)]">{turn.text}</p>
+                <p className="mt-2 whitespace-pre-line wrap-anywhere text-sm text-[var(--text-primary)]">{turn.text}</p>
                 {turn.records?.length ? (
                   <ul className="mt-3 space-y-1 text-sm">
                     {turn.records.map((record) => (
                       <li key={`${turn.id}-${record.id}`}>
-                        <a className="break-words text-[var(--accent)] underline" href={record.href}>{record.label}</a>
+                        <a className="flex min-h-11 items-center wrap-anywhere text-[var(--accent)] underline" href={record.href}>{record.label}</a>
                       </li>
                     ))}
                   </ul>

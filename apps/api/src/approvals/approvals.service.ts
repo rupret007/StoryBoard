@@ -46,6 +46,7 @@ import {
   SHOW_PROMOTION_APPROVAL,
   showForecastOutboundAllowed,
   showForecastTextLeaks,
+  venueContactEmailSchema,
   type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
@@ -319,6 +320,22 @@ export function parseOutboundPayload(payload: unknown, approvalId?: string) {
     return row;
   });
   return { drafts, campaign: p.data.campaign, followUp: p.data.followUp };
+}
+
+async function assertVenueOutreachCurrent(tx: Prisma.TransactionClient, row: ApprovalRequest) {
+  if (!gmailAction(row) || !isRecord(row.payload) || row.payload.proposedInCommand !== true) return;
+  const { drafts } = parseOutboundPayload(row.payload, row.id);
+  const contacts = await tx.contact.findMany({
+    where: { artistId: row.artistId, venueId: { in: drafts.flatMap(d => d.venueId ? [d.venueId] : []) } },
+    select: { venueId: true, email: true }
+  });
+  for (const { venueId, message } of drafts) {
+    const to = message.to.trim().toLowerCase();
+    if (!venueContactEmailSchema.safeParse(to).success ||
+        !contacts.some(c => c.venueId === venueId && c.email?.trim().toLowerCase() === to)) {
+      throw new BadRequestException("A venue email has changed. Check Contacts and ask Duder for a new draft.");
+    }
+  }
 }
 
 function parseCalendarHolds(payload: unknown): CalendarHoldRequest[] {
@@ -2145,6 +2162,7 @@ export class ApprovalsService {
     // either the decision or a draft-to-send conversion.
     if (registry) {
       await this.checkGmailProvider(artistId, actor.id, outbound.actionType, registry);
+      await assertVenueOutreachCurrent(tx, outbound);
     }
     const mailbox = registry ? adapterMailbox(registry) : undefined;
     if (options.surface === "web_chat" && registry && isRecord(outbound.payload) && typeof outbound.payload.quietNudgeFor === "string") {
@@ -2341,6 +2359,7 @@ export class ApprovalsService {
       ? parseOutboundPayload(approvalRow.payload, approvalRow.id)
       : null;
     const checkBookingDraft = async (tx: Prisma.TransactionClient, tracking: Parameters<typeof assertQuietNudgeMailbox>[3]) => {
+      await assertVenueOutreachCurrent(tx, approvalRow);
       if (approvalRow.actionType === "outbound_email_batch" && isRecord(approvalRow.payload) &&
           typeof approvalRow.payload.bookingReplyId === "string") {
         await assertReplyDraftCurrent(tx, artistId, approvalRow.payload.bookingReplyId, approvalRow.opportunityId,
