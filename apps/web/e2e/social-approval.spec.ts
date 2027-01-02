@@ -169,5 +169,19 @@ test("members can review drafts but cannot approve, reject, or execute social wo
     const unchanged = await (await member.request.get(`${api}/social/posts/${draft.id}`, { headers: { "x-artist-id": artistId } })).json();
     expect(unchanged.approval.status).toBe("pending");
     expect(unchanged.sendLogs).toHaveLength(0);
+
+    const changed = await page.request.patch(api + "/memberships", {
+      headers: { origin: web, "x-artist-id": artistId },
+      data: { artistId, operatorId: memberId, expectedRole: "member", role: "viewer" }
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    await member.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["approvals", "approvals/quick"]) {
+      await member.goto(web + "/" + path);
+      const note = member.getByTestId("approvals-viewer-note");
+      await expect(note).toContainText("Only an Admin can approve social posts");
+      await expect(member.getByText(approval.title, { exact: true })).toBeVisible();
+      await member.screenshot({ path: "e2e-artifacts/mobile-390/bandmate-" + path.replace("/", "-") + ".png" });
+    }
   } finally { await context.close(); }
 });

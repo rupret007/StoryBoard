@@ -192,3 +192,34 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await expect(launch).not.toContainText(/stalemate|rad[ _]?dad|travis/i);
   await shot("details");
 });
+
+test("This week explains Pro and offers no working weekly draft on Free", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const created = await page.request.post(api + "/onboarding/additional-artist", {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Free week ${Date.now()}` }
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { artistId } = await created.json();
+  const plan = await page.request.get(api + "/plan", { headers: { "x-artist-id": artistId } });
+  expect(await plan.json()).toMatchObject({ artistId, tier: "FREE" });
+  await page.goto("/social");
+  await page.getByRole("tab", { name: "This week" }).click();
+  const week = page.getByTestId("social-weekly-plan");
+  await expect(week).toBeVisible();
+  await expect(week.getByText("Checking this week’s draft.")).toHaveCount(0);
+  await expect(week.getByRole("button", { name: "Draft this week", disabled: false })).toHaveCount(0);
+  await expect(week).toContainText(/Weekly planning (needs|requires) Pro/);
+  const planLink = week.getByRole("link", { name: "View plan and usage" });
+  await expect(planLink).toBeVisible();
+  await expect(planLink).toHaveAttribute("href", "/settings#plan-title");
+  await expect(page.getByRole("link", { name: "View plan and usage" })).toHaveCount(1);
+  await expect(page.getByRole("tabpanel")).not.toContainText("Nothing here posts or schedules");
+  await expect(planLink).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/free-week.png" });
+  await expect(page.getByRole("main")).not.toContainText(/replies are simulated|live publishing|approve first|nothing is posted|nothing here posts/i);
+  await planLink.click();
+  await expect(page.getByRole("heading", { name: "Plan and usage" })).toBeVisible();
+});

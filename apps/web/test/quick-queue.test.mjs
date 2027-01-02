@@ -73,7 +73,8 @@ test("a viewer sees the queue and edit links but no decision buttons", () => {
   const tree = load([], []).render({ queue: queue({ capabilities: { canDecide: false, canExecute: false, canReconcile: false } }), loadError: null });
   assert.equal(buttons(tree, "Approve").length, 0);
   assert.equal(buttons(tree, "Not this one").length, 0);
-  assert.match(text(tree), /You can read this list\. A member or owner can approve it/);
+  assert.match(text(tree), /You can read this list\. Open Approvals to review the details/);
+  assert.doesNotMatch(text(tree), /waiting on you|Approve records your decision|member or owner/);
   assert.equal(elements(tree).filter(({ type, props }) => type === "a" && props.href === "/booking-inbox").length, 2);
 });
 

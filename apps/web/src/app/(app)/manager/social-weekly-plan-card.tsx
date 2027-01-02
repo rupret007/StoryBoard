@@ -1,12 +1,13 @@
 "use client";
 
-import { showPromotionHref, socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
+import { showPromotionHref, socialVoiceBadgeVariant, type BandPlan, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
-import { CampaignGuide } from "../social/campaign-guide";
+import { CampaignGuide, FreeCampaignLinks } from "../social/campaign-guide";
 import { scopedApiFetch } from "@/lib/api";
 
 const ITEM_CAP = 6;
+type PlanningAccess = "checking" | "included" | "pro-required" | "unavailable";
 
 const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
   ["reach", "Reach"],
@@ -131,6 +132,7 @@ function wholeCount(value: string, label: string): number | undefined {
 }
 
 export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { artistId: string; canManage: boolean; part?: "all" | "plan" | "analytics" }) {
+  const [planningAccess, setPlanningAccess] = useState<PlanningAccess>("checking");
   const [plans, setPlans] = useState<SocialWeeklyPlanList | null>(null);
   const [snapshots, setSnapshots] = useState<SocialAnalyticsSnapshotList | null>(null);
   const [plansError, setPlansError] = useState<string | null>(null);
@@ -155,6 +157,16 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
     setRecordError(null);
     setSnapshotDraft(EMPTY_SNAPSHOT);
     const fetchForBand = scopedApiFetch(artistId);
+    if (part !== "analytics") {
+      setPlanningAccess("checking");
+      fetchForBand<BandPlan>("/plan", { signal: controller.signal })
+        .then((plan) => {
+          if (!active) return;
+          if (plan.artistId !== artistId) return setPlanningAccess("unavailable");
+          setPlanningAccess(plan.features.includes("batch_weekly_plan") ? "included" : "pro-required");
+        })
+        .catch(() => { if (active) setPlanningAccess("unavailable"); });
+    }
     fetchForBand<SocialWeeklyPlanList>("/manager/social-weekly-plans", { signal: controller.signal })
       .then((value) => { if (active) setPlans(value); })
       .catch((failure: unknown) => {
@@ -171,7 +183,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
       active = false;
       controller.abort();
     };
-  }, [artistId]);
+  }, [artistId, part]);
 
   async function draft() {
     setSaving(true);
@@ -261,12 +273,13 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
 
   return (
     <>
-      {part === "plan" && canManage ? (
+      {part === "plan" && canManage && planningAccess === "included" ? (
         <SurfaceCard className="mb-4 min-w-0">
           <CampaignGuide key={artistId} artistId={artistId} />
         </SurfaceCard>
       ) : null}
       <SocialWeeklyPlanView
+        planningAccess={planningAccess}
         plans={plans}
         snapshots={snapshots}
         plansError={plansError}
@@ -290,6 +303,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { ar
 }
 
 export function SocialWeeklyPlanView({
+  planningAccess,
   plans,
   snapshots,
   plansError,
@@ -308,6 +322,7 @@ export function SocialWeeklyPlanView({
   onRecordSnapshot,
   part
 }: {
+  planningAccess: PlanningAccess;
   plans: SocialWeeklyPlanList | null;
   snapshots: SocialAnalyticsSnapshotList | null;
   plansError: string | null;
@@ -344,11 +359,17 @@ export function SocialWeeklyPlanView({
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              Monday draft from confirmed shows and saved media. Approving the week stays in BandDuder. Nothing is posted.
-            </p>
+            {plans ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Week of {plans.currentWeekStart} through {plans.currentWeekEnd} ({plans.timeZone}).</p> : null}
           </div>
-          {canManage ? (
+          {planningAccess === "checking" ? <p role="status">Checking weekly planning access.</p> : null}
+          {planningAccess === "unavailable" ? <p role="alert">Couldn’t check the band’s plan. Reload to try again.</p> : null}
+          {planningAccess === "pro-required" ? (
+            <section aria-label="Show campaign" className="space-y-2 text-sm">
+              <p className="font-medium">Weekly planning requires Pro. An Admin can upgrade the band.</p>
+              <FreeCampaignLinks canManage={canManage} />
+            </section>
+          ) : null}
+          {planningAccess === "included" && canManage ? (
             <div className="flex min-w-0 flex-wrap gap-2">
               <button type="button" className="sb-btn-secondary min-h-11 shrink-0" disabled={saving || approving || !plans || locked} onClick={onDraft}>
                 {saving ? "Saving draft" : "Draft this week"}
@@ -359,27 +380,26 @@ export function SocialWeeklyPlanView({
                 </button>
               ) : null}
             </div>
-          ) : (
-            <p className="text-sm text-[var(--text-secondary)]">You can read this week. A member drafts, approves, and records counts.</p>
-          )}
+          ) : null}
+          {planningAccess === "included" && !canManage ? (
+            <p className="text-sm text-[var(--text-secondary)]">You can view this week. An Admin or Manager can draft and approve the week and record counts.</p>
+          ) : null}
         </div>
-        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in BandDuder. Nothing is posted, scheduled, or sent."}</p>
         {plansError ? <p className="text-sm text-[var(--danger)]" role="alert">{plansError}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!plans && !plansError ? <p className="text-sm text-[var(--text-secondary)]">Checking this week’s draft.</p> : null}
         {plans ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2" data-testid="social-weekly-voice">
-              <Badge variant={socialVoiceBadgeVariant(voice)}>{plans.voiceLabel}</Badge>
-              <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.voiceNote}</p>
-            </div>
-            <p className="text-sm text-[var(--text-primary)]">Week of {plans.currentWeekStart} through {plans.currentWeekEnd} ({plans.timeZone}).</p>
-            {plans.emptyDetail && !current ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{plans.emptyDetail}</p> : null}
+            {plans.emptyDetail && !current ? (
+              <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {planningAccess === "included" ? plans.emptyDetail : "No weekly plan is saved."}
+              </p>
+            ) : null}
             {current ? (
               <div className="space-y-3" data-testid="social-weekly-items">
                 <p className="text-sm text-[var(--text-secondary)]">{`${current.statusLabel}. ${current.voiceLabel} voice.`}</p>
-                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder. Nothing was posted.</p> : null}
+                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder.</p> : null}
                 {current.unreadable ? <p className="text-sm text-[var(--text-primary)]">This saved plan could not be read.</p> : null}
                 {current.items.length === 0 && !current.unreadable ? <p className="text-sm text-[var(--text-primary)]">Nothing is due this week from confirmed shows, and no saved media is ready.</p> : null}
                 <ul className="space-y-3">
@@ -417,6 +437,13 @@ export function SocialWeeklyPlanView({
                 ))}
               </ul>
             ) : null}
+            {current || planningAccess === "included" ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="social-weekly-voice">
+                <Badge variant={socialVoiceBadgeVariant(voice)}>{plans.voiceLabel}</Badge>
+                <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.voiceNote}</p>
+              </div>
+            ) : null}
+            {current ? <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans.notice}</p> : null}
           </div>
         ) : null}
         </> : null}
@@ -507,7 +534,7 @@ export function SocialWeeklyPlanView({
               </div>
             </form>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">A member records a snapshot.</p>
+            <p className="text-sm text-[var(--text-secondary)]">An Admin or Manager can record a snapshot.</p>
           )}
           {snapshotsError ? <p className="text-sm text-[var(--danger)]" role="alert">{snapshotsError}</p> : null}
           {recordError ? <p className="text-sm text-[var(--danger)]" role="alert">{recordError}</p> : null}

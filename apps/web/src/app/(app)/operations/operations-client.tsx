@@ -1,8 +1,8 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
+import { Badge, EmptyState, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { HOLD_CONFLICT_PREFIX, SHOW_STALE_WRITE_MESSAGE, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction, showPromotionHref } from "@storyboard/shared";
-import { BAND_MEMBERS_HREF, missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
+import { APP_NAV_LABELS, BAND_MEMBERS_HREF, parseOpsWorkspaceTab, missingLyricsCount, showControlActionLabel, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
@@ -16,7 +16,7 @@ import { lineupStepForAccess, type OperationsAccessState } from "./lineup-step";
 import { OperationsShowControl } from "./operations-show-control";
 import { SetlistBuilder } from "./setlist-builder";
 import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { ApiHttpError, apiFetch, publicApiBaseUrl } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
@@ -26,7 +26,9 @@ type Tab = OpsWorkspaceTab;
 type EventTimeZones = { defaultZone: string; choices: string[] };
 type ShowEditor = "card" | "details";
 type ShowEditorActions = { onEdit: () => void; saveShow: (fields: Record<string, unknown>) => Promise<unknown> };
-type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal) => Promise<unknown>;
+type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal, errorPlacement?: "inline") => Promise<unknown>;
+
+const ACCESS_UNVERIFIED = "Changes are disabled until BandDuder can verify Admin or Manager access. Refresh to check your access.";
 
 function isStaleShowError(err: unknown) {
   return err instanceof ApiHttpError && err.status === 409 && err.message === SHOW_STALE_WRITE_MESSAGE;
@@ -46,6 +48,18 @@ function eventVersionFromWrite(result: unknown): string | null {
 }
 type OpenWorkspace = (tab: Tab, eventId?: string, focus?: OpsWorkspaceFocus) => void;
 const tabs: { id: Tab; label: string; icon: typeof CalendarDays }[] = [{ id: "events", label: "Shows", icon: CalendarDays }, { id: "music", label: "Music & setlists", icon: ListMusic }, { id: "projects", label: "Projects", icon: Rocket }, { id: "deals", label: "Deals", icon: BriefcaseBusiness }];
+
+// Tabs update the address in place so switching workspaces keeps unfinished edits.
+export function OperationsHeader() {
+  const tab = parseOpsWorkspaceTab(useSearchParams().get("tab"));
+  const headers = {
+    events: { title: APP_NAV_LABELS["/operations"], description: "Your gigs, setlists, and show money." },
+    music: { title: APP_NAV_LABELS["/operations?tab=music"], description: "Organize your songs and build setlists for shows." },
+    projects: { title: "Projects", description: "Plan projects around target dates and track milestones." },
+    deals: { title: "Deals", description: "Track offers, invoices, expenses and show payouts." }
+  };
+  return <PageHeader eyebrow="" {...headers[tab]} />;
+}
 
 function replaceOpsWorkspaceUrl(tab: Tab, eventId?: string, focus?: OpsWorkspaceFocus) {
   if (typeof window === "undefined") return;
@@ -92,6 +106,7 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
   const canManage = showAccess === "manage";
   const ownMember = members.find((member) => currentOperatorId && member.linkedOperatorId === currentOperatorId);
   function openWorkspace(nextTab: Tab, eventId?: string, nextFocus?: OpsWorkspaceFocus) {
+    setError("");
     if (tab === "events" && nextTab !== "events") setShowNotice((current) => ({ ...current, visit: current.visit + 1 }));
     setTab(nextTab);
     if (nextTab === "music") setMusicVisited(true);
@@ -110,11 +125,10 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
     if (shownTab === initialTab && shownEvent === focusEventId && shownFocus === focusField) router.refresh();
     else router.replace(`${window.location.pathname}${window.location.search}`, { scroll: false });
   }
-  async function create(path: string, json: unknown, method = "POST", signal?: AbortSignal) {
+  async function create(path: string, json: unknown, method = "POST", signal?: AbortSignal, errorPlacement?: "inline") {
     if (!canManage) {
-      const message = "Operations changes are disabled until BandDuder can verify member or owner access.";
-      setError(message);
-      throw new Error(message);
+      if (errorPlacement !== "inline") setError(ACCESS_UNVERIFIED);
+      throw new Error(ACCESS_UNVERIFIED);
     }
     const showSave = path === "/events" || /^\/events\/[^/]+(?:\/after-show)?$/.test(path);
     if (showSave && showNotice.message) setShowNotice({ ...showNotice, message: "" });
@@ -140,11 +154,11 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
           const reason = stale ? `A bandmate changed ${title}.` : `${title} has a date conflict${when}.`;
           return { ...current, message: `${reason} Enter your changes again in Shows.` };
         });
-      } else if (!stale) setError(message);
+      } else if (!stale && errorPlacement !== "inline") setError(saveFailureMessage(err));
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
-  return <div className="space-y-6">
+  return <WorkspaceFeedback error={error} busy={busy}>
     {showNotice.message && <div className={showNoticeClass}>
       <p role="alert" className="min-w-0 [overflow-wrap:anywhere]"><strong>Show not saved.</strong> {showNotice.message}</p>
       <button type="button" className="sb-btn-secondary shrink-0" onClick={() => setShowNotice({ ...showNotice, message: "" })}>Dismiss</button>
@@ -154,15 +168,13 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
       openWorkspace(tab, focusEvent ?? undefined, focus ?? undefined);
     }} />}
     {loadError ? <div role="alert" className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">{loadError}</div> : null}
-    {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access. You can review operations, but an owner or member must make changes.</div> : null}
+    {!loadError && accessState === "read_only" ? <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have view-only access. An Admin or Manager must make changes.</div> : null}
     {!loadError && accessState === "unavailable" ? <div role="alert" className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">Your operations permissions could not be verified. Changes are disabled until you refresh.</div> : null}
     {loadError || accessState === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
       <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => reloadWorkspace()}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
-    {error ? <div role="alert" className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-4 text-sm text-[var(--danger)]">{error}</div> : null}
-    <OperationsShowControl
-      hideWhenEmpty={tab === "deals"}
+    {tab === "events" ? <OperationsShowControl
       eventsAvailable={eventsAvailable}
       readinessAvailable={readinessAvailable}
       setlistsAvailable={setlistsAvailable}
@@ -175,15 +187,21 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
       settlements={initialSettlements}
       accessState={showAccess}
       onOpenWorkspace={openWorkspace}
-    />
+    /> : null}
     {children}
-    <div className="flex gap-2 overflow-x-auto pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={(event) => {
-      const button = event.currentTarget;
-      openWorkspace(id);
-      if (id === "deals") {
-        window.requestAnimationFrame(() => button.scrollIntoView({ block: "start", inline: "nearest" }));
-      }
-    }}><Icon className="h-4 w-4" />{label}</button>)}</div>
+    <div className="grid grid-cols-2 gap-2 border-b border-[var(--border)] pb-3 sm:flex sm:flex-wrap" role="tablist">
+      {tabs.map(({ id, label, icon: Icon }) => (
+        <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary" : "sb-btn-secondary"} onClick={(event) => {
+          const button = event.currentTarget;
+          openWorkspace(id);
+          if (id === "deals") {
+            window.requestAnimationFrame(() => button.scrollIntoView({ block: "start", inline: "nearest" }));
+          }
+        }}>
+          <Icon className="hidden h-4 w-4 sm:block" aria-hidden />{label}
+        </button>
+      ))}
+    </div>
     {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} rules={timeOffRules} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}
@@ -200,7 +218,60 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}-${focusEvent ?? ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} initialEventId={focusEvent} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => reloadWorkspace()} />}
+  </WorkspaceFeedback>;
+}
+
+function WorkspaceFeedback({ error, busy, children }: { error: string; busy: boolean; children: ReactNode }) {
+  const retry = useRef<HTMLElement | null>(null);
+  const banner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const control = retry.current;
+    if (!banner.current || !control?.isConnected) return;
+    const notice = banner.current.getBoundingClientRect();
+    const button = control.getBoundingClientRect();
+    if (button.top < notice.bottom && button.bottom > notice.top) {
+      control.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }, [error]);
+
+  // A phone tap may not focus the button, and disabling it during the save can blur it.
+  return <div className="space-y-6"
+    onClickCapture={event => {
+      if (!busy && event.target instanceof Element) retry.current = event.target.closest("button");
+    }}
+    onChangeCapture={event => {
+      if (!busy && event.target instanceof HTMLSelectElement) retry.current = event.target;
+    }}
+  >
+    {error ? (
+      <div ref={banner} role="alert" className="sticky top-20 z-10 rounded-xl border border-[var(--danger)]/30 bg-[var(--surface-1)] p-4 text-sm text-[var(--danger)]">
+        {error}
+      </div>
+    ) : null}
+    {children}
   </div>;
+}
+
+function saveFailureMessage(error: unknown) {
+  if (error instanceof Error && error.message === ACCESS_UNVERIFIED) return ACCESS_UNVERIFIED;
+  // A dropped response, timeout or server error can follow a committed write.
+  if (!(error instanceof ApiHttpError) || error.status === 408 || error.status >= 500) {
+    // Keep a short outage reason, but never pass on a server's instruction to retry an uncertain write.
+    const outage = error instanceof ApiHttpError && error.status === 503
+      ? error.message.match(/^[A-Za-z ]{1,60} unavailable\./i)?.[0]
+      : null;
+    const warning = "We couldn’t confirm the save. Check your connection, then refresh and check the list before saving again.";
+    return outage ? `${outage} ${warning}` : warning;
+  }
+  const { message } = error;
+  const recovery = /try again|refresh|reload|retry/i.test(message) ? "" : " Try again.";
+  return `Couldn’t save your changes. ${message}${recovery}`;
+}
+
+function focusSaveError(node: HTMLParagraphElement | null) {
+  if (!node || node.closest("details:not([open])")) return;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "center" });
 }
 
 const zoneLabels: Record<string, string> = {
@@ -256,10 +327,12 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
   const [startsAt, setStartsAt] = useState("");
   const [timezone, setTimezone] = useState(eventTimeZones.defaultZone);
   const [timeError, setTimeError] = useState("");
+  const saveFeedback = useShowFeedback(startsAt, "", timezone);
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   // A new object for each repeat, so adding the same show again comes back to the notice.
   const [repeat, setRepeat] = useState<{ eventId: string } | null>(null);
-  const createdEvent = events.find((event) => event.id === createdEventId);
+  const createdEvent = events.find((event) => event.id === (createdEventId ?? repeat?.eventId));
+  const savedShowId = createdEvent?.type === "gig" ? createdEventId : null;
   const repeatIsListed = Boolean(repeat && events.some((event) => event.id === repeat.eventId));
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
@@ -290,38 +363,44 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     notice?.focus({ preventScroll: true });
     notice?.scrollIntoView({ block: "center" });
   }, [repeat, repeatIsListed]);
+  useEffect(() => {
+    // Wait for the refreshed list. Undated and distant shows have no readiness report yet.
+    if (!savedShowId) return;
+    const step = document.getElementById(`event-next-action-${savedShowId}`)
+      ?? document.getElementById(`show-confirmation-${savedShowId}`);
+    step?.focus({ preventScroll: true });
+    step?.scrollIntoView({ block: "center" });
+  }, [savedShowId]);
   async function saveEvent(allowDuplicate = false) {
     setCreatedEventId(null);
     if (!allowDuplicate) setRepeat(null);
     const start = startsAt ? dateTimeLocalToIso(startsAt, timezone) : { ok: true as const, value: null };
     if (!start.ok) return setTimeError(`Starts: ${start.message}`);
     setTimeError("");
-    try {
-      const saved = await create("/events", {
-        type, title, startsAt: start.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(startsAt)), status: "draft", currency: "USD",
-        ...(allowDuplicate ? { allowDuplicate: true } : {})
-      });
-      const repeatId = repeatedEventId(saved);
-      if (repeatId) {
-        setRepeat({ eventId: repeatId });
-        setCreatedEventId(repeatId);
-        openWorkspace("events", repeatId);
-        return;
-      }
-      setRepeat(null);
-      if (type === "gig") captureBandEvent("show_created", { status: "draft" });
-      setTitle((current) => current === title ? "" : current);
-      if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
-    } catch {
-      // Operations displays the request error.
+    saveFeedback.clear();
+    const saved = await create("/events", {
+      type, title, startsAt: start.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(startsAt)), status: "draft", currency: "USD",
+      ...(allowDuplicate ? { allowDuplicate: true } : {})
+    }, "POST", undefined, "inline").catch(saveFeedback.report);
+    if (!saved) return;
+    const repeatId = repeatedEventId(saved);
+    if (repeatId) {
+      setRepeat({ eventId: repeatId });
+      openWorkspace("events", repeatId);
+      return;
     }
+    setRepeat(null);
+    if (type === "gig") captureBandEvent("show_created", { status: "draft" });
+    setTitle((current) => current === title ? "" : current);
+    if (typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
   }
   async function addEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await saveEvent(false);
   }
-  const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+  const repeatNotice = repeat ? <div className="mt-3 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-4 text-sm text-[var(--warning)]">
     <p id="repeat-show-notice" role="status" tabIndex={-1}>This show is already on the list. Add another only if you mean to keep a second copy.</p>
+    {saveFeedback.alert}
     <button type="button" disabled={busy} className="sb-btn-secondary mt-3 min-h-11" onClick={() => void saveEvent(true)}>Add another with this name and time</button>
   </div> : null;
   const emptyCalendar = eventsAvailable && events.length === 0;
@@ -329,7 +408,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
     <SurfaceCard id="ops-add-event" className="order-2 scroll-mt-20 lg:order-1">
       <h2 id={emptyCalendar ? "upcoming-shows" : undefined} tabIndex={-1} className="font-semibold">Add an event</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">Add a show, rehearsal or other date. When you confirm a show with a start time and venue, BandDuder prepares promotion drafts for you to approve.</p>
-      <form className="mt-5 space-y-4" onSubmit={addEvent}>
+      <form className="mt-5 space-y-4" onSubmit={addEvent} onChange={saveFeedback.clear}>
         <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5 min-h-11" value={title} onChange={(event) => { setTitle(event.target.value); setRepeat(null); }} /></label>
         <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setTimeError(""); setRepeat(null); }} /></label>
@@ -345,6 +424,7 @@ function Events({ eventsAvailable, accessState, eventTimeZones, events, readines
         </label>
         {timeError ? <p role="alert" className="text-sm text-[var(--danger)]">{timeError} No event was saved.</p> : null}
         {repeatIsListed ? null : repeatNotice}
+        {repeat ? null : saveFeedback.alert}
         <button disabled={busy} className="sb-btn-primary min-h-11"><Plus className="h-4 w-4" /> Add event</button>
       </form>
       <ConflictWarning conflicts={createdEvent?.conflicts} />
@@ -396,7 +476,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     const expectedUpdatedAt = draft?.version ?? event.updatedAt;
     setShowConflict(false);
     try {
-      const saved = await create(`/events/${event.id}`, { ...fields, expectedUpdatedAt }, "PATCH");
+      const saved = await create(`/events/${event.id}`, { ...fields, expectedUpdatedAt }, "PATCH", undefined, "inline");
       if (drafts.current[editor] === draft) delete drafts.current[editor];
       const next = eventVersionFromWrite(saved);
       if (next && expectedUpdatedAt) localSave.current = { from: expectedUpdatedAt, to: next };
@@ -439,7 +519,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
-    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{nextStep ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" data-testid={`event-next-action-${event.id}`}>Next: {nextStep}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="px-2 py-1.5"><p className="text-xs capitalize text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href={BAND_MEMBERS_HREF}>{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
+    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{nextStep ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" id={`event-next-action-${event.id}`} tabIndex={-1} data-testid={`event-next-action-${event.id}`}>Next: {nextStep}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="px-2 py-1.5"><p className="text-xs capitalize text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {}).catch(() => undefined)}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href={BAND_MEMBERS_HREF}>{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
     <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor key={editorKey} {...editorActions("details")} accessState={accessState} event={event} eventTimeZones={eventTimeZones} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;
@@ -450,14 +530,23 @@ function gigVenueLabel(event: BandEvent) {
 }
 
 // A late refusal belongs to the submitted schedule, even if the venue changed while saving.
-function useHoldWarning(startsAt: string, endsAt: string, timezone: string) {
-  const [conflict, setConflict] = useState<{ startsAt: string; endsAt: string; timezone: string; message: string }>();
-  const canOverride = conflict && conflict.startsAt === startsAt && conflict.endsAt === endsAt && conflict.timezone === timezone;
+function useShowFeedback(startsAt: string, endsAt: string, timezone: string) {
+  const [failure, setFailure] = useState<{ startsAt: string; endsAt: string; timezone: string; error: unknown }>();
+  const error = failure?.error;
+  const conflict = !!failure && isHoldConflict(error);
+  const canOverride = conflict && failure?.startsAt === startsAt && failure.endsAt === endsAt && failure.timezone === timezone;
+  const message = !failure ? null : !conflict ? saveFailureMessage(error) : canOverride ? error.message
+    : "Show not saved. The previous date had a conflict. Save again to check the new time.";
   return {
     canOverride,
-    message: !conflict ? "" : canOverride ? conflict.message : "Show not saved. The previous date had a conflict. Save again to check the new time.",
-    clear: () => setConflict(undefined),
-    report: (err: unknown) => setConflict(isHoldConflict(err) ? { startsAt, endsAt, timezone, message: err.message } : undefined)
+    alert: failure ? (
+      <p role="alert" tabIndex={-1} ref={focusSaveError} className={conflict ? "text-sm text-[var(--warning)]" : "text-sm text-[var(--danger)]"}>
+        {message}
+      </p>
+    ) : null,
+    clear: () => setFailure(undefined),
+    // Stale edits are handled by the event card once the replacement details arrive.
+    report: (error: unknown) => setFailure(isStaleShowError(error) ? undefined : { startsAt, endsAt, timezone, error })
   };
 }
 
@@ -471,7 +560,7 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
   const [timezone, setTimezone] = useRecorded(zoneDefault);
   const zones = useZoneChoices(eventTimeZones.choices);
   const [timeError, setTimeError] = useState("");
-  const hold = useHoldWarning(startsAt, endsAt, timezone);
+  const saveFeedback = useShowFeedback(startsAt, endsAt, timezone);
   const ready = event.status === "confirmed" && Boolean(event.startsAt && event.timezone && gigVenueLabel(event));
   if (ready) return null;
   async function saveNextStep(submit: FormEvent<HTMLFormElement>) {
@@ -496,15 +585,15 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
         startsAt: times.value.startsAt,
         endsAt: times.value.endsAt,
         timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || startsAt || endsAt)),
-        ...(hold.canOverride && { acknowledgeConflicts: true })
+        ...(saveFeedback.canOverride && { acknowledgeConflicts: true })
       });
-      hold.clear();
+      saveFeedback.clear();
     } catch (err) {
-      hold.report(err);
+      saveFeedback.report(err);
     }
   }
-  return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} onChange={() => { onEdit(); hold.clear(); }} data-testid={`show-promotion-next-${event.id}`}>
-    <p className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
+  return <form className="mt-4 space-y-3 rounded-lg bg-[var(--surface-subtle)] p-3" onSubmit={saveNextStep} onChange={() => { onEdit(); saveFeedback.clear(); }} data-testid={`show-promotion-next-${event.id}`}>
+    <p id={`show-confirmation-${event.id}`} tabIndex={-1} className="text-sm font-medium">Confirm this show and add the venue to prepare promotion drafts.</p>
     <p className="text-xs text-[var(--text-muted)]">Nothing posts or sends. Drafts wait for your approval.</p>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="min-h-11 min-w-11" checked={confirmed} onChange={(change) => setConfirmed(change.target.checked)} /> This show is confirmed</label>
     <label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label>
@@ -513,8 +602,8 @@ function ShowPromotionNextStep({ event, eventTimeZones, venues, busy, onEdit, sa
     <label><span className="sb-label">Ends</span><input aria-label={`Ends for ${event.title}`} type="datetime-local" className="sb-input mt-1.5 min-h-11 min-w-0" value={endsAt} onChange={(change) => { setEndsAt(change.target.value); setTimeError(""); }} /></label>
     <label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Timezone for ${event.title}`} className="sb-select mt-1.5 min-h-11" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(zoneDefault, zones.choices)}</select></label>
     {timeError ? <p role="alert" className="text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
-    {hold.message ? <p role="alert" className="text-sm text-[var(--warning)]">{hold.message}</p> : null}
-    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{hold.canOverride ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
+    {saveFeedback.alert}
+    <button className="sb-btn-primary min-h-11" disabled={busy || !event.updatedAt}>{saveFeedback.canOverride ? "Save despite conflicts" : confirmed ? "Confirm show and prepare drafts" : "Save show details"}</button>
   </form>;
 }
 
@@ -587,7 +676,7 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
   const [stagePlotUrl, setStagePlotUrl] = useRecorded(event.stagePlotUrl ?? "");
   const [inputListUrl, setInputListUrl] = useRecorded(event.inputListUrl ?? "");
   const [techRiderUrl, setTechRiderUrl] = useRecorded(event.techRiderUrl ?? "");
-  const hold = useHoldWarning(startsAt, endsAt, timezone);
+  const saveFeedback = useShowFeedback(startsAt, endsAt, timezone);
   const [afterShowReceipt, setAfterShowReceipt] = useState(event.updatedAt);
   useEffect(() => { setAfterShowReceipt(event.updatedAt); }, [event.updatedAt]);
   const field = (label: string, value: string, setValue: (value: string) => void) => <label><span className="sb-label">{label}</span><input aria-label={`${label} for ${event.title}`} aria-invalid={Boolean(timeError)} type="datetime-local" className="sb-input mt-1.5" value={value} onChange={(change) => { setValue(change.target.value); setTimeError(""); }} /></label>;
@@ -607,13 +696,13 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
         contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: zoneToSave(timezone, eventTimeZones.defaultZone, Boolean(event.timezone || Object.values(times.value).some(Boolean))),
         guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null,
         stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null,
-        ...(hold.canOverride && { acknowledgeConflicts: true })
+        ...(saveFeedback.canOverride && { acknowledgeConflicts: true })
       });
-      hold.clear();
+      saveFeedback.clear();
       const next = eventVersionFromWrite(saved);
       if (next) setAfterShowReceipt(next);
     } catch (err) {
-      hold.report(err);
+      saveFeedback.report(err);
     }
   }
 
@@ -630,19 +719,26 @@ function EventDetailsEditor({ onEdit, saveShow, accessState, event, eventTimeZon
         </p>
       )}
     </div>
-    <form className="space-y-4" onSubmit={saveDetails} onChange={() => { onEdit(); hold.clear(); }}>
+    <form className="space-y-4" onSubmit={saveDetails} onChange={() => { onEdit(); saveFeedback.clear(); }}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Status</span><select aria-label={`Status for ${event.title}`} className="sb-select mt-1.5" value={status} onChange={(change) => setStatus(change.target.value)}>{["draft","hold","confirmed","completed","cancelled"].map((value) => <option key={value}>{value}</option>)}</select></label><label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label><label><span className="sb-label">Location name</span><input aria-label={`Location name for ${event.title}`} className="sb-input mt-1.5" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Client site, festival stage, or room" /></label><label><span className="sb-label">Address</span><input aria-label={`Address for ${event.title}`} className="sb-input mt-1.5" value={address} onChange={(change) => setAddress(change.target.value)} /></label><label><span className="sb-label">Day-of contact</span><select aria-label={`Day-of contact for ${event.title}`} className="sb-select mt-1.5" value={contactId} onChange={(change) => setContactId(change.target.value)}><option value="">No contact attached</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.fullName}{contact.role ? ` · ${contact.role}` : ""}</option>)}</select></label><label><span className="sb-label">Setlist</span><select id={`event-setlist-${event.id}`} aria-label={`Setlist for ${event.title}`} className="sb-select mt-1.5" value={setlistId} onChange={(change) => setSetlistId(change.target.value)}><option value="">No setlist attached</option>{setlists.map((setlist) => <option key={setlist.id} value={setlist.id}>{setlist.name} · {setlist.items.length} items · {catalogSourceLabel(setlist.sourceKey)}</option>)}</select></label></div>
-      {timeError ? <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select ref={zones.setPicker} aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}>{timeZoneOptions(recordedZone, zones.choices)}</select><span className="mt-1 block text-xs text-[var(--text-muted)]">Calendar and show times use this timezone even if your phone is set somewhere else.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Guarantee (USD)</span><input aria-label={`Guarantee for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={guarantee} onChange={(change) => setGuarantee(change.target.value)} /></label><label><span className="sb-label">Deposit (USD)</span><input aria-label={`Deposit for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={deposit} onChange={(change) => setDeposit(change.target.value)} /></label></div>
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
-      {hold.message ? <p role="alert" className="text-sm text-[var(--warning)]">{hold.message}</p> : null}
-      <button className="sb-btn-primary" disabled={busy || !event.updatedAt}>{hold.canOverride ? "Save despite conflicts" : "Save event details"}</button>
+      {timeError ? <p role="alert" tabIndex={-1} ref={focusSaveError} className="text-sm text-[var(--danger)]">{timeError} No event changes were saved. Correct the details and try again.</p> : null}
+      {saveFeedback.alert}
+      <button className="sb-btn-primary" disabled={busy || !event.updatedAt}>{saveFeedback.canOverride ? "Save despite conflicts" : "Save event details"}</button>
     </form>
     {event.type === "gig" ? <EventAfterShowEditor event={event} expectedUpdatedAt={afterShowReceipt} onReceipt={setAfterShowReceipt} busy={busy} create={create} /> : null}
     {event.type === "gig" ? <EventLogistics event={event} busy={busy} create={create} /> : null}
   </div>;
+}
+
+function focusAfterShowError(node: HTMLParagraphElement | null) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  // Keep the entered attendance and the rejected save together on a phone.
+  node.closest("form")?.scrollIntoView({ block: "center" });
 }
 
 function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, create }: { event: BandEvent; expectedUpdatedAt: string | undefined; onReceipt: (value: string) => void; busy: boolean; create: Mutate }) {
@@ -665,9 +761,9 @@ function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, creat
       submit.preventDefault();
       if (!expectedUpdatedAt || !write.allowed) return;
       const parsedAttendance = parseCount(attendance);
-      if (!parsedAttendance.ok) { setWrapError(parsedAttendance.message); return; }
+      if (!parsedAttendance.ok) { setWrapError(`${parsedAttendance.message} After-show facts were not saved.`); return; }
       const revenue = parseCurrencyToMinor(grossRevenue);
-      if (!revenue.ok) { setWrapError(revenue.message); return; }
+      if (!revenue.ok) { setWrapError(`${revenue.message} After-show facts were not saved.`); return; }
       setWrapError("");
       void create(`/events/${event.id}/after-show`, {
         expectedUpdatedAt,
@@ -675,15 +771,15 @@ function EventAfterShowEditor({ event, expectedUpdatedAt, onReceipt, busy, creat
         grossRevenueMinor: revenue.amountMinor,
         postShowNotes: postShowNotes.trim() || null,
         relationshipOutcome: relationshipOutcome.trim() || null
-      }).then((saved) => {
+      }, "POST", undefined, "inline").then((saved) => {
         const next = eventVersionFromWrite(saved);
         if (next) onReceipt(next);
-      }).catch(() => undefined);
+      }).catch(error => setWrapError(saveFailureMessage(error)));
     }}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Attendance</span><input aria-label={`Attendance for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="1" value={attendance} onChange={(change) => setAttendance(change.target.value)} /></label><label><span className="sb-label">Gross revenue ({event.currency})</span><input aria-label={`Gross revenue for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={grossRevenue} onChange={(change) => setGrossRevenue(change.target.value)} /></label></div>
       <label className="block"><span className="sb-label">What happened and what should change?</span><textarea aria-label={`Post-show notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" maxLength={5000} value={postShowNotes} onChange={(change) => setPostShowNotes(change.target.value)} placeholder="Draw, audience response, production issues, merch, promotion, and lessons for next time" /></label>
       <label className="block"><span className="sb-label">Buyer / venue relationship outcome</span><textarea aria-label={`Relationship outcome for ${event.title}`} className="sb-input mt-1.5 min-h-20" maxLength={1000} value={relationshipOutcome} onChange={(change) => setRelationshipOutcome(change.target.value)} placeholder="Invited back, requested follow-up, neutral, or relationship issue" /></label>
-      {wrapError ? <p role="alert" className="text-sm text-red-200">{wrapError} After-show facts were not saved.</p> : null}
+      {wrapError ? <p role="alert" tabIndex={-1} ref={focusAfterShowError} className="text-sm text-[var(--danger)]">{wrapError}</p> : null}
       {!expectedUpdatedAt ? <p role="alert" className="text-sm text-amber-200">Refresh before saving. BandDuder could not verify which after-show version you opened.</p> : null}
       <button type="submit" className="sb-btn-primary" disabled={busy || !expectedUpdatedAt || !write.allowed}>Save after-show facts</button>
     </form>
@@ -820,11 +916,22 @@ function Music({ artistId, canManage, songs, setlists, events, readiness, busy, 
     })
     : songs;
   const missingLyrics = missingLyricsLabel(lyricGapCount);
+  function addSong(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (parsedDuration === undefined) return;
+    const doc = lyricDocValue(lyricDoc);
+    if (!doc.ok) return;
+    void create("/songs", { title, durationSeconds: parsedDuration, lyricsUrl: doc.url, active: true }).then(() => {
+      setTitle((current) => current === title ? "" : current);
+      setDuration((current) => current === duration ? "" : current);
+      setLyricDoc((current) => current === lyricDoc ? "" : current);
+    }).catch(() => undefined);
+  }
   return <div className="space-y-5">
     <CatalogImportForm artistId={artistId} canManage={canManage} />
     <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(300px,0.8fr)_minmax(520px,1.2fr)]">
-    <SurfaceCard><h2 className="font-semibold">Song library</h2><p className="mt-1 text-sm text-[var(--text-muted)]">{vaultFraming ? <>Preview a local catalog JSON file above to populate this workspace’s song library. The default import follows the published <code>setlist_ready_default_import</code> or <code>default_live</code> selection. Add a song here for a one-off correction. Durations stay unknown until someone records them.</> : CATALOG_NON_VAULT_LIBRARY_INTRO}</p>{!catalogStatus.empty ? <p className="mt-2 text-sm text-[var(--text-secondary)]" role="status">{catalogStatus.message}</p> : null}{missingLyrics ? <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2"><p className="min-w-0 text-sm font-medium text-[var(--text-secondary)]" role="status" data-testid="song-library-missing-lyrics">{missingLyrics}</p><button type="button" className="sb-btn-secondary min-h-[44px] max-w-full whitespace-normal" aria-pressed={missingLyricsOnlyActive} data-testid="song-library-missing-lyrics-only" onClick={() => setMissingLyricsOnly((current) => !current)}>Missing lyrics only</button></div> : null}<form className="mt-4 grid gap-3 sm:grid-cols-[1fr_120px_auto]" onSubmit={(event) => { event.preventDefault(); if (parsedDuration === undefined) return; const doc = lyricDocValue(lyricDoc); if (!doc.ok) return; void create("/songs", { title, durationSeconds: parsedDuration, lyricsUrl: doc.url, active: true }); setTitle(""); setDuration(""); setLyricDoc(""); }}><label><span className="sb-label">Song title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Song title" /></label><label><span className="sb-label">Duration</span><input aria-label="New song duration in minutes and seconds" className="sb-input mt-1.5" value={duration} onChange={(event) => setDuration(event.target.value)} placeholder="3:45" inputMode="numeric" /></label><button disabled={busy || parsedDuration === undefined || !lyricDocValue(lyricDoc).ok} className="sb-btn-primary self-end">Add</button><label className="sm:col-span-3"><span className="sb-label">Lyric doc URL (optional)</span><input aria-label="Lyric doc URL" className="sb-input mt-1.5" inputMode="url" value={lyricDoc} onChange={(event) => setLyricDoc(event.target.value)} placeholder="https://" /></label></form>{parsedDuration === undefined ? <p className="mt-2 text-xs text-red-300">Use minutes and seconds, such as 3:45.</p> : null}{lyricDoc.trim() && !lyricDocValue(lyricDoc).ok ? <p className="mt-2 text-xs text-red-300">Use an https:// lyric doc URL. Blank clears it.</p> : null}<div className="mt-5 divide-y divide-[var(--border)]">{librarySongs.map((song) => <SongEditor key={`${song.id}:${song.updatedAt ?? "current"}`} song={song} busy={busy} create={create} />)}{!songs.length ? <div className="py-4" role="status"><EmptyState title="No songs recorded" description="Preview a local app_api.json file above to see which songs will be added to this workspace. BandDuder will not fetch a remote catalog or invent songs or setlists." icon={<ListMusic className="h-6 w-6" />} /></div> : null}</div></SurfaceCard>
-    <SurfaceCard><h2 className="font-semibold">Setlists</h2><p className="mt-1 text-sm text-[var(--text-muted)]">Build the exact running order, transitions, breaks, and technician notes used at a show. Imported setlists retain their source labels; attach one to a gig from Events.</p>{readiness.some((item) => item.gaps.some((gap) => gap.code === "setlist_missing" || gap.code === "setlist_duration_incomplete")) ? <p className="mt-2 text-sm text-[var(--text-secondary)]" role="status">Next: record missing song durations here, then attach the set from Events. BandDuder will not invent a running order.</p> : null}<form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void create("/setlists", { name: setName, status: "draft", items: [] }); setSetName(""); }}><label className="flex-1"><span className="sb-label">Setlist name</span><input required className="sb-input mt-1.5" value={setName} onChange={(event) => setSetName(event.target.value)} placeholder="Friday headline set" /></label><button disabled={busy} className="sb-btn-primary self-end">Create setlist</button></form><div className="mt-5 space-y-4">{setlists.map((setlist) => <SetlistBuilder key={setlist.id} artistId={artistId} canManage={canManage} setlist={setlist} songs={songs} attachedEvents={events.filter((event) => event.setlistId === setlist.id)} busy={busy} create={create} openWorkspace={openWorkspace} />)}{!setlists.length ? <p className="text-sm text-[var(--text-muted)]">{vaultFraming ? <>Catalog import uses the published <code>setlist_ready_default_import</code> selection. An empty selection stays empty. Preview a local file above, or create a setlist here and add recorded songs, breaks, and notes in performance order.</> : CATALOG_NON_VAULT_EMPTY_SETLIST_HINT}</p> : null}</div></SurfaceCard>
+    <SurfaceCard><h2 className="font-semibold">Song library</h2><p className="mt-1 text-sm text-[var(--text-muted)]">{vaultFraming ? <>Preview a local catalog JSON file above to populate this workspace’s song library. The default import follows the published <code>setlist_ready_default_import</code> or <code>default_live</code> selection. Add a song here for a one-off correction. Durations stay unknown until someone records them.</> : CATALOG_NON_VAULT_LIBRARY_INTRO}</p>{!catalogStatus.empty ? <p className="mt-2 text-sm text-[var(--text-secondary)]" role="status">{catalogStatus.message}</p> : null}{missingLyrics ? <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2"><p className="min-w-0 text-sm font-medium text-[var(--text-secondary)]" role="status" data-testid="song-library-missing-lyrics">{missingLyrics}</p><button type="button" className="sb-btn-secondary min-h-[44px] max-w-full whitespace-normal" aria-pressed={missingLyricsOnlyActive} data-testid="song-library-missing-lyrics-only" onClick={() => setMissingLyricsOnly((current) => !current)}>Missing lyrics only</button></div> : null}<form className="mt-4 grid gap-3 sm:grid-cols-[1fr_120px_auto]" onSubmit={addSong}><label><span className="sb-label">Song title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Song title" /></label><label><span className="sb-label">Duration</span><input aria-label="New song duration in minutes and seconds" className="sb-input mt-1.5" value={duration} onChange={(event) => setDuration(event.target.value)} placeholder="3:45" inputMode="numeric" /></label><button disabled={busy || parsedDuration === undefined || !lyricDocValue(lyricDoc).ok} className="sb-btn-primary self-end">Add</button><label className="sm:col-span-3"><span className="sb-label">Lyric doc URL (optional)</span><input aria-label="Lyric doc URL" className="sb-input mt-1.5" inputMode="url" value={lyricDoc} onChange={(event) => setLyricDoc(event.target.value)} placeholder="https://" /></label></form>{parsedDuration === undefined ? <p className="mt-2 text-xs text-red-300">Use minutes and seconds, such as 3:45.</p> : null}{lyricDoc.trim() && !lyricDocValue(lyricDoc).ok ? <p className="mt-2 text-xs text-red-300">Use an https:// lyric doc URL. Blank clears it.</p> : null}<div className="mt-5 divide-y divide-[var(--border)]">{librarySongs.map((song) => <SongEditor key={`${song.id}:${song.updatedAt ?? "current"}`} song={song} busy={busy} create={create} />)}{!songs.length ? <div className="py-4" role="status"><EmptyState title="No songs recorded" description="Preview a local app_api.json file above to see which songs will be added to this workspace. BandDuder will not fetch a remote catalog or invent songs or setlists." icon={<ListMusic className="h-6 w-6" />} /></div> : null}</div></SurfaceCard>
+    <SurfaceCard><h2 className="font-semibold">Setlists</h2><p className="mt-1 text-sm text-[var(--text-muted)]">Build the exact running order, transitions, breaks, and technician notes used at a show. Imported setlists retain their source labels; attach one to a gig from Events.</p>{readiness.some((item) => item.gaps.some((gap) => gap.code === "setlist_missing" || gap.code === "setlist_duration_incomplete")) ? <p className="mt-2 text-sm text-[var(--text-secondary)]" role="status">Next: record missing song durations here, then attach the set from Events. BandDuder will not invent a running order.</p> : null}<form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void create("/setlists", { name: setName, status: "draft", items: [] }).then(() => setSetName((current) => current === setName ? "" : current)).catch(() => undefined); }}><label className="flex-1"><span className="sb-label">Setlist name</span><input required className="sb-input mt-1.5" value={setName} onChange={(event) => setSetName(event.target.value)} placeholder="Friday headline set" /></label><button disabled={busy} className="sb-btn-primary self-end">Create setlist</button></form><div className="mt-5 space-y-4">{setlists.map((setlist) => <SetlistBuilder key={setlist.id} artistId={artistId} canManage={canManage} setlist={setlist} songs={songs} attachedEvents={events.filter((event) => event.setlistId === setlist.id)} busy={busy} create={create} openWorkspace={openWorkspace} />)}{!setlists.length ? <p className="text-sm text-[var(--text-muted)]">{vaultFraming ? <>Catalog import uses the published <code>setlist_ready_default_import</code> selection. An empty selection stays empty. Preview a local file above, or create a setlist here and add recorded songs, breaks, and notes in performance order.</> : CATALOG_NON_VAULT_EMPTY_SETLIST_HINT}</p> : null}</div></SurfaceCard>
     </div>
   </div>;
 }
@@ -899,10 +1006,10 @@ function Deals({ dealsAvailable, invoicesAvailable, artistId, deals, invoices, e
   return <div className="space-y-5">
     {moneyError ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{moneyError} No money change was saved.</p> : null}{pdfError ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{pdfError}</p> : null}
     {moneyNext || settlementNext || depositGaps.length ? <SurfaceCard><h2 className="font-semibold">Money next</h2><div className="mt-3 space-y-2 text-sm" data-testid="deals-next-action">{moneyNext ? <p>Next: {moneyNext.nextAction}</p> : null}{depositGaps[0] ? <p>Deposit still unrecorded on {depositGaps[0].title}. Link the invoice to that show so readiness can see the payment.</p> : null}{settlementNext ? <p>{settlementNext.nextAction}</p> : null}</div></SurfaceCard> : null}
-    <div className="grid gap-5 lg:grid-cols-[340px_1fr]"><SurfaceCard><h2 className="font-semibold">Record an offer</h2><p className="mt-1 text-xs text-[var(--text-muted)]">Amounts use cents internally. Documents require an owner-reviewed template.</p><form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(amount); if (!parsed.ok) { setMoneyError(parsed.message); return; } setMoneyError(""); void create("/deals", { title, buyerName: buyer || null, buyerEmail: email || null, offerAmountMinor: parsed.amountMinor, currency: "USD", status: "draft" }); setTitle(""); }}><input required className="sb-input" value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Show or deal" placeholder="Show or deal" /><input className="sb-input" value={buyer} onChange={(event) => setBuyer(event.target.value)} aria-label="Buyer name" placeholder="Buyer name" /><input className="sb-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Buyer email" placeholder="Buyer email" /><input className="sb-input" type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} aria-label="Offer amount (USD)" placeholder="Offer amount (USD)" /><button disabled={busy} className="sb-btn-primary">Record offer</button></form></SurfaceCard><SurfaceCard><h2 className="font-semibold">Deal pipeline</h2><div className="mt-4 space-y-3">{deals.map((deal) => <div key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-20 rounded-xl border border-[var(--border)] p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium">{deal.title}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{deal.buyerName ?? "Buyer unknown"} · {deal.offerAmountMinor == null ? "amount TBD" : `${deal.currency} ${(deal.offerAmountMinor / 100).toFixed(2)}`} · {deal.agreements.length ? `agreement v${deal.agreements[0]?.version}` : "no agreement"}</p></div><Badge variant={deal.status === "accepted" ? "success" : "neutral"}>{deal.status}</Badge></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="sb-btn-secondary" disabled={busy || !activeTemplate} onClick={() => void create(`/deals/${deal.id}/generate-document`, {})}>Generate agreement PDF</button>{deal.agreements[0] ? <button type="button" className="sb-btn-secondary min-h-11" disabled={!artistId} aria-label={`Download PDF for ${deal.title}`} onClick={() => { const agreement = deal.agreements[0]; if (!artistId || !agreement) return; setPdfError(""); void downloadAgreementPdf(artistId, deal.id, agreement.id).catch(() => setPdfError("The agreement PDF could not be downloaded.")); }}>Download PDF</button> : null}{deal.agreements.length && deal.buyerEmail ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/deals/${deal.id}/prepare-delivery`, {})}>Prepare delivery approval</button> : null}</div></div>)}{!deals.length ? dealsAvailable ? <EmptyState title="No offers yet" description="Record quotes, guarantees, and event buyer terms here." icon={<BriefcaseBusiness className="h-6 w-6" />} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Offers could not be loaded. An unavailable list does not mean this band has no deals.</p> : null}</div></SurfaceCard></div>
-    <div className="grid gap-5 xl:grid-cols-3"><SurfaceCard><h2 className="font-semibold">Agreement template</h2><p className="mt-1 text-xs text-[var(--text-muted)]">Owner activation required. Template only. This is not legal advice.</p>{isOwner ? <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void create("/document-templates", { kind: "agreement", name: templateName, bodyTemplate: "Agreement between {{artistName}} and {{buyerName}} for {{performanceDate}}. Fee: {{currency}} {{amount}}.\n\nTerms: {{terms}}\n\nCancellation: {{cancellationTerms}}" }); setTemplateName(""); }}><input required className="sb-input" value={templateName} onChange={(event) => setTemplateName(event.target.value)} aria-label="Template name" placeholder="Template name" /><button disabled={busy} className="sb-btn-secondary">Create reviewed version</button></form> : <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-muted)]">Only an owner can create or activate agreement templates. Members can use an active owner-reviewed template for deal documents.</p>}<div className="mt-3 space-y-2">{templates.filter((template) => template.kind === "agreement").map((template) => <div key={template.id} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] p-2 text-sm"><span>{template.name} v{template.version}</span>{template.active ? <Badge variant="success">active</Badge> : isOwner ? <button className="sb-btn-ghost" onClick={() => void create(`/document-templates/${template.id}/activate`, {}, "PUT")}>Activate</button> : <Badge variant="neutral">owner review</Badge>}</div>)}</div></SurfaceCard>
-      <SurfaceCard><h2 className="font-semibold">Issue an invoice</h2><p className="mt-1 text-xs text-[var(--text-muted)]">A deal is optional. Link a show so deposit readiness can see this invoice. You can invoice a buyer directly when no offer is recorded yet.</p><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(invoiceAmount, { empty: "reject" }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Amount is required. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const deal = deals.find((row) => row.id === invoiceDeal); void create("/invoices", { dealOfferId: invoiceDeal || null, eventId: invoiceEvent || null, number: invoiceNumber, recipientName: invoiceRecipient, recipientEmail: deal?.buyerEmail ?? null, currency: "USD", subtotalMinor: parsed.amountMinor, taxMinor: 0 }); setInvoiceNumber(""); }}><select aria-label="Invoice deal" className="sb-select" value={invoiceDeal} onChange={(event) => setInvoiceDeal(event.target.value)}><option value="">No linked deal</option>{deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.title}</option>)}</select><select aria-label="Invoice event" className="sb-select" value={invoiceEvent} onChange={(event) => setInvoiceEvent(event.target.value)}><option value="">No linked show</option>{events.filter((row) => row.type === "gig").map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select><input required className="sb-input" value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} aria-label="Invoice number" placeholder="Invoice number" /><input required className="sb-input" value={invoiceRecipient} onChange={(event) => setInvoiceRecipient(event.target.value)} aria-label="Invoice recipient" placeholder="Recipient" /><input required className="sb-input" min="0" step="0.01" type="number" value={invoiceAmount} onChange={(event) => setInvoiceAmount(event.target.value)} aria-label="Invoice amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-primary">Create invoice</button></form></SurfaceCard>
-      <SurfaceCard><h2 className="font-semibold">Record an expense</h2><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(expenseAmount, { empty: "reject", minMinor: 1 }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Enter an amount greater than zero. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const [kind, id] = expenseScope.split(":"); void create("/expenses", { eventId: kind === "event" ? id : null, projectId: kind === "project" ? id : null, category: "other", description: expenseDescription, amountMinor: parsed.amountMinor, currency: "USD", incurredAt: new Date().toISOString() }); setExpenseDescription(""); }}><select aria-label="Expense event or project" required className="sb-select" value={expenseScope} onChange={(event) => setExpenseScope(event.target.value)}><option value="">Event or project</option>{events.map((row) => <option key={row.id} value={`event:${row.id}`}>{row.title}</option>)}{projects.map((row) => <option key={row.id} value={`project:${row.id}`}>{row.name}</option>)}</select><input required className="sb-input" value={expenseDescription} onChange={(event) => setExpenseDescription(event.target.value)} aria-label="Expense description" placeholder="Expense description" /><input required className="sb-input" min="0.01" step="0.01" type="number" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} aria-label="Expense amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-secondary">Record expense</button></form></SurfaceCard></div>
+    <div className="grid gap-5 lg:grid-cols-[340px_1fr]"><SurfaceCard><h2 className="font-semibold">Record an offer</h2><p className="mt-1 text-xs text-[var(--text-muted)]">Amounts use cents internally. Documents require an owner-reviewed template.</p><form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(amount); if (!parsed.ok) { setMoneyError(parsed.message); return; } setMoneyError(""); void create("/deals", { title, buyerName: buyer || null, buyerEmail: email || null, offerAmountMinor: parsed.amountMinor, currency: "USD", status: "draft" }).then(() => setTitle((current) => current === title ? "" : current)).catch(() => undefined); }}><input required className="sb-input" value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Show or deal" placeholder="Show or deal" /><input className="sb-input" value={buyer} onChange={(event) => setBuyer(event.target.value)} aria-label="Buyer name" placeholder="Buyer name" /><input className="sb-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Buyer email" placeholder="Buyer email" /><input className="sb-input" type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} aria-label="Offer amount (USD)" placeholder="Offer amount (USD)" /><button disabled={busy} className="sb-btn-primary">Record offer</button></form></SurfaceCard><SurfaceCard><h2 className="font-semibold">Deal pipeline</h2><div className="mt-4 space-y-3">{deals.map((deal) => <div key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-20 rounded-xl border border-[var(--border)] p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium">{deal.title}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{deal.buyerName ?? "Buyer unknown"} · {deal.offerAmountMinor == null ? "amount TBD" : `${deal.currency} ${(deal.offerAmountMinor / 100).toFixed(2)}`} · {deal.agreements.length ? `agreement v${deal.agreements[0]?.version}` : "no agreement"}</p></div><Badge variant={deal.status === "accepted" ? "success" : "neutral"}>{deal.status}</Badge></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="sb-btn-secondary" disabled={busy || !activeTemplate} onClick={() => void create(`/deals/${deal.id}/generate-document`, {})}>Generate agreement PDF</button>{deal.agreements[0] ? <button type="button" className="sb-btn-secondary min-h-11" disabled={!artistId} aria-label={`Download PDF for ${deal.title}`} onClick={() => { const agreement = deal.agreements[0]; if (!artistId || !agreement) return; setPdfError(""); void downloadAgreementPdf(artistId, deal.id, agreement.id).catch(() => setPdfError("The agreement PDF could not be downloaded.")); }}>Download PDF</button> : null}{deal.agreements.length && deal.buyerEmail ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/deals/${deal.id}/prepare-delivery`, {})}>Prepare delivery approval</button> : null}</div></div>)}{!deals.length ? dealsAvailable ? <EmptyState title="No offers yet" description="Record quotes, guarantees, and event buyer terms here." icon={<BriefcaseBusiness className="h-6 w-6" />} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Offers could not be loaded. An unavailable list does not mean this band has no deals.</p> : null}</div></SurfaceCard></div>
+    <div className="grid gap-5 xl:grid-cols-3"><SurfaceCard><h2 className="font-semibold">Agreement template</h2><p className="mt-1 text-xs text-[var(--text-muted)]">Owner activation required. Template only. This is not legal advice.</p>{isOwner ? <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void create("/document-templates", { kind: "agreement", name: templateName, bodyTemplate: "Agreement between {{artistName}} and {{buyerName}} for {{performanceDate}}. Fee: {{currency}} {{amount}}.\n\nTerms: {{terms}}\n\nCancellation: {{cancellationTerms}}" }).then(() => setTemplateName((current) => current === templateName ? "" : current)).catch(() => undefined); }}><input required className="sb-input" value={templateName} onChange={(event) => setTemplateName(event.target.value)} aria-label="Template name" placeholder="Template name" /><button disabled={busy} className="sb-btn-secondary">Create reviewed version</button></form> : <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-muted)]">Only an owner can create or activate agreement templates. Members can use an active owner-reviewed template for deal documents.</p>}<div className="mt-3 space-y-2">{templates.filter((template) => template.kind === "agreement").map((template) => <div key={template.id} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] p-2 text-sm"><span>{template.name} v{template.version}</span>{template.active ? <Badge variant="success">active</Badge> : isOwner ? <button className="sb-btn-ghost" onClick={() => void create(`/document-templates/${template.id}/activate`, {}, "PUT")}>Activate</button> : <Badge variant="neutral">owner review</Badge>}</div>)}</div></SurfaceCard>
+      <SurfaceCard><h2 className="font-semibold">Issue an invoice</h2><p className="mt-1 text-xs text-[var(--text-muted)]">A deal is optional. Link a show so deposit readiness can see this invoice. You can invoice a buyer directly when no offer is recorded yet.</p><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(invoiceAmount, { empty: "reject" }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Amount is required. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const deal = deals.find((row) => row.id === invoiceDeal); void create("/invoices", { dealOfferId: invoiceDeal || null, eventId: invoiceEvent || null, number: invoiceNumber, recipientName: invoiceRecipient, recipientEmail: deal?.buyerEmail ?? null, currency: "USD", subtotalMinor: parsed.amountMinor, taxMinor: 0 }).then(() => setInvoiceNumber((current) => current === invoiceNumber ? "" : current)).catch(() => undefined); }}><select aria-label="Invoice deal" className="sb-select" value={invoiceDeal} onChange={(event) => setInvoiceDeal(event.target.value)}><option value="">No linked deal</option>{deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.title}</option>)}</select><select aria-label="Invoice event" className="sb-select" value={invoiceEvent} onChange={(event) => setInvoiceEvent(event.target.value)}><option value="">No linked show</option>{events.filter((row) => row.type === "gig").map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select><input required className="sb-input" value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} aria-label="Invoice number" placeholder="Invoice number" /><input required className="sb-input" value={invoiceRecipient} onChange={(event) => setInvoiceRecipient(event.target.value)} aria-label="Invoice recipient" placeholder="Recipient" /><input required className="sb-input" min="0" step="0.01" type="number" value={invoiceAmount} onChange={(event) => setInvoiceAmount(event.target.value)} aria-label="Invoice amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-primary">Create invoice</button></form></SurfaceCard>
+      <SurfaceCard><h2 className="font-semibold">Record an expense</h2><form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); const parsed = parseCurrencyToMinor(expenseAmount, { empty: "reject", minMinor: 1 }); if (!parsed.ok || parsed.amountMinor == null) { setMoneyError(parsed.ok ? "Enter an amount greater than zero. BandDuder will not invent a figure." : parsed.message); return; } setMoneyError(""); const [kind, id] = expenseScope.split(":"); void create("/expenses", { eventId: kind === "event" ? id : null, projectId: kind === "project" ? id : null, category: "other", description: expenseDescription, amountMinor: parsed.amountMinor, currency: "USD", incurredAt: new Date().toISOString() }).then(() => setExpenseDescription((current) => current === expenseDescription ? "" : current)).catch(() => undefined); }}><select aria-label="Expense event or project" required className="sb-select" value={expenseScope} onChange={(event) => setExpenseScope(event.target.value)}><option value="">Event or project</option>{events.map((row) => <option key={row.id} value={`event:${row.id}`}>{row.title}</option>)}{projects.map((row) => <option key={row.id} value={`project:${row.id}`}>{row.name}</option>)}</select><input required className="sb-input" value={expenseDescription} onChange={(event) => setExpenseDescription(event.target.value)} aria-label="Expense description" placeholder="Expense description" /><input required className="sb-input" min="0.01" step="0.01" type="number" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} aria-label="Expense amount (USD)" placeholder="Amount (USD)" /><button disabled={busy} className="sb-btn-secondary">Record expense</button></form></SurfaceCard></div>
     <div className="grid gap-5 lg:grid-cols-2"><SurfaceCard><h2 className="font-semibold">Invoices and payments</h2><div className="mt-4 space-y-3">{invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} busy={busy} create={create} />)}{!invoices.length ? invoicesAvailable ? <p className="text-sm text-[var(--text-muted)]">No invoices yet.</p> : <p role="alert" className="text-sm text-amber-100">Invoices could not be loaded. An unavailable list does not mean this band has no invoices.</p> : null}</div></SurfaceCard><div id="ops-settlement"><SurfaceCard>
       <h2 className="font-semibold">Settle a recorded gig</h2>
       <p className="mt-1 text-xs text-[var(--text-muted)]">This creates a draft settlement. It does not finalize or close the gig. The draft deducts current event expenses and splits the net equally across the active lineup. One event can have only one settlement.</p>

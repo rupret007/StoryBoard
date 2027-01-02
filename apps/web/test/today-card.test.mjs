@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 import test from "node:test";
+import { setImmediate } from "node:timers";
+import { URL } from "node:url";
 import { bookingCopyLintViolations } from "@storyboard/shared";
 import { elements } from "./component-harness.mjs";
 import { loadTodayCard as load } from "./today-marks-harness.mjs";
@@ -189,7 +192,8 @@ test("Today names the Band profile destination and gives viewers a lineup step t
       assert.match(text(link), /Open Band profile/);
       if (canPrepare) assert.ok(text(tree).includes(step.detail));
       else {
-        assert.match(text(tree), new RegExp(`Ask an owner or member to ${verb}`));
+        assert.ok(text(tree).includes(`Ask an Admin or Manager to ${verb} the people who play in this band.`));
+        assert.doesNotMatch(text(tree), /\b(owner|member)\b/i);
         assert.ok(!text(tree).includes(step.detail));
       }
     }

@@ -77,9 +77,9 @@ test("a link token is previewed on mount with a POST JSON body and keeps the loa
 });
 
 for (const [role, label, hint] of [
-  ["owner", "Owner", "Full control of this band workspace."],
-  ["member", "Member", "Changes shows, tasks, and booking records."],
-  ["viewer", "Viewer", "Sees the records; cannot change them."]
+  ["owner", "Admin", "Full control of this band workspace."],
+  ["member", "Manager", "Changes shows, tasks, and booking records."],
+  ["viewer", "Bandmate", "Sees the records; cannot change them."]
 ]) {
   test(`preview renders Test Band, the ${label} description and expiration`, async () => {
     const screen = invitation(token);

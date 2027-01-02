@@ -98,6 +98,7 @@ function view(props) {
     }
   });
   return SocialWeeklyPlanView({
+    planningAccess: "included",
     plans,
     snapshots,
     plansError: null,
@@ -160,8 +161,9 @@ test("Stalemate and Rad Dad drafts stay distinct and nothing offers to post", ()
 test("a viewer can read and cannot save, and empty and error states stay explicit", () => {
   const reader = view({ canManage: false, plans: { ...plans, plans: [], emptyDetail: "No weekly plan is saved. A draft uses confirmed shows and saved media. Nothing is posted." }, snapshots: { ...snapshots, snapshots: [], emptyDetail: "No analytics snapshot is recorded for this band." } });
   assert.equal(elements(reader).find((node) => node.type === "button"), undefined);
-  assert.match(text(reader), /A member drafts, approves, and records counts/);
-  assert.match(text(reader), /A member records a snapshot/);
+  assert.match(text(reader), /An Admin or Manager can draft and approve the week and record counts/);
+  assert.match(text(reader), /An Admin or Manager can record a snapshot/);
+  assert.doesNotMatch(text(reader), /\b(member|owner)\b/i);
   assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "approve-social-week"), undefined);
   assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "record-analytics-form"), undefined);
   assert.match(text(reader), /No weekly plan is saved/);
@@ -183,4 +185,27 @@ test("Social hub renders the weekly plan and Manager keeps one status link", () 
   assert.match(manager, /SocialStatusLinkCard/);
   assert.doesNotMatch(manager, /SocialWeeklyPlanCard/);
   assert.match(hub, /SocialWeeklyPlanCard artistId=\{artistId\} canManage=\{canManage\} part="plan"/);
+});
+
+test("Free keeps saved weeks readable without offering Pro actions", () => {
+  const week = view({ part: "plan", planningAccess: "pro-required" });
+  assert.match(text(week), /Example Hall today/);
+  assert.doesNotMatch(text(week), /Draft this week|Approve week/);
+  assert.match(text(week), /Weekly planning requires Pro/);
+});
+
+test("the venue comes before the single posting notice", () => {
+  const t = text(view({ part: "plan" }));
+  assert.ok(t.indexOf("Example Hall") >= 0);
+  assert.ok(t.indexOf("Example Hall") < t.indexOf("Nothing is posted"));
+  assert.equal(t.match(/Nothing is posted/g)?.length, 1);
+});
+
+test("an empty Free week gives no instructions about drafting or approving", () => {
+  const week = view({
+    part: "plan", planningAccess: "pro-required",
+    plans: { ...plans, plans: [], emptyDetail: "No weekly plan is saved. A draft uses confirmed shows and saved media. Nothing is posted." }
+  });
+  assert.match(text(week), /No weekly plan is saved/);
+  assert.doesNotMatch(text(week), /draft|approv|Nothing is posted/i);
 });

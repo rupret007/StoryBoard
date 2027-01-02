@@ -59,7 +59,6 @@ export default async function SocialPage({
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
         <ControlledAutomationLink />
-        <p>Comment replies are simulated.</p>
       </div>
     </div>
   );

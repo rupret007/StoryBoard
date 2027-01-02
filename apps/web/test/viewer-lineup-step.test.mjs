@@ -2,23 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const operations = "../src/app/(app)/operations";
 const imports = {
   "@storyboard/ui": { Badge: "span", SurfaceCard: "section", EmptyState: "div" },
-  "next/navigation": { useRouter: () => ({}) },
-  "@/lib/api": {}
+  "next/navigation": { useRouter: () => ({}) }
 };
-const { OperationsClient } = loadWebModule(`${operations}/operations-client.tsx`, {
-  imports: {
-    ...imports,
-    "./operations-show-control": loadWebModule(`${operations}/operations-show-control.tsx`, { imports }),
-    "./time-off": { TimeOff: () => null },
-    "./ledger-card": {}, "./settlement-sheet-card": {}, "./payouts-card": {}, "./advance-packet-card": {},
-    "./settlement-row": {}, "./my-availability": {}, "./catalog-import-form": {}, "./setlist-builder": {}
-  }
-});
+const clientImports = {
+  ...imports,
+  "./operations-show-control": loadWebModule(`${operations}/operations-show-control.tsx`, { imports }),
+  "./time-off": { TimeOff: () => null },
+  "./ledger-card": {}, "./settlement-sheet-card": {}, "./payouts-card": {}, "./advance-packet-card": {},
+  "./settlement-row": {}, "./my-availability": {}, "./catalog-import-form": {}, "./setlist-builder": {}
+};
+const { OperationsClient } = loadWebModule(`${operations}/operations-client.tsx`, { imports: clientImports });
 const { DayOfClient } = loadWebModule(`${operations}/events/[id]/day-of-client.tsx`, {
   imports: { ...imports, "../../merch-cards": {} }
 });
@@ -52,11 +50,19 @@ function dayOfView(accessState, readiness, dayOf) {
   }));
 }
 
+test("Shows leads with the show and keeps the pitch notice in stage review", () => {
+  const html = shows("read_only", [], deterministicShowReadiness(input, [], now, 0));
+  const copy = html.replace(/<[^>]*>/g, " ");
+  assert.doesNotMatch(copy, /why this action is first|evidence, not extra action choices/i);
+  assert.match(copy, /Harbor Night/);
+  assert.doesNotMatch(copy, /BandDuder will not send a pitch|a person still books|One clear next move|Current records|empty queue/i);
+});
+
 const managerInstructions = /tap Reactivate|Open Band profile|Reactivate for|Add member|(?:Reactivate|Add people) on Band profile/i;
 
 for (const { code, members, help } of [
-  { code: "lineup_all_inactive", members: [{ id: "alex", name: "Alex", active: false }], help: /ask an owner or member to reactivate/i },
-  { code: "no_active_lineup", members: [], help: /ask an owner or member to add/i }
+  { code: "lineup_all_inactive", members: [{ id: "alex", name: "Alex", active: false }], help: /ask an Admin or Manager to reactivate/i },
+  { code: "no_active_lineup", members: [], help: /ask an Admin or Manager to add/i }
 ]) {
   const readiness = deterministicShowReadiness(input, [], now, members.length);
   const dayOf = deterministicEventDayOf(input, readiness, [], now);
@@ -65,11 +71,13 @@ for (const { code, members, help } of [
   test(`Shows asks a viewer to get lineup help for ${code}`, () => {
     assert.equal(gap.code, code);
     const html = shows("read_only", members, readiness);
+    assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), /\b(member|owner)\b/i);
+    assert.match(html, /an Admin or Manager must make changes/i);
     const next = html.match(/data-testid="ops-show-control-next">([^<]*)/u)?.[1];
     assert.doesNotMatch(next, /tap Reactivate/i);
     assert.match(next, help);
-    assert.match(html, /data-testid="event-next-action-night">Next: Ask an owner or member/i);
-    assert.match(html, /Recorded lineup availability.*Ask an owner or member/i);
+    assert.match(html, /data-testid="event-next-action-night">Next: Ask an Admin or Manager/i);
+    assert.match(html, /Recorded lineup availability.*Ask an Admin or Manager/i);
     assert.doesNotMatch(html, managerInstructions);
     assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
   });
@@ -91,7 +99,7 @@ for (const { code, members, help } of [
 
   test(`Shows asks to refresh when lineup access is unavailable for ${code}`, () => {
     const html = shows("unavailable", members, readiness);
-    assert.doesNotMatch(html, /ask an owner or member/i);
+    assert.doesNotMatch(html, /ask an (?:owner or member|Admin or Manager)/i);
     assert.doesNotMatch(html, managerInstructions);
     assert.doesNotMatch(html, /href="\/band(?:#band-members)?"/);
     assert.match(html, /data-testid="ops-show-control-next">Refresh/i);
@@ -100,11 +108,35 @@ for (const { code, members, help } of [
 
   test(`day-of asks to refresh when lineup access is unavailable for ${code}`, () => {
     const html = dayOfView("unavailable", readiness, dayOf);
-    assert.doesNotMatch(html, /ask an owner or member/i);
+    assert.doesNotMatch(html, /ask an (?:owner or member|Admin or Manager)/i);
     assert.doesNotMatch(html, managerInstructions);
     assert.match(html, /Refresh to check your access/i);
   });
 }
+
+test("a save blocked before the request explains access beside Add event", async () => {
+  const screen = mountComponent(() => {
+    const workspace = Client({
+      artistId: "band", accessState: "unavailable", members: [], initialEvents: [],
+      initialReadiness: [], eventsAvailable: true, eventTimeZones: { defaultZone: "UTC", choices: [] }
+    });
+    assert.equal(elements(workspace).find(node => node.type === "fieldset").props.disabled, true);
+    const events = elements(workspace).find(node => node.type.name === "Events");
+    return events.type(events.props);
+  });
+  const { OperationsClient: Client } = loadWebModule(`${operations}/operations-client.tsx`, {
+    imports: {
+      ...clientImports,
+      react: { useState: screen.useState, useEffect() {}, useTransition: () => [false, () => {}] }
+    }
+  });
+  // Exercise the local guard even though the fieldset also blocks normal clicks.
+  const form = elements(screen.render()).find(node => node.type === "form");
+  await form.props.onSubmit({ preventDefault() {} });
+  const alert = elements(screen.render()).find(node => node.props.role === "alert");
+  assert.match(alert?.props.children, /verify Admin or Manager access/);
+  assert.doesNotMatch(alert.props.children, /connection|confirm the save/i);
+});
 
 test("Shows displays the advance job from readiness when there is no lineup or other gap", () => {
   const readiness = {
