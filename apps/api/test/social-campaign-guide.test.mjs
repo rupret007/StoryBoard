@@ -2,39 +2,8 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
+import { fixture } from "./fixtures/social-campaign.cjs";
 const require = createRequire(import.meta.url);
-const { SocialWeeklyPlanService } = require("../dist/manager/social-weekly-plan.service.js");
-
-function fixture() {
-  const actor = { operatorId: "op", label: "Member" };
-  const show = { id: "gig", artistId: "band", status: "confirmed", type: "gig", title: "Hall",
-    startsAt: new Date("2099-05-10T20:00:00Z"), timezone: "America/Chicago" };
-  const account = { id: "fb", artistId: "band", status: "active", platform: "facebook",
-    accountLabel: "Hall Band", externalAccountId: "mock-fb", adapterMode: "mock", voiceKey: "unknown" };
-  const db = {
-    $transaction: fn => fn(db),
-    artistMembership: { findUnique: async () => ({ role: "member" }) },
-    artistPlan: { findUnique: async () => ({ plan: "pro" }) },
-    bandEvent: {
-      findFirst: async () => null,
-      findMany: async ({ select } = {}) => {
-        const venue = show.venue && (!select?.venue?.where?.artistId || show.venue.artistId === select.venue.where.artistId)
-          ? { name: show.venue.name } : (select?.venue ? null : show.venue);
-        return [{ ...show, venue }];
-      }
-    },
-    artist: { findUnique: async () => ({ id: "band", socialMetadata: null }) },
-    socialAccount: { findMany: async () => [account] },
-    socialMediaAsset: { findMany: async () => [] },
-    socialPost: { findMany: async () => [] },
-    auditEvent: { count: async () => 0 }
-  };
-  const audit = [];
-  const service = new SocialWeeklyPlanService({ client: db }, { log: async row => audit.push(row) });
-  const call = body => service.campaign("band", body, actor);
-  const preview = { action: "preview", eventId: "gig", goal: "attendance" };
-  return { db, actor, show, account, call, preview, audit };
-}
 
 test("campaign generation requires paid planning and current membership and is throttled", async () => {
   for (const [model, method, result, status] of [
@@ -298,6 +267,35 @@ test("a show starting during the save transaction invalidates the preview", asyn
   } finally {
     Date.now = original;
   }
+});
+
+test("a ticket approved before the evening caption change stays verifiable without approving new copy", async () => {
+  const { createHash } = require("node:crypto");
+  const { buildShowPromotion } = require("@storyboard/shared");
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
+  const { db, call, show, preview } = fixture();
+  show.startsAt = new Date("2099-05-11T01:00:00Z");
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  const row = await preparePromotion(db, show, details);
+  const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  function previousKit(options) {
+    const kit = buildShowPromotion({ ...show, bandName: "Example Band", voice: "unknown" }, options);
+    const day = kit.steps.find(step => step.key === "day-of");
+    for (const channel of ["instagram", "facebook"]) {
+      day.drafts[channel] = day.drafts[channel].replace("The show is tonight.", "The show is today.");
+    }
+    day.drafts.x = kit.steps.find(step => step.key === "announce").drafts.x;
+    return kit;
+  }
+  const kit = previousKit(details);
+  row.payload = { ...row.payload, kit, factsRevision: digest(previousKit()), kitRevision: digest(kit) };
+  row.contentHash = approvalContentHash(row);
+  row.approvedSnapshot = freezeApproval(row);
+  assert.equal((await call({ ...preview, goal: "tickets" })).previews[0].ticketUrl, details.ticketUrl);
+  const workspace = await new ShowPromotionService({ client: db }, {}, {}).get("band", show.id);
+  assert.equal(workspace.approval, null);
+  assert.equal(workspace.needsRefresh, true);
 });
 
 test("an exact previous promotion can verify its ticket, never the new wording or a changed show", async () => {

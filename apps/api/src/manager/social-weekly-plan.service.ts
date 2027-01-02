@@ -127,6 +127,21 @@ function validCampaignCaption(text: string, limit: number, on: string, today: st
     (!/\btomorrow\b/i.test(words) || on === bandAddDays(today, 1));
 }
 
+// The previous day-of X draft used the same bounded date and venue as the announcement.
+// Reconstruct old copy only for ticket verification, never for export or approval.
+function beforeTonight(kit: ShowPromotion): ShowPromotion {
+  const announcement = kit.steps.find(step => step.key === "announce")!;
+  return { ...kit, steps: kit.steps.map(step => step.key !== "day-of" ? step : {
+    ...step,
+    drafts: {
+      ...step.drafts,
+      instagram: step.drafts.instagram.replace(/^The show is tonight\./, "The show is today."),
+      facebook: step.drafts.facebook.replace(/^The show is tonight\./, "The show is today."),
+      x: announcement.drafts.x
+    }
+  }) };
+}
+
 // Reconstruct only the previous template for an exact digest and snapshot check.
 // Never export these words or apply the old approval to newly generated copy.
 function priorTicketKit(kit: ShowPromotion, voice: SocialVoiceKey) {
@@ -186,9 +201,16 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     if (!frozen || !matchesBinding(approval) || !isDeepStrictEqual(frozen.payload, approval.payload)) return null;
     const base = buildShowPromotion(facts);
     const kit = buildShowPromotion(facts, details);
-    const prior = digest(base) !== factsRevision;
-    if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
-    const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
+    let expected: ShowPromotion | ReturnType<typeof priorTicketKit> = kit;
+    if (digest(base) !== factsRevision) {
+      const previous = beforeTonight(base);
+      const previousKit = beforeTonight(kit);
+      expected = previousKit;
+      if (digest(previous) !== factsRevision) {
+        if (digest(priorTicketKit(previous, facts.voice)) !== factsRevision) return null;
+        expected = priorTicketKit(previousKit, facts.voice);
+      }
+    }
     if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
     return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
   } catch {
@@ -266,12 +288,14 @@ export class SocialWeeklyPlanService {
         const artist = await tx.artist.findUnique({ where: { id: artistId }, select: { id: true, socialMetadata: true } });
         if (artist?.id !== artistId) throw campaignConflict();
         const blogId = readMetricoolBandRecord(artist.socialMetadata)?.blogId ?? null;
+        const start = show.startsAt.getTime();
+        const minute = Math.floor(start / 60_000) * 60_000;
         const posts = await tx.socialPost.findMany({
           where: { artistId, status: { not: "cancelled" }, OR: [
             { eventId: show.id },
-            { event: { artistId, type: "gig", startsAt: show.startsAt } }
+            { event: { artistId, type: "gig", startsAt: { gte: new Date(minute), lt: new Date(minute + 60_000) } } }
           ] },
-          include: { event: { select: venueSelect(artistId) }, targets: true, _count: { select: { sendLogs: true } } }
+          include: { event: { select: { ...venueSelect(artistId), startsAt: true } }, targets: true, _count: { select: { sendLogs: true } } }
         });
         const date = campaignDate(show.startsAt, show.timezone);
         const captionTime = showCaptionTime(show, date);
@@ -296,8 +320,12 @@ export class SocialWeeklyPlanService {
             !target.isDraftOnly || target.externalPostId || target.externalPostUrl || target.status !== "draft" ||
             !history.success || !previous.length || target.caption !== previous.at(-1)?.caption ||
             target.selectedVariantIndex !== previous.length - 1));
+          // Only the original occurrence check blocks saving. Other drafts in the minute are advisory.
           const duplicate = posts.some(p => p.id !== id && p.targets.some(t => t.platform === platform) &&
-            (p.eventId === show.id || !distinctVenues(show, p.event)));
+            (p.eventId === show.id || ((!p.event?.startsAt || p.event.startsAt.getTime() === start) && !distinctVenues(show, p.event))));
+          const drafts = posts.filter(p => p.status === "draft" &&
+            p.targets.some(t => t.platform === platform && t.status === "draft"));
+          const slotConflict = drafts.length > 1 || (!locked && !duplicate && drafts.some(p => p.id !== id));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
           const lead = platform === "instagram" ? "On stage" : "Live show";
           const place = show.locationName || show.venue?.name;
@@ -310,7 +338,7 @@ export class SocialWeeklyPlanService {
             blogId, date, weekStart: week.weekStart, eventId: show.id, title: show.title, cta,
             doors: show.doorsAt ? campaignDate(show.doorsAt, show.timezone) : null,
             ticketUrl: ticket?.url ?? null, mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
-            asset: asset?.filename ?? null, limit, blocked: locked || duplicate,
+            asset: asset?.filename ?? null, limit, blocked: locked || duplicate, slotConflict,
             caption: !locked && latest?.evidence === evidence && valid(latest.caption) ? latest.caption : generated,
             currentRevision: latest?.evidence === evidence,
             history: locked ? [] : previous.map(v => v.caption),

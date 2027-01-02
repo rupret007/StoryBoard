@@ -120,12 +120,17 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   await page.goto("/social");
   const fileInput = page.getByTestId("social-file-input");
   await expect(fileInput).toBeEnabled();
+  const preset = page.getByLabel("Caption preset", { exact: true });
+  await preset.selectOption("recap");
   await fileInput.setInputFiles({
     name: "first-drop.png",
     mimeType: "image/png",
     buffer: tinyPng
   });
   await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
+  await expect(page.getByRole("status").filter({ hasText: "Stored first-drop.png" })).toBeVisible();
+  await expect(page.getByText(/Upload complete. Add a note/)).toHaveCount(0);
+  await preset.selectOption("note");
   await page.getByLabel("Note", { exact: true }).fill("First uploaded drop");
   const firstDraft = page.waitForResponse(
     (response) => response.url() === `${api}/social/drops` && response.request().method() === "POST"
@@ -156,6 +161,50 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   const secondPost = await secondDraftResponse.json();
   expect(secondPost.id).not.toBe(firstPost.id);
   expect(secondPost.media?.kind).toBe("video");
+});
+
+test("post-show recap thanks the crowd at the selected past venue on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const sourceArtistId = me.memberships.find((membership: { role: string }) => membership.role === "owner").artistId;
+  const band = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web }, data: { sourceArtistId, name: `Recap Band ${Date.now()}` }
+  });
+  expect(band.ok(), await band.text()).toBe(true);
+  const { artistId } = await band.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  expect((await page.request.post(`${api}/auth/session/artist`, { headers, data: { artistId } })).ok()).toBe(true);
+  for (const [days, locationName] of [[2, "River Room"], [9, "Cedar Hall"]] as const) {
+    const show = await page.request.post(`${api}/events`, {
+      headers, data: {
+        title: "Winter residency", type: "gig", status: "completed", locationName,
+        startsAt: new Date(Date.now() - days * 86400000).toISOString(), timezone: "America/Chicago"
+      }
+    });
+    expect(show.ok(), await show.text()).toBe(true);
+  }
+
+  await page.goto("/social");
+  await page.getByLabel("Caption preset", { exact: true }).selectOption({ label: "Post-show recap" });
+  const shows = page.getByRole("combobox", { name: "Past show", exact: true });
+  for (const venue of ["River Room", "Cedar Hall"]) {
+    const option = shows.getByRole("option", { name: `${venue} · ` });
+    await shows.selectOption({ label: await option.innerText() });
+  }
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  for (const platform of ["Facebook", "Instagram", "YouTube"]) {
+    const caption = page.getByLabel(`${platform} caption`, { exact: true });
+    await expect(caption).toHaveValue(/Thank you .*Cedar Hall/);
+    await expect(caption).not.toHaveValue(/River Room/);
+    const size = await caption.evaluate(field => ({ content: field.scrollHeight, visible: field.clientHeight }));
+    expect(size.content, `${platform} thank-you fits without scrolling inside the field`).toBeLessThanOrEqual(size.visible);
+  }
+  await expect(page.getByLabel("YouTube title")).toHaveValue("Winter residency");
+  const edited = page.getByLabel("Facebook caption", { exact: true });
+  await edited.fill("Thanks, Cedar Hall!\nIt was a great night.\nSee you soon.\n#LiveMusic\n#WinterResidency");
+  expect(await edited.evaluate(field => field.scrollHeight <= field.clientHeight)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("Release Drop preview fits the full song title and listening link on a phone", async ({ page }) => {

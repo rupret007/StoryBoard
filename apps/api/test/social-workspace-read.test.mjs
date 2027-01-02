@@ -73,3 +73,31 @@ test("Social names a campaign draft from its own show even outside the show pick
   assert.equal(workspace.posts[0].showTitle, "Friday at Cedar Theater");
   assert.equal(workspace.posts[0].showId, "cedar");
 });
+
+test("the recap picker counts only the 12 newest shows with a usable venue", async () => {
+  // Even nonempty stored strings can be blank after trimming.
+  const shows = [
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `blank-${i}`, locationName: "  ", venue: null })),
+    { id: "cedar", locationName: null, venue: { name: " Cedar Hall " } },
+    { id: "blank-venue", locationName: null, venue: { name: " " } },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `river-${i}`, locationName: "River Room", venue: null }))
+  ];
+  const empty = { findMany: () => [] };
+  const client = {
+    artist: { findUniqueOrThrow: () => ({ id: "band", name: "North Wind" }) },
+    socialPost: empty, socialAccount: empty, integrationConnection: empty,
+    socialVoiceProfile: { findUnique: () => null },
+    bandEvent: { findMany: ({ where, select, cursor, skip = 0, take }) => {
+      if (where.type !== "gig") return [];
+      assert.equal(where.artistId, "band");
+      assert.deepEqual(select.venue.where, { artistId: "band" });
+      const start = cursor ? shows.findIndex(show => show.id === cursor.id) + skip : 0;
+      return shows.slice(start, start + take);
+    } }
+  };
+  const service = new SocialService({ client }, {}, {}, { env: () => ({}) }, { draftingStatus: () => ({}) });
+  const { recapShows } = await service.workspace("band", true);
+  assert.deepEqual(recapShows[0], { id: "cedar", locationName: "Cedar Hall" });
+  assert.equal(recapShows.length, 12);
+  assert.equal(recapShows.at(-1).id, "river-10");
+});

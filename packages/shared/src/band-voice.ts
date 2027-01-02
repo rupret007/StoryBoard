@@ -26,7 +26,7 @@ export const defaultBandPreferences: BandPreferences = {
 export type BandVoiceContext = { preferences: BandPreferences; memoryRules: { text: string; enabled?: boolean }[] };
 
 // A local part is at most 64 characters. Bounding the match also keeps long prose cheap to scan.
-const protectedTokens = /((?:https?:\/\/|www\.)[^\s<>"“”]+|[\w.!#$%&'*+/=?^_`{|}~-]{1,64}@[\w.-]+\.\w+|\b\d{4}-\d{2}-\d{2}\b|(?<![\w&])[#@][\p{L}\p{N}_-]+|(?<!\d)(?:\+?1[ .-])?(?:\(\d{3}\)[ .-]?|\d{3}[-.\u2010-\u2015])\d{3}[-.\u2010-\u2015]\d{4}(?!\d))/giu;
+const protectedTokens = /((?:https?:\/\/|www\.)[^\s<>"“”]+|[\w.!#$%&'*+/=?^_`{|}~-]{1,64}@[\w.-]+\.\w+|\bGMT-\d{1,2}(?::\d{2})?\b|\b\d{4}-\d{2}-\d{2}\b|(?<![\w&])[#@][\p{L}\p{N}_-]+|(?<!\d)(?:\+?1[ .-])?(?:\(\d{3}\)[ .-]?|\d{3}[-.\u2010-\u2015])\d{3}[-.\u2010-\u2015]\d{4}(?!\d))/giu;
 
 export function replaceProseDashes(text: string, punctuation: RegExp, replacement: string) {
   return text.split(protectedTokens).map((part, index) =>
@@ -37,7 +37,7 @@ export function replaceProseDashes(text: string, punctuation: RegExp, replacemen
 const DASH = "[-\u2010-\u2015\u2212]";
 
 /**
- * Prose dashes are removed. Links, email addresses, ISO dates, hashtags, @handles and phone
+ * Prose dashes are removed. Links, email addresses, ISO dates, GMT offsets, hashtags, @handles and phone
  * numbers stay exact. A dash between numbers is a range and becomes "to". A dash that starts
  * a list line becomes a bullet. Compound words and spaced dashes become a single space.
  */
