@@ -58,7 +58,7 @@ export function OperationsHeader() {
     projects: { title: "Projects", description: "Plan projects around target dates and track milestones." },
     deals: { title: "Deals", description: "Track offers, invoices, expenses and show payouts." }
   };
-  return <PageHeader {...headers[tab]} />;
+  return <PageHeader eyebrow="" {...headers[tab]} />;
 }
 
 function replaceOpsWorkspaceUrl(tab: Tab, eventId?: string, focus?: OpsWorkspaceFocus) {
@@ -506,9 +506,9 @@ function gigVenueLabel(event: BandEvent) {
 function useShowFeedback(startsAt: string, endsAt: string, timezone: string) {
   const [failure, setFailure] = useState<{ startsAt: string; endsAt: string; timezone: string; error: unknown }>();
   const error = failure?.error;
-  const conflict = isHoldConflict(error);
+  const conflict = !!failure && isHoldConflict(error);
   const canOverride = conflict && failure?.startsAt === startsAt && failure.endsAt === endsAt && failure.timezone === timezone;
-  const message = !conflict ? saveFailureMessage(error) : canOverride ? error.message
+  const message = !failure ? null : !conflict ? saveFailureMessage(error) : canOverride ? error.message
     : "Show not saved. The previous date had a conflict. Save again to check the new time.";
   return {
     canOverride,
