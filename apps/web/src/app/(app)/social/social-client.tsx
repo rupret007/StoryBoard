@@ -24,6 +24,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
+import { VenueWarning, type VenueChange } from "./venue-warning";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -56,6 +57,7 @@ export type SocialPost = {
   note: string;
   showId?: string | null;
   showTitle?: string | null;
+  venueChange?: VenueChange | null;
   voiceKey: string;
   status: string;
   approvalRequestId: string | null;
@@ -777,7 +779,7 @@ export function SocialClient({
       </SurfaceCard>
 
       {activePost ? (
-        <SurfaceCard elevated>
+        <SurfaceCard elevated={!campaign}>
           <h2 ref={reviewRef} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold">{campaign && activePost.showTitle ? activePost.showTitle : activePost.note}</h2>
           {campaign ? (
             <p className="mt-1 text-sm text-[var(--text-secondary)]">{activePost.showTitle ? `Saved draft · ${campaign.goal}` : "Saved caption"}</p>
@@ -828,6 +830,7 @@ export function SocialClient({
             {campaign ? (
               <article>
                 <h3 className="text-sm font-semibold">{PLATFORM_LABEL[campaign.target.platform]}{campaign.target.accountLabel ? ` · ${campaign.target.accountLabel}` : null}</h3>
+                {activePost.venueChange && <VenueWarning change={activePost.venueChange} />}
                 <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.target.caption}</p>
               </article>
             ) : drafts.map((target, index) => (
@@ -897,6 +900,7 @@ export function SocialClient({
                     />
                   </label>
                 ) : null}
+                {isDraft(activePost) && activePost.venueChange && <VenueWarning change={activePost.venueChange} />}
                 <label htmlFor={`caption-${target.id}`} className="mt-3 block text-sm">
                   {PLATFORM_LABEL[target.platform]} caption
                 </label>

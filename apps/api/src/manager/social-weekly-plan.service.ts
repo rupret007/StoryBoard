@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { frozenSource, matchesBinding } from "../approvals/approval-content-hash";
+import { campaignHistory, campaignVenue, captionVenueChange } from "../social/caption-venue";
 import { socialMediaStorageKey } from "../social/social-media.store";
 import { z } from "zod";
 import { ConfigService } from "@nestjs/config";
@@ -64,10 +65,9 @@ const campaignRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("save"), ...campaignFields, accountId: z.string().min(1).max(100),
     binding: z.string().length(64), caption: z.string().trim().min(1).max(5000) })
 ]);
-const variantHistory = z.array(z.object({ caption: z.string(), tags: z.array(z.string()), evidence: z.string() }));
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const draftVersion = { updatedAt: true, targets: { select: { id: true, updatedAt: true } } } as const;
-function draftBinding(actor: string, evidence: string, id: string, history: z.infer<typeof variantHistory>,
+function draftBinding(actor: string, evidence: string, id: string, history: z.infer<typeof campaignHistory>,
   post?: Prisma.SocialPostGetPayload<{ select: typeof draftVersion }>) {
   const target = post?.targets[0];
   return digest([actor, evidence, id, history, post?.updatedAt, target?.id, target?.updatedAt]);
@@ -281,13 +281,14 @@ export class SocialWeeklyPlanService {
           : input.goal === "share" ? "Share the show details." : "Save the date.";
         const closing = input.goal === "tickets" ? (ticket ? `\n${cta} · ${ticket.url}` : "") : "\n" + cta;
         const today = socialWeekForInstant(now, show.timezone).bandDay;
+        const place = campaignVenue(show);
         const items = accounts.map(account => {
           const platform = account.platform;
           const id = "guide_" + digest([artistId, show.id, platform]);
           const post = posts.find(p => p.id === id);
           const target = post?.targets[0];
           const evidence = digest([artistId, member.id, member.role, account, blogId, show, asset, ticket, input.goal]);
-          const history = variantHistory.safeParse(target?.captionVariants ?? []);
+          const history = campaignHistory.safeParse(target?.captionVariants ?? []);
           const previous = history.success ? history.data : [];
           const locked = Boolean(post && (post.artistId !== artistId || post.eventId !== show.id || post._count.sendLogs ||
             post.createdByOperatorId !== actor.operatorId ||
@@ -300,7 +301,6 @@ export class SocialWeeklyPlanService {
             (p.eventId === show.id || !distinctVenues(show, p.event)));
           const limit = SOCIAL_CAPTION_LIMITS[platform].caption;
           const lead = platform === "instagram" ? "On stage" : "Live show";
-          const place = show.locationName || show.venue?.name;
           const proposed = place ? `${lead} · ${place}\n${captionTime}${closing}` : `${lead} · ${captionTime}${closing}`;
           const valid = (text: string) => validCampaignCaption(text, limit, week.bandDay, today, ticket?.url);
           const generated = valid(proposed) ? proposed : `${lead} · ${captionTime}`;
@@ -312,6 +312,7 @@ export class SocialWeeklyPlanService {
             ticketUrl: ticket?.url ?? null, mediaId: asset?.storageKey ? asset.id : null, kind: asset?.kind ?? null,
             asset: asset?.filename ?? null, limit, blocked: locked || duplicate,
             caption: !locked && latest?.evidence === evidence && valid(latest.caption) ? latest.caption : generated,
+            venueChange: locked ? null : captionVenueChange(latest?.venue, place),
             currentRevision: latest?.evidence === evidence,
             history: locked ? [] : previous.map(v => v.caption),
             binding: draftBinding(actor.operatorId, evidence, id, previous, post)
@@ -332,7 +333,7 @@ export class SocialWeeklyPlanService {
           throw new BadRequestException("Check the length and use upcoming show language.");
         }
         if (previous.at(-1)?.caption === caption && previous.at(-1)?.evidence === evidence) throw campaignConflict();
-        const variants = [...previous, { caption, tags: [], evidence }];
+        const variants = [...previous, { caption, tags: [], evidence, venue: place }];
         const data = { caption, captionVariants: variants, selectedVariantIndex: variants.length - 1 };
         const note = "Show campaign · " + { share: "Shares", tickets: "Tickets", attendance: "Attendance" }[input.goal];
         let saved;
@@ -355,7 +356,7 @@ export class SocialWeeklyPlanService {
         await this.audit.log({ ...audit, action: "social_campaign.draft_saved",
           metadata: { platform: account.platform, revision: variants.length, publishes: false, externalWrites: false } }, tx);
         return { artistId, preview: {
-          ...preview, caption, currentRevision: true, binding: draftBinding(actor.operatorId, evidence, id, variants, saved), history: variants.map(v => v.caption)
+          ...preview, caption, venueChange: null, currentRevision: true, binding: draftBinding(actor.operatorId, evidence, id, variants, saved), history: variants.map(v => v.caption)
         } };
       }, { isolationLevel: "Serializable" });
     } catch (error) {
