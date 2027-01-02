@@ -63,15 +63,15 @@ export function forgetShow(path: string) {
 
 async function ensureOfflineReader() {
   const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
-  const hasReader = async () => Boolean(await caches.match("/offline-show", { cacheName: "bandduder-reader-v2" }));
+  const hasReader = async () => Boolean(await caches.match("/offline-show", { cacheName: "bandduder-reader-v3" }));
 
-  // Registering the same URL can reuse v1 without checking for a new script.
+  // Registering the same URL can reuse an older worker without checking for a new script.
   if (!registration.installing && !registration.waiting && registration.active?.state === "activated") {
     if (await hasReader()) return true;
     await registration.update();
   }
 
-  // serviceWorker.ready can still point to v1 while v2 prepares its assets.
+  // serviceWorker.ready can still point to the previous worker while its replacement prepares its assets.
   const worker = registration.installing ?? registration.waiting ?? registration.active;
   if (!worker) return false;
   while (worker.state !== "activated") {

@@ -7,7 +7,7 @@ function browser() {
   const location = new URL("https://example.test/show-day?event=tonight");
   const storage = new Map();
   const entries = new Map();
-  const reader = { available: true, v1: false };
+  const reader = { available: true, previous: null };
   const registration = {
     active: { state: "activated" },
     installing: null,
@@ -32,8 +32,8 @@ function browser() {
     caches: {
       match: async (path, { cacheName }) => {
         if (path !== "/offline-show") return;
-        if (cacheName === "bandduder-reader-v1" && reader.v1) return new Response("v1");
-        if (cacheName === "bandduder-reader-v2" && reader.available) return new Response("v2");
+        if (reader.previous && cacheName === "bandduder-reader-" + reader.previous) return new Response(reader.previous);
+        if (cacheName === "bandduder-reader-v3" && reader.available) return new Response("v3");
       },
       open: async () => cache,
       delete: async () => entries.clear()
@@ -48,11 +48,11 @@ function browser() {
 
 const packet = { kind: "packet", model: { eventId: "tonight", title: "Hall" } };
 
-for (const alreadyInstalling of [true, false]) {
-  test(`a ready v1 reader saves the latest packet when v2 ${alreadyInstalling ? "is installing" : "needs an update"}`, async () => {
+for (const [previous, alreadyInstalling] of [["v1", true], ["v1", false], ["v2", true], ["v2", false]]) {
+  test(`a ready ${previous} reader saves the latest packet when v3 ${alreadyInstalling ? "is installing" : "needs an update"}`, async () => {
     const { offline, reader, registration, entries } = browser();
     const path = offline.showPath();
-    reader.v1 = true;
+    reader.previous = previous;
     reader.available = false;
     const worker = Object.assign(new EventTarget(), { state: "installing" });
     if (alreadyInstalling) registration.installing = worker;
@@ -69,7 +69,7 @@ for (const alreadyInstalling of [true, false]) {
     worker.state = "installed";
     worker.dispatchEvent(new Event("statechange"));
     await new Promise(setImmediate);
-    assert.equal(entries.size, 0, "v1 still handles offline reloads");
+    assert.equal(entries.size, 0, previous + " still handles offline reloads");
     registration.installing = null;
     registration.active = worker;
     worker.state = "activated";

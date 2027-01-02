@@ -1,7 +1,7 @@
 // Only the offline reader and its immutable build assets are public cache
 // entries. Never store signed-in HTML, RSC responses, cookies or API requests.
 const prefix = "bandduder-reader-";
-const version = prefix + "v2";
+const version = prefix + "v3";
 const reader = "/offline-show";
 const isAsset = (url) => url.origin === self.location.origin &&
   url.pathname.startsWith("/_next/static/") && /\.(js|css|woff2)$/.test(url.pathname);
