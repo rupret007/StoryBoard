@@ -24,6 +24,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/provenance-badge";
 import { socialSendProvenance } from "@/lib/provenance";
+import { weeklyItemCopy, weeklyPlanStatus } from "./weekly-plan-copy";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -214,7 +215,7 @@ export function SocialClient({
   showAccounts?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
-  // The hub keeps saved posts when a tab switch unmounts the composer.
+  // The hub shares saved posts with the other Social panels.
   const [localWorkspace, setLocalWorkspace] = useState(initial);
   const workspace = onRefresh ? initial : localWorkspace;
   const setWorkspace = onRefresh ?? setLocalWorkspace;
@@ -262,6 +263,8 @@ export function SocialClient({
   const selectedEvent = workspace?.events.find((row) => row.id === eventId) ?? null;
   const publishingStatus = socialPublishingStatus(workspace?.adapterMode === "real" ? "real" : "mock");
   const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[] | "error" | null>(null);
+  const [pendingSeed, setPendingSeed] = useState<SocialComposerSeed | null>(null);
+  const replaceDialog = useRef<HTMLDialogElement>(null);
   const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
 
   // Get started links here. The form can arrive after the browser tries to follow the fragment.
@@ -284,6 +287,10 @@ export function SocialClient({
     return () => { active = false; };
   }, [artistId, knownEventKey]);
 
+  useEffect(() => {
+    if (pendingSeed) replaceDialog.current?.showModal();
+  }, [pendingSeed]);
+
   function applySeed(seed: SocialComposerSeed) {
     setReleaseDrop(false);
     setNote(seed.note);
@@ -293,9 +300,13 @@ export function SocialClient({
   }
   const campaign = activePost && campaignDraft(activePost);
   const approvedForExport = activePost && approvedWithoutAccount(activePost);
+  const reviewKey = activePost ? `${activePost.id}:${approvedForExport}` : null;
+  const lastReview = useRef<string | null>(null);
   useEffect(() => {
-    focusReview(receiptRef.current ?? reviewRef.current);
-  }, [activePost?.id, approvedForExport]);
+    // Returning to Compose resumes effects, but should leave the draft list in view.
+    if (lastReview.current !== reviewKey) focusReview(receiptRef.current ?? reviewRef.current);
+    lastReview.current = reviewKey;
+  }, [reviewKey]);
   const noDestination = activePost && awaitingApproval(activePost) && drafts.some(target => target.enabled) &&
     drafts.every(target => !target.enabled || (!target.accountExternalId && !target.accountLabel));
   const approveBlock = socialApproveBlockReason(activePost, drafts);
@@ -483,6 +494,7 @@ export function SocialClient({
   const savedDrafts = workspace.posts.filter(isDraft);
   const recentPosts = workspace.posts.filter(post => !isDraft(post));
   const firstReview = savedDrafts.find(awaitingApproval);
+  const planStatus = Array.isArray(planSeeds) ? planSeeds[0]?.planStatus : undefined;
 
   const postList = (posts: SocialPost[]) => (
     <ul className="divide-y divide-[var(--border-strong)]">
@@ -547,7 +559,17 @@ export function SocialClient({
       </section>
 
       <section data-testid="social-plan-seeds">
-        <h2 className="text-lg font-semibold">This week’s plan</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">This week’s plan</h2>
+            {planStatus ? <p className="text-sm text-[var(--text-secondary)]">{weeklyPlanStatus(planStatus)}</p> : null}
+          </div>
+          {planStatus ? (
+            <a className="sb-btn-ghost shrink-0" data-social-tab="week" href="/social?tab=week#social-weekly-plan-heading">
+              {canManage && planStatus === "drafted" ? "Review plan" : "View plan"}
+            </a>
+          ) : null}
+        </div>
         {planSeeds === "error" ? (
           <p role="alert" className="mt-1 text-sm text-[var(--danger)]">This week’s plan didn’t load. Reload to try again.</p>
         ) : !planSeeds?.length ? (
@@ -555,35 +577,52 @@ export function SocialClient({
             {planSeeds ? "No items planned for this week." : "Loading this week’s plan…"}
           </p>
         ) : (
-          <ul className="mt-2 space-y-2">
-            {planSeeds.map(seed => {
-              const details = (
-                <span className="block min-w-0">
-                  <span className="block text-[var(--text-secondary)]">
-                    {seed.dueOn ? bandDayLabel(seed.dueOn) : "No date set"} · {seed.planStatus === "approved" ? "Plan approved" : "Plan needs approval"}
-                  </span>
-                  <span className="mt-1 block">{seed.title}</span>
-                  {canManage ? <span className="mt-2 block text-[var(--accent)]">Use in a new post</span> : null}
-                </span>
-              );
+          <ul className="mt-2 divide-y divide-[var(--border-strong)]">
+            {planSeeds.map((seed, index) => {
+              const { title, hasNote } = weeklyItemCopy(seed.title, seed.note, index);
               return (
-                <li key={seed.itemId} className="text-sm">
-                  {canManage ? (
-                    <button
-                      type="button"
-                      className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
-                      disabled={busy !== null}
-                      onClick={() => applySeed(seed)}
-                    >
-                      {details}
-                    </button>
-                  ) : details}
+                <li key={seed.itemId} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{title}</p>
+                    <p className="mt-1 text-[var(--text-secondary)]">{seed.dueOn ? `Due ${bandDayLabel(seed.dueOn)}` : "No date set"}</p>
+                  </div>
+                  {canManage && hasNote ? (
+                    <div className="shrink-0">
+                      <button
+                        type="button"
+                        className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
+                        aria-label={`Use note for ${title}`}
+                        disabled={busy !== null}
+                        onClick={() => note.trim() && note !== seed.note ? setPendingSeed({ ...seed, title }) : applySeed(seed)}
+                      >
+                        Use note
+                      </button>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
         )}
       </section>
+
+      {pendingSeed ? (
+        <dialog ref={replaceDialog} aria-labelledby="replace-note-title" aria-describedby="replace-note-detail"
+          onClose={() => setPendingSeed(null)}
+          className="m-auto w-80 max-w-[calc(100%-2rem)] rounded-xl bg-[var(--surface-1)] p-4 text-[var(--text-primary)] backdrop:bg-[var(--surface-2)]/80">
+          <h2 id="replace-note-title" className="text-lg font-semibold">Replace your note?</h2>
+          <p id="replace-note-detail" className="mt-2 text-sm">
+            The note for <strong>{pendingSeed.title}</strong> will replace your unfinished text in New post.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="sb-btn-secondary" onClick={() => replaceDialog.current?.close()}>Keep my note</button>
+            <button type="button" className="sb-btn-primary" onClick={() => {
+              replaceDialog.current?.close();
+              applySeed(pendingSeed);
+            }}>Replace note</button>
+          </div>
+        </dialog>
+      ) : null}
 
       {recentPosts.length ? (
         <section>

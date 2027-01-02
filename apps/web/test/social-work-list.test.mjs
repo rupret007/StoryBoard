@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildSocialWeeklyPlan } from "@storyboard/shared";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
@@ -118,4 +119,71 @@ test("a campaign link selects its show and goal or explains why the show is miss
       assert.match(renderToStaticMarkup(guide), /not in the upcoming show list.*Compose/);
     }
   }
+});
+
+async function weeklyPhotos(names = ["Encore at Cedar Hall.jpg", "Backstage at Maple Hall.jpg"]) {
+  const draft = buildSocialWeeklyPlan({
+    artistId: "band", now: new Date("2026-12-28T12:00:00Z"), timeZone: "America/Chicago", voiceKey: "unknown", shows: [],
+    assets: names.map((filename, index) => ({ artistId: "band", id: `pic-${index}`, kind: "photo", uploadStatus: "ready", filename }))
+  });
+  const plan = { ...draft, artistId: "band", status: "drafted" };
+  const workspace = props([{ id: "one", note: "Maple Hall ticket giveaway", status: "pending_approval",
+    approval: { status: "pending" }, targets: [{ platform: "instagram", enabled: true }], sendLogs: [] }]);
+  let component;
+  const react = { useState: value => component.useState(value), useRef: value => component.useRef(value), useEffect: fn => fn() };
+  const api = { ...imports["@/lib/api"], scopedApiFetch: () => async path => {
+    assert.equal(path, "/manager/social-weekly-plans");
+    return { artistId: "band", currentWeekStart: plan.weekStart, plans: [plan] };
+  } };
+  component = mountComponent(loadWebModule(source, {
+    globals: { window: { location: { hash: "" } } },
+    imports: { ...imports, react, "@/lib/api": api }
+  }).SocialClient);
+  component.render(workspace);
+  await new Promise(resolve => setImmediate(resolve));
+  return { photos: plan.items, render: () => component.render(workspace) };
+}
+
+test("Social shows one plan decision and distinguishes the saved photos before using a note", async () => {
+  const { photos, render } = await weeklyPhotos();
+  const tree = render();
+  const html = renderToStaticMarkup(tree);
+  assert.match(html, /Maple Hall ticket giveaway.*Review.*This week’s plan.*Review plan/s);
+  assert.equal(html.match(/needs approval/gi)?.length, 1);
+  const section = elements(tree).find(node => node.props["data-testid"] === "social-plan-seeds");
+  const review = elements(section).find(node => node.props.children === "Review plan");
+  assert.equal(review.props.href, "/social?tab=week#social-weekly-plan-heading");
+  const rows = elements(section).filter(node => node.type === "li");
+  assert.match(renderToStaticMarkup(rows[0]), /Encore at Cedar Hall\.jpg/);
+  assert.match(renderToStaticMarkup(rows[1]), /Backstage at Maple Hall\.jpg/);
+  elements(rows[1]).find(node => node.type === "button").props.onClick();
+  assert.ok(elements(render()).some(node => node.type === "textarea" && node.props.value === photos[1].idea));
+});
+
+test("using a weekly idea keeps unfinished text until the writer chooses Replace note", async () => {
+  const { render, photos } = await weeklyPhotos();
+  const note = () => elements(render()).find(node => node.props.id === "social-note").props;
+  const click = name => elements(render()).find(node => node.type === "button" &&
+    (node.props["aria-label"] ?? node.props.children) === name).props.onClick();
+  const unfinished = "Leave the lanterns on after our last song";
+  note().onChange({ target: { value: unfinished } });
+  click("Use note for Encore at Cedar Hall.jpg");
+  assert.equal(note().value, unfinished);
+  const dialog = elements(render()).find(node => node.type === "dialog");
+  assert.match(renderToStaticMarkup(dialog), /Encore at Cedar Hall\.jpg/);
+  dialog.props.ref.current = { showModal() {}, close: dialog.props.onClose };
+  click("Keep my note");
+  assert.ok(!elements(render()).some(node => node.type === "dialog"));
+  assert.equal(note().value, unfinished);
+  click("Use note for Backstage at Maple Hall.jpg");
+  click("Replace note");
+  assert.equal(note().value, photos[1].idea);
+});
+
+test("when the plan withholds filenames, Social distinguishes the photos and never offers boilerplate as a note", async () => {
+  const { render } = await weeklyPhotos(["a".repeat(32) + ".jpg", "b".repeat(32) + ".jpg"]);
+  const section = elements(render()).find(node => node.props["data-testid"] === "social-plan-seeds");
+  const html = renderToStaticMarkup(section);
+  assert.match(html, /Saved photo 1.*Saved photo 2/s);
+  assert.doesNotMatch(html, /Use note|Nothing is posted|[ab]{32}/);
 });

@@ -1,3 +1,4 @@
+import { buildSocialWeeklyPlan } from "@storyboard/shared";
 import { expect, test } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -182,4 +183,44 @@ test("Release Drop preview fits the full song title and listening link on a phon
   expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({ path: "e2e-artifacts/mobile-390/release-drop.png" });
+});
+
+test("a phone writer can review the week and keep an unfinished note", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const artistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const plan = buildSocialWeeklyPlan({
+    artistId, now: new Date(), timeZone: "America/Chicago", voiceKey: "unknown", shows: [],
+    assets: ["Blue Kite rooftop.jpg", "Rain Garden soundcheck.jpg"].map((filename, index) => ({
+      artistId, id: `photo-${index}`, filename, kind: "photo", uploadStatus: "ready"
+    }))
+  });
+  await page.route(`${api}/manager/social-weekly-plans`, route => route.fulfill({ json: {
+    artistId, currentWeekStart: plan.weekStart, currentWeekEnd: plan.weekEnd,
+    plans: [{ ...plan, artistId, status: "drafted" }]
+  } }));
+  await page.goto("/social");
+  const note = page.getByLabel("Note", { exact: true });
+  const unfinished = "Leave the lanterns on after the encore";
+  const review = page.getByRole("link", { name: "Review plan" });
+  await expect(review).toBeVisible();
+  await note.fill(unfinished);
+  await review.click();
+  const items = page.getByTestId("social-weekly-items");
+  await expect(items).toContainText("Blue Kite rooftop.jpg");
+  await expect(items).toContainText("Rain Garden soundcheck.jpg");
+  await page.goBack();
+  await expect(note).toBeVisible();
+  await expect(note).toHaveValue(unfinished);
+  await review.click();
+  await items.getByRole("link", { name: "Open Compose" }).first().click();
+  await expect(note).toBeVisible();
+  await expect(note).toHaveValue(unfinished);
+  await page.getByRole("tab", { name: "This week" }).click();
+  await page.getByRole("tab", { name: "Compose" }).click();
+  await expect(note).toHaveValue(unfinished);
+  await page.getByRole("button", { name: "Use note for Blue Kite rooftop.jpg" }).click();
+  await page.getByRole("button", { name: "Keep my note" }).click();
+  await expect(note).toHaveValue(unfinished);
 });
