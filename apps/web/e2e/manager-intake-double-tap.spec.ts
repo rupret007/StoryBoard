@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
+test.use({ hasTouch: true });
+
 test("a second setup submission shows the saved-plan instruction in the phone viewport", async ({ page, context }) => {
   await page.request.get(`${api}/auth/dev/login`, { maxRedirects: 0 });
   const me = await (await page.request.get(`${api}/auth/me`)).json();
@@ -28,11 +30,20 @@ test("a second setup submission shows the saved-plan instruction in the phone vi
   for (const tab of [page, phone, phone]) {
     const saved = tab.waitForResponse((res) =>
       res.url() === `${api}/manager/intake/complete` && res.request().method() === "POST");
-    await tab.getByRole("button", { name }).click();
+    if (tab === phone) await build.tap();
+    else await tab.getByRole("button", { name }).click();
     expect((await saved).status()).toBe(tab === page ? 201 : 409);
     if (tab === phone) {
       await expect(alert).toBeInViewport({ ratio: 1 });
       await expect(build).toBeInViewport({ ratio: 1 });
+      // Fixed phone navigation can cover an element even when it is fully in the viewport.
+      for (const target of [alert, build]) {
+        await expect.poll(() => target.evaluate((element) => {
+          const { left, width, top, bottom } = element.getBoundingClientRect();
+          return [top + 1, bottom - 1].every((y) =>
+            element.contains(document.elementFromPoint(left + width / 2, y)));
+        })).toBe(true);
+      }
     }
   }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
