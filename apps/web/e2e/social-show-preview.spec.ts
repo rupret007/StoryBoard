@@ -83,6 +83,21 @@ test("promotion drafts distinguish doors at 7 from music at 8 in the venue timez
 test.describe("Touch preview", () => {
   test.use({ hasTouch: true });
 
+  test("announcement goes straight from venue to date when the city is blank", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const year = new Date().getUTCFullYear() + 1;
+    // The gig has a location name only, with no linked venue to supply a city.
+    const { show } = await createGig(page, `${year}-01-16T02:30:00Z`);
+    await page.goto(show);
+    const promote = page.getByRole("link", { name: "Promote this show", exact: true });
+    // Keep the tap clear of the fixed phone navigation.
+    await promote.evaluate(link => link.scrollIntoView({ block: "center", behavior: "instant" }));
+    await promote.tap();
+    const caption = page.locator("#announce[open]").getByRole("paragraph").filter({ hasText: "Maple Hall" });
+    await expect(caption).toBeVisible();
+    await expect(caption).toContainText(/at Maple Hall · [A-Z][a-z]{2}, Jan 15,/);
+  });
+
   test("one tap previews the announcement with the venue's local date and start time without publishing", async ({ page }) => {
     const year = new Date().getUTCFullYear() + 1;
     // The next day in UTC and in the browser, still January 15 in Chicago.
