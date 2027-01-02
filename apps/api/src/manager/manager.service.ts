@@ -16,7 +16,7 @@ import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai
 import { PrismaService } from "../prisma/prisma.service";
 import { bandTimeZone } from "@storyboard/shared";
 import { loadUnsettledShows } from "../booking/unsettled-shows";
-import { isAbortedSerialization, isUniqueConstraintViolation } from "../lib/aborted-serialization";
+import { isAbortedSerialization, isUniqueConstraintViolation, pauseBeforeReplay } from "../lib/aborted-serialization";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -1035,8 +1035,7 @@ export class ManagerService {
       return created;
     };
 
-    // Intake already holds the band lock. A failed write must roll back the
-    // entire setup. Only the standalone plan endpoint owns its retry loop.
+    // Intake holds the band lock and retries the entire setup on a serialization conflict.
     const saveStandalone = async () => {
       for (let attempt = 1; ; attempt += 1) {
         try {
@@ -1202,7 +1201,7 @@ export class ManagerService {
 
   private async runIntake(artistId: string, input: { profile: ManagerProfileInput; members: BandMemberCreateInput[] }, actorLabel: string, actorOperatorId: string) {
     assertDistinctAccountLinks(input.members);
-    await this.prisma.client.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
       await this.putProfile(artistId, input.profile, actorLabel, actorOperatorId, tx);
       // Guided setup submits names only. Keep the IDs that already own show responses.
       const roster = await tx.bandMember.findMany({ where: { artistId, active: true }, select: { name: true } });
@@ -1216,7 +1215,17 @@ export class ManagerService {
         if (active !== false) activeNames.add(key);
       }
       await this.ensurePlan(artistId, actorLabel, actorOperatorId, tx);
-    }, { isolationLevel: "ReadCommitted" });
+    };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.prisma.client.$transaction(save, { isolationLevel: "ReadCommitted" });
+        break;
+      } catch (error) {
+        if (!isAbortedSerialization(error)) throw error;
+        if (attempt >= MANAGER_PLAN_MAX_ATTEMPTS) throw new ConflictException("We couldn't save your 90-day plan. Please try again.");
+        await pauseBeforeReplay(attempt);
+      }
+    }
     const cadence = input.profile.communicationCadence === "weekly" ? "weekly" : "daily";
     return this.generateBrief(artistId, cadence, actorLabel, actorOperatorId);
   }
