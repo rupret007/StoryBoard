@@ -8,7 +8,7 @@ export function managerPilotQuestion(question: string, noActiveMembers = false) 
   const text = question.trim().replace(/[?!.]+$/, "").replaceAll("’", "'");
   if (noActiveMembers) {
     const request = stripDuderGreeting(text).replace(/\s+/g, " ")
-      .replace(/^(?:(?:can|could|would) you )?(?:please )?tell me /i, "");
+      .replace(/^(?:(?:can|could|would) you )?(?:please )?tell me,? /i, "");
     if (/^who(?: is|'s) (?:available|in (?:the |our )?lineup)\b/i.test(request)) return "missing_lineup";
   }
   if (/^(?:what do i need to do|what are my (?:tasks|next actions)|what should i do next)$/i.test(text)) return "my_tasks";
