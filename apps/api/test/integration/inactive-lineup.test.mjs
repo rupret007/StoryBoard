@@ -69,3 +69,37 @@ test("a band whose recorded people are all inactive is told to reactivate them, 
   const back = await operations.eventReadiness(artist.id, event.id, now);
   assert.equal(back.gaps.find((row) => row.category === "people")?.code, "availability_unresolved");
 });
+
+test("Ask Duder links availability, lineup and venue packages to the right Band profile step", async (t) => {
+  const client = prismaMod.createPrismaClient();
+  const suffix = randomUUID();
+  const { id: artistId } = await client.artist.create({ data: { name: "Lanterns", slug: `ask-lineup-${suffix}` } });
+  const actor = await client.operator.create({ data: { email: `ask-lineup-${suffix}@example.test` } });
+  t.after(async () => {
+    await client.auditEvent.deleteMany({ where: { artistId } });
+    await client.artist.delete({ where: { id: artistId } });
+    await client.operator.delete({ where: { id: actor.id } });
+    await client.$disconnect();
+  });
+  await client.artistMembership.create({ data: { artistId, operatorId: actor.id, role: "owner" } });
+  const venue = await client.venue.create({ data: { artistId, name: "Cedar Room", city: "Tulsa" } });
+  await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: "Summer nights" } });
+  const prisma = { client };
+  const ask = new askMod.AskStoryBoardService(prisma, new auditMod.AuditService(prisma), { answerRecordedQuestion: async () => null }, {}, {});
+  const question = text => ask.ask(artistId, { id: actor.id, email: actor.email, devBypass: false }, text, now);
+  async function check(step) {
+    for (const text of ["Who is available?", "Who is available for our next show?", "Who’s in the lineup?", 'Package "Cedar Room"']) {
+      const { answer, citations } = await question(text);
+      assert.match(answer, step, `${text} — ${answer}`);
+      assert.equal(citations[0]?.href, "/band#band-members");
+      assert.doesNotMatch(answer, /add performers|Band context/i);
+      if (text.startsWith("Package")) assert.match(answer, /Summer nights/);
+    }
+  }
+  await check(/Open Band profile and add each person who plays/);
+  await client.bandMember.createMany({ data: ["Alex", "Rory"].map(name => ({ artistId, name })) });
+  await client.bandMember.updateMany({ where: { artistId }, data: { active: false } });
+  await check(/Band profile.*Reactivate/);
+  await client.bandMember.updateMany({ where: { artistId, name: "Alex" }, data: { active: true } });
+  assert.doesNotMatch((await question("Who is available?")).answer, /add each person|Reactivate/);
+});

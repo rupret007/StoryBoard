@@ -232,6 +232,10 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [], hasSep
 
   function workLink(artistId: string, href: string, label: string, primary = false) {
     const className = `${primary ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11 flex-auto sm:flex-none`;
+    // Use the browser like Shows so revisiting a cached profile keeps just one fragment.
+    if (artistId === activeArtistId && href === BAND_MEMBERS_HREF) {
+      return <a href={href} className={className}>{label}</a>;
+    }
     return artistId === activeArtistId
       ? <Link href={href} className={className}>{label}</Link>
       : <button type="button" disabled={busyKey !== null} className={className}

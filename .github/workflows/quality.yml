@@ -142,7 +142,8 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Allow for slow Ubuntu mirror downloads during Playwright setup in addition to the suite and smoke test.
+    timeout-minutes: 45
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16

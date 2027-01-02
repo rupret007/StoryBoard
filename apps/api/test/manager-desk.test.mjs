@@ -9,12 +9,25 @@ for (const result of evaluateManagerDesk()) {
   test(result.name, () => assert.equal(result.passed, true, result.detail));
 }
 
-test("AI-enabled Manager service persists recorded desk answers without attempting a provider", async () => {
+test("AI-enabled Manager service persists recorded desk answers without attempting a provider", async (t) => {
   const runs = [];
   const packageReads = [];
+  const messages = [];
+  const { deterministicManagerTeamLoad } = require("../dist/manager/manager-team-load.js");
   const client = {
-    managerConversation: { create: async () => ({ id: "conversation" }), update: async () => ({}) },
-    managerMessage: { create: async ({ data }) => ({ id: "message", createdAt: new Date(), ...data }), findMany: async () => [] },
+    managerConversation: {
+      create: async () => ({ id: "conversation" }),
+      findFirst: async ({ where }) => where.id === "conversation" && where.artistId === "fixture" ? { id: where.id } : null,
+      update: async () => ({})
+    },
+    managerMessage: {
+      create: async ({ data }) => {
+        const message = { id: `message-${messages.length + 1}`, createdAt: new Date(), ...data };
+        messages.unshift(message);
+        return message;
+      },
+      findMany: async () => messages.slice()
+    },
     managerMessageFeedback: { findMany: async () => [] },
     managerRun: { create: async ({ data }) => { runs.push(data); return { id: "run", recommendations: [] }; } },
     contact: { findMany: async ({ where }) => {
@@ -37,7 +50,7 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     members: [], goals: [], initiatives: [], tasks: [], opportunities: [], events: [], projects: [],
     deals: [], invoices: [], decisions: [], approvals: [], bookingReplies: [], campaignRecipients: [],
     prospects: [], settlements: [], goalMeasurements: [], recommendationHistory: [], songs: [], setlists: [], memoryFacts: [],
-    contextHealth: { gaps: [] }, teamLoad: require("../dist/manager/manager-team-load.js").deterministicManagerTeamLoad({ members: [], tasks: [] }), evidenceHealth: { status: "current", areas: [], priorityQuestions: [] },
+    contextHealth: { gaps: [] }, teamLoad: deterministicManagerTeamLoad({ members: [], tasks: [] }), evidenceHealth: { status: "current", areas: [], priorityQuestions: [] },
     workSequence: { items: [], readyNow: [], waiting: [], policyVersion: "test", counts: { readyNow: 0, inProgress: 0, waitingOnPrerequisites: 0, conflicted: 0 } },
     goalPath: { goals: [], policyVersion: "test", counts: { ready: 0, blocked: 0, missingPlan: 0, targetMonitoring: 0 } }
   };
@@ -82,4 +95,31 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
   assert.doesNotMatch(result.message.content, /Sample Hall|Example City|booking@example\.com/);
   assert.deepEqual(packageReads.slice(2), [["booking profile", "fixture"]]);
   assert.equal(providerKeyReads, 0);
+
+  service.settings = async () => ({ aiEnabled: false, fullContextEnabled: false, timezone: "America/Chicago" });
+  for (const [state, inactivePeople, step] of [
+    ["empty", 0, /Open Band profile and add each person who plays/],
+    ["all inactive", 2, /Open Band profile and tap Reactivate for each person who plays/]
+  ]) {
+    await t.test(`saved availability follow-up with lineup state ${state}`, async () => {
+      messages.length = 0;
+      facts.inactivePeople = inactivePeople;
+      facts.teamLoad = deterministicManagerTeamLoad({ members: [], tasks: [], inactivePeople });
+      const first = await service.chat("fixture", { message: "Who is available?" }, "offline@example.com", "operator");
+      assert.match(first.message.content, step);
+      for (const message of [
+        "Can you tell me, who is available this weekend?",
+        "Can you tell me who is available this weekend?",
+        "Hey Duder, can you tell me who is available this weekend?",
+        "Please tell me who’s available for the show."
+      ]) {
+        const followUp = await service.chat("fixture", {
+          conversationId: first.conversationId, message
+        }, "offline@example.com", "operator");
+        assert.match(followUp.message.content, step, `${message} — ${followUp.message.content}`);
+        assert.equal(runs.at(-1).trace.recordedDesk.providerBypassed, true);
+        assert.equal(runs.at(-1).trace.providerContext.attempted, false);
+      }
+    });
+  }
 });

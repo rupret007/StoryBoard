@@ -1,4 +1,4 @@
-import { describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
+import { describeTaskDueDate, formatRecordedShowTime, stripDuderGreeting } from "@storyboard/shared";
 import { lineupNextStep } from "./manager-team-load";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
@@ -6,7 +6,11 @@ import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 // one authenticated band; names never stand in for the caller's account link.
 export function managerPilotQuestion(question: string, noActiveMembers = false) {
   const text = question.trim().replace(/[?!.]+$/, "").replaceAll("’", "'");
-  if (noActiveMembers && /^who(?: is|'s) (?:available(?: for (?:our |the )?next (?:show|gig|rehearsal|event))?|in (?:the |our )?lineup)$/i.test(text)) return "missing_lineup";
+  if (noActiveMembers) {
+    const request = stripDuderGreeting(text).replace(/\s+/g, " ")
+      .replace(/^(?:(?:can|could|would) you )?(?:please )?tell me,? /i, "");
+    if (/^who(?: is|'s) (?:available|in (?:the |our )?lineup)\b/i.test(request)) return "missing_lineup";
+  }
   if (/^(?:what do i need to do|what are my (?:tasks|next actions)|what should i do next)$/i.test(text)) return "my_tasks";
   if (/^what(?:'s| is) blocking (?:our |the )?next (?:show|gig)$/i.test(text)) return "next_show";
   if (/^who (?:has not|hasn't|hasn't yet|has not yet) responded(?: (?:for|to) (?:our |the )?next (?:show|gig|rehearsal|event))?$/i.test(text)) return "responses";

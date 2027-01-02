@@ -9,7 +9,7 @@ const artistId = "harbor-band";
 const gig = { id: "gig", type: "gig", status: "confirmed", title: "Harbor Night", startsAt: new Date(Date.now() + 86_400_000), participants: [] };
 const packageQuestion = 'Package "Harbor Hall"';
 
-async function lineupFacts(people = []) {
+async function lineupFacts(people = [], events = []) {
   const client = new Proxy({
     artist: { findUniqueOrThrow: async () => ({ id: artistId, name: "Harbor Band" }) },
     bandMember: {
@@ -19,6 +19,7 @@ async function lineupFacts(people = []) {
         return people.filter((person) => !person.active).length;
       }
     },
+    bandEvent: { findMany: async () => events },
     bookingOpportunity: { findMany: async () => [{ id: "op", title: "Summer dates", stage: "target", targetDate: null, venueName: "Harbor Hall" }] }
   }, { get: (models, key) => models[key] ?? {
     findMany: async () => [], findUnique: async () => null, count: async () => 0
@@ -61,6 +62,20 @@ test("after everyone is deactivated, Manager recommends Reactivate across lineup
     assert.doesNotMatch(answer, /no active (working )?lineup|add .*(performers|lineup|members|each person)/i);
   }
 });
+
+for (const [state, people, step] of [
+  ["empty", [], /open Band profile and add each person who plays/i],
+  ["inactive", [{ id: "alex", name: "Alex", active: false }], /Band profile.*Reactivate/i]
+]) {
+  test(`show-specific availability and lineup questions guide an ${state} band to Band profile`, async () => {
+    const facts = await lineupFacts(people, [{ ...gig, tasks: [], schedule: [], deals: [], invoices: [], approvals: [] }]);
+    for (const question of ["Who is available this weekend?", "Who is available for Harbor Night?", "Who’s available for the show?", "Who is available for the show?", "Who is in the lineup for our show?"]) {
+      const { answer } = deterministicManagerChat(facts, question);
+      assert.match(answer, step, `${question} — ${answer}`);
+      assert.doesNotMatch(answer, /availability is clear|add performers/i);
+    }
+  });
+}
 
 test("Manager does not ask for the lineup again after giving the Band profile step", async () => {
   for (const people of [[], [{ id: "alex", name: "Alex", active: false }]]) {
