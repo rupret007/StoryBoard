@@ -672,9 +672,13 @@ test("workspace retry restores a failed loader view without discarding unfinishe
 });
 
 test("catalog preview and explicit apply stay pinned to the music workspace band", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await signInForBrowserTest(page);
   const artistId = await activeArtistId(page);
   await page.goto("/operations?tab=music");
+  const notice = page.getByText(/never fetches a URL, sends a pitch, or publishes a post from an import/i);
+  await expect(page.getByLabel("Show Night JSON")).toBeVisible();
+  await expect(notice).toHaveCount(0);
   await page.getByLabel("Show Night JSON").fill(JSON.stringify({
     event: { name: `Fixture pinned show ${Date.now().toString(36)}` },
     radDadSet: [{ number: 1, song: "Fixture pinned opener", transition: false, special: false }]
@@ -685,6 +689,7 @@ test("catalog preview and explicit apply stay pinned to the music workspace band
   expect(preview.headers()["x-artist-id"]).toBe(artistId);
   expect(preview.postDataJSON().dryRun).toBe(true);
   await expect(page.getByRole("button", { name: "Apply import", exact: true })).toBeEnabled();
+  await expect(page.getByRole("status").filter({ has: notice })).toContainText("Fixture pinned opener");
   await page.getByRole("tab", { name: "Shows", exact: true }).click();
   await page.getByRole("tab", { name: "Music & setlists" }).click();
   const applyRequest = page.waitForRequest((request) => request.url().endsWith("/songs/import") && request.method() === "POST");
