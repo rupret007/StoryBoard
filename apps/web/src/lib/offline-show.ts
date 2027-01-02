@@ -61,12 +61,30 @@ export function forgetShow(path: string) {
   }
 }
 
+async function ensureOfflineReader() {
+  const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+  const hasReader = async () => Boolean(await caches.match("/offline-show", { cacheName: "bandduder-reader-v3" }));
+
+  // Registering the same URL can reuse an older worker without checking for a new script.
+  if (!registration.installing && !registration.waiting && registration.active?.state === "activated") {
+    if (await hasReader()) return true;
+    await registration.update();
+  }
+
+  // serviceWorker.ready can still point to the previous worker while its replacement prepares its assets.
+  const worker = registration.installing ?? registration.waiting ?? registration.active;
+  if (!worker) return false;
+  while (worker.state !== "activated") {
+    if (worker.state === "redundant") return false;
+    await new Promise<void>((resolve) => worker.addEventListener("statechange", () => resolve(), { once: true }));
+  }
+  return hasReader();
+}
+
 export async function saveShow(scope: string, path: string, snapshot: Snapshot) {
   try {
     if (typeof window === "undefined" || !window.isSecureContext || !("serviceWorker" in navigator)) return false;
-    await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
-    await navigator.serviceWorker.ready;
-    if (!await caches.match("/offline-show", { cacheName: "bandduder-reader-v1" })) return false;
+    if (!await ensureOfflineReader()) return false;
     const cache = await caches.open(dataCache);
     if (localStorage.getItem(scopeKey) !== scope) return false;
     // Limit storage even when a shared device visits many different shows.

@@ -11,11 +11,40 @@ for (const [name, url, route] of [
   ["glossary", "/help/glossary?band=Blue+Ridge&contact=dana@venue.example#private-message", "/help/glossary"],
   ["review", "/social/review/dana@venue.example?band=Blue+Ridge#private-message", "/social/review/[draftId]"],
   ["onboarding", "/onboarding?invite=private-token", "/onboarding"],
+  ["missing offline show", "/show-day?eventId=willow-kazoo-917", "/show-day"],
+  ["failed show", "/operations/events/rusty-harmonica-204?band=Blue+Ridge#private-message", "/operations/events/[id]"],
+  ["failed project", "/operations/projects/willow-kazoo-917?contact=dana@venue.example", "/operations/projects/[id]"],
   ["stage", "/setlists/private-set/stage#2", "/setlists/[id]/stage"]
 ] as const) {
   test(`report a problem from ${name} copies only the route and version without sending`, async ({ page }) => {
     await page.goto(`${api}/auth/dev/login`);
-    await page.goto(url, { waitUntil: "networkidle" });
+    if (name === "missing offline show") {
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
+      });
+      await page.context().route("**/show-day?eventId=willow-kazoo-917", (route) =>
+        route.fulfill({ status: 503, body: "Unavailable" })
+      );
+      expect((await page.goto(url))?.fromServiceWorker()).toBe(true);
+      await expect(page.getByText(/No current copy/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Report a problem" })).toBeVisible();
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.getByRole("button", { name: "Retry" }).tap()
+      ]);
+      await page.waitForLoadState("networkidle");
+      await expect(page.getByText(/No current copy/)).toBeVisible();
+    } else {
+      await page.goto(url, { waitUntil: "networkidle" });
+    }
+    if (name.startsWith("failed")) {
+      const retry = page.getByRole("button", { name: "Try loading again" });
+      await retry.tap();
+      await expect(retry).toBeVisible();
+      await page.reload({ waitUntil: "networkidle" });
+      await expect(retry).toBeVisible();
+    }
     const open = page.getByRole("button", { name: "Report a problem" });
     await expect(open).toBeVisible();
     await open.scrollIntoViewIfNeeded();

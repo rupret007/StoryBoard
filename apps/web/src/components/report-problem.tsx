@@ -64,7 +64,7 @@ export function ReportProblem({ version }: { version: string }) {
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Only the page and app version are included.
         </p>
-        <label htmlFor={textId} className="sb-label mt-3">Report text</label>
+        <label htmlFor={textId} className="mt-3 block text-sm font-medium">Report text</label>
         <textarea id={textId} ref={textRef} readOnly value={text} rows={5} className="sb-input mt-1 font-mono" />
         <p role="status" aria-live="polite" className="mt-2 text-sm text-[var(--text-secondary)]">
           {status || "Copy this text, then add what went wrong in your message."}
