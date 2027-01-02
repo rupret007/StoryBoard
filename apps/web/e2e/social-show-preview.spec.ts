@@ -245,7 +245,7 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
 
 test("editing the show time flags the saved promotion draft in both approval views", async ({ page }) => {
   const year = new Date().getUTCFullYear() + 1;
-  const { event } = await confirmedGig(page, `${year}-01-16T02:30:00Z`);
+  const { event } = await createGig(page, `${year}-01-16T02:30:00Z`);
   const title = "Review promotion for Summer session";
   const draft = page.getByRole("article", { name: title });
   await page.goto("/approvals");
