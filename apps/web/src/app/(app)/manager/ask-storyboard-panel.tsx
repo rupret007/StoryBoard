@@ -24,6 +24,9 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
   const [busy, setBusy] = useState<"ask" | "draft" | null>(null);
   const api = scopedApiFetch(artistId);
   const visible = useVisibleBand();
+  const pitch = result?.marketPitch;
+  const promotionChoices = result && !result.bookingPlan && !pitch &&
+    result.citations.length > 0 && result.citations.every(row => row.href === showPromotionHref(row.id));
 
   useEffect(() => {
     if (!focusAnswer.current) return;
@@ -50,8 +53,19 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
 
   async function ask(text: string, fromShortcut = false) {
     if (!text || busy) return;
-    setBusy("ask");
     setError(null);
+    // A typed venue can match multiple sets. Keep the dated links as the explicit selection.
+    if (promotionChoices && result && result.citations.length > 1 && !fromShortcut) {
+      const reply = text.toLowerCase().replace(/[?!.]+$/, "").replace(/,? please$/, "")
+        .replace(/^(?:the one at|at) /, "");
+      if (result.citations.some(row => row.label.toLowerCase().split(" · ").includes(reply))) {
+        setQuestion("");
+        setResult({ ...result, answer: "Tap the show below to review its promotion drafts." });
+        status.current?.focus();
+        return;
+      }
+    }
+    setBusy("ask");
     // Carry only the verified topic into a new read. Never replay a proposal or an approval.
     const days = result?.unansweredDays !== undefined ? pitchWindowDays(text) : null;
     if (days === "clarify") {
@@ -141,9 +155,6 @@ export function AskStoryBoardPanel({ artistId, artistName, savedChat, priorities
     {home && shortcuts}
   </form>;
 
-  const pitch = result?.marketPitch;
-  const promotionChoices = result && !result.bookingPlan && !pitch &&
-    result.citations.length > 0 && result.citations.every(row => row.href === showPromotionHref(row.id));
   const windowLabel = result?.unansweredDays
     ? `Pitches sent at least ${result.unansweredDays} ${result.unansweredDays === 1 ? "day" : "days"} ago`
     : null;
