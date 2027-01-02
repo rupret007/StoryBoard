@@ -6,6 +6,7 @@ import {
   type SocialShowHint
 } from "./caption-facts";
 import {
+  SOCIAL_PLATFORMS,
   hashtagCapForVoice,
   stripBannedPhrases,
   voiceProfileFor,
@@ -33,6 +34,7 @@ export type SocialCaptionDraft = {
 
 export type DraftCaptionsInput = {
   voice: SocialVoiceKey;
+  preset?: "recap" | undefined;
   note: string;
   mediaKind: "photo" | "video";
   show?: SocialShowHint | null;
@@ -252,6 +254,14 @@ function unknownDrafts(input: DraftCaptionsInput): SocialCaptionDraft[] {
 /** Deterministic per-platform drafts in the band's voice. Used when no LLM key is set. */
 export function draftPlatformCaptions(input: DraftCaptionsInput): SocialCaptionDraft[] {
   assertSafeSocialCaptionFacts(factsFromInput(input));
+  if (input.preset === "recap") {
+    const venue = input.show?.place;
+    if (!venue) throw new Error("Choose a past show with a venue.");
+    const caption = `Thank you to everyone who came out to ${venue}! We loved playing for you.`;
+    return SOCIAL_PLATFORMS.map((platform) => pack(platform, [
+      variant(platform, caption, [], platform === "youtube" ? input.show?.name : undefined)
+    ], false));
+  }
   const next = { ...input, note: input.note.trim() };
   if (next.voice === "stalemate") return stalemateDrafts(next);
   if (next.voice === "rad_dad") return radDadDrafts(next);
