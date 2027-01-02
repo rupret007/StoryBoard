@@ -975,6 +975,55 @@ test("database integration: prospect conversion reuses a venue saved with just n
   assert.equal(converted.opportunity.venueId, saved.id);
 });
 
+test("database integration: prospect conversion reuses one of two identical empty venues without saving a third", async () => {
+  const { id: artistId } = await client.artist.create({
+    data: { name: "Room Band", slug: "duplicate-room-band-test" }
+  });
+  const saved = await client.venue.create({
+    data: { artistId, name: "The Lantern", city: "Austin" }
+  });
+  const duplicate = await client.venue.create({
+    data: { artistId, name: "The Lantern", city: "Austin" }
+  });
+  const profiles = new profilesMod.BookingProfilesService(prisma, audit);
+  await profiles.put(artistId, {
+    homeCity: "Austin", homeRegion: "TX", homeCountry: "US",
+    genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 500,
+    bookingPitch: "An evening of original rock songs."
+  });
+  const prospects = new prospectsMod.BookingProspectsService(
+    prisma,
+    audit,
+    profiles,
+    { resolveForArtist: async () => ({ ticketmaster: { mode: "mock" } }) }
+  );
+  const lead = await prospects.create(artistId, {
+    kind: "venue",
+    status: "qualified",
+    name: "The Lantern",
+    city: "Austin",
+    region: "TX",
+    country: "US"
+  });
+
+  const { savedVenue } = await load("booking/pitch-booking.js");
+  // Campaign linking must not guess when multiple records match.
+  assert.equal(await savedVenue(client, artistId, lead), undefined);
+  await client.venue.update({ where: { id: saved.id }, data: { addressLine: "7 River Road" } });
+  assert.equal(await savedVenue(client, artistId, lead, "conversion"), undefined);
+  await client.venue.update({ where: { id: saved.id }, data: { addressLine: null } });
+
+  const converted = await prospects.convert(artistId, lead.id, {});
+  assert.equal(await client.venue.count({ where: { artistId } }), 2);
+  assert.ok([saved.id, duplicate.id].includes(converted.venueId));
+  assert.equal(converted.opportunity.venueId, converted.venueId);
+  // A real booking now distinguishes the two cards.
+  assert.equal(await savedVenue(client, artistId, lead, "conversion"), undefined);
+  const again = await prospects.convert(artistId, lead.id, {});
+  assert.equal(again.venueId, converted.venueId);
+  assert.equal(await client.venue.count({ where: { artistId } }), 2);
+});
+
 test("database integration: prospect conversion and approved campaign drafts stay tenant-scoped", async () => {
   const [artistA, artistB] = await Promise.all([
     client.artist.create({ data: { name: "Campaign Artist", slug: "campaign-artist-test" } }),

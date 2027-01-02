@@ -448,7 +448,7 @@ export class BookingProspectsService {
 
       let venueId = current.venueId;
       if (current.kind === BookingProspectKind.venue && !venueId) {
-        const saved = await savedVenue(tx, artistId, current);
+        const saved = await savedVenue(tx, artistId, current, "conversion");
         const venue = saved ?? await tx.venue.create({
           data: {
             artistId,

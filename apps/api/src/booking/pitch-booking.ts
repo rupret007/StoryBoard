@@ -11,8 +11,13 @@ const conflicts = (a: Place, b: Place) =>
   Boolean(a.region?.trim() && b.region?.trim() && !sameRegion(a.region, b.region)) ||
   Boolean(a.country?.trim() && b.country?.trim() && !sameCountry(a.country, b.country));
 
-/** The one room this band already saved for a pitch, or undefined when none or several could be it. */
-export async function savedVenue(tx: Prisma.TransactionClient, artistId: string, pitch: Place & { name: string; city: string }) {
+/** Prefer an unambiguous saved room. Pitch linking always requires a single match. */
+export async function savedVenue(
+  tx: Prisma.TransactionClient,
+  artistId: string,
+  pitch: Place & { name: string; city: string },
+  source: "pitch" | "conversion" = "pitch"
+) {
   const named = await tx.$queryRaw<(Place & { id: string; name: string })[]>`
     SELECT id, name, region, country FROM "Venue"
     WHERE "artistId" = ${artistId}
@@ -29,8 +34,31 @@ export async function savedVenue(tx: Prisma.TransactionClient, artistId: string,
     ![venue, ...linked.filter(({ venueId }) => venueId === venue.id)].some((place) => conflicts(place, pitch)));
   const full = isFull(pitch) ? possible.filter(isFull) : [];
   const matches = full.length ? full : possible;
-  // A second match makes the room ambiguous. Never guess from creation order.
-  return matches.length === 1 ? matches[0] : undefined;
+  if (matches.length === 1) return matches[0];
+  if (source !== "conversion" || matches.length < 2 || matches.length !== named.length) return undefined;
+
+  // A manager may have saved the same blank name-and-city card twice. Only
+  // interchangeable placeholders can share a stable representative. Never
+  // guess between rooms with their own location, contacts or booking history.
+  const empty = await tx.venue.findMany({
+    where: {
+      artistId, id: { in: matches.map(({ id }) => id) },
+      region: null, country: null, addressLine: null, lat: null, lng: null,
+      driveMinutesFromBase: null, fitScore: null, capacity: null, notes: null,
+      genres: { isEmpty: true }, programmingMonths: { isEmpty: true }, seasonNotes: null,
+      nextContactAt: null, nextContactNote: null, doNotContact: false,
+      doNotContactAt: null, doNotContactReason: null, relationshipTier: null,
+      primaryContactId: null, organizationId: null,
+      contacts: { none: {} }, touches: { none: {} }, networkLinks: { none: {} },
+      opportunities: { none: {} }, bookingProspects: { none: {} }, events: { none: {} }
+    },
+    orderBy: { id: "asc" },
+    select: { id: true, name: true, city: true }
+  });
+  const [first] = empty;
+  if (!first || empty.length !== matches.length || !empty.every((room) =>
+    room.name === first.name && room.city === first.city)) return undefined;
+  return first;
 }
 
 // A first pitch may predate both the venue record and the booking pipeline.
