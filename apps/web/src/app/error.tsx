@@ -1,6 +1,8 @@
 "use client";
 
 import { APP_AUTH_SAVED_RECORDS_COPY } from "@storyboard/shared";
+import { ReportProblem } from "@/components/report-problem";
+import { appVersion } from "@/lib/app-version";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 
 export default function WorkspaceError({ reset }: { reset: () => void }) {
@@ -12,9 +14,10 @@ export default function WorkspaceError({ reset }: { reset: () => void }) {
       <button type="button" onClick={reset} className="sb-btn-primary">
         Try loading again
       </button>
-      <a href="/" className="text-sm underline">
+      <a href="/" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
         Return to your band
       </a>
+      <ReportProblem version={appVersion} />
     </main>
   );
 }

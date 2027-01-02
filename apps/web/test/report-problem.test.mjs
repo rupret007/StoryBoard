@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { loadWebModule } from "./component-harness.mjs";
+import { setImmediate } from "node:timers/promises";
+import { URL } from "node:url";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const lib = loadWebModule("../src/lib/report-problem.ts");
 const { buildReportProblemText, reportProblemMailto, reportProblemPath, SUPPORT_EMAIL } = lib;
@@ -163,4 +165,45 @@ test("the signed-in layout hands the onboarding gate the loaded app version", as
   const gate = [tree.props.children].flat().find((child) => child?.type === OnboardingGate);
   assert.ok(gate, "a signed-in person with no band gets the onboarding gate");
   assert.equal(gate.props.version, "web@abc123");
+});
+
+const recoveryGlobals = { process: { env: { NEXT_PUBLIC_SENTRY_RELEASE: "web@recovery" } } };
+const ReportProblem = () => null;
+
+function checkRecoveryReport(tree) {
+  const reports = elements(tree).filter((node) => node.type === ReportProblem);
+  assert.equal(reports.length, 1, "recovery offers one report control");
+  assert.equal(reports[0].props.version, "web@recovery");
+}
+
+for (const [name, path, component] of [
+  ["page error", "../src/app/error.tsx", "default"],
+  ["session outage", "../src/components/api-unreachable-card.tsx", "ApiUnreachableCard"]
+]) {
+  test(name + " offers reporting without the app shell", () => {
+    const Recovery = loadWebModule(path, {
+      imports: { "@/components/report-problem": { ReportProblem } },
+      globals: recoveryGlobals
+    })[component];
+    checkRecoveryReport(Recovery({ reset() {} }));
+  });
+}
+
+test("offline recovery offers reporting while opening and when no snapshot matches", async () => {
+  const view = mountComponent(() => OfflineShow());
+  const { default: OfflineShow } = loadWebModule("../src/app/(standalone)/offline-show/page.tsx", {
+    imports: {
+      react: view,
+      "@/components/report-problem": { ReportProblem },
+      "@/lib/offline-show": { readOfflineShow: async () => null },
+      "@/app/(app)/setlists/[id]/stage/stage-client": {},
+      "@/app/(app)/show-day/show-day-client": {}
+    },
+    globals: recoveryGlobals
+  });
+  checkRecoveryReport(view.render());
+  await setImmediate();
+  const empty = view.render();
+  assert.ok(elements(empty).some((node) => node.props?.children === "Retry"));
+  checkRecoveryReport(empty);
 });

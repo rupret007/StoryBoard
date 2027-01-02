@@ -14,13 +14,14 @@ export default function OfflineShow() {
   useEffect(() => {
     void readOfflineShow().then(setSaved).catch(() => setSaved(null));
   }, []);
+  const reportProblem = <div className="print:hidden"><ReportProblem version={appVersion} /></div>;
   if (!saved) return (
     <main className="space-y-4 p-5">
       <p role="status">{saved === undefined ? "Opening saved copy…" : "No current copy on this device. Connect and open this page to save it for offline use."}</p>
       {saved === null && <button className="sb-btn-secondary" onClick={() => location.reload()}>Retry</button>}
+      {reportProblem}
     </main>
   );
-  const reportProblem = <div className="print:hidden"><ReportProblem version={appVersion} /></div>;
   if (saved.kind === "stage") {
     const { artistId, setlistId } = saved.setlist;
     return <StageClient artistId={artistId} id={setlistId} saved={saved.setlist} scope={saved.scope} reportProblem={reportProblem} />;
