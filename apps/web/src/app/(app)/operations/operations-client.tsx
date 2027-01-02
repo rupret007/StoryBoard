@@ -158,7 +158,7 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
       throw err instanceof Error ? err : new Error(message);
     } finally { setBusy(false); }
   }
-  return <div className="space-y-6">
+  return <WorkspaceFeedback error={error} busy={busy}>
     {showNotice.message && <div className={showNoticeClass}>
       <p role="alert" className="min-w-0 [overflow-wrap:anywhere]"><strong>Show not saved.</strong> {showNotice.message}</p>
       <button type="button" className="sb-btn-secondary shrink-0" onClick={() => setShowNotice({ ...showNotice, message: "" })}>Dismiss</button>
@@ -174,11 +174,6 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
       <button type="button" className="sb-btn-secondary" disabled={refreshingWorkspace || busy} onClick={() => reloadWorkspace()}>{refreshingWorkspace ? "Retrying workspace…" : "Retry workspace"}</button>
       <p className="text-xs text-[var(--text-muted)]" role="status">{refreshingWorkspace ? "Loading a fresh view; your unfinished running orders stay in this page." : "Retry here to keep unfinished running orders. A browser reload discards unsaved drafts."}</p>
     </div> : null}
-    {error ? (
-      <div role="alert" className="sticky top-20 z-10 rounded-xl border border-[var(--danger)]/30 bg-[var(--surface-1)] p-4 text-sm text-[var(--danger)] shadow-lg">
-        {error}
-      </div>
-    ) : null}
     {tab === "events" ? <OperationsShowControl
       eventsAvailable={eventsAvailable}
       readinessAvailable={readinessAvailable}
@@ -223,6 +218,37 @@ export function OperationsClient({ children, artistId, currentOperatorId, eventT
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}-${focusEvent ?? ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} initialEventId={focusEvent} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => reloadWorkspace()} />}
+  </WorkspaceFeedback>;
+}
+
+function WorkspaceFeedback({ error, busy, children }: { error: string; busy: boolean; children: ReactNode }) {
+  const retry = useRef<HTMLElement | null>(null);
+  const banner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const control = retry.current;
+    if (!banner.current || !control?.isConnected) return;
+    const notice = banner.current.getBoundingClientRect();
+    const button = control.getBoundingClientRect();
+    if (button.top < notice.bottom && button.bottom > notice.top) {
+      control.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }, [error]);
+
+  // A phone tap may not focus the button, and disabling it during the save can blur it.
+  return <div className="space-y-6"
+    onClickCapture={event => {
+      if (!busy && event.target instanceof Element) retry.current = event.target.closest("button");
+    }}
+    onChangeCapture={event => {
+      if (!busy && event.target instanceof HTMLSelectElement) retry.current = event.target;
+    }}
+  >
+    {error ? (
+      <div ref={banner} role="alert" className="sticky top-20 z-10 rounded-xl border border-[var(--danger)]/30 bg-[var(--surface-1)] p-4 text-sm text-[var(--danger)]">
+        {error}
+      </div>
+    ) : null}
+    {children}
   </div>;
 }
 
@@ -492,7 +518,7 @@ function EventCard({ accessState, children, event, eventTimeZones, readiness, me
     ) : null}
     <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
-    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{nextStep ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" id={`event-next-action-${event.id}`} tabIndex={-1} data-testid={`event-next-action-${event.id}`}>Next: {nextStep}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="px-2 py-1.5"><p className="text-xs capitalize text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href={BAND_MEMBERS_HREF}>{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
+    {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{nextStep ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" id={`event-next-action-${event.id}`} tabIndex={-1} data-testid={`event-next-action-${event.id}`}>Next: {nextStep}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="px-2 py-1.5"><p className="text-xs capitalize text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {lineupStepForAccess(gap.code, accessState) ?? gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {}).catch(() => undefined)}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}{accessState === "manage" && (next?.code === "no_active_lineup" || next?.code === "lineup_all_inactive") ? <a className="sb-btn-secondary" href={BAND_MEMBERS_HREF}>{showControlActionLabel(next.code)}</a> : null}</div></div> : null}
     {event.type === "gig" ? <div className="mt-4 flex flex-wrap gap-2"><a className="sb-btn-secondary w-fit" href={`/show-day?eventId=${encodeURIComponent(event.id)}`}>Show day</a><a className="sb-btn-secondary w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a></div> : null}
     <details className="mt-4 border-t border-[var(--border)] pt-3" open={detailsOpen} onToggle={(toggle) => setDetailsOpen(toggle.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium text-[var(--accent)]">Manage readiness details</summary><EventDetailsEditor key={editorKey} {...editorActions("details")} accessState={accessState} event={event} eventTimeZones={eventTimeZones} members={members} everyoneInactive={everyoneInactive} contacts={contacts} venues={venues} setlists={setlists} busy={busy} create={create} /></details>
   </article>;

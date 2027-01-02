@@ -264,6 +264,11 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
         path += "/after-show";
       }
     }
+    // Before saving, bring the control just below the phone header.
+    await control.evaluate(node => node.scrollIntoView({ block: "start" }));
+    expect(await readableNow(control), "the control is visible before saving").toBe(true);
+    const pageErrors: string[] = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
     const submit = () => action === "Availability" ? control.selectOption("available") : control.click();
     await page.route(api + path, route => route.abort("failed"), { times: 1 });
     await submit();
@@ -307,6 +312,7 @@ for (const action of ["Save after-show facts", "Generate advance checklist", "Av
       await expect(alert).toHaveCount(0);
       if (form) await expect(page.getByPlaceholder(form.field)).toHaveValue("");
     }
+    expect(pageErrors).toEqual([]);
   });
 }
 
