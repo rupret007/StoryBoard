@@ -17,6 +17,31 @@ test.use({
   timezoneId: "UTC"
 });
 
+async function createMobileBand(page: Page, name: string) {
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId, name }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  const selected = await page.request.post(`${api}/auth/session/artist`, {
+    headers,
+    data: { artistId }
+  });
+  expect(selected.ok(), await selected.text()).toBe(true);
+
+  return async (pathname: string, data: Record<string, string>) => {
+    const result = await page.request.post(`${api}${pathname}`, { headers, data });
+    expect(result.ok(), await result.text()).toBe(true);
+    return result.json();
+  };
+}
+
 test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
   test.setTimeout(120_000);
   const consoleErrors: string[] = [];
@@ -28,28 +53,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
   });
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
-  await mkdir(artifactDir, { recursive: true });
-  await page.goto(`${api}/auth/dev/login`);
-  const me = await (await page.request.get(`${api}/auth/me`)).json();
-  const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
-  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
-    headers: { origin: web },
-    data: { sourceArtistId, name: "Mobile Visual Band" }
-  });
-  expect(workspace.ok(), await workspace.text()).toBe(true);
-  const { artistId } = await workspace.json();
-  const headers = { origin: web, "x-artist-id": artistId };
-  const selected = await page.request.post(`${api}/auth/session/artist`, {
-    headers,
-    data: { artistId }
-  });
-  expect(selected.ok(), await selected.text()).toBe(true);
-
-  const post = async (pathname: string, data: Record<string, string>) => {
-    const result = await page.request.post(`${api}${pathname}`, { headers, data });
-    expect(result.ok(), await result.text()).toBe(true);
-    return result.json();
-  };
+  const post = await createMobileBand(page, "Mobile Visual Band");
   await page.goto("/dashboard");
   const hub = page.getByTestId("home-hub");
   await expect(hub.getByText("Not tracked yet")).toBeVisible();
@@ -294,6 +298,90 @@ async function expectMinTapTarget(locator: Locator, label: string) {
   expect(box.height, `${label} height`).toBeGreaterThanOrEqual(tapPx);
   expect(box.width, `${label} width`).toBeGreaterThanOrEqual(tapPx);
 }
+
+test("post-show recap fits a phone from no past shows through caption review", async ({ page }) => {
+  const post = await createMobileBand(page, "Lake Street Echoes");
+  const composer = page.locator("#social-composer");
+  const preset = composer.getByLabel("Caption preset", { exact: true });
+  const show = composer.getByLabel("Past show", { exact: true });
+  const draft = composer.getByRole("button", { name: "Draft captions", exact: true });
+
+  async function openRecap() {
+    await page.goto("/social");
+    const upload = composer.getByTestId("social-file-dropzone");
+    await expect(upload).toBeEnabled();
+    await upload.press("Tab");
+    await expect(preset).toBeFocused();
+    await preset.selectOption({ label: "Post-show recap" });
+    await expect(composer.getByLabel("Note", { exact: true })).toBeHidden();
+    await expect(composer.getByLabel("Show for caption facts")).toBeHidden();
+    await expect(draft).toBeDisabled();
+    await composer.evaluate(node => node.scrollIntoView({ block: "start" }));
+    await expect(composer).toBeInViewport({ ratio: 1 });
+  }
+
+  async function capture(state: string) {
+    await expectNoHorizontalOverflow(page, state);
+    await page.screenshot({
+      path: path.join(artifactDir, `14-recap-${state}.png`), scale: "css", animations: "disabled", caret: "hide"
+    });
+  }
+
+  await openRecap();
+  await expect(composer.getByText(/No past shows with a venue/)).toBeVisible();
+  await expect(show).toBeHidden();
+  await expectMinTapTarget(preset, "Caption preset");
+  await expectMinTapTarget(draft, "Draft captions");
+  await capture("empty");
+
+  await post("/events", {
+    type: "gig", status: "completed", title: "Winter residency", locationName: "Cedar Hall",
+    startsAt: "2025-12-21T02:00:00Z", timezone: "America/Chicago"
+  });
+  await openRecap();
+  await preset.press("Tab");
+  await expect(show).toBeFocused();
+  await expectMinTapTarget(show, "Past show");
+  await show.selectOption({ label: "Cedar Hall · Dec 20, 2025" });
+  await expect(draft).toBeEnabled();
+  await capture("selected");
+
+  await draft.click();
+  const review = page.getByRole("heading", { name: "Post-show recap at Cedar Hall" });
+  await expect(review).toBeFocused();
+  const caption = page.getByLabel("Facebook caption", { exact: true });
+  await expect(caption).toHaveValue(/Thank you .*Cedar Hall/);
+  await expect(caption).toBeInViewport({ ratio: 1 });
+  await capture("drafted");
+
+  const youtube = page.getByLabel("YouTube caption", { exact: true });
+  await expect(youtube).toHaveValue(/Thank you .*Cedar Hall/);
+  await page.getByRole("heading", { name: "Instagram", exact: true }).evaluate(node => node.scrollIntoView());
+  await expect(youtube).toBeInViewport({ ratio: 1 });
+  await capture("youtube");
+
+  // Stop with the YouTube toggle behind the sticky button, then tab to it from Instagram.
+  await caption.fill("Thanks, Cedar Hall!\nIt was a great night.\nSee you soon.\n#LiveMusic\n#WinterResidency");
+  const toggle = page.getByRole("article").filter({ has: youtube }).getByRole("checkbox");
+  const approve = page.getByTestId("social-approve-and-post");
+  await page.getByLabel("Instagram caption", { exact: true }).focus();
+  await review.evaluate(node => node.scrollIntoView());
+  const buttonCenter = await approve.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.top + box.height / 2;
+  });
+  await toggle.evaluate((node, y) => {
+    const box = node.getBoundingClientRect();
+    window.scrollBy(0, box.top + box.height / 2 - y);
+  }, buttonCenter);
+  await page.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  await expect(approve).toBeInViewport({ ratio: 1 });
+  expect(await toggle.evaluate(node => node.getBoundingClientRect().bottom))
+    .toBeLessThan(await approve.evaluate(node => node.getBoundingClientRect().top));
+  await capture("youtube-focus");
+});
 
 test("Duder keeps unchecked drafts visible and manages remembered facts on a phone", async ({ page }) => {
   await page.goto(`${api}/auth/dev/login`);

@@ -53,9 +53,10 @@ test("createDrop drafts only the selected band's recorded show fields", async ()
   }, actor), (error) => error === harness.stopAfterDraft);
   assert.deepEqual(harness.queries, [{
     where: { id: "event-a", artistId: "band-a" },
-    select: { title: true, startsAt: true, locationName: true }
+    select: { title: true, startsAt: true, timezone: true, locationName: true }
   }]);
   assert.equal(harness.drafts.length, 1);
+  assert.equal(harness.drafts[0].showTimezone, "UTC");
   assert.deepEqual(harness.drafts[0].show, {
     name: "Recorded show", startsAt: "2030-06-16T00:30:00.000Z", place: "Recorded venue"
   });

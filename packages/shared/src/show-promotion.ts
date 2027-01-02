@@ -133,20 +133,22 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
   const title = show.title.trim();
   const band = show.bandName.trim();
   const location = show.locationName?.trim() || show.venue?.name.trim();
-  if (!title || !band || !location) throw new Error("Add the public show name, band and venue first.");
-  const venue = location.toLowerCase() === show.venue?.name.trim().toLowerCase() ? show.venue : null;
+  if (!title || !band || (!location && show.status !== "completed")) {
+    throw new Error("Add the public show name, band and venue first.");
+  }
+  const venue = location && location.toLowerCase() === show.venue?.name.trim().toLowerCase() ? show.venue : null;
   const address = show.address?.trim() || venue?.addressLine;
   const locality = !show.address?.trim() || show.address.trim() === venue?.addressLine?.trim() ? venue : null;
   const startLabel = formatRecordedShowTime(new Date(show.startsAt).toISOString(), timezone);
   const doors = localParts(show.doorsAt, timezone);
   const end = localParts(show.endsAt, timezone);
   const ticketUrl = details.ticketUrl;
-  const eventLine = `${band} at ${location}`;
+  const eventLine = location ? `${band} at ${location}` : band;
   const captionTime = showCaptionTime(show, startLabel);
   const emailDetails = [eventLine, captionTime, address].filter(Boolean).join("\n");
   const publicDetails = [eventLine, startLabel, address, doors && `Doors ${doors.date === start.date ? "" : `${doors.date} `}${doors.time}`]
     .filter(Boolean).join("\n");
-  const tagNote = details.venueHandle
+  const tagNote = !location ? "" : details.venueHandle
     ? `Check ${details.venueHandle} on each platform and tag the venue before publishing.`
     : `Find and verify ${location}’s official account on each platform before tagging it.`;
 
@@ -154,16 +156,18 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
     announce: "We have a show coming up.",
     remind: "A reminder about this week's show.",
     "day-of": "The show is today.",
-    thank: `Thank you, ${location}, for having us.`
+    thank: location ? `Thank you, ${location}, for having us.` : "Thank you for supporting live music!"
   };
   const subjects = { announce: "Upcoming show", remind: "This week's show", "day-of": "Today's show", thank: "Thank you" };
 
-  const schedule = steps.map((step) => {
+  const availableSteps = location ? steps : steps.filter(step => step.key === "thank");
+  const schedule = availableSteps.map((step) => {
     const after = step.key === "thank";
     const link = after ? undefined : ticketUrl;
+    const tonight = step.key === "day-of" && start.time >= "18:00";
     const social = draftPlatformCaptions({
       voice: show.voice,
-      note: hooks[step.key],
+      note: tonight ? "The show is tonight." : hooks[step.key],
       mediaKind: "photo",
       show: after ? null : { name: eventLine, place: locality?.city ?? null, startsAt: captionTime, ticketUrl: link }
     });
@@ -171,11 +175,12 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
     const facebook = social.find((row) => row.platform === "facebook")!.caption;
     return {
       ...step,
+      title: location ? step.title : "Share a thank-you",
       dueOn: showPromotionDeadline(start.date, step.key),
       drafts: {
         instagram,
         facebook,
-        x: xDraft(after ? hooks.thank : `${captionTime} · ${eventLine}`, link),
+        x: xDraft(after ? hooks.thank : tonight ? `Tonight: ${captionTime}\n${eventLine}` : `${captionTime} · ${eventLine}`, link),
         email: `Subject: ${subjects[step.key]} - ${band}\n\n${[
           hooks[step.key], !after && emailDetails, link, band
         ].filter(Boolean).join("\n\n")}`

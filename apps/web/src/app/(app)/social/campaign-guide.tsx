@@ -75,6 +75,8 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = items[index];
+  const caption = active?.text.trim() ?? "";
+  const overBy = active ? caption.length - active.limit : 0;
   const selectedShow = options?.shows.find(show => show.id === eventId) ??
     (!linkedShow && options?.shows.length === 1 ? options.shows[0] : undefined);
 
@@ -218,11 +220,11 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                 ))}
               </div>
               <div id="campaign-panel" role="tabpanel" aria-labelledby={"campaign-" + active.platform} className="space-y-2">
+                <p className="font-semibold">{active.title} · {active.date}</p>
+                <p>Doors · {active.doors ?? "Unverified"}</p>
                 <p>{active.account} · {active.mode}</p>
                 <p>Week of {active.weekStart}</p>
-                <p>{active.title} · {active.date}</p>
-                <p>Doors · {active.doors ?? "Unverified"}</p>
-                <p>Confirm the venue allows a public announcement before sharing.</p>
+                {active.blocked && <p className="text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>}
                 <a className="inline-flex min-h-11 items-center underline" href={"/operations/events/" + encodeURIComponent(active.eventId)}>Show source</a>
                 <p>Asset · {active.asset ?? "None"} · Rights unverified</p>
                 {active.mediaId && <MediaPreview artistId={artistId} key={active.mediaId} id={active.mediaId} kind={active.kind} name={active.asset} />}
@@ -240,19 +242,24 @@ export function CampaignGuide({ artistId }: { artistId: string }) {
                   {active.before && <p className="whitespace-pre-wrap">Before · {active.before}</p>}
                   <label className="block">{platformNames[active.platform] ?? active.platform} caption
                     <textarea className="sb-input min-h-11 w-full" rows={6} value={active.text}
+                      aria-describedby="campaign-caption-length" aria-invalid={overBy > 0}
                       onChange={e => update({ ...active, text: e.target.value, saved: false })} />
                   </label>
-                  <p>{active.text.length} / {active.limit}</p>
+                  <p id="campaign-caption-length" className={overBy > 0 ? "text-[var(--danger)]" : undefined}>
+                    {caption.length} of {active.limit}
+                    <span role="status">{overBy > 0 && `. ${overBy} character${overBy === 1 ? "" : "s"} over the limit.`}</span>
+                  </p>
+                  <p className="text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="sb-btn-ghost" disabled={!active.text.trim()} onClick={() => {
+                    <button type="button" className="sb-btn-ghost" disabled={!caption} onClick={() => {
                       if (!navigator.clipboard) return setError("Select the caption and copy it manually.");
                       void navigator.clipboard.writeText(active.text).catch(() => setError("Select the caption and copy it manually."));
                     }}>Copy caption</button>
-                    <button type="button" className="sb-btn-secondary" disabled={!active.text.trim() || !!active.before || active.text.length + energy.length > active.limit}
+                    <button type="button" className="sb-btn-ghost" disabled={!caption || !!active.before || active.text.length + energy.length > active.limit}
                       onClick={() => update({ ...active, before: active.text, text: energy + active.text, saved: false })}>More energy</button>
                     {active.before && <button type="button" className="sb-btn-ghost" onClick={() => update({ ...editor(active), text: active.before! })}>Restore</button>}
-                    <button type="button" className="sb-btn-primary" disabled={!active.text.trim() || active.text.trim().length > active.limit ||
-                      (active.currentRevision && active.text.trim() === active.history.at(-1))}
+                    <button type="button" className="sb-btn-primary" disabled={!caption || overBy > 0 ||
+                      (active.currentRevision && caption === active.history.at(-1))}
                       onClick={() => void request("save")}>Save draft</button>
                   </div>
                   {error && <p role="alert">{error}</p>}

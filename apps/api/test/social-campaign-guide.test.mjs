@@ -269,6 +269,35 @@ test("a show starting during the save transaction invalidates the preview", asyn
   }
 });
 
+test("a ticket approved before the evening caption change stays verifiable without approving new copy", async () => {
+  const { createHash } = require("node:crypto");
+  const { buildShowPromotion } = require("@storyboard/shared");
+  const { ShowPromotionService } = require("../dist/operations/show-promotion.service.js");
+  const { approvalContentHash, freezeApproval } = require("../dist/approvals/approval-content-hash.js");
+  const { db, call, show, preview } = fixture();
+  show.startsAt = new Date("2099-05-11T01:00:00Z");
+  const details = { ticketType: "Tickets", ticketUrl: "https://tickets.example/show" };
+  const row = await preparePromotion(db, show, details);
+  const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  function previousKit(options) {
+    const kit = buildShowPromotion({ ...show, bandName: "Example Band", voice: "unknown" }, options);
+    const day = kit.steps.find(step => step.key === "day-of");
+    for (const channel of ["instagram", "facebook"]) {
+      day.drafts[channel] = day.drafts[channel].replace("The show is tonight.", "The show is today.");
+    }
+    day.drafts.x = kit.steps.find(step => step.key === "announce").drafts.x;
+    return kit;
+  }
+  const kit = previousKit(details);
+  row.payload = { ...row.payload, kit, factsRevision: digest(previousKit()), kitRevision: digest(kit) };
+  row.contentHash = approvalContentHash(row);
+  row.approvedSnapshot = freezeApproval(row);
+  assert.equal((await call({ ...preview, goal: "tickets" })).previews[0].ticketUrl, details.ticketUrl);
+  const workspace = await new ShowPromotionService({ client: db }, {}, {}).get("band", show.id);
+  assert.equal(workspace.approval, null);
+  assert.equal(workspace.needsRefresh, true);
+});
+
 test("an exact previous promotion can verify its ticket, never the new wording or a changed show", async () => {
   const { createHash } = require("node:crypto");
   const { buildShowPromotion } = require("@storyboard/shared");
