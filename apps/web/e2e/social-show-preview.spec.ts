@@ -5,34 +5,65 @@ const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo" });
 
-async function confirmedGig(page: Page, startsAt: string, times: { doorsAt?: string; setAt?: string } = {}) {
+async function createGig(page: Page, startsAt: string,
+  gig: { status: "confirmed" | "completed"; locationName?: string; doorsAt?: string; setAt?: string } = { status: "confirmed", locationName: "Maple Hall" }
+) {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.memberships.find((row: { role: string }) => row.role === "owner").artistId;
+  const band = "Lantern Parade " + Date.now();
   const created = await page.request.post(api + "/onboarding/additional-artist", {
-    headers: { origin }, data: { sourceArtistId, name: "Lantern Parade " + Date.now() }
+    headers: { origin }, data: { sourceArtistId, name: band }
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const { artistId } = await created.json();
   const headers = { origin, "x-artist-id": artistId };
   const post = (url: string, data: object) => page.request.post(api + url, { headers, data });
   expect((await post("/auth/session/artist", { artistId })).ok()).toBeTruthy();
-  const result = await post("/events", { title: "Summer session", locationName: "Maple Hall",
-    type: "gig", status: "confirmed", startsAt, ...times, timezone: "America/Chicago" });
+  const result = await post("/events", { title: "Summer session", ...gig,
+    type: "gig", startsAt, timezone: "America/Chicago" });
   expect(result.ok(), await result.text()).toBeTruthy();
   const { id } = await result.json();
   const event = "/events/" + id;
   const show = "/operations" + event;
-  return { headers, event, show };
+  return { headers, event, show, band };
 }
+
+test("venue-free completed show previews a clean thank-you in every channel", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { show, band } = await createGig(page, new Date(Date.now() - 86_400_000).toISOString(), { status: "completed" });
+  await page.goto(show);
+  await page.getByRole("link", { name: "Review show promotion" }).click();
+  const recap = page.locator("#thank[open]");
+  await expect(recap).toBeVisible();
+  const thanks = "Thank you for supporting live music!";
+  await expect(recap.locator("p").first()).toHaveText(thanks);
+  for (const channel of ["Instagram", "Facebook", "X", "Fan newsletter"]) {
+    await page.getByLabel("Draft channel").selectOption({ label: channel });
+    await expect(recap.getByRole("heading")).toHaveText(channel + " draft");
+    const expected = channel === "Fan newsletter" ? `Subject: Thank you - ${band}\n\n${thanks}\n\n${band}` : thanks;
+    await expect(recap.locator("h3 + p")).toHaveText(expected);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Draft channel").selectOption({ label: "Instagram" });
+  await expect(recap.locator("h3 + p")).toHaveText(thanks);
+  await expect(page.getByText("Confirm the venue allows a public announcement before sharing.")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const path = "e2e-artifacts/mobile-390/venue-free-recap.png";
+  await page.screenshot({ path, scale: "css" });
+  await testInfo.attach("Venue-free recap at 390×844", { path, contentType: "image/png" });
+});
 
 test("promotion drafts distinguish doors at 7 from music at 8 in the venue timezone", async ({ page }) => {
   const year = new Date().getUTCFullYear() + 2;
-  const { show } = await confirmedGig(page, `${year}-01-16T01:30:00Z`, {
+  const { show } = await createGig(page, `${year}-01-16T01:30:00Z`, {
+    status: "confirmed", locationName: "Maple Hall",
     doorsAt: `${year}-01-16T01:00:00Z`, setAt: `${year}-01-16T02:00:00Z`
   });
   await page.goto(show);
   await page.getByRole("link", { name: "Promote this show", exact: true }).click();
+  await expect(page.getByText("Confirm the venue allows a public announcement before sharing.")).toBeVisible();
   const draft = page.locator("#announce[open] h3 + p");
   for (const label of ["Instagram", "Facebook", "X", "Fan newsletter"]) {
     await page.getByLabel("Draft channel").selectOption({ label });
@@ -55,7 +86,7 @@ test.describe("Touch preview", () => {
   test("one tap previews the announcement with the venue's local date and start time without publishing", async ({ page }) => {
     const year = new Date().getUTCFullYear() + 1;
     // The next day in UTC and in the browser, still January 15 in Chicago.
-    const { show } = await confirmedGig(page, `${year}-01-16T02:30:00Z`);
+    const { show } = await createGig(page, `${year}-01-16T02:30:00Z`);
     await page.goto(show);
     const promote = page.getByRole("link", { name: "Promote this show", exact: true });
     await expect(promote).toBeVisible();
@@ -74,7 +105,7 @@ test.describe("Touch preview", () => {
 
 test("a confirmed gig prepares one no-account draft and opening the kit does not write again", async ({ page }) => {
   const on = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
-  const { headers, event, show } = await confirmedGig(page, on(3));
+  const { headers, event, show } = await createGig(page, on(3));
   const plan = page.getByRole("region", { name: "Show promotion plan" });
   const writes: string[] = [];
   page.on("request", request => {
@@ -215,7 +246,7 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
 });
 
 test("campaign drafts keep posting order and readable venue dates on a phone", async ({ page }, testInfo) => {
-  const { headers, event, show } = await confirmedGig(page, "2041-01-04T02:30:00Z");
+  const { headers, event, show } = await createGig(page, "2041-01-04T02:30:00Z");
   const workspace = await (await page.request.get(api + event + "/promotion", { headers })).json();
   const [announce, remind, dayOf] = workspace.kit.steps;
   // Simulate an unordered refresh while the week-of draft is selected.

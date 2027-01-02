@@ -101,6 +101,13 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     const date = dateLabel.format(new Date(`${due}T00:00:00Z`));
     const focused = step.key === selected;
     const draft = step.drafts[channel];
+    const canCopyDraft = canCopy && current && !conditional && !blocked;
+    const recap = afterShow && step.key === "thank";
+    const guidance = (
+      <p className="mt-2 text-sm text-[var(--text-secondary)]">
+        {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
+      </p>
+    );
     return (
       <details id={step.key} key={step.key} open={focused}
         className="scroll-mt-4 border-b border-[var(--border)] pb-3">
@@ -111,18 +118,16 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
               step.key === next && due <= timing.today ? "Review today" : step.key === next ? "Up next" : "Planned"} · {date}
           </span>
         </summary>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {!current ? "For reference only. Check the show date and status." : blocked ? "Check the blocked task before sharing." : step.note}
-        </p>
+        {!recap && guidance}
         <div className="mt-3 space-y-2">
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
-          {canCopy && current && !conditional && !blocked ?
-            <>
-              <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
-              <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} />
-            </> : null}
+          {!afterShow && current && (step.key === "announce" || canCopyDraft) ? (
+            <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+          ) : null}
+          {canCopyDraft ? <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} /> : null}
         </div>
+        {recap && guidance}
         {task && !done && !blocked && current && !conditional && !needsRefresh && canManage ? (
           <button type="button" className="sb-btn-secondary mt-3 min-h-11" disabled={busy || hasEdited} onClick={() => void completeTask(task.id)}>
             Mark task done

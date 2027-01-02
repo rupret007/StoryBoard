@@ -96,3 +96,21 @@ test("after a move the kit explains how to replace the old review and keeps obso
     assert.equal(result.some(row => row.type?.name === "CopyText"), false);
   }
 });
+
+test("an approved post-show thank-you can be copied without an announcement warning", () => {
+  const rows = render({ id: "example-review", status: "approved" }, {
+    workspace: { timing: { today: "2030-06-16", remaining: ["thank"], started: true } }
+  });
+  const recap = rows.find(row => row.type === "details" && row.props.id === "thank");
+  assert.ok(elements(recap).some(row => row.type?.name === "CopyText"));
+  assert.equal(rows.some(row => row.props.children === "Confirm the venue allows a public announcement before sharing."), false);
+});
+
+test("the upcoming announcement preview keeps the venue check below the draft while approval is pending", () => {
+  const rows = render({ id: "example-review", status: "pending" });
+  const announcement = rows.find(row => row.type === "details" && row.props.id === "announce");
+  const content = elements(announcement);
+  const text = content.findIndex(row => row.props.children === kit.steps[0].drafts.instagram);
+  assert.ok(text >= 0);
+  assert.equal(content[text + 1]?.props.children, "Confirm the venue allows a public announcement before sharing.");
+});
