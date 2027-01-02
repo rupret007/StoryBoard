@@ -189,7 +189,8 @@ test("Today names the Band profile destination and gives viewers a lineup step t
       assert.match(text(link), /Open Band profile/);
       if (canPrepare) assert.ok(text(tree).includes(step.detail));
       else {
-        assert.match(text(tree), new RegExp(`Ask an owner or member to ${verb}`));
+        assert.ok(text(tree).includes(`Ask an Admin or Manager to ${verb} the people who play in this band.`));
+        assert.doesNotMatch(text(tree), /\b(owner|member)\b/i);
         assert.ok(!text(tree).includes(step.detail));
       }
     }
