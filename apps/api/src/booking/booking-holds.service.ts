@@ -15,6 +15,7 @@ import {
 } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingStage, TaskStatus } from "../generated/prisma/enums";
+import { isAbortedSerialization } from "../lib/aborted-serialization";
 import { dateOnly } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
 import { opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
@@ -49,9 +50,9 @@ export class BookingHoldsService {
       try {
         return await this.prisma.client.$transaction(run, { isolationLevel: "Serializable" });
       } catch (error) {
-        const code = prismaErrorCode(error);
-        if (code === "P2034" && attempt < 2) continue;
-        if (code === "P2034") throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
+        if (prismaErrorCode(error) === "P2034" && attempt < 2) continue;
+        // Replaying a failed SELECT FOR UPDATE could overwrite a bandmate's new hold date.
+        if (isAbortedSerialization(error)) throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
         throw error;
       }
     }

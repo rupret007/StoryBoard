@@ -32,7 +32,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { eventLocalDate } from "../operations/member-unavailability";
 import { prepareShowPromotionIfReady } from "../operations/prepare-show-promotion";
 import { AuditService } from "../audit/audit.service";
-import { saveShowOnce } from "../lib/aborted-serialization";
+import { isAbortedSerialization, saveShowOnce } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { answerSelect, assertLatest, contactAddress, replyAfter, replyScope } from "./reply-evidence";
 import { bandRulesFromRow } from "./band-rules.service";
@@ -115,7 +115,10 @@ export class DealFlowService {
       } catch (error) {
         const code = prismaErrorCode(error);
         if ((code === "P2034" || code === "P2002") && attempt < 2) continue;
-        if (code === "P2034" || code === "P2002") throw new ConflictException("This deal changed while you were working on it. Reload and try again.");
+        // A raw booking or deal lock can abort after a bandmate changed the terms.
+        if (isAbortedSerialization(error) || code === "P2002") {
+          throw new ConflictException("This deal changed while you were working on it. Reload and try again.");
+        }
         throw error;
       }
     }

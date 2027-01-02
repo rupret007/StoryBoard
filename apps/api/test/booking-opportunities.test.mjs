@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (file) => { const mod = await import(pathToFileURL(join(dir, "..", "dist", "booking", file)).href); return mod.default ?? mod; };
 const { DealFlowService } = await load("deal-flow.service.js");
+const { BookingHoldsService } = await load("booking-holds.service.js");
 const { BookingOpportunitiesService } = await load("booking-opportunities.service.js");
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
 const { rulesReplyAnalysis } = await load("booking-replies.service.js");
@@ -249,6 +250,40 @@ test("Confirmed stops after three aborts without claiming the booking changed", 
   await assert.rejects(confirm(), { status: 409, message: "Could not save the show. Try again." });
   assert.deepEqual(steps, ["read", writerQueue, "read", writerQueue, "read"]);
 });
+
+async function expectLockConflict(save, message) {
+  let attempts = 0;
+  const client = {
+    $transaction: async (work) => {
+      attempts++;
+      return work({
+        $queryRaw: async () => {
+          const cause = { originalCode: "40001", kind: "TransactionWriteConflict" };
+          throw { code: "P2010", meta: { driverAdapterError: { name: "DriverAdapterError", cause } } };
+        }
+      });
+    }
+  };
+  await assert.rejects(save({ client }), { status: 409, message });
+  assert.equal(attempts, 1, "a replay could overwrite the other bandmate's changes");
+}
+
+test("a raw lock abort reports a changed booking without replaying the hold", async () => {
+  await expectLockConflict(db => new BookingHoldsService(db).place("artist-a", "opp-a", {
+    date: "2041-07-01", expiresOn: "2041-06-10"
+  }, {}), BOOKING_STAGE_STALE_MESSAGE);
+});
+
+for (const action of ["start", "pass"]) {
+  test(`a raw lock abort reports a changed deal without replaying ${action}`, async () => {
+    await expectLockConflict(db => {
+      const deals = new DealFlowService(db, {}, {});
+      return action === "start"
+        ? deals.start("artist-a", { opportunityId: "opp-a" }, {})
+        : deals.pass("artist-a", "deal-a", {});
+    }, "This deal changed while you were working on it. Reload and try again.");
+  });
+}
 
 test("deal acceptance rechecks the locked deal after a PostgreSQL abort", async () => {
   const steps = [];
