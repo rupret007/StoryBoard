@@ -38,6 +38,21 @@ test("the promotion link focuses the selected step and exports require approval"
   assert.ok(approved.some(({ type, props }) => typeof type === "function" && type.name === "CopyText" && props.label === "Copy Instagram draft"));
 });
 
+test("the venue warning sits directly before each available draft copy button", () => {
+  const approved = render({ id: "example-review", status: "approved" });
+  const drafts = approved.filter(row => row.type === "details" && row.props.id);
+  const warning = "Confirm the venue allows a public announcement before sharing.";
+  for (const draft of drafts) {
+    const content = elements(draft);
+    const copy = content.findIndex(row => row.type?.name === "CopyText");
+    if (copy === -1) {
+      assert.equal(content.some(row => row.props.children === warning), false);
+    } else {
+      assert.equal(content[copy - 1].props.children, warning);
+    }
+  }
+});
+
 test("one preview opens, completed tasks are skipped, and a changed or blocked draft cannot be copied", () => {
   const focused = rows => rows.filter(row => row.type === "details" && row.props.open).map(row => row.props.id);
   const copy = rows => rows.filter(row => row.type?.name === "CopyText").map(row => row.props.label);
@@ -80,4 +95,22 @@ test("after a move the kit explains how to replace the old review and keeps obso
     assert.equal(result.some(row => row.type === "button" && row.props.children === "Mark task done"), false);
     assert.equal(result.some(row => row.type?.name === "CopyText"), false);
   }
+});
+
+test("an approved post-show thank-you can be copied without an announcement warning", () => {
+  const rows = render({ id: "example-review", status: "approved" }, {
+    workspace: { timing: { today: "2030-06-16", remaining: ["thank"], started: true } }
+  });
+  const recap = rows.find(row => row.type === "details" && row.props.id === "thank");
+  assert.ok(elements(recap).some(row => row.type?.name === "CopyText"));
+  assert.equal(rows.some(row => row.props.children === "Confirm the venue allows a public announcement before sharing."), false);
+});
+
+test("the upcoming announcement preview keeps the venue check below the draft while approval is pending", () => {
+  const rows = render({ id: "example-review", status: "pending" });
+  const announcement = rows.find(row => row.type === "details" && row.props.id === "announce");
+  const content = elements(announcement);
+  const text = content.findIndex(row => row.props.children === kit.steps[0].drafts.instagram);
+  assert.ok(text >= 0);
+  assert.equal(content[text + 1]?.props.children, "Confirm the venue allows a public announcement before sharing.");
 });
