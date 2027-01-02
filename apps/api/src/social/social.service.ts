@@ -177,7 +177,7 @@ export class SocialService {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const env = this.execution.env();
     const globalMode = socialAdapterMode(env);
-    const [posts, accounts, connections, events, voiceProfile] = await Promise.all([
+    const [posts, accounts, connections, events, recapShows, voiceProfile] = await Promise.all([
       this.prisma.client.socialPost.findMany({
         where: { artistId },
         include: {
@@ -209,6 +209,7 @@ export class SocialService {
           timezone: true
         }
       }),
+      this.recapShows(artistId),
       this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } })
     ]);
     const voice = resolveBandSocialVoice({ bandName: artist.name, saved: voiceProfile });
@@ -243,6 +244,7 @@ export class SocialService {
         healthCheckedAt: row.healthCheckedAt?.toISOString() ?? null
       })),
       events,
+      recapShows,
       posts: posts
         .filter((post) => ownsPostRelations(artistId, post))
         .map((post) => ({
@@ -295,6 +297,7 @@ export class SocialService {
       artistId,
       voice: voice.voiceKey,
       note: input.note,
+      preset: input.preset,
       mediaKind,
       show,
       showTimezone,
@@ -589,7 +592,51 @@ export class SocialService {
     };
   }
 
+  private async recapShows(artistId: string, eventId?: string) {
+    const now = new Date();
+    const limit = 12;
+    const eligible = [];
+    let cursor: string | undefined;
+    while (eligible.length < limit) {
+      const shows = await this.prisma.client.bandEvent.findMany({
+        where: {
+          artistId, ...(eventId && { id: eventId }),
+          type: "gig", status: { in: ["confirmed", "completed"] },
+          startsAt: { lt: now },
+          AND: [
+            { OR: [{ endsAt: null }, { endsAt: { lte: now } }] },
+            { OR: [
+              { locationName: { not: "" } },
+              { venue: { is: { artistId, name: { not: "" } } } }
+            ] }
+          ]
+        },
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        take: limit,
+        select: {
+          id: true, title: true, startsAt: true, timezone: true, locationName: true,
+          venue: { where: { artistId }, select: { name: true } }
+        }
+      });
+      // Whitespace-only names can pass the database filter. Keep looking until the picker is full.
+      for (const { venue, ...show } of shows) {
+        const locationName = show.locationName?.trim() || venue?.name.trim();
+        if (locationName) eligible.push({ ...show, locationName });
+        if (eligible.length === limit) break;
+      }
+      if (shows.length < limit) break;
+      cursor = shows.at(-1)!.id;
+    }
+    return eligible;
+  }
+
   private async resolveShow(artistId: string, input: SocialDropInput) {
+    if (input.preset === "recap") {
+      const event = input.eventId && (await this.recapShows(artistId, input.eventId))[0];
+      if (!event) throw new BadRequestException("Choose a past show with a venue. Reload to see recent shows.");
+      return { show: resolveRecordedSocialShow({ eventId: event.id, event }), showTimezone: event.timezone ?? "UTC" };
+    }
     if (!input.eventId) return { show: null, showTimezone: null };
     const event = await this.prisma.client.bandEvent.findFirst({
       where: { id: input.eventId, artistId },

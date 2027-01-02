@@ -138,6 +138,13 @@ body {
   }
 }
 
+@media (width < 40rem) {
+  /* Keep keyboard focus above the sticky approval action and phone tabs. */
+  html:has([data-social-approval]) {
+    scroll-padding-bottom: calc(var(--spacing) * 36 + env(safe-area-inset-bottom));
+  }
+}
+
 :where(input, textarea)::placeholder {
   color: var(--text-muted);
   opacity: 1;

@@ -3,6 +3,8 @@
 import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import {
   bandDayLabel,
+  bandInstantDay,
+  bandShortDayLabel,
   canApproveSocialPost,
   defaultActiveSocialPost,
   mergeSocialPost,
@@ -118,6 +120,7 @@ export type SocialWorkspace = {
     healthCheckedAt?: string | null;
   }>;
   events: Array<{ id: string; title: string; startsAt: string | null; locationName: string | null }>;
+  recapShows: Array<{ id: string; title: string; startsAt: string; timezone: string | null; locationName: string }>;
   posts: SocialPost[];
   captionDrafting?: { llmReady: boolean; notice: string };
 };
@@ -239,6 +242,10 @@ export function SocialClient({
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
+  const [recapId, setRecapId] = useState<string | null>(null);
+  const isRecap = recapId !== null;
+  const recapShows = workspace?.recapShows ?? [];
+  const recap = recapShows.find((show) => show.id === recapId);
   const [busy, setBusy] = useState<"drop" | "post" | "upload" | null>(null);
   const [error, setError] = useState("");
   const postingRef = useRef(false);
@@ -285,6 +292,7 @@ export function SocialClient({
   }, [artistId, knownEventKey]);
 
   function applySeed(seed: SocialComposerSeed) {
+    setRecapId(null);
     setReleaseDrop(false);
     setNote(seed.note);
     setEventId(seed.eventId ?? "");
@@ -313,6 +321,7 @@ export function SocialClient({
   }
 
   function resetComposerForNewDrop() {
+    setRecapId(null);
     setNote("");
     setReleaseDrop(false);
     setSongTitle("");
@@ -385,7 +394,6 @@ export function SocialClient({
       });
       setMediaAssetId(done.id);
       setUploadProgress(100);
-      setNotice("Upload complete. Add a note, then choose Draft captions.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The file could not be stored.");
       setMediaAssetId(null);
@@ -404,11 +412,12 @@ export function SocialClient({
       const created = await apiFetch<SocialPost>("/social/drops", {
         method: "POST",
         json: {
-          note: draftNote,
+          note: recap ? `Post-show recap at ${recap.locationName}` : draftNote,
+          preset: isRecap ? "recap" : undefined,
           mediaAssetId: mediaAssetId || undefined,
           mediaUrl: mediaAssetId ? undefined : mediaUrl.trim() || undefined,
           mediaKind,
-          eventId: eventId || undefined
+          eventId: isRecap ? recap?.id : eventId || undefined
         }
       });
       keepPost(created);
@@ -541,7 +550,7 @@ export function SocialClient({
         </div>
         {savedDrafts.length ? postList(savedDrafts) : (
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {canManage ? "Write a note below, then choose Draft captions." : "A band member can start a new post."}
+            {canManage ? "Write a note or choose a post-show recap, then select Draft captions." : "A band member can start a new post."}
           </p>
         )}
       </section>
@@ -614,7 +623,7 @@ export function SocialClient({
             <button
               type="button"
               data-testid="social-file-dropzone"
-              className={`flex min-h-11 w-full items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-3 text-left hover:border-[var(--accent)] disabled:opacity-45 ${
+              className={`flex min-h-11 w-full items-center justify-center rounded-lg border border-dashed px-4 py-3 text-left hover:border-[var(--accent)] disabled:opacity-45 ${
                 dragging
                   ? "border-[var(--accent)] bg-cyan-500/10"
                   : "border-[var(--border)] bg-[var(--surface-0)]"
@@ -647,8 +656,8 @@ export function SocialClient({
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {uploadProgress < 100 ? `Uploading ${uploadProgress}%` : `Stored ${localFileName}`}
+                <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {mediaAssetId ? `Stored ${localFileName}` : `Uploading ${uploadProgress}%`}
                 </p>
               </div>
             ) : null}
@@ -659,16 +668,60 @@ export function SocialClient({
               <video src={localPreview} controls className="mt-3 max-h-48 w-full rounded-lg border border-[var(--border)]" />
             ) : null}
           </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              className="size-6 accent-[var(--accent)]"
-              checked={releaseDrop}
-              disabled={!canManage || !hydrated}
-              onChange={(event) => setReleaseDrop(event.target.checked)}
-            />
-            Release Drop
-          </label>
+          <div className="text-sm">
+            <label htmlFor="social-caption-preset" className="text-[var(--text-secondary)]">Caption preset</label>
+            <select
+              id="social-caption-preset"
+              className="sb-select mt-1"
+              value={isRecap ? "recap" : "note"}
+              onChange={(event) => {
+                setReleaseDrop(false);
+                setRecapId(event.target.value === "recap" ? "" : null);
+              }}
+              disabled={!canManage || busy !== null}
+            >
+              <option value="note">From a note</option>
+              <option value="recap">Post-show recap</option>
+            </select>
+          </div>
+          {isRecap && (recapShows.length ? (
+            <div className="min-w-0 text-sm">
+              <label htmlFor="social-past-show" className="text-[var(--text-secondary)]">Past show</label>
+              <select
+                id="social-past-show"
+                className="sb-select mt-1"
+                value={recapId}
+                onChange={(event) => setRecapId(event.target.value)}
+                disabled={!canManage || busy !== null}
+              >
+                <option value="">Choose a past show</option>
+                {recapShows.map((show) => {
+                  const day = bandInstantDay(show.startsAt, show.timezone);
+                  return (
+                    <option key={show.id} value={show.id}>
+                      {show.locationName}{day ? ` · ${bandShortDayLabel(day)}` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--text-secondary)]">
+              No past shows with a venue. Add a venue to a confirmed or completed gig in Shows, then reload.
+            </p>
+          ))}
+          {!isRecap && (
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="size-6 accent-[var(--accent)]"
+                checked={releaseDrop}
+                disabled={!canManage || !hydrated}
+                onChange={(event) => setReleaseDrop(event.target.checked)}
+              />
+              Release Drop
+            </label>
+          )}
           {releaseDrop ? (
             <>
               <label className="block text-sm">
@@ -686,7 +739,7 @@ export function SocialClient({
               ) : null}
             </>
           ) : null}
-          <div className="text-sm">
+          <div className="text-sm" hidden={isRecap}>
             <label htmlFor="social-note" className="text-[var(--text-secondary)]">Note{releaseDrop ? " (optional)" : ""}</label>
             <textarea
               id="social-note"
@@ -729,7 +782,7 @@ export function SocialClient({
                 <option value="video">Video / Reel</option>
               </select>
             </label>
-            <label className="block text-sm">
+            <label className={isRecap ? "hidden" : "block text-sm"}>
               <span className="text-[var(--text-secondary)]">Show for caption facts</span>
               <select
                 className="sb-select mt-1"
@@ -752,24 +805,24 @@ export function SocialClient({
               </select>
             </label>
           </div>
-          {selectedEvent ? (
+          {!isRecap && selectedEvent ? (
             <p className="text-xs text-[var(--text-muted)]" data-testid="social-recorded-show">
               Using details from {selectedEvent.title}
               {selectedEvent.locationName ? ` · ${selectedEvent.locationName}` : ""}
             </p>
           ) : null}
           <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)]">
-            <span>{workspace.voiceLabel}</span>
+            {!isRecap && <span>{workspace.voiceLabel}</span>}
             <span data-testid="social-publishing-status">{publishingStatus.label}</span>
             <span data-testid="social-caption-source">
-              {workspace.captionDrafting?.llmReady ? "AI captions" : "Template captions"}
+              {!isRecap && workspace.captionDrafting?.llmReady ? "AI captions" : "Template captions"}
             </span>
           </p>
           <button
             type="button"
             className="sb-btn-primary min-h-11 px-4 text-sm font-medium"
             onClick={() => void drop()}
-            disabled={!canManage || !readyToDraft || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
+            disabled={!canManage || (isRecap ? !recap : !readyToDraft) || busy !== null || (uploadProgress !== null && uploadProgress < 100)}
           >
             {busy === "drop" ? "Drafting…" : "Draft captions"}
           </button>
@@ -902,7 +955,8 @@ export function SocialClient({
                 </label>
                 <textarea
                   id={`caption-${target.id}`}
-                  className="sb-input mt-1 min-h-32 max-sm:scroll-mb-48 max-sm:field-sizing-content"
+                  className="sb-input mt-1 min-h-32 max-sm:scroll-mb-48 field-sizing-content"
+                  rows={6}
                   onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                   value={target.caption}
                   onChange={(event) => {
@@ -944,7 +998,10 @@ export function SocialClient({
               {socialApprovalNotice(activePost.targets)}
             </p>
           ) : (
-            <div className="sticky bottom-3 z-10 mt-4 w-full max-sm:bottom-20 sm:static sm:flex sm:justify-end">
+            <div
+              data-social-approval
+              className="sticky bottom-3 z-10 mt-4 w-full max-sm:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-sm:bg-[var(--surface-2)] max-sm:py-3 sm:static sm:flex sm:justify-end"
+            >
               <button
                 type="button"
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 disabled:bg-[var(--surface-0)] disabled:text-[var(--text-secondary)] sm:w-auto"
