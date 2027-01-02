@@ -142,8 +142,15 @@ test("Compose keeps the venue's local show time in saved countdown captions", as
     const caption = page.getByRole("textbox", { name: channel + " caption", exact: true });
     await expect(caption).toHaveValue(/Maple Hall/);
     expect.soft(await caption.inputValue(), channel).toContain("Jan 15, 2035, 8:00 PM CST");
-    if (channel === "Facebook") {
-      await caption.press("Control+End");
+    await caption.press("Control+End");
+    if (channel === "Instagram") {
+      await expect(caption).toBeInViewport({ ratio: 1 });
+      const approve = page.getByRole("button", { name: "Approve for export" });
+      await expect(approve).toBeInViewport({ ratio: 1 });
+      const box = (await caption.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual((await approve.boundingBox())!.y);
+      expect(await caption.evaluate(field => field.scrollHeight <= field.clientHeight)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: "e2e-artifacts/mobile-390/show-compose.png", scale: "css" });
     }
   }
