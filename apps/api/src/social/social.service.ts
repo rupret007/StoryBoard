@@ -287,7 +287,7 @@ export class SocialService {
       input.mediaKind ??
       uploaded?.kind ??
       (input.mediaUrl?.match(/\.(mp4|mov|webm)$/i) ? "video" : "photo");
-    const show = await this.resolveShow(artistId, input);
+    const { show, showTimezone } = await this.resolveShow(artistId, input);
     const extraFacts = Array.isArray(voiceRow?.confirmedFacts)
       ? voiceRow.confirmedFacts.filter((row): row is string => typeof row === "string")
       : [];
@@ -297,6 +297,7 @@ export class SocialService {
       note: input.note,
       mediaKind,
       show,
+      showTimezone,
       extraFacts
     });
     const requested = (input.platforms ?? enabledPlatforms).filter((platform) =>
@@ -589,13 +590,13 @@ export class SocialService {
   }
 
   private async resolveShow(artistId: string, input: SocialDropInput) {
-    if (!input.eventId) return null;
+    if (!input.eventId) return { show: null, showTimezone: null };
     const event = await this.prisma.client.bandEvent.findFirst({
       where: { id: input.eventId, artistId },
-      select: { title: true, startsAt: true, locationName: true }
+      select: { title: true, startsAt: true, timezone: true, locationName: true }
     });
     try {
-      return resolveRecordedSocialShow({ eventId: input.eventId, event });
+      return { show: resolveRecordedSocialShow({ eventId: input.eventId, event }), showTimezone: event?.timezone ?? "UTC" };
     } catch (error) {
       const message = error instanceof Error ? error.message : SOCIAL_SHOW_NOT_RECORDED;
       throw new BadRequestException(message);
