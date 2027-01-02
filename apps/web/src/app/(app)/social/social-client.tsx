@@ -955,8 +955,9 @@ export function SocialClient({
                 </label>
                 <textarea
                   id={`caption-${target.id}`}
-                  className="sb-input mt-1 field-sizing-content"
+                  className="sb-input mt-1 min-h-32 max-sm:scroll-mb-48 field-sizing-content"
                   rows={6}
+                  onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                   value={target.caption}
                   onChange={(event) => {
                     const next = [...drafts];

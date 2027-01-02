@@ -15,7 +15,7 @@ test("band inputs reject unknown keys, controls, bad dates and excessive lists",
 });
 
 test("dashes in prose become spaces while links, email, dates and line breaks survive", () => {
-  const tokens = "http://a-b.test/one--two https://a-b.test/x-y?q=-1 www.a-b.test alex-j@a-b.test 2026-12-20";
+  const tokens = "http://a-b.test/one--two https://a-b.test/x-y?q=-1 www.a-b.test alex-j@a-b.test 2026-12-20 GMT-3 GMT-3:30";
   assert.equal(shared.stripDashesPreservingLinks("3-hour -- well-known — Friday\n\n" + tokens), "3 hour well known Friday\n\n" + tokens);
   for (const dash of "‐‑‒–—―−") assert.equal(shared.stripDashesPreservingLinks("a" + dash + "b"), "a b");
 });

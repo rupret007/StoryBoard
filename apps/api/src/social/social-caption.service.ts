@@ -11,6 +11,7 @@ import {
   assertSafeSocialCaptionInput,
   completeSocialCaptionDrafts,
   draftPlatformCaptions,
+  formatRecordedShowTime,
   socialCaptionLlmInput,
   socialCaptionLlmInstructions,
   socialCaptionLlmJsonSchema,
@@ -79,10 +80,14 @@ export class SocialCaptionService {
   }
 
   async draft(
-    { artistId, ...input }: DraftCaptionsInput & { artistId: string },
+    { artistId, showTimezone, ...input }: DraftCaptionsInput & { artistId: string; showTimezone?: string | null },
     client?: SocialCaptionResponsesClient
   ): Promise<SocialCaptionDraftResult> {
     try {
+      // Format only the caption facts. The saved Facebook event still needs the original instant.
+      if (showTimezone && input.show?.startsAt) {
+        input.show = { ...input.show, startsAt: formatRecordedShowTime(input.show.startsAt, showTimezone) };
+      }
       assertSafeSocialCaptionInput(input);
       if (input.preset === "recap") {
         return { drafts: draftPlatformCaptions(input), source: "template", notice: "Post-show recap" };

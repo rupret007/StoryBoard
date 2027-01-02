@@ -32,7 +32,6 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
   const afterShow = timing.remaining[0] === "thank";
   const next = timing.remaining.find((key) => !tasks.some((task) => task.key === key && task.status === "done"));
   const selected = kit.steps.find(({ key }) => key === activeStep)?.key ?? next;
-  const otherSteps = kit.steps.filter(step => step.key !== selected);
   const hasEdited = ticketUrl.trim() !== (workspace.details.ticketUrl ?? "") ||
     ticketType !== (workspace.details.ticketType ?? "") ||
     venueHandle.trim() !== (workspace.details.venueHandle ?? "");
@@ -86,17 +85,23 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     }
   }
 
-  function renderStep(step: ShowPromotionWorkspace["kit"]["steps"][number]) {
+  const timeline = kit.steps.map(step => {
     const task = tasks.find(({ key }) => key === step.key);
     const current = timing.remaining.includes(step.key);
+    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
+    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
+    return { step, task, current, due };
+  }).sort((a, b) => a.due.localeCompare(b.due));
+  const selectedIndex = timeline.findIndex(({ step }) => step.key === selected);
+
+  function renderStep({ step, task, current, due }: (typeof timeline)[number]) {
     const conditional = step.key === "thank" && !afterShow;
     const blocked = task?.status === "blocked";
     const done = task?.status === "done";
-    const suggested = current && step.dueOn < timing.today ? timing.today : step.dueOn;
-    const due = needsRefresh ? suggested : task?.dueOn ?? suggested;
     const date = dateLabel.format(new Date(`${due}T00:00:00Z`));
     const focused = step.key === selected;
     const draft = step.drafts[channel];
+    const canCopyDraft = canCopy && current && !conditional && !blocked;
     const recap = afterShow && step.key === "thank";
     const guidance = (
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
@@ -105,7 +110,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     );
     return (
       <details id={step.key} key={step.key} open={focused}
-        className="scroll-mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+        className="scroll-mt-4 border-b border-[var(--border)] pb-3">
         <summary className="min-h-11 cursor-pointer font-semibold">
           {step.title}
           <span className="mt-1 block text-sm font-normal text-[var(--text-secondary)]">
@@ -114,11 +119,13 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           </span>
         </summary>
         {!recap && guidance}
-        <div className={recap ? "mt-3 space-y-2" : "mt-3 space-y-2 rounded-lg bg-[var(--surface-0)] p-3"}>
+        <div className="mt-3 space-y-2">
           <h3 className="text-sm font-semibold text-[var(--accent)]">{draftLabels[channel]} draft</h3>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{draft}</p>
-          {canCopy && current && !conditional && !blocked ?
-            <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} /> : null}
+          {!afterShow && current && (step.key === "announce" || canCopyDraft) ? (
+            <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
+          ) : null}
+          {canCopyDraft ? <CopyText key={channel} text={draft} label={`Copy ${draftLabels[channel]} draft`} /> : null}
         </div>
         {recap && guidance}
         {task && !done && !blocked && current && !conditional && !needsRefresh && canManage ? (
@@ -149,21 +156,6 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
           </p>
         ) : null}
         {!awaitingShow && approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Check the details before requesting approval again.</p> : null}
-        {!awaitingShow && !afterShow ? (
-          <p className="text-sm text-[var(--text-secondary)]">Confirm the venue allows a public announcement before sharing.</p>
-        ) : null}
-        {!awaitingShow ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>
-            <label>
-              <span className="sr-only">Draft channel</span>
-              <select className="sb-input min-h-11" value={channel} onChange={event => setChannel(event.target.value as keyof typeof draftLabels)}>
-                {Object.entries(draftLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
-            </label>
-          </div>
-        ) : null}
-        {kit.steps.filter(step => step.key === selected).map(renderStep)}
         {approval && !awaitingShow && approval.status !== "rejected" ? (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Badge variant={canCopy ? "success" : "warning"}>{hasEdited ? "Unsaved changes" : approval.status === "approved" ? "Approved for export" : "Waiting for approval"}</Badge>
@@ -172,6 +164,22 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
             </Link>
           </div>
         ) : null}
+        {!awaitingShow ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">{approval ? "Campaign drafts" : "Preview only"}</h2>
+            <label>
+              <span className="mb-1 block text-sm text-[var(--text-secondary)]">Draft channel</span>
+              <select className="sb-input min-h-11" value={channel} onChange={event => setChannel(event.target.value as keyof typeof draftLabels)}>
+                {Object.entries(draftLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+        ) : null}
+        {timeline.slice(0, selectedIndex + 1).map(renderStep)}
+        {selectedIndex + 1 < timeline.length && <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
+          <h2 id="promotion-timeline" className={selected ? "sr-only" : "text-lg font-semibold"}>{selected ? "Other steps" : "Promotion timeline"}</h2>
+          {timeline.slice(selectedIndex + 1).map(renderStep)}
+        </section>}
         {!awaitingShow ? <p className="text-sm text-[var(--text-secondary)]">
           {hasEdited ? "Preview shows saved details. Request approval to save your changes and update tasks. Nothing posts or sends." :
             !approval || approval.status === "rejected" ? canManage ? "Saves all channel drafts and sets up tasks. Nothing posts or sends." : "Read-only preview. Nothing posts or sends." :
@@ -211,11 +219,6 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
         {notice ? <p role="status" className="mt-3 text-sm">{notice}</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
       </section>
-
-      {otherSteps.length > 0 && <section aria-labelledby="promotion-timeline" className="min-w-0 space-y-3">
-        <h2 id="promotion-timeline" className="text-lg font-semibold">{selected ? "Other steps" : "Promotion timeline"}</h2>
-        {otherSteps.map(renderStep)}
-      </section>}
 
       {!awaitingShow && !afterShow && <section aria-labelledby="promotion-listings" className="space-y-3">
         <h2 id="promotion-listings" className="text-lg font-semibold">Listing drafts</h2>

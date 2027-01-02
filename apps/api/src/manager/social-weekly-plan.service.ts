@@ -127,6 +127,21 @@ function validCampaignCaption(text: string, limit: number, on: string, today: st
     (!/\btomorrow\b/i.test(words) || on === bandAddDays(today, 1));
 }
 
+// The previous day-of X draft used the same bounded date and venue as the announcement.
+// Reconstruct old copy only for ticket verification, never for export or approval.
+function beforeTonight(kit: ShowPromotion): ShowPromotion {
+  const announcement = kit.steps.find(step => step.key === "announce")!;
+  return { ...kit, steps: kit.steps.map(step => step.key !== "day-of" ? step : {
+    ...step,
+    drafts: {
+      ...step.drafts,
+      instagram: step.drafts.instagram.replace(/^The show is tonight\./, "The show is today."),
+      facebook: step.drafts.facebook.replace(/^The show is tonight\./, "The show is today."),
+      x: announcement.drafts.x
+    }
+  }) };
+}
+
 // Reconstruct only the previous template for an exact digest and snapshot check.
 // Never export these words or apply the old approval to newly generated copy.
 function priorTicketKit(kit: ShowPromotion, voice: SocialVoiceKey) {
@@ -186,9 +201,16 @@ async function campaignTicket(db: Prisma.TransactionClient, artistId: string, id
     if (!frozen || !matchesBinding(approval) || !isDeepStrictEqual(frozen.payload, approval.payload)) return null;
     const base = buildShowPromotion(facts);
     const kit = buildShowPromotion(facts, details);
-    const prior = digest(base) !== factsRevision;
-    if (prior && digest(priorTicketKit(base, facts.voice)) !== factsRevision) return null;
-    const expected = prior ? priorTicketKit(kit, facts.voice) : kit;
+    let expected: ShowPromotion | ReturnType<typeof priorTicketKit> = kit;
+    if (digest(base) !== factsRevision) {
+      const previous = beforeTonight(base);
+      const previousKit = beforeTonight(kit);
+      expected = previousKit;
+      if (digest(previous) !== factsRevision) {
+        if (digest(priorTicketKit(previous, facts.voice)) !== factsRevision) return null;
+        expected = priorTicketKit(previousKit, facts.voice);
+      }
+    }
     if (digest(expected) !== kitRevision || !isDeepStrictEqual(payload.data.kit, JSON.parse(JSON.stringify(expected)))) return null;
     return { id: approval.id, revision: approval.revision, contentHash: approval.contentHash, url: payload.data.details.ticketUrl, type: details.ticketType };
   } catch {
