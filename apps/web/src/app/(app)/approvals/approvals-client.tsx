@@ -1,5 +1,6 @@
 "use client";
 
+import { PromotionReview } from "./promotion-review";
 import { reviewedAction } from "@/lib/approval-review";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
@@ -17,7 +18,7 @@ import { useCallback, useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { GuardrailBand, GuardrailResult } from "@/components/approval-card/guardrail-badge";
 import { scopedApiFetch } from "@/lib/api";
-import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { outboundEmailBatchPayloadSchema, approvalEmailPreviews, approvalOneStep, CALENDAR_NOT_CONNECTED, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, SOCIAL_NO_ACCOUNT_NOTICE, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { GmailRefusal, BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, stickyApprovalActions, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -889,10 +890,11 @@ function ApprovalCard({
               <Badge variant={approval.lifecycleStage === "failed_needs_reconciliation" ? "danger" : approval.lifecycleStage === "execution_unknown" ? "warning" : "neutral"}>
                 {statusOverride ?? friendlyLabel(approval.status)}
               </Badge>
-              {approval.actionType !== "calendar_hold_batch" ? (
+              {approval.actionType !== "calendar_hold_batch" && !approval.promotionTimeChange ? (
                 <Badge variant="violet">{grokResult?.success ? "Grok Bot review" : friendlyLabel(approval.actionType)}</Badge>
               ) : null}
             </div>
+            <PromotionReview approval={approval} />
             <ApprovalMetadata approval={approval} />
             {waitingSince ? (
               <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince}
@@ -904,9 +906,6 @@ function ApprovalCard({
                 ["outbound_email_batch", "outbound_email_send_batch"].includes(approval.actionType)}
               key={approval.updatedAt} />
             {approval.actionType === "calendar_hold_batch" ? <CalendarApprovalPreview payload={approval.payload} /> : null}
-            {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
-              <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>
-            ) : null}
             <DeliverySummary approval={approval} />
             <ApprovalLinks approval={approval} />
             <ReconciliationHistory receipts={approval.reconciliations} />

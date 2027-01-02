@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const origin = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -241,4 +241,52 @@ test("Free members reach a confirmed gig draft from Social through its Shows car
   await expect(plan.getByText("Instagram draft")).toBeInViewport();
   await expect(plan.getByRole("button", { name: /^Copy / })).toHaveCount(0);
   expect(mutations).toEqual([]);
+});
+
+test("editing the show time flags the saved promotion draft in both approval views", async ({ page }) => {
+  const year = new Date().getUTCFullYear() + 1;
+  const { event } = await createGig(page, `${year}-01-16T02:30:00Z`);
+  const title = "Review promotion for Summer session";
+  const draft = page.getByRole("article", { name: title });
+  await page.goto("/approvals");
+  await expect(draft).toBeVisible();
+  await expect(draft).not.toContainText("Show time changed");
+  const draftId = await draft.getAttribute("id");
+
+  async function editStart(value: string) {
+    await page.goto("/operations?tab=events");
+    await page.getByText("Manage readiness details").click();
+    await page.getByLabel("Event start for Summer session").fill(value);
+    const saved = page.waitForResponse(response =>
+      response.request().method() === "PATCH" && response.url() === api + event);
+    await page.getByRole("button", { name: "Save event details" }).click();
+    expect((await saved).ok()).toBe(true);
+    await page.goto("/approvals");
+    await expect(draft).toHaveAttribute("id", draftId!);
+  }
+
+  async function captureWarning(container: Locator, warning: RegExp, name: string) {
+    const status = container.getByRole("status");
+    await expect(status).toHaveText(warning);
+    await status.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const path = `e2e-artifacts/mobile-390/${name}.png`;
+    const png = await page.screenshot({ path, scale: "css" });
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
+    await test.info().attach(name, { path, contentType: "image/png" });
+  }
+
+  async function checkWarning(warning: RegExp, screenshot: string) {
+    await captureWarning(draft, warning, screenshot);
+    await page.getByRole("link", { name: "Quick approvals (phone view)" }).click();
+    await page.waitForURL("**/approvals/quick");
+    const quickDraft = page.getByRole("listitem").filter({ hasText: title });
+    await captureWarning(quickDraft, warning, `quick-${screenshot}`);
+  }
+
+  await editStart(`${year}-01-15T21:15`);
+  await checkWarning(/Show time changed.*8:30 PM CST.*9:15 PM CST/, "promotion-time-change");
+  await editStart("");
+  await checkWarning(/Show time unconfirmed.*8:30 PM CST/, "promotion-time-cleared");
 });

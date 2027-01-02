@@ -1,3 +1,4 @@
+import { changedPromotionStart } from "../operations/promotion-start";
 import { assertReplyDraftCurrent } from "../booking/reply-evidence";
 import { assertQuietDraftCurrent } from "../booking/quiet-evidence";
 import { canActOnApproval } from "@storyboard/shared";
@@ -43,6 +44,7 @@ import {
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
   outboundEmailBatchPayloadSchema,
+  formatRecordedShowTime,
   SHOW_PROMOTION_APPROVAL,
   showForecastOutboundAllowed,
   showForecastTextLeaks,
@@ -1603,6 +1605,7 @@ export class ApprovalsService {
         }
       },
       include: {
+        event: { where: { artistId }, select: { startsAt: true, timezone: true } },
         bookingCampaign: {
           select: { id: true, artistId: true }
         },
@@ -1654,6 +1657,13 @@ export class ApprovalsService {
           : operatorCapabilities,
         observedAt
       );
+      if (item?.actionType === SHOW_PROMOTION_APPROVAL && row.event &&
+          isRecord(item.payload) && isRecord(item.payload.kit)) {
+        const zone = row.event.timezone?.trim();
+        const current = row.event.startsAt && zone ? formatRecordedShowTime(row.event.startsAt.toISOString(), zone) : null;
+        const saved = changedPromotionStart(item.payload.kit.startLabel, current);
+        if (saved) item.promotionTimeChange = { saved, current };
+      }
       return item ? [item] : [];
     });
     const {
